@@ -39,6 +39,7 @@ class PageOrientation:
     )
 
     model: str = ModelConfig.VISION_MODEL
+    api_key: str | None = None
     urlopen: Any = None
 
     def rotation(self, image: Path) -> int:
@@ -52,6 +53,7 @@ class PageOrientation:
             # — a reasoning model spends a small budget on thinking and answers
             # nothing (VlmError: reasoning only, no content)
             max_tokens=4000,
+            api_key=self.api_key,
             urlopen=self.urlopen,
         )
         data = extract_json(answer.answer)

@@ -41,17 +41,24 @@ def _answer(content: str) -> bytes:
     return json.dumps({"choices": [{"message": {"content": content}, "finish_reason": "stop"}]}).encode()
 
 
+# the call's key is a seam like its transport: a unit test must never depend on
+# the environment holding one (CI ran `make coverage` with a secret because of it)
+KEY = "test-key"
+
+
 def test_the_rotation_is_the_models_answer(tmp_path: Path) -> None:
     page = _page(tmp_path)
-    assert PageOrientation(urlopen=lambda *a, **k: _Response(_answer('{"rotate": 90}'))).rotation(page) == 90
+    assert (
+        PageOrientation(api_key=KEY, urlopen=lambda *a, **k: _Response(_answer('{"rotate": 90}'))).rotation(page) == 90
+    )
 
 
 def test_an_unusable_answer_is_refused(tmp_path: Path) -> None:
     page = _page(tmp_path)
     with pytest.raises(VlmError):
-        PageOrientation(urlopen=lambda *a, **k: _Response(_answer('{"rotate": 45}'))).rotation(page)
+        PageOrientation(api_key=KEY, urlopen=lambda *a, **k: _Response(_answer('{"rotate": 45}'))).rotation(page)
     with pytest.raises(VlmError):
-        PageOrientation(urlopen=lambda *a, **k: _Response(_answer("upright, I think"))).rotation(page)
+        PageOrientation(api_key=KEY, urlopen=lambda *a, **k: _Response(_answer("upright, I think"))).rotation(page)
 
 
 def test_orient_pages_turns_each_page_and_keeps_its_name(tmp_path: Path) -> None:

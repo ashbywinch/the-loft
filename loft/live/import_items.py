@@ -69,6 +69,7 @@ def _content_kinds(item: Item) -> tuple[str, ...]:
     return ItemImport.CONTENT_KINDS.get(item.type, ())
 
 
+# lucidlint: ignore record-shape the item wire normalised for import; the Item record validates it
 def _dedupe(raw: dict[str, Any]) -> dict[str, Any]:
     """Collapse a repeated ref id — the projection's key is (item, kind, id)."""
     for plural in item_row.ItemRow.REF_KINDS:
@@ -250,6 +251,7 @@ def _counts(plans: list[PlannedVersion]) -> dict[str, int]:
     }
 
 
+# lucidlint: ignore record-shape the item wire normalised for import; the Item record validates it
 def _normal(item: Item) -> dict[str, Any]:
     raw = item.to_dict()
     raw.pop("supersedes", None)

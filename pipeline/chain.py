@@ -701,6 +701,7 @@ def _file_sha(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+# lucidlint: ignore record-shape the reading line wire the page event persists
 def _row_line(index: int, row: Row) -> dict[str, Any]:
     """A corrected row as the reading's line record — the reader's own fields
     (index, text, box, orientation, box_source, words), so the review surface

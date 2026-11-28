@@ -290,6 +290,7 @@ class ConfirmationPayload:
     FIELDS = ("batch_id", "doc_index", "pages", "text", "status", "confirmed_at")
 
     @classmethod
+    # lucidlint: ignore record-shape the validated sync payload wire the receiver stores
     def validate(cls, payload: dict[str, Any]) -> dict[str, Any]:
         """The confirmation's required shape; raises ValueError with the reason."""
         missing = [field for field in cls.FIELDS if field not in payload]

@@ -59,6 +59,7 @@ class Pages:
     def adjustment(self, page_id: str) -> AdjustmentState | None:
         return self.projection.adjustment(page_id)
 
+    # lucidlint: ignore record-shape the reading blob wire the page event persists
     def reading_blob(self, page_id: str) -> dict[str, Any] | None:
         reading = self.reading(page_id)
         if reading is None:
@@ -200,6 +201,7 @@ def page_payload(page: PageState, reading: ReadingState | None, adjustment: Adju
     )
 
 
+# lucidlint: ignore record-shape the page event's _page_dict wire; the event carries it
 def _page_dict(page: PageState) -> dict[str, Any]:
     # lucidlint: ignore record-shape the _page_dict wire envelope; its parts are records' to_dict
     return {
@@ -213,6 +215,7 @@ def _page_dict(page: PageState) -> dict[str, Any]:
     }
 
 
+# lucidlint: ignore record-shape the page event's _reading_dict wire; the event carries it
 def _reading_dict(reading: ReadingState | None) -> dict[str, Any] | None:
     if reading is None:
         return None
@@ -225,6 +228,7 @@ def _reading_dict(reading: ReadingState | None) -> dict[str, Any] | None:
     }
 
 
+# lucidlint: ignore record-shape the page event's _adjustment_dict wire; the event carries it
 def _adjustment_dict(adjustment: AdjustmentState | None) -> dict[str, Any] | None:
     if adjustment is None:
         return None

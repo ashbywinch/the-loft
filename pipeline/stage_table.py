@@ -254,6 +254,7 @@ def _boundaries(artefacts: BatchArtefacts) -> list[dict[str, Any]] | None:
     return [entry for entry in entries if isinstance(entry, dict)] if isinstance(entries, list) else None
 
 
+# lucidlint: ignore record-shape the page classification map's wire; PageClassification names the value
 def classification_of(artefacts: BatchArtefacts) -> dict[str, Any]:
     """The batch's classify.json, or an empty mapping when none exists or it
     is unreadable."""

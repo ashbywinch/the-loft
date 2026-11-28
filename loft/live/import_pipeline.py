@@ -168,6 +168,7 @@ class WorkPage:
         self.page: str = page
         self.store: PipelineStore = PipelineStore(work_dir)
 
+    # lucidlint: ignore record-shape the reading blob wire the page event persists
     def reading(self) -> dict[str, Any] | None:
         stem = Path(self.page).stem
         for kind in (PipelineImport.ROW_READING, PipelineImport.LAYOUT_READING):

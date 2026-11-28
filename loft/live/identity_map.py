@@ -93,6 +93,7 @@ def _stated_parts(date: str, precision: str) -> dict[str, int]:
     return parts
 
 
+# lucidlint: ignore record-shape the structured DateValue wire the identity tables persist
 def date_value(date: str, precision: str, date2: str | None = None, *, phrase: str | None = None) -> dict[str, Any]:
     """The structured DateValue for an old date/precision pair."""
     # lucidlint: ignore record-shape the structured DateValue wire the identity tables persist

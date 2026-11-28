@@ -639,6 +639,7 @@ class Assessor:
             .strip_ungrounded_matches(self._account)
         )
 
+    # lucidlint: ignore record-shape the content map's wire; ContentInput names each value
     def content(self, feedback: str = "") -> dict[str, Any]:
         """The content pass: the model's answer as its object, or a loud
         ElicitationError — a malformed shape never reaches the assembly."""

@@ -121,6 +121,7 @@ class Change:
         event_type: str,
         entity_version: int | None,
         payload: str,
+        # lucidlint: ignore record-shape the event wire the store inserts; the events table is the contract
     ) -> dict[str, Any]:
         """Write one event for the entity, hash-chained to its predecessor."""
         head = self.connection.execute(

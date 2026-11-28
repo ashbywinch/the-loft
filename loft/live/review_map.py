@@ -37,6 +37,7 @@ def decision_disposition(decision: str, basis: dict[str, Any] | None = None) -> 
     return MappedDecision(decision, dict(basis) if basis else None)
 
 
+# lucidlint: ignore record-shape the decision basis wire the migration writes
 def _with_basis(assigned: dict[str, str], basis: dict[str, Any] | None) -> dict[str, Any]:
     """The assigned basis/confidence plus the reviewer's own words beside it."""
     out: dict[str, Any] = dict(assigned)

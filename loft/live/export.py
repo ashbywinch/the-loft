@@ -138,6 +138,7 @@ class HumanArchive:
             counts["items"] += 1
         return counts
 
+    # lucidlint: ignore record-shape the human archive's _item_json row wire; the export format is the contract
     def _item_json(self, item: Item, directory: Path) -> dict[str, Any]:
         raw = item.raw
         value = date_value(item.date, item.date_precision, raw.get("date2")) if item.date else None
@@ -281,23 +282,27 @@ class HumanArchive:
         return [edge for edge in self.store.relationships.all() if edge.status in (None, "", "confirmed", "estimated")]
 
     @staticmethod
+    # lucidlint: ignore record-shape the human archive's _with_display row wire; the export format is the contract
     def _with_display(record: dict[str, Any], basis: dict[str, Any] | None) -> dict[str, Any]:
         if basis and basis.get("basis") in ("recollection", "inference") and basis.get("confidence") != "certain":
             record["estimated"] = True
         return record
 
+    # lucidlint: ignore record-shape the human archive's _person row wire; the export format is the contract
     def _person(self, person: Person) -> dict[str, Any]:
         record = person.to_dict()
         record.pop("email", None)
         record["status"] = "confirmed"
         return self._with_display(record, person.basis)
 
+    # lucidlint: ignore record-shape the human archive's _place row wire; the export format is the contract
     def _place(self, place: Place) -> dict[str, Any]:
         record = place.to_dict()
         record["status"] = "confirmed"
         return self._with_display(record, place.basis)
 
     @staticmethod
+    # lucidlint: ignore record-shape the human archive's _org row wire; the export format is the contract
     def _org(org: Org) -> dict[str, Any]:
         record = org.to_dict()
         record["status"] = "confirmed"
@@ -308,12 +313,14 @@ class HumanArchive:
         return str(theme.to_dict().get("status", "confirmed")) == "confirmed"
 
     @staticmethod
+    # lucidlint: ignore record-shape the human archive's _theme row wire; the export format is the contract
     def _theme(theme: Theme) -> dict[str, Any]:
         record = theme.to_dict()
         record["status"] = "confirmed"
         return record
 
     @staticmethod
+    # lucidlint: ignore record-shape the human archive's _relationship row wire; the export format is the contract
     def _relationship(edge: Relationship) -> dict[str, Any]:
         record = edge.to_dict()
         record["status"] = "confirmed"

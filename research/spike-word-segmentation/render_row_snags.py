@@ -37,6 +37,7 @@ class Config:
     ROWS = json.loads((FIXTURE / "rows.json").read_text(encoding="utf-8"))["rows"]
 
     @staticmethod
+    # lucidlint: ignore record-shape a spike's fixture render_id wire; data, not a record
     def render_id() -> dict:
         return {
             page: render
@@ -46,6 +47,7 @@ class Config:
         }
 
     @staticmethod
+    # lucidlint: ignore record-shape a spike's fixture box_of wire; data, not a record
     def box_of() -> dict:
         return {
             render: (

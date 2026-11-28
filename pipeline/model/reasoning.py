@@ -47,6 +47,7 @@ class Reasoning:
         """The same request state with the reply's deliberation text."""
         return replace(self, text=text)
 
+    # lucidlint: ignore record-shape the reasoning request wire the model API requires
     def wire(self) -> dict[str, Any]:
         """The reasoning object for the request body: the switch, plus the
         cap only when the request enables reasoning and sets one."""

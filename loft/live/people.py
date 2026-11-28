@@ -212,6 +212,7 @@ class People:
             relationships.delete(relationship_id(edge))
             relationships.save(moved)
 
+    # lucidlint: ignore record-shape the _write_event wire; the record's to_dict owns it
     def _write_event(self, person: Person, event_type: str, extra: dict[str, Any] | None = None) -> dict[str, Any]:
         """One version advance of the person's own state, projected."""
         change = self._change()

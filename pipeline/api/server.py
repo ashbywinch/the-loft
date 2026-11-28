@@ -326,6 +326,7 @@ class _Routes:
             return []
         return json.loads(path.read_text(encoding="utf-8")).get(key, [])
 
+    # lucidlint: ignore record-shape the projection_document route returns its answer record's wire; the class name
     def projection_document(self, filename: str) -> dict[str, Any]:
         path = self.data_dir / filename
         if not path.exists():
@@ -355,10 +356,12 @@ class _Routes:
             return HealthAnswer(ai=client is not None)
 
         @app.get("/api/auth/login")
+        # lucidlint: ignore record-shape the login route returns its answer record's wire; the class names the shape
         def login() -> dict[str, Any]:
             return auth.login_url().to_dict()
 
         @app.get("/api/auth/me")
+        # lucidlint: ignore record-shape the me route returns its answer record's wire; the class names the shape
         def me(request: Request) -> dict[str, Any]:
             session = session_user(request)
             logger.info("auth: /me saw %s", "a session" if session else "no session")
@@ -413,10 +416,12 @@ class _Routes:
             return response
 
         @app.get("/api/auth/device/start")
+        # lucidlint: ignore record-shape the device_start route returns its answer record's wire; the class names t
         def device_start() -> dict[str, Any]:
             return auth.start_device_grant().to_dict()
 
         @app.post("/api/auth/device/poll")
+        # lucidlint: ignore record-shape the device_poll route returns its answer record's wire; the class names th
         def device_poll(body: Mapping[str, Any]) -> dict[str, Any]:
             """The device grant's poll (headless tools; the browser uses the web
             flow). The cookie rides the complete NAVIGATION, never this response
@@ -461,6 +466,7 @@ class _Routes:
         )
 
         @app.post("/api/assess", response_model=None)
+        # lucidlint: ignore record-shape the assess route returns its answer record's wire; the class names the shape
         def assess(request: Request, body: Mapping[str, Any]) -> dict[str, Any] | JSONResponse:
             mine = narrator(request)
             # the 401 auth gate IS the absent case — a stand-in would hide the boundary
@@ -522,6 +528,7 @@ class _Routes:
             )
 
         @app.post("/api/delete", response_model=None)
+        # lucidlint: ignore record-shape the delete route returns its answer record's wire; the class names the shape
         def delete(request: Request, body: Mapping[str, Any]) -> dict[str, Any] | JSONResponse:
             """Abandon: the draft is superseded with a tombstone — append-only,
             the files stay, the newest version says deleted (user)."""
@@ -570,6 +577,7 @@ class _Routes:
             return ReviewStartAnswer(messages=[m.text for m in messages])
 
         @app.post("/api/review/message", response_model=None)
+        # lucidlint: ignore record-shape the review_message route returns its answer record's wire; the class names
         def review_message(request: Request, body: Mapping[str, Any]) -> dict[str, Any] | JSONResponse:
             """Record one of the app's own rendered lines (the opening, the
             claim) so the transcript is exactly what the family saw (user:
@@ -682,6 +690,7 @@ class _Routes:
         )
 
         @app.post("/api/review/text", response_model=None)
+        # lucidlint: ignore record-shape the review_text route returns its answer record's wire; the class names th
         def review_text(request: Request, body: Mapping[str, Any]) -> dict[str, Any] | JSONResponse:
             """The reviewer's free text vs the exact claim under review: the
             relevance check — on-topic (the answer addresses

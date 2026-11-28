@@ -128,11 +128,9 @@ def _both_proposals() -> _Comparison:
 
     # B — the drawn-lines builder with no lines (the words' own reading lines)
     b_rows = Rows.from_words(words, PAGE_SIZE).rows()
-    b_row: dict[int, int] = {}
-    for k, row in enumerate(b_rows):
-        for i, w in enumerate(words):
-            if any(b is w for b in row.word_boxes):
-                b_row[i] = k
+    b_row: dict[int, int] = {
+        i: k for k, row in enumerate(b_rows) for i, w in enumerate(words) if any(b is w for b in row.word_boxes)
+    }
     b = gold.score("B  rows.from_words (no lines)", b_row, len(b_rows), word_adj)
 
     reference = _reference_rows(adjudicated, words)

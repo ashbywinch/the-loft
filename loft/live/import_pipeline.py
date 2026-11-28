@@ -399,6 +399,7 @@ def _compare_document(store: LiveStore, plan: DocumentPlan) -> list[str]:
 
 def _compare(store: LiveStore, plans: list[BatchPlan]) -> tuple[str, ...]:
     findings: list[str] = []
+    # lucidlint: ignore loop-pipeline three checks' findings are gathered per plan; no single collection is built
     for plan in plans:
         findings.extend(_compare_batch(store, plan))
         for page in plan.pages:

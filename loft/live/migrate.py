@@ -44,16 +44,16 @@ class MigrationRun:
 
     @property
     def counts(self) -> dict[str, int]:
-        merged: dict[str, int] = {}
-        for prefix, report in (
-            ("identities", self.identities.counts),
-            ("items", self.items.counts),
-            ("reviews", self.reviews.counts),
-            ("pipeline", self.pipeline.counts),
-        ):
-            for key, value in report.items():
-                merged[f"{prefix}.{key}"] = value
-        return merged
+        return {
+            f"{prefix}.{key}": value
+            for prefix, report in (
+                ("identities", self.identities.counts),
+                ("items", self.items.counts),
+                ("reviews", self.reviews.counts),
+                ("pipeline", self.pipeline.counts),
+            )
+            for key, value in report.items()
+        }
 
 
 @dataclass(frozen=True)

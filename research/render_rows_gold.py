@@ -115,12 +115,7 @@ def _word_rows(rows: Sequence[Row], words: Sequence[Word]) -> dict[int, int]:
     """Every word's row among `rows`, by identity — the rows hold the very
     words they claimed."""
     index = {word: i for i, word in enumerate(words)}
-    out: dict[int, int] = {}
-    for r_i, row in enumerate(rows):
-        for bx in row.word_boxes:
-            if bx in index:
-                out[index[bx]] = r_i
-    return out
+    return {index[bx]: r_i for r_i, row in enumerate(rows) for bx in row.word_boxes if bx in index}
 
 
 def _row(number: int, words: Sequence[int], page_words: Sequence[Word]) -> Row:

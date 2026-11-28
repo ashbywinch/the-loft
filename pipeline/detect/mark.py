@@ -115,9 +115,6 @@ class Mark:
     def piece(self, ink: Ink, line: int, suffix: int) -> Mark:
         """The part of this shape on the given rows, as its own shape on one line."""
         ny, nx = ink.ys, ink.xs
-        histogram: dict[int, int] = {}
-        for y in ny.astype(int):
-            histogram[int(y)] = histogram.get(int(y), 0) + 1
         return Mark(
             x0=float(nx.min()),
             y0=float(ny.min()),
@@ -369,6 +366,7 @@ class Ink:
                 return seam
         forbidden = self._thick_zone(span)
         bottoms: dict[int, int] = {}
+        # lucidlint: ignore loop-pipeline a per-column maximum is a reduction, not a comprehension
         for y, x in zip(ys.astype(int), xs.astype(int), strict=False):
             if int(y) > bottoms.get(int(x), -1):
                 bottoms[int(x)] = int(y)

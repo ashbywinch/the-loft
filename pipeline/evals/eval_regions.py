@@ -85,7 +85,7 @@ def ink_y_range(image: Path) -> InkRows:
     dark = (arr < 140).sum(axis=1)
     rows = np.where(dark > 3)[0]
     if len(rows) == 0:
-        return InkRows(0, 0)
+        return InkRows(top=0, bottom=0)
     return InkRows(int(rows.min()), int(rows.max()))
 
 

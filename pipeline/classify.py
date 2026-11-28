@@ -22,6 +22,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+from collections import Counter
 from collections.abc import Callable, Collection
 from pathlib import Path
 from typing import Any
@@ -200,9 +201,7 @@ def main(argv: list[str] | None = None) -> int:
     except RegistryError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
-    kinds: dict[str, int] = {}
-    for page in results.values():
-        kinds[str(page["kind"])] = kinds.get(str(page["kind"]), 0) + 1
+    kinds: dict[str, int] = dict(Counter(str(page["kind"]) for page in results.values()))
     print(f"classified {len(results)} page(s): {kinds}")
     print(f"-> {classify_path}")
     return 0

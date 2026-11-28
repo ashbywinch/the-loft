@@ -645,9 +645,12 @@ class GedcomDocument:
             status = "pending" if fam.id in pending_fams else None
             if fam.a is not None and fam.b is not None:
                 edges.append(GedcomEdge(a=fam.a, b=fam.b, kind="spouse", date=fam.marriage, status=status))
-            for child in fam.children:
-                for parent in (member for member in (fam.a, fam.b) if member is not None):
-                    edges.append(GedcomEdge(a=parent, b=child, kind="parent", status=status))
+            edges.extend(
+                GedcomEdge(a=parent, b=child, kind="parent", status=status)
+                for child in fam.children
+                for parent in (fam.a, fam.b)
+                if parent is not None
+            )
         edges.extend(
             GedcomEdge(a=association.subject, b=association.other, kind=association.kind)
             for association in associations.records()

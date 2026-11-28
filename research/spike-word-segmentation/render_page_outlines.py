@@ -62,7 +62,7 @@ def _draw(path: Path, title: str, boxes: list[Rectangle]) -> None:
     inside the writing and reads as a white box across the page (user,
     2026-09-16)."""
     page = Image.open(SCAN).convert("RGB")
-    section = Box(0.0, 0.0, float(page.width), float(page.height))
+    section = Box(x0=0.0, y0=0.0, x1=float(page.width), y1=float(page.height))
     rendered = render_numbered(page, section, [Box(b.x0, b.y0, b.x1, b.y1) for b in boxes], 1.0)
     sheet = CaptionSheet.captioned_sheet(rendered.image, [title, f"{len(boxes)} boxes, numbered in reading order"])
     sheet.sheet.save(path.with_suffix(".png"))

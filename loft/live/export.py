@@ -366,7 +366,8 @@ class HumanArchive:
             lines.extend([""])
         return "\n".join(lines)
 
-    def _places_view(self, places: list[Place]) -> str:
+    @staticmethod
+    def _places_view(places: list[Place]) -> str:
         lines = ["# The places", "", ""]
         for place in places:
             lines.extend([f"## {place.name}", ""])
@@ -393,7 +394,8 @@ class HumanArchive:
             lines.append("")
         return "\n".join(lines)
 
-    def _orgs_view(self, orgs: list[Org]) -> str:
+    @staticmethod
+    def _orgs_view(orgs: list[Org]) -> str:
         lines = ["# The organisations", "", ""]
         for org in orgs:
             lines.extend([f"## {org.name}", ""])
@@ -485,18 +487,17 @@ class HumanArchive:
         )
 
     def _write_manifest(self) -> int:
-        pages: list[dict[str, Any]] = []
-        for batch in self.store.batches.all():
-            for scan in self.store.batches.scans(batch.batch_id):
-                pages.append(
-                    # lucidlint: ignore record-shape the _write_manifest row wire; the keys are the table's columns
-                    {
-                        "batch": batch.batch_id,
-                        "page": scan.page_id.partition("/")[2],
-                        "path": scan.path,
-                        "sha256": scan.sha256,
-                    }
-                )
+        pages: list[dict[str, Any]] = [
+            # lucidlint: ignore record-shape the _write_manifest row wire; the keys are the table's columns
+            {
+                "batch": batch.batch_id,
+                "page": scan.page_id.partition("/")[2],
+                "path": scan.path,
+                "sha256": scan.sha256,
+            }
+            for batch in self.store.batches.all()
+            for scan in self.store.batches.scans(batch.batch_id)
+        ]
         assets: dict[str, dict[str, Any]] = {}
         for item in self._items:
             for asset in self.store.items.assets(item.id):
@@ -590,8 +591,9 @@ class HumanArchive:
 
     # -- file helpers ------------------------------------------------------
 
+    @staticmethod
     # lucidlint: ignore record-shape the export's _write_json wire; the human-archive format is the contract
-    def _write_json(self, path: Path, data: dict[str, Any]) -> None:
+    def _write_json(path: Path, data: dict[str, Any]) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(
             json.dumps(data, sort_keys=True, indent=1, ensure_ascii=False) + "\n",

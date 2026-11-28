@@ -16,12 +16,12 @@ from typing import Self
 
 from loft.live import item_row, person_row
 from loft.live.aliases import Aliases
-from loft.live.batch_row import BatchBundle, BatchProjection
+from loft.live.batch_row import BatchProjection
 from loft.live.batches import Batches, batch_from_payload
 from loft.live.change import Change, ChangeContext
 from loft.live.content import ContentStore
 from loft.live.database import LiveDatabase
-from loft.live.document_row import DocumentBundle, DocumentProjection
+from loft.live.document_row import DocumentProjection
 from loft.live.documents import Documents, document_from_payload
 from loft.live.event import event_hash
 from loft.live.identities import Identities
@@ -234,10 +234,8 @@ class LiveStore:
                 updated_at=event["recorded_at"],
             )
             if event["entity_kind"] == "batch":
-                batch, scans = batch_from_payload(payload)
-                batches.write(
-                    BatchBundle(batch=batch, scans=scans), position, base=batches.current_version(batch.batch_id)
-                )
+                batch_bundle = batch_from_payload(payload)
+                batches.write(batch_bundle, position, base=batches.current_version(batch_bundle.batch.batch_id))
             elif event["entity_kind"] == "page":
                 bundle = page_from_payload(payload, self.content, int(event["entity_version"]))
                 pages.write(
@@ -246,11 +244,11 @@ class LiveStore:
                     base=pages.current_revision(bundle.page.page_id),
                 )
             else:
-                document, doc_pages = document_from_payload(payload, int(event["entity_version"]))
+                document_bundle = document_from_payload(payload, int(event["entity_version"]))
                 documents.write(
-                    DocumentBundle(document=document, pages=doc_pages),
+                    document_bundle,
                     position,
-                    base=documents.current_version(document.document_id),
+                    base=documents.current_version(document_bundle.document.document_id),
                 )
 
     def rebuild_identities(self) -> None:

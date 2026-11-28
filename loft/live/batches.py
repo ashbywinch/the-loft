@@ -103,7 +103,7 @@ def batch_payload(batch: BatchState, scans: tuple[ScanState, ...]) -> str:
     )
 
 
-def batch_from_payload(payload: dict[str, Any]) -> tuple[BatchState, tuple[ScanState, ...]]:
+def batch_from_payload(payload: dict[str, Any]) -> BatchBundle:
     """The batch and scans an event carries."""
     raw = payload["batch"]
     batch = BatchState(
@@ -131,4 +131,4 @@ def batch_from_payload(payload: dict[str, Any]) -> tuple[BatchState, tuple[ScanS
         )
         for entry in payload.get("scans") or []
     )
-    return batch, scans
+    return BatchBundle(batch=batch, scans=scans)

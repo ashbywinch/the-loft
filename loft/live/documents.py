@@ -120,7 +120,7 @@ def document_payload(document: DocumentState, pages: tuple[str, ...]) -> str:
     )
 
 
-def document_from_payload(payload: dict[str, Any], version: int) -> tuple[DocumentState, tuple[DocumentPage, ...]]:
+def document_from_payload(payload: dict[str, Any], version: int) -> DocumentBundle:
     """The document and page order an event carries."""
     raw = payload["document"]
     document = DocumentState(
@@ -144,4 +144,4 @@ def document_from_payload(payload: dict[str, Any], version: int) -> tuple[Docume
         DocumentPage(document_id=document.document_id, page_id=str(page_id), ordinal=index)
         for index, page_id in enumerate(payload.get("pages") or [])
     )
-    return document, pages
+    return DocumentBundle(document=document, pages=pages)

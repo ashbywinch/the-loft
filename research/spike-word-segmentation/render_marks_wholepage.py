@@ -25,6 +25,7 @@ from document.rectangle import Rectangle
 from pipeline.detect.mark import Components, find_marks
 from pipeline.detect.reader import artifacts, ink_mask
 from pipeline.rows.page_visuals import PagePainter
+from tools.numbering_box import Box
 from tools.word_numbering import draw_numbering, number_words, place_numbering
 
 SCAN = Path("/run/media/ashby/One Touch/Loft/work/adopt-20260813-201004/oriented/page-01.jpg")
@@ -70,7 +71,7 @@ def _main() -> int:
     artifacts(mask)
     shapes = find_marks(mask)
     boxes = [
-        (s.x0 * Components.SCALE, s.y0 * Components.SCALE, s.x1 * Components.SCALE, s.y1 * Components.SCALE)
+        Box(s.x0 * Components.SCALE, s.y0 * Components.SCALE, s.x1 * Components.SCALE, s.y1 * Components.SCALE)
         for s in shapes
     ]
     numbered = number_words(boxes)
@@ -84,7 +85,7 @@ def _main() -> int:
         for entry in numbered
     ]
     Config.STAGED.write_text(json.dumps({"words": [mark.to_dict() for mark in staged]}, indent=1), encoding="utf-8")
-    section = Rectangle(x0=0.0, y0=0.0, x1=float(page.width), y1=float(page.height))
+    section = Box(0.0, 0.0, float(page.width), float(page.height))
     layout = place_numbering(numbered, section, 1.0)
     img = draw_numbering(page, layout)
     Config.OUT.write_bytes(PagePainter.review_image(img))

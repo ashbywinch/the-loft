@@ -544,7 +544,7 @@ class _Span:
     to that polyline, the annotation discount reads the drawn bottom, and the
     validation reads the slope."""
 
-    points: tuple[tuple[float, float], ...]
+    points: tuple[Point, ...]
     slope: float  # degrees from the line's first to its last point
 
     @property
@@ -585,7 +585,7 @@ def _line_spans(adjustments: RowAdjustments, page_size: PageSize) -> list[_Span]
     where the reviewer drew them, so the page's size measures them."""
     spans: list[_Span] = []
     for line in adjustments.lines:
-        points = tuple((point[0] * page_size.width, point[1] * page_size.height) for point in line)
+        points = tuple(Point(point[0] * page_size.width, point[1] * page_size.height) for point in line)
         if not points:
             continue
         # the slope is the line's own, measured left to right: a stroke drawn

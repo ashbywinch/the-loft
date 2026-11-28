@@ -17,6 +17,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from PIL import Image
 
 from pipeline.rows.page_visuals import CaptionSheet, PagePainter
+from tools.numbering_box import Box
 from tools.word_numbering import number_words, render_numbered, unplaced
 
 SCAN = Path("/run/media/ashby/One Touch/Loft/work/adopt-20260813-201004/oriented/page-01.jpg")
@@ -94,12 +95,12 @@ class Config:
 def _main() -> int:
     page = Image.open(SCAN).convert("RGB")
     words = json.loads((DATA / "words.json").read_text())["words"]
-    boxes = [(w["x0"], w["y0"], w["x1"], w["y1"]) for w in words]
+    boxes = [Box(w["x0"], w["y0"], w["x1"], w["y1"]) for w in words]
     for name, (window, scale, wanted, caption) in Config.CASES.items():
         x0, y0, x1, y1 = window
         whole = number_words(boxes)
         inside = [entry.box for entry in whole if entry.render_id in wanted]
-        rendered = render_numbered(page, (x0, y0, x1, y1), inside, scale)
+        rendered = render_numbered(page, Box(x0, y0, x1, y1), inside, scale)
         sheet = CaptionSheet.captioned_sheet(rendered.image, caption)
         out = Config.OUT / f"{name}.jpg"
         out.write_bytes(PagePainter.review_image(sheet.sheet, width=1400, quality=76))

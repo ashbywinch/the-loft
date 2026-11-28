@@ -20,6 +20,7 @@ from PIL import Image
 
 from document.rectangle import Rectangle
 from pipeline.rows.page_visuals import CaptionSheet, PagePainter
+from tools.numbering_box import Box
 from tools.word_numbering import render_numbered, unplaced
 
 SCAN = Path("/run/media/ashby/One Touch/Loft/work/adopt-20260813-201004/oriented/page-01.jpg")
@@ -61,8 +62,8 @@ def _draw(path: Path, title: str, boxes: list[Rectangle]) -> None:
     inside the writing and reads as a white box across the page (user,
     2026-09-16)."""
     page = Image.open(SCAN).convert("RGB")
-    section = Rectangle(x0=0.0, y0=0.0, x1=float(page.width), y1=float(page.height))
-    rendered = render_numbered(page, section, [(b.x0, b.y0, b.x1, b.y1) for b in boxes], 1.0)
+    section = Box(0.0, 0.0, float(page.width), float(page.height))
+    rendered = render_numbered(page, section, [Box(b.x0, b.y0, b.x1, b.y1) for b in boxes], 1.0)
     sheet = CaptionSheet.captioned_sheet(rendered.image, [title, f"{len(boxes)} boxes, numbered in reading order"])
     sheet.sheet.save(path.with_suffix(".png"))
     path.write_bytes(PagePainter.review_image(sheet.sheet, width=1400, quality=74))
@@ -89,9 +90,9 @@ def _draw_half(path: Path, boxes: list[Rectangle], half: _Half) -> None:
     whole-page density the chip placer runs out of free space."""
     page = Image.open(SCAN).convert("RGB")
     y0, y1 = half.fy0 * page.height, half.fy1 * page.height
-    section = Rectangle(x0=0.0, y0=y0, x1=float(page.width), y1=y1)
+    section = Box(0.0, y0, float(page.width), y1)
     inside = [b for b in boxes if b.y1 >= y0 and b.y0 <= y1]
-    rendered = render_numbered(page, section, [(b.x0, b.y0, b.x1, b.y1) for b in inside], half.scale)
+    rendered = render_numbered(page, section, [Box(b.x0, b.y0, b.x1, b.y1) for b in inside], half.scale)
     sheet = CaptionSheet.captioned_sheet(
         rendered.image, [half.title, f"{len(inside)} boxes, numbered in reading order"]
     )

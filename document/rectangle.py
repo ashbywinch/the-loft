@@ -10,6 +10,8 @@ from __future__ import annotations
 import math
 from typing import Any, NamedTuple
 
+from document.point import Point
+
 
 class Rectangle(NamedTuple):
     """A rectangle in page pixels: the geometry every box shares."""
@@ -81,7 +83,7 @@ class Rectangle(NamedTuple):
         mid = (top + bottom) / 2
         return Rectangle(self.x1, mid - height / 2, other.x0, mid + height / 2)
 
-    def distance_to_segment(self, a: tuple[float, float], b: tuple[float, float]) -> float:
+    def distance_to_segment(self, a: Point, b: Point) -> float:
         """How far this rectangle lies from the segment a-b: 0 where the segment
         touches or crosses it. The reviewer's drawn line is a chain of such
         segments, and a word belongs to a line exactly when the line passes
@@ -95,7 +97,7 @@ class Rectangle(NamedTuple):
             *(point_segment_distance(x, y, a, b) for x, y in corners),
         )
 
-    def crosses_segment(self, a: tuple[float, float], b: tuple[float, float]) -> bool:
+    def crosses_segment(self, a: Point, b: Point) -> bool:
         """Whether the segment a-b crosses this box (Liang–Barsky's clip test)."""
         t0, t1 = 0.0, 1.0
         (ax, ay), (bx, by) = a, b
@@ -121,7 +123,7 @@ class Rectangle(NamedTuple):
         return math.hypot(max(self.x0 - x, 0.0, x - self.x1), max(self.y0 - y, 0.0, y - self.y1))
 
 
-def point_segment_distance(px: float, py: float, a: tuple[float, float], b: tuple[float, float]) -> float:
+def point_segment_distance(px: float, py: float, a: Point, b: Point) -> float:
     """How far the point lies from the segment a-b."""
     (ax, ay), (bx, by) = a, b
     dx, dy = bx - ax, by - ay

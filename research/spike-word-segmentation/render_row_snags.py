@@ -19,6 +19,7 @@ from document.rectangle import Rectangle
 from document.word import Word
 from pipeline.rows.page_visuals import CaptionSheet, PagePainter
 from pipeline.rows.rows import MapView, Row, Rows, render_map
+from tools.numbering_box import Box
 from tools.word_numbering import numbered_order
 
 SCAN = Path("/run/media/ashby/One Touch/Loft/work/adopt-20260813-201004/oriented/page-01.jpg")
@@ -40,7 +41,7 @@ class Config:
         return {
             page: render
             for render, page in enumerate(
-                numbered_order([(w["x0"], w["y0"], w["x1"], w["y1"]) for w in Config.WORDS]), start=1
+                numbered_order([Box(w["x0"], w["y0"], w["x1"], w["y1"]) for w in Config.WORDS]), start=1
             )
         }
 

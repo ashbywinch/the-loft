@@ -14,6 +14,7 @@ from PIL import Image
 
 from document.colour import Colour
 from tools.chip import Chip
+from tools.numbering_box import Box
 from tools.word_numbering import (
     NumberedWords,
     _base_font,
@@ -31,14 +32,14 @@ MAX_CHIP = NumberedWords.MAX_CHIP
 PALETTE = NumberedWords.PALETTE
 UNPLACED = NumberedWords.UNPLACED
 
-A = (100.0, 100.0, 200.0, 200.0)  # a word the size of the tests' world
+A = Box(100.0, 100.0, 200.0, 200.0)  # a word the size of the tests' world
 
 
-def _expected(box: tuple[float, float, float, float], text: str) -> tuple[float, float, float, float]:
+def _expected(box: Box, text: str) -> Box:
     """The corner chip rect for a word: its text's footprint at the base
     font, placed at the top-left corner — the placement the test asserts."""
     size = chip_extent(text, _base_font(box))
-    return (box[0] - CHIP_GAP - size.width, box[1] - CHIP_GAP - size.height, box[0] - CHIP_GAP, box[1] - CHIP_GAP)
+    return Box(box[0] - CHIP_GAP - size.width, box[1] - CHIP_GAP - size.height, box[0] - CHIP_GAP, box[1] - CHIP_GAP)
 
 
 def test_an_isolated_word_gets_the_top_left_corner() -> None:
@@ -54,7 +55,7 @@ def test_an_isolated_word_gets_the_top_left_corner() -> None:
 def test_a_blocked_corner_moves_the_chip_above() -> None:
     # a word sitting where this word's corner chip would go forces the
     # chip to the first free direction: above
-    neighbour = (40.0, 40.0, 90.0, 90.0)  # overlaps A's corner position
+    neighbour = Box(40.0, 40.0, 90.0, 90.0)  # overlaps A's corner position
     boxes = [A, neighbour]
     chips = {chip.render_id: chip for chip in place_chips(boxes, numbered_order(boxes))}
     # reading order: the neighbour (centre-y 65) precedes A (centre-y 150)
@@ -70,7 +71,7 @@ def test_every_placed_chip_is_collision_free() -> None:
     for _ in range(40):
         x = float(rng.integers(0, 800))
         y = float(rng.integers(0, 600))
-        boxes.append((x, y, x + float(rng.integers(20, 120)), y + float(rng.integers(14, 60))))
+        boxes.append(Box(x, y, x + float(rng.integers(20, 120)), y + float(rng.integers(14, 60))))
     order = numbered_order(boxes)
     chips = place_chips(boxes, order)
     placed = [chip for chip in chips if chip.verdict != UNPLACED]
@@ -98,7 +99,7 @@ def test_a_word_every_position_taken_is_reported_not_overlapped() -> None:
     """Each placement position at every font size blocked by a neighbour's
     box: the centre word must report UNPLACED and no placed chip may cover
     it."""
-    centre = (300.0, 300.0, 340.0, 340.0)
+    centre = Box(300.0, 300.0, 340.0, 340.0)
     # the smallest chip (the minimum font's footprint) still leaves every
     # position taken, so a blocker on each min footprint blocks every larger
     # size too
@@ -138,7 +139,7 @@ def test_a_chips_bbox_matches_its_text_footprint() -> None:
     for _ in range(20):
         x = float(rng.integers(0, 600))
         y = float(rng.integers(0, 400))
-        boxes.append((x, y, x + float(rng.integers(30, 150)), y + float(rng.integers(18, 70))))
+        boxes.append(Box(x, y, x + float(rng.integers(30, 150)), y + float(rng.integers(18, 70))))
     for chip in place_chips(boxes, numbered_order(boxes)):
         if chip.verdict == UNPLACED:
             continue
@@ -149,10 +150,10 @@ def test_a_chips_bbox_matches_its_text_footprint() -> None:
 
 def test_numbering_order_is_reading_order() -> None:
     boxes = [
-        (0.0, 100.0, 40.0, 130.0),  # second row, left
-        (0.0, 0.0, 40.0, 30.0),  # first row, left
-        (50.0, 0.0, 90.0, 30.0),  # first row, right
-        (50.0, 100.0, 90.0, 130.0),  # second row, right
+        Box(0.0, 100.0, 40.0, 130.0),  # second row, left
+        Box(0.0, 0.0, 40.0, 30.0),  # first row, left
+        Box(50.0, 0.0, 90.0, 30.0),  # first row, right
+        Box(50.0, 100.0, 90.0, 130.0),  # second row, right
     ]
     order = numbered_order(boxes)
     # rows top-to-bottom, words left-to-right
@@ -176,7 +177,7 @@ def test_the_palette_is_distinct_in_colour_and_grayscale() -> None:
 def test_unplaced_reports_the_ids() -> None:
     assert unplaced([]) == []
     chips = [
-        Chip(render_id=3, rect=(0, 0, 1, 1), colour=Colour(red=0, green=0, blue=0), verdict=UNPLACED, font_size=8.0)
+        Chip(render_id=3, rect=Box(0, 0, 1, 1), colour=Colour(red=0, green=0, blue=0), verdict=UNPLACED, font_size=8.0)
     ]
     assert unplaced(chips) == [3]
 
@@ -185,8 +186,8 @@ def test_render_numbered_draws_without_error() -> None:
     from tools.word_numbering import render_numbered
 
     page = Image.new("RGB", (400, 300), (250, 250, 250))
-    boxes = [(50.0, 50.0, 150.0, 100.0), (200.0, 180.0, 320.0, 240.0)]
-    rendered = render_numbered(page, (0.0, 0.0, 400.0, 300.0), boxes, scale=1.0)
+    boxes = [Box(50.0, 50.0, 150.0, 100.0), Box(200.0, 180.0, 320.0, 240.0)]
+    rendered = render_numbered(page, Box(0.0, 0.0, 400.0, 300.0), boxes, scale=1.0)
     assert rendered.image.size == (400, 300)
     assert len(rendered.chips) == 2
     assert {chip.render_id for chip in rendered.chips} == {1, 2}

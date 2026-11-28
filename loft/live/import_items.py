@@ -155,33 +155,74 @@ class SidecarVersion:
         return Item.from_dict(raw)
 
 
-def _plan(store: ItemStore, archive: Archive) -> tuple[list[PlannedVersion], dict[str, int], list[str]]:
-    plans: list[PlannedVersion] = []
-    skipped = {"items": 0, "versions": 0}
-    missing: list[str] = []
-    for item_id in archive.item_ids():
-        versions = archive.item_versions(item_id)
-        stored = store.items.get(item_id)
-        stored_version = stored.version if stored is not None else 0
-        if stored_version > len(versions):
-            raise ItemImportError(
-                f"item {item_id} is at v{stored_version} in the store but the archive has {len(versions)} versions"
+@dataclass(frozen=True)
+class ImportSources:
+    """The item import's two data sources — the live store and the old archive
+    — and its two steps."""
+
+    store: ItemStore
+    archive: Archive
+
+    def plan(self) -> ItemPlan:
+        """The versions to import, the skips and the missing sidecars."""
+        plans: list[PlannedVersion] = []
+        skipped = {"items": 0, "versions": 0}
+        missing: list[str] = []
+        for item_id in self.archive.item_ids():
+            versions = self.archive.item_versions(item_id)
+            stored = self.store.items.get(item_id)
+            stored_version = stored.version if stored is not None else 0
+            if stored_version > len(versions):
+                raise ItemImportError(
+                    f"item {item_id} is at v{stored_version} in the store but the archive has {len(versions)} versions"
+                )
+            if stored_version == len(versions):
+                skipped["items"] += 1
+                skipped["versions"] += len(versions)
+                continue
+            latest = self.archive.get_item_version(item_id, max(versions))
+            allow_missing = latest.status == "deleted"
+            for version in versions[stored_version:]:
+                source = SidecarVersion(
+                    archive=self.archive,
+                    item_id=item_id,
+                    version=version,
+                    allow_missing=allow_missing,
+                )
+                plans.append(source.plan(missing))
+        return ItemPlan(plans, skipped, sorted(missing))
+
+    def run(self, *, dry_run: bool = False) -> ItemReport:
+        """Import the versions the store does not hold."""
+        item_plan = self.plan()
+        plans, skipped, missing = item_plan.plans, item_plan.skipped, item_plan.missing
+        counts = _counts(plans)
+        operations = tuple(f"item {plan.item.id} v{plan.version}" for plan in plans)
+        if dry_run:
+            return ItemReport(
+                counts=counts, skipped=skipped, operations=operations, dry_run=True, missing=tuple(missing)
             )
-        if stored_version == len(versions):
-            skipped["items"] += 1
-            skipped["versions"] += len(versions)
-            continue
-        latest = archive.get_item_version(item_id, max(versions))
-        allow_missing = latest.status == "deleted"
-        for version in versions[stored_version:]:
-            source = SidecarVersion(
-                archive=archive,
-                item_id=item_id,
-                version=version,
-                allow_missing=allow_missing,
-            )
-            plans.append(source.plan(missing))
-    return plans, skipped, sorted(missing)
+        if plans:
+            with self.store.change(actor="import", note="items and content") as change:
+                for plan in plans:
+                    change.items.save(plan.item, base=plan.base, content=plan.content, files=plan.files)
+        return ItemReport(
+            counts=counts,
+            skipped=skipped,
+            operations=operations,
+            dry_run=False,
+            mismatches=_compare(self.store, plans),
+            missing=tuple(missing),
+        )
+
+
+@dataclass(frozen=True)
+class ItemPlan:
+    """The item versions to import, the skips and the missing sidecars."""
+
+    plans: list[PlannedVersion]
+    skipped: dict[str, int]
+    missing: list[str]
 
 
 def _counts(plans: list[PlannedVersion]) -> dict[str, int]:
@@ -263,34 +304,14 @@ def import_items(
 ) -> ItemReport:
     """Import every item sidecar version, its content, refs and assets."""
     check_marker(backup_marker)
-    return _import(store, Archive(DiskStore(archive_root)), dry_run=dry_run)
+    return ImportSources(store, Archive(DiskStore(archive_root))).run(dry_run=dry_run)
 
 
-def sync_items(store: ItemStore, archive: Archive) -> ItemReport:
+def sync_items(sources: ImportSources) -> ItemReport:
     """Catch the DB up with the old tree — the item flip's opening import (B2).
 
     The backup marker guards the first full migration, not this catch-up: the
     DB already exists and is backed up. Versions the store holds are skipped,
     so a newer DB record is never regressed.
     """
-    return _import(store, archive)
-
-
-def _import(store: ItemStore, archive: Archive, *, dry_run: bool = False) -> ItemReport:
-    plans, skipped, missing = _plan(store, archive)
-    counts = _counts(plans)
-    operations = tuple(f"item {plan.item.id} v{plan.version}" for plan in plans)
-    if dry_run:
-        return ItemReport(counts=counts, skipped=skipped, operations=operations, dry_run=True, missing=tuple(missing))
-    if plans:
-        with store.change(actor="import", note="items and content") as change:
-            for plan in plans:
-                change.items.save(plan.item, base=plan.base, content=plan.content, files=plan.files)
-    return ItemReport(
-        counts=counts,
-        skipped=skipped,
-        operations=operations,
-        dry_run=False,
-        mismatches=_compare(store, plans),
-        missing=tuple(missing),
-    )
+    return sources.run()

@@ -76,7 +76,15 @@ def _standing_names(records: list[dict[str, Any]], with_aliases: bool = False) -
     return out
 
 
-def _boundary_prompt(page_texts: list[PageText], label: str, people: list[str], places: list[str]) -> tuple[str, str]:
+@dataclass(frozen=True)
+class BoundaryPrompt:
+    """The system and user prompt for the document-boundary judgement."""
+
+    system: str
+    user: str
+
+
+def _boundary_prompt(page_texts: list[PageText], label: str, people: list[str], places: list[str]) -> BoundaryPrompt:
     """The system + user prompt for the document-boundary judgement.
 
     The reads own the text — this call does not transcribe; it decides where a
@@ -98,7 +106,7 @@ def _boundary_prompt(page_texts: list[PageText], label: str, people: list[str], 
     )
     blocks = "\n\n".join(f"Page {one.page}:\n{one.text}" for one in page_texts)
     user = f"Here is the vision model's reading of each page.\n\n{blocks}"
-    return system, user
+    return BoundaryPrompt(system, user)
 
 
 def page_flags(
@@ -116,9 +124,9 @@ def page_flags(
             f"batch has {len(page_texts)} pages — the boundary call handles up to {Batch.PAGE_LIMIT} per call; "
             "chunking is future work"
         )
-    system, user = _boundary_prompt(page_texts, label, people, places)
+    boundary_prompt = _boundary_prompt(page_texts, label, people, places)
     try:
-        raw = client(system, user)
+        raw = client(boundary_prompt.system, boundary_prompt.user)
     except AIClientError as exc:
         raise PipelineError(f"the boundary call failed: {exc}") from exc
     try:

@@ -330,11 +330,20 @@ def session_payload(session: Session, thinking: dict[str, str]) -> str:
     )
 
 
-def session_from_payload(payload: dict[str, Any]) -> tuple[Session, dict[str, str]]:
+@dataclass(frozen=True)
+class SessionPayload:
+    """A review session and its thinking-sha map, as its event carries them."""
+
+    session: Session
+    thinking: dict[str, str]
+
+
+def session_from_payload(payload: dict[str, Any]) -> SessionPayload:
     """The session and its thinking-sha map an event carries."""
-    return Session.from_dict(payload["session"]), {
-        str(key): str(value) for key, value in (payload.get("thinking") or {}).items()
-    }
+    return SessionPayload(
+        Session.from_dict(payload["session"]),
+        {str(key): str(value) for key, value in (payload.get("thinking") or {}).items()},
+    )
 
 
 def session_with_thinking(session: Session, thinking: dict[str, str], content: Any) -> Session:

@@ -217,9 +217,9 @@ def test_a_changed_path_names_its_batch(tmp_path: Path) -> None:
         (Change.modified, str(paths.registry_dir / f"{batch}-2.json")),
         (Change.added, str(paths.scan_area / "pile" / "p1.jpg")),
     }
-    batches, scan_touched = worker._batch_ids(changes)
-    assert batches == {batch}
-    assert scan_touched is True
+    concerns = worker._batch_ids(changes)
+    assert concerns.batches == {batch}
+    assert concerns.scan_touched is True
 
 
 NOW = datetime(2026, 10, 29, 12, 0, tzinfo=UTC)

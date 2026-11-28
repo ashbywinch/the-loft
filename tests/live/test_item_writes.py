@@ -16,7 +16,7 @@ from typing import Any
 import pytest
 
 from loft.live.compat_items import ItemCompatibility
-from loft.live.import_items import sync_items
+from loft.live.import_items import ImportSources, sync_items
 from loft.live.item_writes import ItemWrites
 from loft.live.store import LiveStore
 from tools.archive import Archive
@@ -214,14 +214,14 @@ def test_the_old_writer_and_the_live_export_agree() -> None:
 def test_a_re_import_of_the_exported_items_is_a_no_op(host: tuple[Any, Archive]) -> None:
     live, archive = host
     archive.save_item(_item(), content={"story": "the words"})
-    report = sync_items(live, archive)
+    report = sync_items(ImportSources(live, archive))
     assert report.operations == ()
     fresh = LiveStore.in_memory(app_version="test")
     try:
-        imported = sync_items(fresh, archive)
+        imported = sync_items(ImportSources(fresh, archive))
         assert imported.mismatches == ()
         assert imported.counts == {"items": 1, "versions": 1, "content": 1, "refs": 0, "assets": 1}
         assert fresh.items.content("story-x", "story") == b"the words"
-        assert sync_items(fresh, archive).operations == ()
+        assert sync_items(ImportSources(fresh, archive)).operations == ()
     finally:
         fresh.close()

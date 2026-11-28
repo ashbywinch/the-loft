@@ -40,7 +40,7 @@ from loft.live.compat_pages import PageCompatibility
 from loft.live.compat_reviews import ImportsCompatibility
 from loft.live.errors import LiveError
 from loft.live.import_identity import sync_from_archive
-from loft.live.import_items import sync_items
+from loft.live.import_items import ImportSources, sync_items
 from loft.live.import_reviews import sync_reviews
 from loft.live.item_writes import ItemWrites
 from loft.live.page_writes import PageWrites
@@ -149,6 +149,14 @@ def _review_item_text(archive: Archive, item: Item, person_id: str, needles: tup
     if not any(needle in transcription.lower() for needle in needles):
         return None
     return transcription
+
+
+@dataclass(frozen=True)
+class DocumentRecords:
+    """The archive records a document's refs name."""
+
+    people: tuple[Person, ...]
+    places: tuple[Place, ...]
 
 
 def _review_items(archive: Archive, person: Person, person_id: str) -> tuple[ReviewItem, ...]:
@@ -861,11 +869,11 @@ class _Routes:
                     record = batch.to_dict()
                     readings = BatchReadings(work_dir, str(record["batch_id"]))
                     record["pages_pending"] = pages_pending(readings, list(record.get("pages") or {}))
-                    ready, partial = document_readiness(
+                    readiness = document_readiness(
                         [list(boundary.get("pages") or []) for boundary in record.get("boundaries") or []], readings
                     )
-                    record["documents_ready"] = ready
-                    record["documents_partial"] = partial
+                    record["documents_ready"] = readiness.fully
+                    record["documents_partial"] = readiness.partly
                     batches.append(record)
                 return {"batches": batches}
             except RegistryError as exc:
@@ -1208,7 +1216,7 @@ class _Routes:
             self.session_user,
         )
 
-        def _identification_records(item: Item) -> tuple[tuple[Person, ...], tuple[Place, ...]]:
+        def _identification_records(item: Item) -> DocumentRecords:
             """The records the document's refs name — the surface renders their
             names and the proposal's evidence beside each ref."""
             people_table = archive.get_identity("people")
@@ -1223,7 +1231,7 @@ class _Routes:
                 place = places_table.record(ref.id) if places_table is not None else None
                 if place is not None:
                     places.append(place)
-            return tuple(people), tuple(places)
+            return DocumentRecords(tuple(people), tuple(places))
 
         def _identification_knowledge() -> Knowledge:
             """The pass resolves names against the ARCHIVE's tables, not the
@@ -1263,7 +1271,8 @@ class _Routes:
                     return JSONResponse(ErrorAnswer(str(exc)).to_dict(), status_code=400)
                 archive.publish(data_dir)
                 item = archive.get_item(item_id) or item
-            people, places = _identification_records(item)
+            document_records = _identification_records(item)
+            people, places = document_records.people, document_records.places
             return IdentifyAnswer(item=item, people=people, places=places, pending=item.pending_refs()).to_dict()
 
     def _register_identify_decide_route(self) -> None:
@@ -1382,7 +1391,7 @@ def build_app(
         review_export = ImportsCompatibility(live, archive)
         archive.bind_review_service(ReviewWrites(live), review_export.write)
         # each flip's opening import, then any record a crash left unexported
-        sync_items(live, archive)
+        sync_items(ImportSources(live, archive))
         item_export.write_all()
         sync_reviews(live, archive)
         review_export.write()

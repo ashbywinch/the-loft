@@ -73,7 +73,15 @@ def pages_pending(readings: BatchReadings, pages: list[str]) -> list[str]:
     return [page for page in pages if readings.page_status(page) is PageStatus.ROWS_PENDING]
 
 
-def document_readiness(pages_by_document: list[list[str]], readings: BatchReadings) -> tuple[list[int], list[int]]:
+@dataclass(frozen=True)
+class Readiness:
+    """The documents past the row check: the fully ready and the partly ready."""
+
+    fully: list[int]
+    partly: list[int]
+
+
+def document_readiness(pages_by_document: list[list[str]], readings: BatchReadings) -> Readiness:
     """The documents past the row check: ``(fully ready, partly ready)``.
 
     The transcription stage runs per page on checked rows, so a document with
@@ -93,7 +101,7 @@ def document_readiness(pages_by_document: list[list[str]], readings: BatchReadin
             ready.append(index)
         elif passed:
             partial.append(index)
-    return ready, partial
+    return Readiness(ready, partial)
 
 
 @dataclass(frozen=True)

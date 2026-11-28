@@ -191,7 +191,8 @@ class LiveStore:
             if event["entity_version"] is None:
                 continue
             payload = json.loads(event["payload"])
-            session, thinking = session_from_payload(payload)
+            session_payload = session_from_payload(payload)
+            session, thinking = session_payload.session, session_payload.thinking
             projection.write(
                 ReviewRow.build(session, thinking),
                 RowPosition(

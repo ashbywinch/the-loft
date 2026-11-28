@@ -30,6 +30,17 @@ class PageState:
     status: str
     event_seq: int = 0
 
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "page_id": self.page_id,
+            "image_asset_id": self.image_asset_id,
+            "sha256": self.sha256,
+            "revision": self.revision,
+            "rotation": self.rotation,
+            "category": self.category,
+            "status": self.status,
+        }
+
 
 @dataclass(frozen=True)
 class ReadingState:
@@ -41,6 +52,10 @@ class ReadingState:
     rows: int
     words: int
     event_seq: int = 0
+
+    def to_dict(self) -> dict[str, Any]:
+        # lucidlint: ignore record-shape the wire says sha256/corrected; the fields name the store's columns
+        return {"sha256": self.reading_sha, "corrected": self.corrected_sha, "rows": self.rows, "words": self.words}
 
 
 @dataclass(frozen=True)
@@ -67,6 +82,9 @@ class AdjustmentState:
     sha256: str
     updated_at: str
     event_seq: int = 0
+
+    def to_dict(self) -> dict[str, Any]:
+        return {"sha256": self.sha256, "updated_at": self.updated_at}
 
 
 @dataclass(frozen=True)

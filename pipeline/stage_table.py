@@ -20,10 +20,11 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, ClassVar
+from typing import TYPE_CHECKING, Any, ClassVar, NamedTuple
 
 from pipeline.artefacts import BatchArtefacts
 from pipeline.batch_record import BatchRecord
+from pipeline.boundary import Boundary
 from pipeline.classify import PageKinds
 from pipeline.registry import load_batch
 from pipeline.transcribe.printed import TranscriptRead
@@ -129,7 +130,7 @@ class EngineView:
         if not self.text_pages():
             return None
         boundaries = _boundaries(self.artefacts)
-        if boundaries is not None and not any(entry.get("provisional") for entry in boundaries):
+        if boundaries is not None and not any(entry.provisional for entry in boundaries):
             return None  # grouped (an empty list is a grouped pile with no documents)
         return "group: no grouped boundaries.json — the pile's documents are not grouped"
 
@@ -202,14 +203,20 @@ StageSpec.ALL = (
 )
 
 
-# lucidlint: ignore record-shape the plan_stages wire the stage plan carries
-def plan_stages(view: EngineView) -> list[tuple[StageSpec, str]]:
+class StageGap(NamedTuple):
+    """One stage the batch still needs: the spec and the reason it is missing."""
+
+    spec: StageSpec
+    reason: str
+
+
+def plan_stages(view: EngineView) -> list[StageGap]:
     """The stages this batch still needs, with the reason for each — in order."""
-    gaps: list[tuple[StageSpec, str]] = []
+    gaps: list[StageGap] = []
     for spec in StageSpec.ALL:
         reason = spec.missing(view)
         if reason is not None:
-            gaps.append((spec, reason))
+            gaps.append(StageGap(spec, reason))
     return gaps
 
 
@@ -243,8 +250,7 @@ def run_plan(
         view = view.fresh(record)
 
 
-# lucidlint: ignore record-shape the _boundaries wire the stage plan carries
-def _boundaries(artefacts: BatchArtefacts) -> list[dict[str, Any]] | None:
+def _boundaries(artefacts: BatchArtefacts) -> list[Boundary] | None:
     """The batch's boundaries entries, or None when the file is absent or
     unreadable (an empty list is a grouped pile that holds no documents)."""
     if not artefacts.boundaries.is_file():
@@ -253,7 +259,11 @@ def _boundaries(artefacts: BatchArtefacts) -> list[dict[str, Any]] | None:
         entries = json.loads(artefacts.boundaries.read_text(encoding="utf-8"))
     except (ValueError, OSError):
         return None
-    return [entry for entry in entries if isinstance(entry, dict)] if isinstance(entries, list) else None
+    return (
+        [Boundary.from_dict(entry) for entry in entries if isinstance(entry, dict)]
+        if isinstance(entries, list)
+        else None
+    )
 
 
 # lucidlint: ignore record-shape the page classification map's wire; PageClassification names the value

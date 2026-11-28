@@ -288,7 +288,7 @@ def start_device_grant(
     if not client_id:
         return DeviceStartAnswer.failed("the device OAuth client is not configured (THE_LOFT_GOOGLE_DEVICE_CLIENT_ID)")
     answer = (_post or _device_grant_post)(
-        GoogleOAuth._DEVICE_CODE_URL, DeviceCodeRequest(client_id=client_id).to_form()
+        GoogleOAuth._DEVICE_CODE_URL, DeviceCodeRequest(client_id=client_id).to_dict()
     )
     if not answer.device_code or not answer.user_code:
         return DeviceStartAnswer.failed("Google did not start the device grant")
@@ -339,7 +339,7 @@ def poll_device_grant(
             client_id=device_client_id(),
             device_code=grant.device_code,
             client_secret=device_client_secret(),
-        ).to_form(),
+        ).to_dict(),
     )
     if answer.error:
         return _grant_error_response(state, answer)

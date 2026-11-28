@@ -251,7 +251,7 @@ def _evidence(item: Any) -> DocumentEvidence:
         title=item.title,
         date_json=(
             json.dumps(
-                date_value(item.date, item.date_precision, item.raw.get("date2")),
+                date_value(item.date, item.date_precision, item.raw.get("date2")).to_dict(),
                 sort_keys=True,
                 separators=(",", ":"),
                 ensure_ascii=False,

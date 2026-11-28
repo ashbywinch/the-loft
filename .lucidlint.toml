@@ -8,9 +8,10 @@
 # findings are the record/serialization edge and each carries a per-site
 # `# lucidlint: ignore record-shape <why>` where it occurs; the trigger and
 # the reduced repro are docs/PLAN/lucidlint-review-log.md §1.5. The delegation
-# cases are fixed in code (Word, the bundles, the plans, the answer records),
-# and the tool's #143 gap (a boundary caller returning X.to_dict(), the
-# wire-alias literal) is the residual the site whys name.
+# cases are fixed in code (Word, the bundles, the event and payload envelopes,
+# the page states, the DateValue, the plans, the answer records), and the
+# tool's #143 gap (a boundary caller returning X.to_dict(), the wire-alias
+# literal) is the residual the 156 site whys name.
 # global-state: the repo standard REQUIRES named constants and forbids the
 # thing this rule should catch — module-level mutable state. On 0.7.1 the rule
 # flags every module-level constant (348 on this tree); the repo's answer is

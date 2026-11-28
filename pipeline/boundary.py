@@ -35,6 +35,7 @@ class Boundary:
     status: DocumentStatus | None = None
     confirmation: Confirmation | None = None
     item_id: str = ""
+    provisional: bool = False
 
     def __post_init__(self) -> None:
         if self.status is not None and self.status not in Document.STATUSES:
@@ -81,6 +82,7 @@ class Boundary:
             status=None if status is None else str(status),  # type: ignore[arg-type]  # __post_init__ checks the vocabulary
             confirmation=Confirmation.from_dict(raw),
             item_id=str(raw.get("item_id", "")),
+            provisional=bool(raw.get("provisional", False)),
         )
 
     def to_dict(self) -> dict[str, Any]:
@@ -97,4 +99,6 @@ class Boundary:
             entry.update(self.confirmation.to_dict())
         if self.item_id:
             entry["item_id"] = self.item_id
+        if self.provisional:
+            entry["provisional"] = True
         return entry

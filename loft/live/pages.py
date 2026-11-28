@@ -198,60 +198,20 @@ class PagePayload:
 
     def to_dict(self) -> dict[str, Any]:
         return {
-            "page": _page_dict(self.page),
-            "reading": _reading_dict(self.reading),
-            "adjustment": _adjustment_dict(self.adjustment),
+            "page": self.page.to_dict(),
+            "reading": self.reading.to_dict() if self.reading is not None else None,
+            "adjustment": self.adjustment.to_dict() if self.adjustment is not None else None,
         }
 
 
 def page_payload(page: PageState, reading: ReadingState | None, adjustment: AdjustmentState | None) -> str:
     """The event payload: the page's state, its reading and its correction."""
     return json.dumps(
-        # lucidlint: ignore record-shape the page_payload wire envelope; its parts are records' to_dict
-        {
-            "page": _page_dict(page),
-            "reading": _reading_dict(reading),
-            "adjustment": _adjustment_dict(adjustment),
-        },
+        PagePayload(page, reading, adjustment).to_dict(),
         sort_keys=True,
         separators=(",", ":"),
         ensure_ascii=False,
     )
-
-
-# lucidlint: ignore record-shape the page event's _page_dict wire; the event carries it
-def _page_dict(page: PageState) -> dict[str, Any]:
-    # lucidlint: ignore record-shape the _page_dict wire envelope; its parts are records' to_dict
-    return {
-        "page_id": page.page_id,
-        "image_asset_id": page.image_asset_id,
-        "sha256": page.sha256,
-        "revision": page.revision,
-        "rotation": page.rotation,
-        "category": page.category,
-        "status": page.status,
-    }
-
-
-# lucidlint: ignore record-shape the page event's _reading_dict wire; the event carries it
-def _reading_dict(reading: ReadingState | None) -> dict[str, Any] | None:
-    if reading is None:
-        return None
-    # lucidlint: ignore record-shape the _reading_dict wire envelope; its parts are records' to_dict
-    return {
-        "sha256": reading.reading_sha,
-        "corrected": reading.corrected_sha,
-        "rows": reading.rows,
-        "words": reading.words,
-    }
-
-
-# lucidlint: ignore record-shape the page event's _adjustment_dict wire; the event carries it
-def _adjustment_dict(adjustment: AdjustmentState | None) -> dict[str, Any] | None:
-    if adjustment is None:
-        return None
-    # lucidlint: ignore record-shape the _adjustment_dict wire envelope; its parts are records' to_dict
-    return {"sha256": adjustment.sha256, "updated_at": adjustment.updated_at}
 
 
 # lucidlint: ignore record-shape the event payload wire page_from_payload decodes; the class owns the shape

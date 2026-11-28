@@ -19,7 +19,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 from PIL import Image, ImageOps
 
@@ -332,6 +332,13 @@ class ConfirmationPayload:
                 )
 
 
+class PendingConfirmation(NamedTuple):
+    """One confirmed output waiting for the backend: its id and its payload."""
+
+    item_id: str
+    payload: dict[str, Any]
+
+
 class Outbox:
     """The frontend's catch-up backlog: confirmed outputs awaiting the backend.
 
@@ -353,12 +360,12 @@ class Outbox:
         atomic_write(self.directory / f"{item_id}.json", json.dumps(payload, ensure_ascii=False) + "\n")
         return item_id
 
-    # lucidlint: ignore record-shape the sync pending wire
-    def pending(self) -> list[tuple[str, dict[str, Any]]]:
+    def pending(self) -> list[PendingConfirmation]:
         if not self.directory.is_dir():
             return []
         return [
-            (path.stem, json.loads(path.read_text(encoding="utf-8"))) for path in sorted(self.directory.glob("*.json"))
+            PendingConfirmation(path.stem, json.loads(path.read_text(encoding="utf-8")))
+            for path in sorted(self.directory.glob("*.json"))
         ]
 
     def mark_received(self, item_ids: list[str]) -> None:

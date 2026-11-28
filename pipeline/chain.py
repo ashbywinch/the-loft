@@ -455,7 +455,7 @@ class BatchRun(Batch):
             boundary = Boundary(pages=read_pages)
             store.write(
                 self.artefacts.relative(self.artefacts.boundaries),
-                json.dumps([{**boundary.to_dict(), "provisional": True}], indent=1, ensure_ascii=False) + "\n",
+                json.dumps([replace(boundary, provisional=True).to_dict()], indent=1, ensure_ascii=False) + "\n",
             )
             record = load_batch(self.batch_id, self.registry_dir)
             record.boundaries = [boundary]

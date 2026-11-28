@@ -13,19 +13,11 @@ from typing import Any
 
 @dataclass(frozen=True)
 class SaveAnswer:
-    """The save route's answer: the story, and the records it proposed."""
+    """The save route's answer: the story, and the records it proposed. The
+    record is the response: FastAPI serialises its fields at the boundary."""
 
     id: str
     story: dict[str, Any]
     people: list[dict[str, Any]]
     places: list[dict[str, Any]]
-
-    def to_dict(self) -> dict[str, Any]:
-        """The answer as its wire record."""
-        return {
-            "ok": True,
-            "id": self.id,
-            "story": self.story,
-            "people": self.people,
-            "places": self.places,
-        }
+    ok: bool = True

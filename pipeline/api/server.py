@@ -343,8 +343,8 @@ class _Routes:
         )
 
         @app.get("/api/health")
-        def health() -> dict[str, Any]:
-            return HealthAnswer(ai=client is not None).to_dict()
+        def health() -> HealthAnswer:
+            return HealthAnswer(ai=client is not None)
 
         @app.get("/api/auth/login")
         def login() -> dict[str, Any]:
@@ -470,7 +470,7 @@ class _Routes:
             return {"ok": True, **assessment.to_dict()}
 
         @app.post("/api/save", response_model=None)
-        def save(request: Request, body: Mapping[str, Any]) -> dict[str, Any] | JSONResponse:
+        def save(request: Request, body: Mapping[str, Any]) -> SaveAnswer | JSONResponse:
             mine = _require_signed_in(narrator, request, message="sign in to tell a story")
             fields = SaveRequest.from_dict(body)
             # typed answers to date questions arrive as pending facts (value
@@ -510,7 +510,7 @@ class _Routes:
                 story=built.story.to_dict(),
                 people=[person.to_dict() for person in built.new_people],
                 places=[place.to_dict() for place in built.new_places],
-            ).to_dict()
+            )
 
         @app.post("/api/delete", response_model=None)
         def delete(request: Request, body: Mapping[str, Any]) -> dict[str, Any] | JSONResponse:
@@ -535,7 +535,7 @@ class _Routes:
         )
 
         @app.post("/api/review/start", response_model=None)
-        def review_start(request: Request, body: Mapping[str, Any]) -> dict[str, Any] | JSONResponse:
+        def review_start(request: Request, body: Mapping[str, Any]) -> ReviewStartAnswer | JSONResponse:
             """Begin a new walk of the review — the sessions' storage is
             attempt-separated: a fresh attempt starts only when
             the last is empty or finished, so a mid-walk re-render continues
@@ -558,7 +558,7 @@ class _Routes:
             session_record = archive.get_review_session(session_id)
             attempt = session_record.current_attempt() if session_record else None
             messages = attempt.messages if attempt else ()
-            return ReviewStartAnswer(messages=[m.text for m in messages]).to_dict()
+            return ReviewStartAnswer(messages=[m.text for m in messages])
 
         @app.post("/api/review/message", response_model=None)
         def review_message(request: Request, body: Mapping[str, Any]) -> dict[str, Any] | JSONResponse:
@@ -591,7 +591,7 @@ class _Routes:
         )
 
         @app.post("/api/review/decide", response_model=None)
-        def review_decide(request: Request, body: Mapping[str, Any]) -> dict[str, Any] | JSONResponse:
+        def review_decide(request: Request, body: Mapping[str, Any]) -> ReviewDecideAnswer | JSONResponse:
             """The import review (user): one decision per proposed
             link — attested (→ confirmed, the reviewer's own verified word),
             estimated (→ estimated with the recorded basis {text, by, when}),
@@ -660,7 +660,7 @@ class _Routes:
             # the accurate remaining count — the server's post-decision truth
             # (the client's projection is stale until reload; the count must
             # always be right, user)
-            return ReviewDecideAnswer(person=person_payload, message=message, pending=len(queue.pending)).to_dict()
+            return ReviewDecideAnswer(person=person_payload, message=message, pending=len(queue.pending))
 
     def _register_review_text_route(self) -> None:
         """The free-text review against the claim."""
@@ -975,12 +975,12 @@ class _Routes:
             self.reprocess,
         )
 
-        def _start_processing(batch_id: str, page: str) -> dict[str, Any]:
+        def _start_processing(batch_id: str, page: str) -> PageProcessingAnswer:
             """Record the job and hand the page to the reprocess seam — the
             rotate and re-read routes' one way through."""
             set_page_job(batch_id, page, "transcribing", work_dir)
             (_reprocess or _reprocess_page)(batch_id, page)
-            return PageProcessingAnswer(batch_id=batch_id, page=page, processing=True).to_dict()
+            return PageProcessingAnswer(batch_id=batch_id, page=page, processing=True)
 
         @app.get("/api/sync/batch/{batch_id}/page/{page}")
         def sync_page(batch_id: str, page: str, request: Request) -> Any:
@@ -1062,7 +1062,7 @@ class _Routes:
             except ValueError as exc:
                 return JSONResponse({"error": str(exc)}, status_code=400)
             if not rotated:
-                return PageProcessingAnswer(batch_id=batch_id, page=page, processing=False).to_dict()
+                return PageProcessingAnswer(batch_id=batch_id, page=page, processing=False)
             return _start_processing(batch_id, page)
 
         @app.post("/api/sync/batch/{batch_id}/page/{page}/reread")
@@ -1196,9 +1196,7 @@ class _Routes:
             except (TypeError, ValueError, RegistryError, ArchiveError) as exc:
                 return JSONResponse({"error": str(exc)}, status_code=400)  # client errors are 4xx, never 500
             archive.publish(data_dir)
-            return ConfirmationAnswer(
-                batch_id=confirmation.batch_id, doc_index=confirmation.doc_index, item_id=item_id
-            ).to_dict()
+            return ConfirmationAnswer(batch_id=confirmation.batch_id, doc_index=confirmation.doc_index, item_id=item_id)
 
     def _register_identify_routes(self) -> None:
         """The identification surface: one item, then the decision."""

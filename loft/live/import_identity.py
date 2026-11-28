@@ -54,24 +54,23 @@ def _latest(archive: Path, name: str) -> Path:
 
 
 def _mapped_person(person: Any) -> Any:
-    status, basis = disposition_of(person.status, person.basis)
-    return replace(person, status=cast(Any, status), basis=basis)
+    disposition = disposition_of(person.status, person.basis)
+    return replace(person, status=cast(Any, disposition.decision), basis=disposition.basis)
 
 
 def _mapped_place(place: Place) -> Place:
-    status, basis = disposition_of(place.status, place.basis)
-    return replace(place, status=cast(Any, status), basis=basis)
+    disposition = disposition_of(place.status, place.basis)
+    return replace(place, status=cast(Any, disposition.decision), basis=disposition.basis)
 
 
 def _mapped_org(org: Org) -> Org:
-    status, _basis = disposition_of(org.status)
-    return replace(org, status=cast(Any, status))
+    return replace(org, status=cast(Any, disposition_of(org.status).decision))
 
 
 def _mapped_theme(theme: Theme) -> Theme:
     raw = theme.to_dict()
-    status, basis = disposition_of(str(raw.get("status", "confirmed")), raw.get("basis"))
-    return Theme.from_dict({**raw, "status": status, "basis": basis})
+    disposition = disposition_of(str(raw.get("status", "confirmed")), raw.get("basis"))
+    return Theme.from_dict({**raw, "status": disposition.decision, "basis": disposition.basis})
 
 
 @dataclass(frozen=True)

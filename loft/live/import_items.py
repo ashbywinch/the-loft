@@ -216,7 +216,7 @@ def _normal(item: Item) -> dict[str, Any]:
     for plural in item_row.ItemRow.REF_KINDS:
         if raw.get(plural):
             raw[plural] = [
-                {**Ref.from_dict(ref, plural).to_dict(), "status": disposition_of(ref.get("status"))[0]}
+                {**Ref.from_dict(ref, plural).to_dict(), "status": disposition_of(ref.get("status")).decision}
                 for ref in raw[plural]
             ]
         elif raw.get(plural) == []:

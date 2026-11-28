@@ -104,15 +104,15 @@ class ReviewRow:
                     )
                 )
             for decision in attempt.decisions:
-                mapped, basis = decision_disposition(decision.decision, decision.basis)
+                mapped_decision = decision_disposition(decision.decision, decision.basis)
                 decisions.append(
                     ReviewDecisionRow(
                         session_id=session.id,
                         ordinal=len(decisions) + 1,
                         subject_kind=cls.DECISION_SUBJECT,
                         subject_id=decision.person_id,
-                        decision=mapped,
-                        basis=basis,
+                        decision=mapped_decision.decision,
+                        basis=mapped_decision.basis,
                         actor_person_id=cls.SYSTEM_ACTOR,
                         at=decision.when,
                     )

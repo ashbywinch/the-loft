@@ -8,11 +8,20 @@ becomes the structured `DateValue` (§18.4); the flat columns stay derived.
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import Any
 
 from tools.records import RecordField
 
 Basis = dict[str, str]
+
+
+@dataclass(frozen=True)
+class Disposition:
+    """An identity record's new disposition and the basis it rests on."""
+
+    decision: str
+    basis: Basis
 
 
 class BasisKinds:
@@ -42,7 +51,7 @@ def basis_after(existing: dict[str, str] | None, disposition: Basis, stated: dic
     return {**disposition, **evidence}
 
 
-def disposition_of(status: str | None, basis: dict[str, str] | None = None) -> tuple[str, Basis]:
+def disposition_of(status: str | None, basis: dict[str, str] | None = None) -> Disposition:
     """The new disposition and basis for an identity record's old status.
 
     A missing status is an asserted edge/record (confirmed by knowledge); an
@@ -53,12 +62,12 @@ def disposition_of(status: str | None, basis: dict[str, str] | None = None) -> t
         out = dict(BasisKinds.RECOLLECTED)
         for key, value in (basis or {}).items():
             out.setdefault(key, value)
-        return "confirmed", out
+        return Disposition("confirmed", out)
     if status == "proposed":
-        return "proposed", dict(basis) if basis else dict(BasisKinds.RECOLLECTED)
+        return Disposition("proposed", dict(basis) if basis else dict(BasisKinds.RECOLLECTED))
     if status == "rejected":
-        return "rejected", dict(basis) if basis else dict(BasisKinds.KNOWN)
-    return "confirmed", dict(basis) if basis else dict(BasisKinds.KNOWN)
+        return Disposition("rejected", dict(basis) if basis else dict(BasisKinds.KNOWN))
+    return Disposition("confirmed", dict(basis) if basis else dict(BasisKinds.KNOWN))
 
 
 def _parts(date: str) -> dict[str, int]:

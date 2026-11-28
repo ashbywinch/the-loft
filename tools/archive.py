@@ -643,9 +643,9 @@ class Archive:
         def apply(table: PeopleTable | None) -> PeopleTable:
             if table is None:
                 raise ArchiveError("archive has no people identity table")
-            updated, record = table.resolved(record_id, decision, basis)
-            resolved.append(record)
-            return updated
+            resolution = table.resolved(record_id, decision, basis)
+            resolved.append(resolution.person)
+            return resolution.table
 
         self._mutate_identity("people", apply)
         return resolved[0] if resolved else None
@@ -659,9 +659,9 @@ class Archive:
         def apply(table: PlacesTable | None) -> PlacesTable:
             if table is None:
                 raise ArchiveError("archive has no places identity table")
-            updated, record = table.resolved(record_id, decision, basis)
-            resolved.append(record)
-            return updated
+            resolution = table.resolved(record_id, decision, basis)
+            resolved.append(resolution.place)
+            return resolution.table
 
         self._mutate_identity("places", apply)
         return resolved[0] if resolved else None
@@ -953,9 +953,10 @@ class Archive:
         def apply(table: PeopleTable | None) -> PeopleTable:
             nonlocal ran, record
             assert table is not None, "archive has no people table"
-            updated, record = table.resolved(person_id, decision, basis)
+            resolution = table.resolved(person_id, decision, basis)
+            record = resolution.person
             ran = True
-            return updated
+            return resolution.table
 
         self._mutate_identity("people", apply)
         assert ran, "the people table mutation never ran"

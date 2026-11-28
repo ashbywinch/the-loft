@@ -126,6 +126,7 @@ class SidecarVersion:
             files[asset.file] = data
         return files
 
+    # lucidlint: ignore record-shape _read_content's map is kind -> ContentInput; the value type names it
     def _read_content(self, item: Item, split: dict[str, str], files: dict[str, bytes]) -> dict[str, ContentInput]:
         """Primary content: the versioned file when listed, else the inline text."""
         content: dict[str, ContentInput] = {}

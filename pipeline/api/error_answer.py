@@ -21,4 +21,5 @@ class ErrorAnswer:
 
     def to_dict(self) -> dict[str, Any]:
         """The answer as its wire record."""
+        # lucidlint: ignore record-shape the wire record (ok, error) is this shape's own
         return {"ok": False, "error": self.error}

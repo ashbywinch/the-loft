@@ -27,6 +27,7 @@ class OAuthClient:
     def to_dict(self) -> dict[str, Any]:
         """The client config ``Flow.from_client_config`` reads."""
         return {
+            # lucidlint: ignore record-shape the wire record (client_id, client_secret, auth_uri, token_uri, redire
             "web": {
                 "client_id": self.client_id,
                 "client_secret": self.client_secret,

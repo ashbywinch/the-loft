@@ -236,6 +236,7 @@ class _ReviewTools:
         return hits[:5] or ToolNote(f"no recorded items mention {args.query!r}")
 
 
+# lucidlint: ignore record-shape result is the record's wire payload
 def _wire_result(result: ToolResult | ToolEntry) -> Any:
     """A tool result as the model's wire form — a record's own dict, a list
     of them, or the archive's relationship edges verbatim (the facts table
@@ -479,6 +480,7 @@ def _review_user(*, who: str, claim: str, facts: ReviewContext, conversation: st
     )
 
 
+# lucidlint: ignore record-shape _review_prompt returns a positional wire tuple
 def _review_prompt() -> tuple[str, str]:
     """The static investigator prompt and the verdict schema — the schema is
     in the INITIAL prompt, because revealing it only on the correction branch

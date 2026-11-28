@@ -36,6 +36,7 @@ class Config:
     ROWS = json.loads((FIXTURE / "rows.json").read_text(encoding="utf-8"))["rows"]
 
     @staticmethod
+    # lucidlint: ignore record-shape render_id returns the record's wire at the boundary
     def render_id() -> dict:
         return {
             page: render
@@ -45,6 +46,7 @@ class Config:
         }
 
     @staticmethod
+    # lucidlint: ignore record-shape box_of returns the record's wire at the boundary
     def box_of() -> dict:
         return {
             render: (

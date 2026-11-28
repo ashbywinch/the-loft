@@ -79,6 +79,7 @@ class RowTranscript:
         """The transcript as the answer's own record — the keys in the order the
         answer writes them, and no injection point on writing that injects
         nowhere."""
+        # lucidlint: ignore record-shape the wire record (rows, type, transcript) is this shape's own
         out: dict[str, Any] = {"rows": list(self.rows), "type": self.kind, "transcript": self.text}
         if self.injection_after is not None:
             out["injection_after"] = self.injection_after

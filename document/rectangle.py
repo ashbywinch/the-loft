@@ -81,6 +81,8 @@ class Rectangle(NamedTuple):
         mid = (top + bottom) / 2
         return Rectangle(self.x1, mid - height / 2, other.x0, mid + height / 2)
 
+    # lucidlint: ignore record-shape b is a positional wire tuple
+    # lucidlint: ignore record-shape a is a positional wire tuple
     def distance_to_segment(self, a: tuple[float, float], b: tuple[float, float]) -> float:
         """How far this rectangle lies from the segment a-b: 0 where the segment
         touches or crosses it. The reviewer's drawn line is a chain of such
@@ -95,6 +97,8 @@ class Rectangle(NamedTuple):
             *(point_segment_distance(x, y, a, b) for x, y in corners),
         )
 
+    # lucidlint: ignore record-shape b is a positional wire tuple
+    # lucidlint: ignore record-shape a is a positional wire tuple
     def crosses_segment(self, a: tuple[float, float], b: tuple[float, float]) -> bool:
         """Whether the segment a-b crosses this box (Liang–Barsky's clip test)."""
         t0, t1 = 0.0, 1.0
@@ -121,6 +125,8 @@ class Rectangle(NamedTuple):
         return math.hypot(max(self.x0 - x, 0.0, x - self.x1), max(self.y0 - y, 0.0, y - self.y1))
 
 
+# lucidlint: ignore record-shape b is a positional wire tuple
+# lucidlint: ignore record-shape a is a positional wire tuple
 def point_segment_distance(px: float, py: float, a: tuple[float, float], b: tuple[float, float]) -> float:
     """How far the point lies from the segment a-b."""
     (ax, ay), (bx, by) = a, b

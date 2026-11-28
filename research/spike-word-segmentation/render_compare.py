@@ -24,6 +24,7 @@ class Config:
     CASES = Path(__file__).resolve().parent / "split-cases"
     OUT = Path(__file__).resolve().parent / "evidence"
     # comparison name -> the rendered case sheets it stacks, top to bottom
+    # lucidlint: ignore record-shape the wire record (compare-pair, compare-slivers, compare-three, compare-rule) i
     GROUPS = {
         "compare-pair": ["case10_twowords", "case8_oneword"],
         "compare-slivers": ["case15_bug_slivers"],

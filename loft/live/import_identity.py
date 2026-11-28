@@ -108,6 +108,7 @@ def tables_from_archive(archive: Any) -> IdentityTables:
     )
 
 
+# lucidlint: ignore record-shape _plan returns a positional wire tuple
 def _plan(store: IdentityStore, tables: IdentityTables) -> tuple[list[tuple[str, Any]], dict[str, int]]:
     """The records to import (skipping what the store holds) and the skips."""
     planned: list[tuple[str, Any]] = []
@@ -150,6 +151,7 @@ def _entity_id(kind: str, record: Any) -> str:
     return str(record.id)
 
 
+# lucidlint: ignore record-shape planned carries the records' wire items
 def _compare(store: IdentityStore, planned: list[tuple[str, Any]]) -> tuple[str, ...]:
     mismatches: list[str] = []
     for kind, record in planned:

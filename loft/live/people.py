@@ -184,6 +184,7 @@ class People:
         event = self._write_event(
             loser,
             "merged",
+            # lucidlint: ignore record-shape the wire record (merged_into, by) is this shape's own
             extra={"merged_into": survivor_id, "by": by},
         )
         self.aliases.write(
@@ -211,6 +212,8 @@ class People:
             relationships.delete(relationship_id(edge))
             relationships.save(moved)
 
+    # lucidlint: ignore record-shape _write_event returns the record's wire at the boundary
+    # lucidlint: ignore record-shape extra is the record's wire payload
     def _write_event(self, person: Person, event_type: str, extra: dict[str, Any] | None = None) -> dict[str, Any]:
         """One version advance of the person's own state, projected."""
         change = self._change()

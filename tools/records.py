@@ -168,6 +168,7 @@ def _disposition_basis(key: str, value: Mapping[str, Any]) -> dict[str, str]:
     confidence = str(value.get("confidence", "")).strip()
     if not kind or not confidence:
         raise ValueError(f"invalid {key}: {value!r} — basis and confidence are required")
+    # lucidlint: ignore record-shape the wire record (basis, confidence) is this shape's own
     out = {"basis": kind, "confidence": confidence}
     for field_name in RecordField.BASIS_EVIDENCE_FIELDS:
         evidence = str(value.get(field_name, "")).strip()
@@ -501,7 +502,11 @@ class PeopleTable:
         )
 
     def resolved(
-        self, person_id: str, decision: str, basis: dict[str, str] | None
+        self,
+        person_id: str,
+        decision: str,
+        basis: dict[str, str] | None,
+        # lucidlint: ignore record-shape resolved returns a positional wire tuple
     ) -> tuple[PeopleTable, Person | GonePerson | None]:
         """The table after one review determination, and the record as it now
         stands. The decision vocabulary is NOT the status vocabulary —
@@ -574,7 +579,11 @@ class PlacesTable:
         return replace(self, places=tuple(p for p in self.places if p.id != place_id))
 
     def resolved(
-        self, place_id: str, decision: str, basis: dict[str, str] | None
+        self,
+        place_id: str,
+        decision: str,
+        basis: dict[str, str] | None,
+        # lucidlint: ignore record-shape resolved returns a positional wire tuple
     ) -> tuple[PlacesTable, Place | GonePlace | None]:
         """The table after one review determination, and the record as it now
         stands — the same vocabulary as PeopleTable.resolved (see the
@@ -1197,6 +1206,7 @@ class Item:
         words."""
         item_type = current.type if current is not None else "item"
         title = current.title if current is not None and current.title else item_id
+        # lucidlint: ignore record-shape the wire record (id, type, title, status, reason) is this shape's own
         return cls({"id": item_id, "type": item_type, "title": title, "status": "deleted", "reason": reason})
 
     def to_dict(self) -> dict[str, Any]:

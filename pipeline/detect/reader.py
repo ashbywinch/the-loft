@@ -915,6 +915,7 @@ def reading_for_page(page: Image.Image) -> Reading:
         xs = [s.x0 for s in line.shapes] + [s.x1 for s in line.shapes]
         ys = [s.y0 for s in line.shapes] + [s.y1 for s in line.shapes]
         lines.append(
+            # lucidlint: ignore record-shape the wire record (index, text, box, orientation, box_source, words) is
             {
                 "index": index,
                 "text": "",

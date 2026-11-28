@@ -193,16 +193,22 @@ after the class, its wire format owned by the class (`from_dict`/`to_dict`).
 The refactor landed across `document/`, `pipeline/`, `tools/` and `research/`
 (`document/schemas.py` dissolved; ~150 new record modules).
 
-On 0.10.0 the family is 271 findings, and the trigger is not the old
-"tool bug" claim: it is a constant-key literal whose keys are not all members
-of the enclosing class (§1.5, re-judged with the reduced repro). The
-`constant-key-dict` family's delegation cases are fixed in code (`Word`'s
-`to_dict` delegates to `Rectangle`'s, pinned by a `words.json` key-order
-test); what remains is the compositions — an event payload's `{batch, scans}`,
-an API answer's keys, a row's flattened columns — each a wire envelope with no
-record to delegate to. The config ignore's why names this family and carries
-the repro, so a reader can re-run it; a new bare dict for a record is still a
-review finding.
+On 0.10.0 the trigger is not the old "tool bug" claim: it is a constant-key
+literal whose keys are not all members of the enclosing class (§1.5, re-judged
+with the reduced repro). The delegation cases are fixed in code (`Word`'s
+`to_dict` delegates to `Rectangle`'s, pinned by a `words.json` key-order test)
+and the simple API answers are the response records (FastAPI serialises at the
+boundary).
+
+**The global ignore is gone (2026-11-29).** What remains — 246 findings, all
+the record/serialization edge: a wire alias (`reading_sha` → `sha256`), an
+envelope constant (`ok`), a flattened row or a fixture's model wire — carries a
+per-site `# lucidlint: ignore record-shape <why>`, each naming the shape its
+class owns. The tool's `bulk-suppression` warning fires on the count (246
+sites) and calls it policy; the alternative it suggests is the config ignore
+this repo just removed, and a 246-line policy comment would be the same hiding.
+A new bare dict for a record is still a review finding; a per-site why that
+stops binding is `stale-suppression`, which fails the gate.
 
 ### 2.3 `class-module` (12 findings) — config-ignored for `tools/**`
 

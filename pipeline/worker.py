@@ -296,6 +296,7 @@ class Worker:
             self._inflight.discard(batch_id)
         return None
 
+    # lucidlint: ignore record-shape _batch_ids returns a positional wire tuple
     def _batch_ids(self, changes: set[tuple[Change, str]]) -> tuple[set[str], bool]:
         """The batches a set of file changes concerns, and whether the scan
         area was touched (a new pile needs the pickup before a batch id

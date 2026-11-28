@@ -83,6 +83,7 @@ def chip_extent(text: str, font_size: float) -> ChipExtent:
     )
 
 
+# lucidlint: ignore record-shape box is a positional wire tuple
 def _base_font(box: Box) -> float:
     """The number's font size for a word: the word's height scaled, floored
     and capped."""
@@ -140,6 +141,7 @@ def numbered_order(words: list[Box]) -> list[int]:
     return sorted(range(len(words)), key=lambda i: (words[i][1] + words[i][3]) / 2 + words[i][0] / 1e6)
 
 
+# lucidlint: ignore record-shape box is a positional wire tuple
 def candidates(box: Box, width: float, height: float) -> list[NumberingCandidate]:
     """A word's placement positions in order — the plan's "above, below,
     left, right, then further along the perimeter". The first position whose
@@ -177,6 +179,8 @@ def candidates(box: Box, width: float, height: float) -> list[NumberingCandidate
     ]
 
 
+# lucidlint: ignore record-shape box is a positional wire tuple
+# lucidlint: ignore record-shape chip is a positional wire tuple
 def _intersects(chip: Box, box: Box) -> bool:
     """A chip collides when it reaches another word's box, padded."""
     c0, c1, c2, c3 = chip
@@ -252,6 +256,7 @@ def number_words(boxes: list[Box]) -> list[NumberedWord]:
     ]
 
 
+# lucidlint: ignore record-shape section is a positional wire tuple
 def place_numbering(words: list[NumberedWord], section: Box, scale: float) -> NumberedWords:
     """Stage 2 — calculate: scale the numbered words into section pixels and
     place every chip collision-free. The staged record is still no pixels;
@@ -313,6 +318,7 @@ def draw_numbering(page: Image.Image, staged: NumberedWords) -> Image.Image:
 
 def render_numbered(
     page: Image.Image,
+    # lucidlint: ignore record-shape section is a positional wire tuple
     section: Box,
     boxes: list[Box],
     scale: float,

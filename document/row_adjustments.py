@@ -23,6 +23,7 @@ RowLines = list[list[tuple[float, float]]]
 class RowAdjustments:
     """The reviewer's drawn row lines — the row-adjustments artefact."""
 
+    # lucidlint: ignore record-shape lines carries the records' wire items
     def __init__(self, lines: RowLines) -> None:
         self.lines: RowLines = lines
 

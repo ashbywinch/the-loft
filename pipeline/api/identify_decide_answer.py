@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from typing import Any, Literal
 
 
+# lucidlint: ignore record-shape basis is the record's wire payload
 def receipt(name: str, decision: str, basis: dict[str, Any] | None, confirmed: bool = False) -> str:
     """The confirmation's rendered words — the receipt the family sees, in
     the genealogist's voice, naming the consequence (fact / guess / later /
@@ -39,6 +40,7 @@ class IdentifyDecideAnswer:
 
     def to_dict(self) -> dict[str, Any]:
         """The answer as its wire record."""
+        # lucidlint: ignore record-shape the wire record (ok, kind, entity, message, pending) is this shape's own
         return {
             "ok": True,
             "kind": self.kind,

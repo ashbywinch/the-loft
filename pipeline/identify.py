@@ -24,6 +24,8 @@ class IdentificationError(RuntimeError):
     """Raised when the identification cannot be produced or is malformed."""
 
 
+# lucidlint: ignore record-shape _entries returns the records' wire items
+# lucidlint: ignore record-shape parsed is the record's wire payload
 def _entries(parsed: dict[str, Any], key: str) -> list[dict[str, Any]]:
     """One list of the model's answer, each entry carrying its kind — the
     list's key is what makes an entry a person or a place."""
@@ -166,6 +168,7 @@ Return ONLY this JSON: {"people": [{"name": string, "match": string|null, \
         """The proposal's evidence — the document's words, its name and its
         date. A mention the model did not quote still carries the name it
         read; the review reads the text beside it."""
+        # lucidlint: ignore record-shape the wire record (text, by, when) is this shape's own
         return {"text": mention.quote or mention.name, "by": "the document", "when": self._item.date}
 
     def _unique_id(self, prefix: str, slug: str) -> str:

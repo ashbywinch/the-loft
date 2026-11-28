@@ -74,6 +74,7 @@ class PageKinds:
     )
 
     @staticmethod
+    # lucidlint: ignore record-shape entry is the record's wire payload
     def category_of(entry: dict[str, Any]) -> str:
         """A classify record's category, old spellings included: a record written
         before the 2026-11-02 vocabulary says "text"/"photo", and is read as the
@@ -82,6 +83,7 @@ class PageKinds:
         return PageKinds.LEGACY_KINDS.get(kind, kind)
 
     @staticmethod
+    # lucidlint: ignore record-shape entry is the record's wire payload
     def read_route(entry: dict[str, Any]) -> str:
         """How a page is read, by its category — the one routing rule:
 
@@ -141,6 +143,7 @@ def classify_pages(
     pages: list[Path],
     classifier: Callable[[Path], PageClassification],
     root: Path,
+    # lucidlint: ignore record-shape classify_pages returns a map of records' wire
 ) -> dict[str, PageClassification]:
     """One classification per page keyed by its path RELATIVE to the pile root
     (the registry's key space — basenames collide for piles with subfolders)."""

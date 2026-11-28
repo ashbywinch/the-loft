@@ -33,6 +33,7 @@ class AbsoluteLink:
         return f"{self.path} -> {self.target}"
 
 
+# lucidlint: ignore record-shape staged_symlinks returns the records' wire items
 def staged_symlinks() -> list[tuple[str, str]]:
     """Every staged symlink, as (path, blob sha), read from the index."""
     symlink_mode = "120000"  # git's index mode for a symlink

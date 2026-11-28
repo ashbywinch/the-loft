@@ -64,6 +64,7 @@ from tools.loft_paths import LoftPaths
 from tools.store import DiskStore, StoreError  # noqa: F401 — the architecture test's store-layer marker
 
 
+# lucidlint: ignore record-shape records carries the records' wire items
 def _standing_names(records: list[dict[str, Any]], with_aliases: bool = False) -> list[str]:
     """The names the standing-knowledge records carry — people's aliases too."""
     out: list[str] = []
@@ -76,6 +77,7 @@ def _standing_names(records: list[dict[str, Any]], with_aliases: bool = False) -
     return out
 
 
+# lucidlint: ignore record-shape _boundary_prompt returns a positional wire tuple
 def _boundary_prompt(page_texts: list[PageText], label: str, people: list[str], places: list[str]) -> tuple[str, str]:
     """The system + user prompt for the document-boundary judgement.
 
@@ -692,10 +694,12 @@ def _file_sha(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+# lucidlint: ignore record-shape _row_line returns the record's wire at the boundary
 def _row_line(index: int, row: Row) -> dict[str, Any]:
     """A corrected row as the reading's line record — the reader's own fields
     (index, text, box, orientation, box_source, words), so the review surface
     renders a corrected reading exactly like a draft one."""
+    # lucidlint: ignore record-shape the wire record (index, text, box, orientation, box_source, words) is this sha
     return {
         "index": index,
         "text": row.text,

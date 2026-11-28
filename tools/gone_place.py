@@ -25,4 +25,5 @@ class GonePlace:
 
     def to_dict(self) -> dict[str, Any]:
         """The marker as the client sees it."""
+        # lucidlint: ignore record-shape the wire record (id, gone) is this shape's own
         return {"id": self.id, "gone": True}

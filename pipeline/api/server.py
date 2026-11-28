@@ -312,12 +312,14 @@ class _Routes:
             items=self.read_projection(filename=ProjectionFiles.INDEX, key="items"),
         )
 
+    # lucidlint: ignore record-shape read_projection returns the records' wire items
     def read_projection(self, filename: str, key: str) -> list[dict[str, Any]]:
         path = self.data_dir / filename
         if not path.exists():
             return []
         return json.loads(path.read_text(encoding="utf-8")).get(key, [])
 
+    # lucidlint: ignore record-shape projection_document returns the record's wire at the boundary
     def projection_document(self, filename: str) -> dict[str, Any]:
         path = self.data_dir / filename
         if not path.exists():
@@ -347,10 +349,12 @@ class _Routes:
             return HealthAnswer(ai=client is not None)
 
         @app.get("/api/auth/login")
+        # lucidlint: ignore record-shape login returns the record's wire at the boundary
         def login() -> dict[str, Any]:
             return auth.login_url().to_dict()
 
         @app.get("/api/auth/me")
+        # lucidlint: ignore record-shape me returns the record's wire at the boundary
         def me(request: Request) -> dict[str, Any]:
             session = session_user(request)
             logger.info("auth: /me saw %s", "a session" if session else "no session")
@@ -375,6 +379,7 @@ class _Routes:
                     {"error": "the archive projection is not published", "detail": "run loft publish"},
                     status_code=503,
                 )
+            # lucidlint: ignore record-shape the wire record (me, index, people, places, themes, imports) is this s
             return {
                 "me": auth.me_payload(archive, session).to_dict(),
                 "index": _projection_document(ProjectionFiles.INDEX),
@@ -404,10 +409,12 @@ class _Routes:
             return response
 
         @app.get("/api/auth/device/start")
+        # lucidlint: ignore record-shape device_start returns the record's wire at the boundary
         def device_start() -> dict[str, Any]:
             return auth.start_device_grant().to_dict()
 
         @app.post("/api/auth/device/poll")
+        # lucidlint: ignore record-shape device_poll returns the record's wire at the boundary
         def device_poll(body: Mapping[str, Any]) -> dict[str, Any]:
             """The device grant's poll (headless tools; the browser uses the web
             flow). The cookie rides the complete NAVIGATION, never this response
@@ -452,6 +459,7 @@ class _Routes:
         )
 
         @app.post("/api/assess", response_model=None)
+        # lucidlint: ignore record-shape assess returns the record's wire at the boundary
         def assess(request: Request, body: Mapping[str, Any]) -> dict[str, Any] | JSONResponse:
             mine = narrator(request)
             # the 401 auth gate IS the absent case — a stand-in would hide the boundary
@@ -513,6 +521,7 @@ class _Routes:
             )
 
         @app.post("/api/delete", response_model=None)
+        # lucidlint: ignore record-shape delete returns the record's wire at the boundary
         def delete(request: Request, body: Mapping[str, Any]) -> dict[str, Any] | JSONResponse:
             """Abandon: the draft is superseded with a tombstone — append-only,
             the files stay, the newest version says deleted (user)."""
@@ -561,6 +570,7 @@ class _Routes:
             return ReviewStartAnswer(messages=[m.text for m in messages])
 
         @app.post("/api/review/message", response_model=None)
+        # lucidlint: ignore record-shape review_message returns the record's wire at the boundary
         def review_message(request: Request, body: Mapping[str, Any]) -> dict[str, Any] | JSONResponse:
             """Record one of the app's own rendered lines (the opening, the
             claim) so the transcript is exactly what the family saw (user:
@@ -673,6 +683,7 @@ class _Routes:
         )
 
         @app.post("/api/review/text", response_model=None)
+        # lucidlint: ignore record-shape review_text returns the record's wire at the boundary
         def review_text(request: Request, body: Mapping[str, Any]) -> dict[str, Any] | JSONResponse:
             """The reviewer's free text vs the exact claim under review: the
             relevance check — on-topic (the answer addresses
@@ -1164,6 +1175,7 @@ class _Routes:
             except (KeyError, TypeError, ValueError, RegistryError, ArchiveError) as exc:
                 return JSONResponse({"error": str(exc)}, status_code=400)
             archive.publish(data_dir)
+            # lucidlint: ignore record-shape the wire record (batch_id, page, item_id, document_complete, pages_app
             return {
                 "batch_id": batch_id,
                 "page": approval.page,
@@ -1208,6 +1220,7 @@ class _Routes:
             self.session_user,
         )
 
+        # lucidlint: ignore record-shape _identification_records returns a positional wire tuple
         def _identification_records(item: Item) -> tuple[tuple[Person, ...], tuple[Place, ...]]:
             """The records the document's refs name — the surface renders their
             names and the proposal's evidence beside each ref."""

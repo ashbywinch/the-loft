@@ -35,6 +35,7 @@ class Config:
     FIXTURE = Path(__file__).resolve().parents[2] / "tests" / "fixtures" / "page01-wordseg"
     OUT = Path(__file__).resolve().parent / "evidence" / "piece-boxes.jpg"
     # mark id -> (window, scale, [(piece index, label)], caption lines)
+    # lucidlint: ignore record-shape the wire record (2875, 7105, 14187, 9676, 683) is this shape's own
     PANELS: dict[str, tuple] = {
         "2875": (
             (1920, 2500, 2045, 2620, 6.0),

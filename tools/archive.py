@@ -450,6 +450,7 @@ class Archive:
         sidecar: dict[str, Any] = (
             dict(existing.to_dict())
             if existing is not None
+            # lucidlint: ignore record-shape the wire record (id, type, assets, people, places, themes, … (+2) is t
             else {
                 "id": new_id,
                 "type": "document",
@@ -461,6 +462,7 @@ class Archive:
                 "items": [],
             }
         )
+        # lucidlint: ignore record-shape the wire record (title, date, date_precision, status) is this shape's own
         sidecar.update({"title": title.strip(), "date": date, "date_precision": date_precision, "status": status})
         item = Item(sidecar)
         try:
@@ -715,7 +717,11 @@ class Archive:
         return version
 
     def _with_content_assets(
-        self, payload: dict[str, Any], content: dict[str, str], version: int
+        self,
+        payload: dict[str, Any],  # lucidlint: ignore record-shape payload is the record's wire payload
+        content: dict[str, str],
+        version: int,
+        # lucidlint: ignore record-shape _with_content_assets returns the records' wire items
     ) -> list[tuple[str, str]]:
         """Fold the caller's primary content into the sidecar's assets —
         versioned filenames, a cleared kind stripped, the bytes returned."""

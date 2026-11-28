@@ -39,6 +39,7 @@ class PlannedReview:
     def counts(self) -> dict[str, int]:
         messages = sum(len(attempt.messages) for attempt in self.session.attempts)
         decisions = sum(len(attempt.decisions) for attempt in self.session.attempts)
+        # lucidlint: ignore record-shape the wire record (attempts, messages, decisions, thinking) is this shape's own
         return {
             "attempts": len(self.session.attempts),
             "messages": messages,
@@ -83,6 +84,7 @@ def _thinking_bytes(session: Session) -> dict[str, bytes]:
     return thinking
 
 
+# lucidlint: ignore record-shape _plan returns a positional wire tuple
 def _plan(store: ItemStore, table: ImportsTable) -> tuple[list[PlannedReview], dict[str, int]]:
     plans: list[PlannedReview] = []
     skipped = {"sessions": 0}
@@ -94,6 +96,7 @@ def _plan(store: ItemStore, table: ImportsTable) -> tuple[list[PlannedReview], d
     return plans, skipped
 
 
+# lucidlint: ignore record-shape _counts returns a positional wire tuple
 def _counts(plans: list[PlannedReview]) -> tuple[dict[str, int], dict[str, dict[str, int]]]:
     counts = {key: 0 for key in ReviewImport.COUNT_KEYS}
     per_session: dict[str, dict[str, int]] = {}

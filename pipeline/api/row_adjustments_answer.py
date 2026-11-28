@@ -28,6 +28,7 @@ class RowAdjustmentsAnswer:
 
     def to_dict(self) -> dict[str, Any]:
         """The answer as its wire record."""
+        # lucidlint: ignore record-shape the wire record (ok, batch_id, page, rows, violations, tints) is this shap
         return {
             "ok": True,
             "batch_id": self.batch_id,

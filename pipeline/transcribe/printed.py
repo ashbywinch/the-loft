@@ -44,6 +44,7 @@ def _as_lines(answer: str) -> str:
         return text  # not JSON after all — the answer IS the transcription
 
 
+# lucidlint: ignore record-shape printed_transcript returns a positional wire tuple
 def printed_transcript(image: Path, *, model: str = ModelConfig.VISION_MODEL) -> tuple[str, VlmAnswer]:
     """One printed page transcribed: the page's text and the call's cost."""
     answer = transcribe_image_vlm(image, model=model, system=VlmPrompts.SYSTEM, user_text=printed_prompt())
@@ -66,6 +67,7 @@ def structured_prompt() -> str:
     return f"{note}\n\n{VlmPrompts.FORMAT_PLAIN}"
 
 
+# lucidlint: ignore record-shape structured_transcript returns a positional wire tuple
 def structured_transcript(image: Path, *, model: str = ModelConfig.VISION_MODEL) -> tuple[str, VlmAnswer]:
     """One form page read as structure: the table text and the call's cost."""
     answer = transcribe_image_vlm(image, model=model, system=VlmPrompts.SYSTEM, user_text=structured_prompt())

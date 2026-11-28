@@ -80,8 +80,10 @@ class GroupingScorer:
     def __init__(
         self,
         kinds: dict[str, str],
+        # lucidlint: ignore record-shape dims is a map of records' wire
         dims: dict[str, PageSize],
         texts: dict[str, str | None],
+        # lucidlint: ignore record-shape flags is a map of records' wire
         flags: dict[str, PageFlag],
     ) -> None:
         self._kinds: dict[str, str] = kinds
@@ -172,8 +174,10 @@ class GroupingScorer:
 def score_boundaries(
     pages: list[str],
     kinds: dict[str, str],
+    # lucidlint: ignore record-shape dims is a map of records' wire
     dims: dict[str, PageSize],
     texts: dict[str, str | None],
+    # lucidlint: ignore record-shape flags is a map of records' wire
     flags: dict[str, PageFlag],
 ) -> list[Boundary]:
     """Group the FULL page sequence (photos included, in scan order) into

@@ -235,6 +235,7 @@ class OperationalBackup:
     def _write_vocabulary(self) -> None:
         self._write_json(
             "vocabulary.json",
+            # lucidlint: ignore record-shape the wire record (item_types, event_kinds, item_statuses, record_status
             {
                 "item_types": sorted(ITEM_TYPES),
                 "event_kinds": sorted(EVENT_KINDS),
@@ -290,6 +291,7 @@ class OperationalBackup:
         }
         self._write_json(
             "db-manifest.json",
+            # lucidlint: ignore record-shape the wire record (schema, exported_through, exported_at, counts, heads,
             {
                 "schema": 1,
                 "exported_through": exported_through,

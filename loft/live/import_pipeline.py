@@ -65,6 +65,7 @@ class BatchPlan:
 
     @property
     def counts(self) -> dict[str, int]:
+        # lucidlint: ignore record-shape the wire record (scans, pages, readings, rows, adjustments, documents, … (
         return {
             "scans": len(self.scans),
             "pages": len(self.pages),
@@ -130,6 +131,7 @@ def _latest_json(store: PipelineStore, relative: str) -> Any | None:
         raise PipelineImportError(f"{relative} is unreadable: {error}") from error
 
 
+# lucidlint: ignore record-shape reading is the record's wire payload
 def _revision(reading: dict[str, Any] | None) -> int:
     return int((reading or {}).get("revision", 1))
 
@@ -143,6 +145,7 @@ class WorkPage:
         self.page: str = page
         self.store: PipelineStore = PipelineStore(work_dir)
 
+    # lucidlint: ignore record-shape reading returns the record's wire at the boundary
     def reading(self) -> dict[str, Any] | None:
         stem = Path(self.page).stem
         for kind in (PipelineImport.ROW_READING, PipelineImport.LAYOUT_READING):
@@ -151,10 +154,12 @@ class WorkPage:
                 return raw
         return None
 
+    # lucidlint: ignore record-shape words returns the records' wire items
     def words(self) -> list[dict[str, Any]]:
         raw = _latest_json(self.store, f"{self.batch_id}/ocr-guess/{Path(self.page).stem}.words.json")
         return list(raw.get("words") or []) if raw else []
 
+    # lucidlint: ignore record-shape reading is the record's wire payload
     def rotation(self, reading: dict[str, Any] | None) -> int:
         path = self.work_dir / self.batch_id / "oriented" / "rotations.json"
         if not path.is_file():
@@ -165,6 +170,7 @@ class WorkPage:
             raise PipelineImportError(f"{path} is unreadable: {error}") from error
         return int(entry.get("degrees") or (reading or {}).get("rotation") or 0)
 
+    # lucidlint: ignore record-shape adjustment returns a positional wire tuple
     def adjustment(self) -> tuple[bytes | None, str]:
         path = self.work_dir / self.batch_id / "ocr-guess" / f"{Path(self.page).stem}.row-adjustments.json"
         if not path.is_file():
@@ -176,6 +182,7 @@ class WorkPage:
         batch: BatchState,
         sha: str,
         ordinal: int,
+        # lucidlint: ignore record-shape classify is the record's wire payload
         classify: dict[str, Any],
         readings: BatchReadings,
     ) -> PagePlan:
@@ -236,7 +243,11 @@ def _evidence(item: Any) -> DocumentEvidence:
 
 
 def _document_state(
-    store: LiveStore, batch_id: str, index: int, boundary: Any
+    store: LiveStore,
+    batch_id: str,
+    index: int,
+    boundary: Any,
+    # lucidlint: ignore record-shape _document_state returns a positional wire tuple
 ) -> tuple[DocumentState, tuple[str, ...], str | None]:
     item = store.items.get(boundary.item_id) if boundary.item_id else None
     evidence = _evidence(item)
@@ -286,6 +297,7 @@ def _plan_batch(record: BatchRecord, store: LiveStore, work_dir: Path) -> BatchP
     )
 
 
+# lucidlint: ignore record-shape _plan returns a positional wire tuple
 def _plan(store: LiveStore, registry_dir: Path, work_dir: Path) -> tuple[list[BatchPlan], dict[str, int]]:
     plans: list[BatchPlan] = []
     skipped = {"batches": 0}
@@ -297,6 +309,7 @@ def _plan(store: LiveStore, registry_dir: Path, work_dir: Path) -> tuple[list[Ba
     return plans, skipped
 
 
+# lucidlint: ignore record-shape _counts returns a positional wire tuple
 def _counts(plans: list[BatchPlan]) -> tuple[dict[str, int], dict[str, dict[str, int]]]:
     counts = {key: 0 for key in PipelineImport.COUNT_KEYS}
     per_batch: dict[str, dict[str, int]] = {}

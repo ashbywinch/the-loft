@@ -42,6 +42,7 @@ def basis_after(existing: dict[str, str] | None, disposition: Basis, stated: dic
     return {**disposition, **evidence}
 
 
+# lucidlint: ignore record-shape disposition_of returns a positional wire tuple
 def disposition_of(status: str | None, basis: dict[str, str] | None = None) -> tuple[str, Basis]:
     """The new disposition and basis for an identity record's old status.
 
@@ -84,8 +85,10 @@ def _stated_parts(date: str, precision: str) -> dict[str, int]:
     return parts
 
 
+# lucidlint: ignore record-shape date_value returns the record's wire at the boundary
 def date_value(date: str, precision: str, date2: str | None = None, *, phrase: str | None = None) -> dict[str, Any]:
     """The structured DateValue for an old date/precision pair."""
+    # lucidlint: ignore record-shape the wire record (calendar, type, qualifier, range, from, to, … (+1) is this sh
     value: dict[str, Any] = {
         "calendar": "gregorian",
         "type": "date",
@@ -100,8 +103,10 @@ def date_value(date: str, precision: str, date2: str | None = None, *, phrase: s
     elif precision == "estimated":
         value["qualifier"] = "estimated"
     elif precision == "before":
+        # lucidlint: ignore record-shape the wire record (type, range, from, to) is this shape's own
         value.update({"type": "range", "range": "before", "from": None, "to": _parts(date)})
     elif precision == "after":
+        # lucidlint: ignore record-shape the wire record (type, range, from, to) is this shape's own
         value.update({"type": "range", "range": "after", "from": _parts(date), "to": None})
     elif precision == "between":
         value.update({"type": "range", "range": "between"})

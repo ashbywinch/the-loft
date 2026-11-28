@@ -19,4 +19,5 @@ class ImageContent:
 
     def to_dict(self) -> dict[str, Any]:
         """The part as its wire record."""
+        # lucidlint: ignore record-shape the wire record (type, image_url) is this shape's own
         return {"type": "image_url", "image_url": {"url": self.url}}

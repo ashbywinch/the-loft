@@ -28,6 +28,7 @@ class ReviewTextAnswer:
 
     def to_dict(self) -> dict[str, Any]:
         """The answer as its wire record."""
+        # lucidlint: ignore record-shape the wire record (ok, message, relevant, contradiction, confidence, note, …
         return {
             "ok": True,
             "message": self.message,

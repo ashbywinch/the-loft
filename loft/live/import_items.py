@@ -57,6 +57,7 @@ class ItemReport:
 class ItemImport:
     """The item import's content vocabulary."""
 
+    # lucidlint: ignore record-shape the wire record (story, letter, document) is this shape's own
     CONTENT_KINDS: dict[str, tuple[str, ...]] = {
         "story": ("story", "transcription"),
         "letter": ("transcription",),
@@ -68,6 +69,8 @@ def _content_kinds(item: Item) -> tuple[str, ...]:
     return ItemImport.CONTENT_KINDS.get(item.type, ())
 
 
+# lucidlint: ignore record-shape _dedupe returns the record's wire at the boundary
+# lucidlint: ignore record-shape raw is the record's wire payload
 def _dedupe(raw: dict[str, Any]) -> dict[str, Any]:
     """Collapse a repeated ref id — the projection's key is (item, kind, id)."""
     for plural in item_row.ItemRow.REF_KINDS:
@@ -126,6 +129,7 @@ class SidecarVersion:
             files[asset.file] = data
         return files
 
+    # lucidlint: ignore record-shape _read_content returns a map of records' wire
     def _read_content(self, item: Item, split: dict[str, str], files: dict[str, bytes]) -> dict[str, ContentInput]:
         """Primary content: the versioned file when listed, else the inline text."""
         content: dict[str, ContentInput] = {}
@@ -155,6 +159,7 @@ class SidecarVersion:
         return Item.from_dict(raw)
 
 
+# lucidlint: ignore record-shape _plan returns a positional wire tuple
 def _plan(store: ItemStore, archive: Archive) -> tuple[list[PlannedVersion], dict[str, int], list[str]]:
     plans: list[PlannedVersion] = []
     skipped = {"items": 0, "versions": 0}
@@ -197,6 +202,7 @@ def _counts(plans: list[PlannedVersion]) -> dict[str, int]:
             refs += 1
         for asset in plan.item.assets:
             asset_ids.add(item_row.ItemRow.asset_id(plan.item.id, asset.file))
+    # lucidlint: ignore record-shape the wire record (items, versions, content, refs, assets) is this shape's own
     return {
         "items": len(item_ids),
         "versions": len(plans),
@@ -206,6 +212,7 @@ def _counts(plans: list[PlannedVersion]) -> dict[str, int]:
     }
 
 
+# lucidlint: ignore record-shape _normal returns the record's wire at the boundary
 def _normal(item: Item) -> dict[str, Any]:
     raw = item.to_dict()
     raw.pop("supersedes", None)

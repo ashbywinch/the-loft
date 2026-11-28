@@ -27,6 +27,7 @@ class IdentifyAnswer:
 
     def to_dict(self) -> dict[str, Any]:
         """The answer as its wire record."""
+        # lucidlint: ignore record-shape the wire record (ok, item, people, places, message, pending) is this shape
         return {
             "ok": True,
             "item": self.item.to_dict(),

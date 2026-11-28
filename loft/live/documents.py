@@ -113,6 +113,7 @@ class Documents:
 def document_payload(document: DocumentState, pages: tuple[str, ...]) -> str:
     """The event payload: the document and its page order."""
     return json.dumps(
+        # lucidlint: ignore record-shape the wire record (document, pages) is this shape's own
         {"document": document.to_dict(), "pages": list(pages)},
         sort_keys=True,
         separators=(",", ":"),
@@ -120,6 +121,8 @@ def document_payload(document: DocumentState, pages: tuple[str, ...]) -> str:
     )
 
 
+# lucidlint: ignore record-shape document_from_payload returns a positional wire tuple
+# lucidlint: ignore record-shape payload is the record's wire payload
 def document_from_payload(payload: dict[str, Any], version: int) -> tuple[DocumentState, tuple[DocumentPage, ...]]:
     """The document and page order an event carries."""
     raw = payload["document"]

@@ -21,6 +21,7 @@ class Stroke:
     points: list[Point]
 
     @classmethod
+    # lucidlint: ignore record-shape raw carries the records' wire items
     def from_wire(cls, raw: list[list[float]]) -> Stroke:
         """The stroke strokes.json records: its points, as normalized pairs."""
         return cls([Point(float(x), float(y)) for x, y in raw])

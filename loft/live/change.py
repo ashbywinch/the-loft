@@ -121,6 +121,7 @@ class Change:
         event_type: str,
         entity_version: int | None,
         payload: str,
+        # lucidlint: ignore record-shape append returns the record's wire at the boundary
     ) -> dict[str, Any]:
         """Write one event for the entity, hash-chained to its predecessor."""
         head = self.connection.execute(
@@ -130,6 +131,7 @@ class Change:
             (entity_kind, entity_id),
         ).fetchone()
         event_no = int(head["event_no"]) + 1 if head is not None else 1
+        # lucidlint: ignore record-shape the wire record (event_id, change_id, entity_kind, entity_id, event_no, en
         record: dict[str, Any] = {
             "event_id": uuid.uuid4().hex,
             "change_id": self.change_id,

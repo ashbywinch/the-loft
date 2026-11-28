@@ -201,6 +201,7 @@ StageSpec.ALL = (
 )
 
 
+# lucidlint: ignore record-shape plan_stages returns the records' wire items
 def plan_stages(view: EngineView) -> list[tuple[StageSpec, str]]:
     """The stages this batch still needs, with the reason for each — in order."""
     gaps: list[tuple[StageSpec, str]] = []
@@ -241,6 +242,7 @@ def run_plan(
         view = view.fresh(record)
 
 
+# lucidlint: ignore record-shape _boundaries returns the records' wire items
 def _boundaries(artefacts: BatchArtefacts) -> list[dict[str, Any]] | None:
     """The batch's boundaries entries, or None when the file is absent or
     unreadable (an empty list is a grouped pile that holds no documents)."""
@@ -253,6 +255,7 @@ def _boundaries(artefacts: BatchArtefacts) -> list[dict[str, Any]] | None:
     return [entry for entry in entries if isinstance(entry, dict)] if isinstance(entries, list) else None
 
 
+# lucidlint: ignore record-shape classification_of returns the record's wire at the boundary
 def classification_of(artefacts: BatchArtefacts) -> dict[str, Any]:
     """The batch's classify.json, or an empty mapping when none exists or it
     is unreadable."""

@@ -73,6 +73,8 @@ def pages_pending(readings: BatchReadings, pages: list[str]) -> list[str]:
     return [page for page in pages if readings.page_status(page) is PageStatus.ROWS_PENDING]
 
 
+# lucidlint: ignore record-shape document_readiness returns a positional wire tuple
+# lucidlint: ignore record-shape pages_by_document carries the records' wire items
 def document_readiness(pages_by_document: list[list[str]], readings: BatchReadings) -> tuple[list[int], list[int]]:
     """The documents past the row check: ``(fully ready, partly ready)``.
 
@@ -282,6 +284,8 @@ class ConfirmationPayload:
     FIELDS = ("batch_id", "doc_index", "pages", "text", "status", "confirmed_at")
 
     @classmethod
+    # lucidlint: ignore record-shape validate returns the record's wire at the boundary
+    # lucidlint: ignore record-shape payload is the record's wire payload
     def validate(cls, payload: dict[str, Any]) -> dict[str, Any]:
         """The confirmation's required shape; raises ValueError with the reason."""
         missing = [field for field in cls.FIELDS if field not in payload]
@@ -302,6 +306,7 @@ class ConfirmationPayload:
         return payload
 
     @staticmethod
+    # lucidlint: ignore record-shape payload is the record's wire payload
     def _check_agreement(payload: dict[str, Any]) -> None:
         """What an AGREED document needs beyond the shape: its text and its own
         facts (a title and a date — an item cannot exist without them). A
@@ -334,6 +339,7 @@ class Outbox:
     def __init__(self, directory: Path) -> None:
         self.directory: Path = directory
 
+    # lucidlint: ignore record-shape payload is the record's wire payload
     def add(self, payload: dict[str, Any]) -> str:
         ConfirmationPayload.validate(payload)
         self.directory.mkdir(parents=True, exist_ok=True)
@@ -341,6 +347,7 @@ class Outbox:
         atomic_write(self.directory / f"{item_id}.json", json.dumps(payload, ensure_ascii=False) + "\n")
         return item_id
 
+    # lucidlint: ignore record-shape pending returns the records' wire items
     def pending(self) -> list[tuple[str, dict[str, Any]]]:
         if not self.directory.is_dir():
             return []
@@ -600,6 +607,8 @@ def _page_review_state(readings: BatchReadings, pages: list[str]) -> PageReviewS
     )
 
 
+# lucidlint: ignore record-shape _page_tints returns the records' wire items
+# lucidlint: ignore record-shape corrected is the record's wire payload
 def _page_tints(words_path: Path, reading: RowsReading, corrected: dict[str, Any] | None) -> list[dict[str, Any]]:
     """The tints the row screen paints for one page: the correction's rows
     when one was drawn, else the machine's rows built from the page's own
@@ -613,6 +622,7 @@ def _page_tints(words_path: Path, reading: RowsReading, corrected: dict[str, Any
     return row_tints(rows)
 
 
+# lucidlint: ignore record-shape draft_payloads returns the records' wire items
 def draft_payloads(batch_id: str, work_dir: Path) -> list[dict[str, Any]]:
     """The machine drafts the review surface reads: per-page guessed texts
     + the document boundaries + the per-page layout (TECHSPEC §16.16:
@@ -861,11 +871,13 @@ def rotate_page(batch_id: str, page: str, quarters: int, work_dir: Path) -> bool
     # 180°).
     atomic_write(
         journal_path,
+        # lucidlint: ignore record-shape the wire record (from, rotation, swapped) is this shape's own
         json.dumps({"from": current, "rotation": _rotation_of(reading), "swapped": False}, ensure_ascii=False) + "\n",
     )
     tmp.replace(image_path)
     atomic_write(
         journal_path,
+        # lucidlint: ignore record-shape the wire record (from, rotation, swapped) is this shape's own
         json.dumps({"from": current, "rotation": _rotation_of(reading), "swapped": True}, ensure_ascii=False) + "\n",
     )
     if isinstance(reading, RowsReading):

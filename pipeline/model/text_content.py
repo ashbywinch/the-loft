@@ -18,4 +18,5 @@ class TextContent:
 
     def to_dict(self) -> dict[str, Any]:
         """The part as its wire record."""
+        # lucidlint: ignore record-shape the wire record (type, text) is this shape's own
         return {"type": "text", "text": self.text}

@@ -121,6 +121,7 @@ def _real_knowledge_with_dob() -> Knowledge:
     special-cased in code)."""
     return Knowledge.from_projection(
         people=[
+            # lucidlint: ignore record-shape the wire record (id, name, aliases, dob) is this shape's own
             {
                 "id": "p-marek",
                 "name": "Marek Kowalski",
@@ -236,7 +237,9 @@ class FictionalNoOvermatchFlow(MemoryFlow):
     name = "fictional-family-no-overmatch"
     knowledge = Knowledge.from_projection(
         people=[
+            # lucidlint: ignore record-shape the wire record (id, name, aliases) is this shape's own
             {"id": "p-helena", "name": "Helena Kowalski", "aliases": ["Grandma", "Babcia"]},
+            # lucidlint: ignore record-shape the wire record (id, name, aliases) is this shape's own
             {"id": "p-jan", "name": "Jan Kowalski", "aliases": ["Janek"]},
         ],
         places=[{"id": "pl-gdansk", "name": "Gdańsk"}, {"id": "pl-dluga", "name": "Ulica Długa"}],
@@ -284,7 +287,9 @@ class KinshipTermNotAliasFlow(MemoryFlow):
     name = "kinship-term-not-an-archive-alias"
     knowledge = Knowledge.from_projection(
         people=[
+            # lucidlint: ignore record-shape the wire record (id, name, aliases) is this shape's own
             {"id": "p-marek", "name": "Marek Kowalski", "aliases": ["Marek"]},
+            # lucidlint: ignore record-shape the wire record (id, name, aliases) is this shape's own
             {"id": "p-otto", "name": "Otto Nowak", "aliases": ["Dad"]},
         ],
         places=[],
@@ -326,6 +331,7 @@ class AgeWithKnownDobNotAskedFlow(MemoryFlow):
 class AgeWithoutDobAsksFlow(MemoryFlow):
     name = "age-without-dob-asks-politely"
     knowledge = Knowledge.from_projection(
+        # lucidlint: ignore record-shape the wire record (id, name, aliases) is this shape's own
         people=[{"id": "p-marek", "name": "Marek Kowalski", "aliases": ["Marek"]}],
         places=[],
         themes=[],
@@ -346,6 +352,7 @@ class AgeWithoutDobAsksFlow(MemoryFlow):
 class DobStatedAssertedFlow(MemoryFlow):
     name = "dob-stated-in-account-is-asserted"
     knowledge = Knowledge.from_projection(
+        # lucidlint: ignore record-shape the wire record (id, name, aliases) is this shape's own
         people=[{"id": "p-marek", "name": "Marek Kowalski", "aliases": ["Marek"]}],
         places=[],
         themes=[],
@@ -366,6 +373,7 @@ class DobStatedAssertedFlow(MemoryFlow):
 class NewNarratorConnectionFlow(MemoryFlow):
     name = "new-narrator-connection-asked"
     knowledge = Knowledge.from_projection(
+        # lucidlint: ignore record-shape the wire record (id, name, aliases) is this shape's own
         people=[{"id": "p-helena", "name": "Helena Kowalski", "aliases": ["Grandma", "Babcia"]}],
         places=[],
         themes=[],
@@ -386,6 +394,7 @@ class NewNarratorConnectionFlow(MemoryFlow):
 class NewArtifactAskedFlow(MemoryFlow):
     name = "new-artifact-asked-about"
     knowledge = Knowledge.from_projection(
+        # lucidlint: ignore record-shape the wire record (id, name, aliases) is this shape's own
         people=[{"id": "p-marek", "name": "Marek Kowalski", "aliases": ["Marek"]}],
         places=[],
         themes=[],

@@ -38,6 +38,7 @@ class Config:
     # splitter must NOT split.
     # id=1970's "waist" is intra-word cursive; id=683's "three lines" are the
     # word's own ascenders; id=9690/6475's "touches" never reach the next line.)
+    # lucidlint: ignore record-shape the wire record (case1_single, case2_oneword, case3_bug, case4_oneword, ca...)
     CASES = {
         "case1_single": ("19583", (1090, 4120, 1500, 4300, 3.0), "Case 1 — clean single-line: one in, one out"),
         "case2_oneword": ("4503", (660, 2620, 990, 2780, 2.5), "Case 2 — one word, cut mid-body: must NOT split"),

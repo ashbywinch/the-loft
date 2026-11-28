@@ -44,6 +44,7 @@ class DevicePollAnswer:
         """The answer as its wire record — the session rides ``id_info``."""
         user = self.user
         if user is not None:
+            # lucidlint: ignore record-shape the wire record (status, id_info) is this shape's own
             return {"status": self.status, "id_info": user.to_dict()}
         if self.detail:
             return {"status": self.status, "detail": self.detail}

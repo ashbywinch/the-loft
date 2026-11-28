@@ -323,6 +323,7 @@ def session_payload(session: Session, thinking: dict[str, str]) -> str:
         for message in attempt["messages"]:
             message.pop("thinking", None)
     return json.dumps(
+        # lucidlint: ignore record-shape the wire record (session, thinking) is this shape's own
         {"session": data, "thinking": thinking},
         sort_keys=True,
         separators=(",", ":"),
@@ -330,6 +331,8 @@ def session_payload(session: Session, thinking: dict[str, str]) -> str:
     )
 
 
+# lucidlint: ignore record-shape session_from_payload returns a positional wire tuple
+# lucidlint: ignore record-shape payload is the record's wire payload
 def session_from_payload(payload: dict[str, Any]) -> tuple[Session, dict[str, str]]:
     """The session and its thinking-sha map an event carries."""
     return Session.from_dict(payload["session"]), {

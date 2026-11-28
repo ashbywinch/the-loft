@@ -169,6 +169,7 @@ class Verification:
         identity = self._identity_tables()
         imports = self._imports_table()
         batches = list_batches(self.workspace / "registry")
+        # lucidlint: ignore record-shape the wire record (people, places, orgs, themes, relationships, items, … (+8
         return {
             "people": len(identity.people.people),
             "places": len(identity.places.places),

@@ -30,6 +30,7 @@ class Trace:
     line_index: int
     covered: list[Mark]
 
+    # lucidlint: ignore record-shape box returns the records' wire items
     def box(self, stroke_tol: float) -> Box:
         points = [(p.x / Components.SCALE, p.y / Components.SCALE) for stroke in self.strokes for p in stroke]
         sx0, sx1 = min(p[0] for p in points), max(p[0] for p in points)

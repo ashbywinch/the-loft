@@ -255,7 +255,13 @@ class PageProjection:
 
 
 def reading_blob(
-    page: str, raw: dict[str, Any], words: list[dict[str, Any]], *, rotation: int, revision: int
+    page: str,
+    raw: dict[str, Any],  # lucidlint: ignore record-shape raw is the record's wire payload
+    words: list[dict[str, Any]],  # lucidlint: ignore record-shape words carries the records' wire items
+    *,
+    rotation: int,
+    revision: int,
+    # lucidlint: ignore record-shape reading_blob returns the record's wire at the boundary
 ) -> dict[str, Any]:
     """The full-reading blob: the old reading's lines plus its words, with the
     page's applied orientation and revision named as the target's fields."""
@@ -273,6 +279,7 @@ def reading_blob(
 
 def reading_rows(
     page_id: str,
+    # lucidlint: ignore record-shape blob is the record's wire payload
     blob: dict[str, Any],
     *,
     revision: int,

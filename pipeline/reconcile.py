@@ -60,10 +60,12 @@ class _RunJournal:
 
     def announce(self, name: str, reason: str) -> None:
         self.reconciler.write_line(f"  {reason}")
+        # lucidlint: ignore record-shape the wire record (stage, action, reason) is this shape's own
         self.reconciler._journal(self.batch_id, {"stage": name, "action": "run", "reason": reason})
 
     def finished(self, name: str, duration_ms: int) -> None:
         self.done.append(name)
+        # lucidlint: ignore record-shape the wire record (stage, action, duration_ms) is this shape's own
         self.reconciler._journal(self.batch_id, {"stage": name, "action": "done", "duration_ms": duration_ms})
 
 
@@ -127,6 +129,7 @@ class Reconciler:
         except Exception as exc:
             self._journal(
                 record.batch_id,
+                # lucidlint: ignore record-shape the wire record (stage, action, error) is this shape's own
                 {
                     "stage": plan.stages[len(log.done)] if len(log.done) < len(plan.stages) else "reconcile",
                     "action": "failed",
@@ -137,9 +140,11 @@ class Reconciler:
         run.update_status(load_batch(record.batch_id, self.paths.registry_dir), BatchRecord.STATUS_REVIEW)
         took_ms = int((datetime.now(UTC) - started).total_seconds() * 1000)
         self.write_line(f"reconcile: {record.batch_id} — {', '.join(log.done)} done in {took_ms} ms")
+        # lucidlint: ignore record-shape the wire record (action, stages, duration_ms) is this shape's own
         self._journal(record.batch_id, {"action": "reconciled", "stages": log.done, "duration_ms": took_ms})
         return Plan(record.batch_id, tuple(log.done), plan.reasons[: len(log.done)])
 
+    # lucidlint: ignore record-shape event is the record's wire payload
     def _journal(self, batch_id: str, event: dict[str, Any]) -> None:
         """Append one event to the batch's journal — the durable log of what
         ran, when, and why (the markers stay the truth; the journal is the

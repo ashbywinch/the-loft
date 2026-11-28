@@ -47,11 +47,13 @@ class ReviewFixtures:
     PEOPLE: list[dict[str, Any]] = [
         {"id": "p-pearl", "name": "Pearl Whitlock"},
         {"id": "p-nora", "name": "Nora Whitlock"},
+        # lucidlint: ignore record-shape the wire record (id, name, dod) is this shape's own
         {"id": "p-walter", "name": "Walter Whitlock", "dod": {"date": "1917-04-02", "precision": "exact"}},
         # The second Walter — why a family memory can name the wrong man: a LIVING
         # relative one generation on carries the same name, so the war-dead man
         # reads as "the other brother". Without this second same-name person the
         # recollection has no reason to go wrong.
+        # lucidlint: ignore record-shape the wire record (id, name, dob) is this shape's own
         {
             "id": "p-walter-jr",
             "name": "Walter Ellery Whitlock",

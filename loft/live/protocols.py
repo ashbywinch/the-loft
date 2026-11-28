@@ -34,6 +34,7 @@ class ItemStore(IdentityStore, Protocol):
     content: Any
     reviews: Any
 
+    # lucidlint: ignore record-shape events_for returns the records' wire items
     def events_for(self, entity_id: str, *, entity_kind: str = "person") -> list[dict]: ...
 
 

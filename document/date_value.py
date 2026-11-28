@@ -26,7 +26,11 @@ class DateValue:
     phrase: str | None
 
     def to_dict(self) -> dict[str, Any]:
-        # lucidlint: ignore record-shape the wire spells "from"/"range"; the record's fields are underscored
+        # The keys are the schema's (TECHSPEC/05 §18.4): every stored date_json
+        # and the app read ``from``/``range``. ``from`` is a Python keyword, so
+        # no field can spell it; the underscored fields and this alias are the
+        # only mapping, not a name the code could have chosen differently.
+        # lucidlint: ignore record-shape the date_json schema's keys — "from" is a keyword, no field can spell it (#143)
         return {
             "calendar": self.calendar,
             "type": self.type,

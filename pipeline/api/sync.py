@@ -851,7 +851,11 @@ class RotationNote:
     swapped: bool
 
     def to_dict(self) -> dict[str, Any]:
-        # lucidlint: ignore record-shape the wire key "from" is a Python keyword; from_ is the field
+        # The rotate journal's key is ``from`` (the angle the page turned from),
+        # and every reader of the journal — including crash recovery — reads that
+        # spelling. ``from`` is a Python keyword, so no field can spell it; the
+        # alias is the journal's contract, not a name the record could drop.
+        # lucidlint: ignore record-shape the journal's key "from" is a keyword — from_ is the field (#143)
         return {"from": self.from_, "rotation": self.rotation, "swapped": self.swapped}
 
 

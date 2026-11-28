@@ -26,6 +26,7 @@ from pipeline.artefacts import BatchArtefacts
 from pipeline.batch_record import BatchRecord
 from pipeline.classify import PageKinds
 from pipeline.registry import load_batch
+from pipeline.transcribe.printed import TranscriptRead
 
 if TYPE_CHECKING:  # the runner is duck-typed: BatchRun supplies it at runtime
     from pipeline.chain import BatchRun
@@ -146,7 +147,7 @@ class StageInputs:
     """What a runner needs besides the batch and its view."""
 
     client: Callable[[str, str], str] | None = None
-    printed: Callable[[Path], tuple[str, Any]] | None = None
+    printed: Callable[[Path], TranscriptRead] | None = None
 
 
 @dataclass(frozen=True)

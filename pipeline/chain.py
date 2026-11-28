@@ -56,7 +56,7 @@ from pipeline.rows_reading import RowsReading
 from pipeline.stage_table import EngineView, StageInputs, run_plan
 from pipeline.standing_knowledge import StandingKnowledge
 from pipeline.store import PipelineStore
-from pipeline.transcribe.printed import printed_transcript, structured_transcript
+from pipeline.transcribe.printed import TranscriptRead, printed_transcript, structured_transcript
 from pipeline.transcribe.transcripts import Transcriber, row_transcripts
 from tools.archive import Archive
 from tools.atomic import atomic_write
@@ -285,7 +285,7 @@ class BatchRun(Batch):
     def read_all(
         self,
         classification: Classification,
-        _printed: Callable[[Path], tuple[str, Any]] | None = None,
+        _printed: Callable[[Path], TranscriptRead] | None = None,
     ) -> list[str]:
         """Read every page the category says has writing: printed pages take
         the direct read, forms the structured read, and the rest the row
@@ -380,7 +380,7 @@ class BatchRun(Batch):
     def printed_pages(
         self,
         pages: list[str] | None = None,
-        _transcribe: Callable[[Path], tuple[str, Any]] = printed_transcript,
+        _transcribe: Callable[[Path], TranscriptRead] = printed_transcript,
         *,
         provisional_boundary: bool = True,
     ) -> None:
@@ -395,7 +395,7 @@ class BatchRun(Batch):
     def structured_pages(
         self,
         pages: list[str] | None = None,
-        _transcribe: Callable[[Path], tuple[str, Any]] = structured_transcript,
+        _transcribe: Callable[[Path], TranscriptRead] = structured_transcript,
         *,
         provisional_boundary: bool = True,
     ) -> None:
@@ -408,7 +408,7 @@ class BatchRun(Batch):
         self,
         pages: list[str] | None,
         read: str,
-        transcribe: Callable[[Path], tuple[str, Any]],
+        transcribe: Callable[[Path], TranscriptRead],
         *,
         provisional_boundary: bool,
     ) -> None:
@@ -434,7 +434,8 @@ class BatchRun(Batch):
             if not image.is_file():
                 print(f"{read}: {page} has no image — skipped", file=sys.stderr)
                 continue
-            text, answer = transcribe(image)
+            read_result = transcribe(image)
+            text, answer = read_result.text, read_result.answer
             store.write(self.artefacts.relative(self.artefacts.text(page)), text + "\n")
             store.write(
                 self.artefacts.relative(marker),
@@ -609,7 +610,7 @@ class BatchRun(Batch):
     def process(
         self,
         client: Callable[[str, str], str] | None = None,
-        _printed: Callable[[Path], tuple[str, Any]] | None = None,
+        _printed: Callable[[Path], TranscriptRead] | None = None,
     ) -> None:
         """Classify → orient → read (the category decides: the direct read, the
         structured read, or the page's rows) → review.
@@ -637,7 +638,7 @@ class BatchRun(Batch):
         record: BatchRecord,
         pages: list[Path],
         client: Callable[[str, str], str] | None,
-        _printed: Callable[[Path], tuple[str, Any]] | None = None,
+        _printed: Callable[[Path], TranscriptRead] | None = None,
     ) -> None:
         """The machine stages. Stops at the review gate: the draft rows exist
         and each page waits on its row check (the derived `rows_pending`)."""

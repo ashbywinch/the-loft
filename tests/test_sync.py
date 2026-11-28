@@ -29,6 +29,7 @@ from pipeline.layout import Layout, build_layout
 from pipeline.model.token_usage import TokenUsage
 from pipeline.model.vlm_answer import VlmAnswer
 from pipeline.registry import RegistryError
+from pipeline.transcribe.printed import TranscriptRead
 from tools.archive import Archive
 from tools.atomic import atomic_write
 from tools.store import DiskStore
@@ -607,9 +608,12 @@ def test_a_re_read_reads_the_page_again_through_the_pipeline(tmp_path: Path) -> 
     registry = _registry(tmp_path)
     calls: list[Path] = []
 
-    def fresh(image: Path) -> tuple[str, VlmAnswer]:
+    def fresh(image: Path) -> TranscriptRead:
         calls.append(image)
-        return "NEW TEXT", VlmAnswer("raw", TokenUsage(prompt_tokens=1, completion_tokens=1, total_tokens=2))
+        return TranscriptRead(
+            "NEW TEXT",
+            VlmAnswer("raw", TokenUsage(prompt_tokens=1, completion_tokens=1, total_tokens=2)),
+        )
 
     reprocess_page_transcription(
         "adopt-0001",

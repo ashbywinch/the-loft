@@ -18,6 +18,7 @@ class GonePlace:
     """A place a delete removed from the identification review."""
 
     id: str
+    gone: bool = True
 
     @classmethod
     def from_dict(cls, raw: dict[str, Any]) -> GonePlace:
@@ -25,4 +26,4 @@ class GonePlace:
 
     def to_dict(self) -> dict[str, Any]:
         """The marker as the client sees it."""
-        return {"id": self.id, "gone": True}
+        return {"id": self.id, "gone": self.gone}

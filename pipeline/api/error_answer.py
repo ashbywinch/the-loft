@@ -18,7 +18,8 @@ class ErrorAnswer:
     """A route's refusal — the reason the client shows the family."""
 
     error: str
+    ok: bool = False
 
     def to_dict(self) -> dict[str, Any]:
         """The answer as its wire record."""
-        return {"ok": False, "error": self.error}
+        return {"ok": self.ok, "error": self.error}

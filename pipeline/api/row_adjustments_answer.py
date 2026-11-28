@@ -25,11 +25,12 @@ class RowAdjustmentsAnswer:
     rows: list[dict[str, Any]]
     violations: tuple[str, ...] = field(default=())
     tints: list[dict[str, Any]] = field(default_factory=list)
+    ok: bool = True
 
     def to_dict(self) -> dict[str, Any]:
         """The answer as its wire record."""
         return {
-            "ok": True,
+            "ok": self.ok,
             "batch_id": self.batch_id,
             "page": self.page,
             "rows": self.rows,

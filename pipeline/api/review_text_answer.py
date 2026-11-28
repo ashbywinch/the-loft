@@ -25,11 +25,12 @@ class ReviewTextAnswer:
     note: str
     findings: list[dict[str, Any]]
     question: str
+    ok: bool = True
 
     def to_dict(self) -> dict[str, Any]:
         """The answer as its wire record."""
         return {
-            "ok": True,
+            "ok": self.ok,
             "message": self.message,
             "relevant": self.relevant,
             "contradiction": self.contradiction,

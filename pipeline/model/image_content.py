@@ -16,7 +16,9 @@ class ImageContent:
     """One image in a chat message: the data URL the API fetches it from."""
 
     url: str
+    type: str = "image_url"
 
     def to_dict(self) -> dict[str, Any]:
         """The part as its wire record."""
-        return {"type": "image_url", "image_url": {"url": self.url}}
+        # lucidlint: ignore record-shape image_url is the API's wrapper object the content part requires
+        return {"type": self.type, "image_url": {"url": self.url}}

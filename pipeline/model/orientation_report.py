@@ -51,6 +51,7 @@ class OrientationReport:
 
     def to_dict(self) -> dict[str, Any]:
         """The report as its sidecar record."""
+        # lucidlint: ignore record-shape orientation_hint is the wire name of the report's hints
         return {
             "orientation_hint": [hint.to_dict() for hint in self.hints],
             "lines": [line.to_dict() for line in self.lines],

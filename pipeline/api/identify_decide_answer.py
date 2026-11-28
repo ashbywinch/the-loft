@@ -36,11 +36,12 @@ class IdentifyDecideAnswer:
     entity: dict[str, Any] | None
     message: str
     pending: int
+    ok: bool = True
 
     def to_dict(self) -> dict[str, Any]:
         """The answer as its wire record."""
         return {
-            "ok": True,
+            "ok": self.ok,
             "kind": self.kind,
             "entity": self.entity,
             "message": self.message,

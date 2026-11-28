@@ -175,15 +175,26 @@ def build_contents(
     return tuple(out)
 
 
+@dataclass(frozen=True)
+class ItemPayload:
+    """The item event's payload: the sidecar, its content by kind, its assets."""
+
+    item: Item
+    content: dict[str, ItemContent]
+    assets: tuple[AssetRecord, ...]
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "item": self.item.to_dict(),
+            "content": {kind: row.to_dict() for kind, row in self.content.items()},
+            "assets": [record.to_dict() for record in self.assets],
+        }
+
+
 def item_payload(item: Item, contents: tuple[ItemContent, ...], catalog: tuple[AssetRecord, ...]) -> str:
     """The event payload: the sidecar, its content shas and its asset catalog."""
     return json.dumps(
-        # lucidlint: ignore record-shape the item_payload wire envelope; its parts are records' to_dict
-        {
-            "item": item.to_dict(),
-            "content": {row.kind: row.to_dict() for row in contents},
-            "assets": [record.to_dict() for record in catalog],
-        },
+        ItemPayload(item, {row.kind: row for row in contents}, catalog).to_dict(),
         sort_keys=True,
         separators=(",", ":"),
         ensure_ascii=False,

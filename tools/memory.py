@@ -30,7 +30,7 @@ from typing import Any, Literal, Protocol, cast
 
 from pipeline.model.ai_client import AIClientError, json_object
 from tools.anchor import Anchor
-from tools.assessment import Assessment
+from tools.assessment import Assessment, AssessmentContent
 from tools.assessment_fact import AssessmentFact
 from tools.dated_fact import DatedFact
 from tools.extraction import Extraction
@@ -639,9 +639,8 @@ class Assessor:
             .strip_ungrounded_matches(self._account)
         )
 
-    # lucidlint: ignore record-shape the content map's wire; ContentInput names each value
-    def content(self, feedback: str = "") -> dict[str, Any]:
-        """The content pass: the model's answer as its object, or a loud
+    def content(self, feedback: str = "") -> AssessmentContent:
+        """The content pass: the model's answer as its record, or a loud
         ElicitationError — a malformed shape never reaches the assembly."""
         try:
             parsed = json_object(self._client.chat(Assessor._CONTENT_SYSTEM, self._context + feedback))
@@ -649,10 +648,12 @@ class Assessor:
             raise ElicitationError(f"assessment failed: {e}") from e
         if not isinstance(parsed, dict):
             raise ElicitationError(f"assessment is not an object: {parsed!r}")
-        return parsed
+        try:
+            return AssessmentContent.from_dict(parsed)
+        except ValueError as e:
+            raise ElicitationError(str(e)) from e
 
-    # lucidlint: ignore record-shape the assessment content wire questions reads
-    def questions(self, content: dict[str, Any], feedback: str = "") -> tuple[Question, ...]:
+    def questions(self, content: AssessmentContent, feedback: str = "") -> tuple[Question, ...]:
         """The questions pass: the model's answer as Question records — its
         text, why, suggestions and the input surface it judged the question
         takes, validated at the record's own seam."""
@@ -692,29 +693,14 @@ def assess(
     return Assessor(client, anchor=anchor, who=who, account=account, knowledge=knowledge).run()
 
 
-# lucidlint: ignore record-shape the assessment content wire _content_note reads
-def _content_note(content: dict[str, Any]) -> str:
+def _content_note(content: AssessmentContent) -> str:
     """What the questions pass is told about the first pass's output."""
-    return "\n\nThe first pass produced:\n" + json.dumps(content, ensure_ascii=False)
+    return "\n\nThe first pass produced:\n" + json.dumps(content.to_dict(), ensure_ascii=False)
 
 
-# lucidlint: ignore record-shape the assessment content wire _assemble reads
-def _assemble(content: dict[str, Any], questions: tuple[Question, ...]) -> Assessment:
-    """The two passes as ONE assessment — validated at the same seam, so a
-    malformed title or extraction still fails loudly."""
-    return _validate_assessment({**content, "questions": [q.to_dict() for q in questions]})
-
-
-def _validate_assessment(parsed: Any) -> Assessment:
-    """The model's JSON, validated into the assessment record — a malformed
-    shape fails loudly with a named error, never a confusing downstream
-    crash."""
-    if not isinstance(parsed, dict):
-        raise ElicitationError(f"assessment is not an object: {parsed!r}")
-    try:
-        return Assessment.from_dict(parsed)
-    except ValueError as e:
-        raise ElicitationError(str(e)) from e
+def _assemble(content: AssessmentContent, questions: tuple[Question, ...]) -> Assessment:
+    """The two passes as ONE assessment — the content record and its questions."""
+    return content.with_questions(questions)
 
 
 # ---------------------------------------------------------------------------

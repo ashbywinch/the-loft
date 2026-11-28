@@ -16,6 +16,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, ClassVar
 
+from document.date_value import DateValue
 from loft.live.errors import LiveError
 from loft.live.identity_map import date_value
 from loft.live.store import LiveStore
@@ -148,7 +149,7 @@ class HumanArchive:
             "id": item.id,
             "type": item.type,
             "title": item.title,
-            "date": value,
+            "date": value.to_dict() if value else None,
             "date_text": date_text(value),
             "description": item.description,
             "source": item.source,
@@ -646,22 +647,21 @@ def _sha(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-# lucidlint: ignore record-shape the export's date_text wire; the human-archive format is the contract
-def date_text(value: dict[str, Any] | None) -> str:
+def date_text(value: DateValue | None) -> str:
     """The display form of a DateValue — a person reads '14 May 1963'."""
-    if not value:
+    if value is None:
         return ""
-    if value.get("phrase"):
-        return str(value["phrase"])
-    qualifier = value.get("qualifier")
-    range_kind = value.get("range")
+    if value.phrase:
+        return value.phrase
+    qualifier = value.qualifier
+    range_kind = value.range_
     if range_kind == "before":
-        return f"before {_parts_text(value.get('to'))}"
+        return f"before {_parts_text(value.to)}"
     if range_kind == "after":
-        return f"after {_parts_text(value.get('from'))}"
+        return f"after {_parts_text(value.from_)}"
     if range_kind == "between":
-        return f"between {_parts_text(value.get('from'))} and {_parts_text(value.get('to'))}"
-    text = _parts_text(value.get("from"))
+        return f"between {_parts_text(value.from_)} and {_parts_text(value.to)}"
+    text = _parts_text(value.from_)
     if qualifier == "about":
         return f"about {text}"
     if qualifier in ("estimated", "calculated"):

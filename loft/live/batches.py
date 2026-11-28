@@ -12,7 +12,7 @@ import sqlite3
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
-from loft.live.batch_row import BatchBundle, BatchProjection, BatchState, ScanState
+from loft.live.batch_row import BatchBundle, BatchPayload, BatchProjection, BatchState, ScanState
 from loft.live.errors import Conflict, NotFound, StaleVersion
 from loft.live.person_row import RowPosition
 
@@ -96,8 +96,7 @@ class Batches:
 def batch_payload(batch: BatchState, scans: tuple[ScanState, ...]) -> str:
     """The event payload: the registry record and its scans."""
     return json.dumps(
-        # lucidlint: ignore record-shape the batch_payload wire envelope; its parts are records' to_dict
-        {"batch": batch.to_dict(), "scans": [scan.to_dict() for scan in scans]},
+        BatchPayload(batch, scans).to_dict(),
         sort_keys=True,
         separators=(",", ":"),
         ensure_ascii=False,

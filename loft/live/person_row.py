@@ -161,7 +161,7 @@ class PersonProjection:
                 (
                     person.id,
                     place,
-                    json.dumps(date_value(start, "period", end or None), sort_keys=True),
+                    json.dumps(date_value(start, "period", end or None).to_dict(), sort_keys=True),
                     start,
                     end or None,
                     _precision_of(start),

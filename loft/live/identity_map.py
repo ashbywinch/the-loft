@@ -9,8 +9,8 @@ becomes the structured `DateValue` (§18.4); the flat columns stay derived.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any
 
+from document.date_value import DateValue
 from tools.records import RecordField
 
 Basis = dict[str, str]
@@ -93,31 +93,27 @@ def _stated_parts(date: str, precision: str) -> dict[str, int]:
     return parts
 
 
-# lucidlint: ignore record-shape the structured DateValue wire the identity tables persist
-def date_value(date: str, precision: str, date2: str | None = None, *, phrase: str | None = None) -> dict[str, Any]:
+def date_value(date: str, precision: str, date2: str | None = None, *, phrase: str | None = None) -> DateValue:
     """The structured DateValue for an old date/precision pair."""
-    # lucidlint: ignore record-shape the structured DateValue wire the identity tables persist
-    value: dict[str, Any] = {
-        "calendar": "gregorian",
-        "type": "date",
-        "qualifier": None,
-        "range": None,
-        "from": _stated_parts(date, precision) if date else None,
-        "to": _parts(date2) if date2 else None,
-        "phrase": phrase,
-    }
-    if precision == "approx":
-        value["qualifier"] = "about"
-    elif precision == "estimated":
-        value["qualifier"] = "estimated"
-    elif precision == "before":
-        # lucidlint: ignore record-shape the structured DateValue wire the identity tables persist
-        value.update({"type": "range", "range": "before", "from": None, "to": _parts(date)})
-    elif precision == "after":
-        # lucidlint: ignore record-shape the structured DateValue wire the identity tables persist
-        value.update({"type": "range", "range": "after", "from": _parts(date), "to": None})
-    elif precision == "between":
-        value.update({"type": "range", "range": "between"})
+    qualifier = {"approx": "about", "estimated": "estimated"}.get(precision)
+    kind = "date"
+    span: str | None = None
+    start = _stated_parts(date, precision) if date else None
+    end = _parts(date2) if date2 else None
+    if precision in ("before", "after", "between"):
+        kind, span = "range", precision
+        if precision == "before":
+            start, end = None, _parts(date)
+        elif precision == "after":
+            start, end = _parts(date), None
     elif precision == "period":
-        value.update({"type": "period"})
-    return value
+        kind = "period"
+    return DateValue(
+        calendar="gregorian",
+        type=kind,
+        qualifier=qualifier,
+        range_=span,
+        from_=start,
+        to=end,
+        phrase=phrase,
+    )

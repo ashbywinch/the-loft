@@ -191,7 +191,7 @@ class ItemRow:
         raw = item.raw
         date = item.date
         precision = item.date_precision
-        date_json = _json(date_value(date, precision, raw.get("date2"))) if date else None
+        date_json = _json(date_value(date, precision, raw.get("date2")).to_dict()) if date else None
         extra = {key: value for key, value in raw.items() if key not in cls.MAPPED}
         mentions = raw.get("date_mentions")
         return (
@@ -461,7 +461,7 @@ class ItemProjection:
                     ref.kind,
                     ref.ref_id,
                     ref.status,
-                    _json(date_value(date.date, date.precision, date.date2)) if date else None,
+                    _json(date_value(date.date, date.precision, date.date2).to_dict()) if date else None,
                     date.date if date else None,
                     date.date2 if date and date.date2 else None,
                     date.precision if date else None,

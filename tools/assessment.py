@@ -23,6 +23,44 @@ from tools.question import Question
 
 
 @dataclass(frozen=True)
+class AssessmentContent:
+    """The first pass's answer: the assessment before its questions — the
+    title, the extractions and the facts, validated at the same seam."""
+
+    title: str
+    extractions: tuple[Extraction, ...]
+    facts: tuple[AssessmentFact, ...]
+
+    def __post_init__(self) -> None:
+        if not self.title.strip():
+            raise ValueError("an assessment needs a title")
+
+    @classmethod
+    def from_dict(cls, raw: Mapping[str, Any]) -> AssessmentContent:
+        """The content pass a wire object states: the title is required, and
+        the extractions must be a list."""
+        title = raw.get("title")
+        if not isinstance(title, str) or not title.strip():
+            raise ValueError("assessment missing a title")
+        return cls(
+            title=title.strip(),
+            extractions=Extraction.from_list(_list_field(raw, key="extractions", what="extractions")),
+            facts=AssessmentFact.from_list(raw.get("facts", [])),
+        )
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "title": self.title,
+            "extractions": [ex.to_dict() for ex in self.extractions],
+            "facts": [fact.to_dict() for fact in self.facts],
+        }
+
+    def with_questions(self, questions: tuple[Question, ...]) -> Assessment:
+        """The two passes as one assessment: this content and its questions."""
+        return Assessment(self.title, self.extractions, self.facts, questions)
+
+
+@dataclass(frozen=True)
 class Assessment:
     """One assessment — its title, the entities the story is about, the facts
     the account states, and the questions still worth asking."""

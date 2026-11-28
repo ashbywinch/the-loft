@@ -20,7 +20,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -32,6 +32,33 @@ from pipeline.stage_table import EngineView, StageInputs, plan_stages, run_plan
 from tools.loft_paths import LoftPaths
 
 __all__ = ["Plan", "Reconciler", "plan_for"]
+
+
+@dataclass(frozen=True)
+class JournalEvent:
+    """One journal line: the stage, the action, and the action's own facts."""
+
+    stage: str = ""
+    action: str = ""
+    reason: str = ""
+    duration_ms: int | None = None
+    error: str = ""
+    stages: list[str] = field(default_factory=list)
+
+    def to_dict(self) -> dict[str, Any]:
+        out: dict[str, Any] = {}
+        if self.stage:
+            out["stage"] = self.stage
+        out["action"] = self.action
+        if self.reason:
+            out["reason"] = self.reason
+        if self.duration_ms is not None:
+            out["duration_ms"] = self.duration_ms
+        if self.error:
+            out["error"] = self.error
+        if self.stages:
+            out["stages"] = self.stages
+        return out
 
 
 @dataclass(frozen=True)
@@ -60,13 +87,11 @@ class _RunJournal:
 
     def announce(self, name: str, reason: str) -> None:
         self.reconciler.write_line(f"  {reason}")
-        # lucidlint: ignore record-shape the announce wire envelope; its parts are records' to_dict
-        self.reconciler._journal(self.batch_id, {"stage": name, "action": "run", "reason": reason})
+        self.reconciler._journal(self.batch_id, JournalEvent(stage=name, action="run", reason=reason))
 
     def finished(self, name: str, duration_ms: int) -> None:
         self.done.append(name)
-        # lucidlint: ignore record-shape the finished wire envelope; its parts are records' to_dict
-        self.reconciler._journal(self.batch_id, {"stage": name, "action": "done", "duration_ms": duration_ms})
+        self.reconciler._journal(self.batch_id, JournalEvent(stage=name, action="done", duration_ms=duration_ms))
 
 
 class Reconciler:
@@ -129,28 +154,25 @@ class Reconciler:
         except Exception as exc:
             self._journal(
                 record.batch_id,
-                # lucidlint: ignore record-shape the run wire envelope; its parts are records' to_dict
-                {
-                    "stage": plan.stages[len(log.done)] if len(log.done) < len(plan.stages) else "reconcile",
-                    "action": "failed",
-                    "error": f"{type(exc).__name__}: {exc}",
-                },
+                JournalEvent(
+                    stage=plan.stages[len(log.done)] if len(log.done) < len(plan.stages) else "reconcile",
+                    action="failed",
+                    error=f"{type(exc).__name__}: {exc}",
+                ),
             )
             raise
         run.update_status(load_batch(record.batch_id, self.paths.registry_dir), BatchRecord.STATUS_REVIEW)
         took_ms = int((datetime.now(UTC) - started).total_seconds() * 1000)
         self.write_line(f"reconcile: {record.batch_id} — {', '.join(log.done)} done in {took_ms} ms")
-        # lucidlint: ignore record-shape the run wire envelope; its parts are records' to_dict
-        self._journal(record.batch_id, {"action": "reconciled", "stages": log.done, "duration_ms": took_ms})
+        self._journal(record.batch_id, JournalEvent(action="reconciled", stages=log.done, duration_ms=took_ms))
         return Plan(record.batch_id, tuple(log.done), plan.reasons[: len(log.done)])
 
-    # lucidlint: ignore record-shape the event wire the journal writes
-    def _journal(self, batch_id: str, event: dict[str, Any]) -> None:
+    def _journal(self, batch_id: str, event: JournalEvent) -> None:
         """Append one event to the batch's journal — the durable log of what
         ran, when, and why (the markers stay the truth; the journal is the
         record of decisions)."""
         path = self.paths.work_dir / batch_id / "events.jsonl"
         path.parent.mkdir(parents=True, exist_ok=True)
-        entry = {"ts": datetime.now(UTC).isoformat(timespec="seconds"), **event}
+        entry = {"ts": datetime.now(UTC).isoformat(timespec="seconds"), **event.to_dict()}
         with path.open("a", encoding="utf-8") as fh:
             fh.write(json.dumps(entry, ensure_ascii=False) + "\n")

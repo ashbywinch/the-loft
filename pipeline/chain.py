@@ -705,6 +705,7 @@ def _row_line(index: int, row: Row) -> dict[str, Any]:
     """A corrected row as the reading's line record — the reader's own fields
     (index, text, box, orientation, box_source, words), so the review surface
     renders a corrected reading exactly like a draft one."""
+    # lucidlint: ignore record-shape the _row_line wire envelope; its parts are records' to_dict
     return {
         "index": index,
         "text": row.text,

@@ -95,6 +95,7 @@ def _stated_parts(date: str, precision: str) -> dict[str, int]:
 
 def date_value(date: str, precision: str, date2: str | None = None, *, phrase: str | None = None) -> dict[str, Any]:
     """The structured DateValue for an old date/precision pair."""
+    # lucidlint: ignore record-shape the structured DateValue wire the identity tables persist
     value: dict[str, Any] = {
         "calendar": "gregorian",
         "type": "date",
@@ -109,8 +110,10 @@ def date_value(date: str, precision: str, date2: str | None = None, *, phrase: s
     elif precision == "estimated":
         value["qualifier"] = "estimated"
     elif precision == "before":
+        # lucidlint: ignore record-shape the structured DateValue wire the identity tables persist
         value.update({"type": "range", "range": "before", "from": None, "to": _parts(date)})
     elif precision == "after":
+        # lucidlint: ignore record-shape the structured DateValue wire the identity tables persist
         value.update({"type": "range", "range": "after", "from": _parts(date), "to": None})
     elif precision == "between":
         value.update({"type": "range", "range": "between"})

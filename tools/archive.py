@@ -450,6 +450,7 @@ class Archive:
         sidecar: dict[str, Any] = (
             dict(existing.to_dict())
             if existing is not None
+            # lucidlint: ignore record-shape the sidecar wire the archive validates on save
             else {
                 "id": new_id,
                 "type": "document",
@@ -461,6 +462,7 @@ class Archive:
                 "items": [],
             }
         )
+        # lucidlint: ignore record-shape the sidecar wire the archive validates on save
         sidecar.update({"title": title.strip(), "date": date, "date_precision": date_precision, "status": status})
         item = Item(sidecar)
         try:

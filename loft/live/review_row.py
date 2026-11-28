@@ -323,6 +323,7 @@ def session_payload(session: Session, thinking: dict[str, str]) -> str:
         for message in attempt["messages"]:
             message.pop("thinking", None)
     return json.dumps(
+        # lucidlint: ignore record-shape the session_payload wire envelope; its parts are records' to_dict
         {"session": data, "thinking": thinking},
         sort_keys=True,
         separators=(",", ":"),

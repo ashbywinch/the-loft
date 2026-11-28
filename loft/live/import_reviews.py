@@ -55,6 +55,7 @@ class PlannedReview:
     def counts(self) -> dict[str, int]:
         messages = sum(len(attempt.messages) for attempt in self.session.attempts)
         decisions = sum(len(attempt.decisions) for attempt in self.session.attempts)
+        # lucidlint: ignore record-shape the counts row wire; the keys are the table's columns
         return {
             "attempts": len(self.session.attempts),
             "messages": messages,

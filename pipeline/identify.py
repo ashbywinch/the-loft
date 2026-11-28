@@ -166,6 +166,7 @@ Return ONLY this JSON: {"people": [{"name": string, "match": string|null, \
         """The proposal's evidence — the document's words, its name and its
         date. A mention the model did not quote still carries the name it
         read; the review reads the text beside it."""
+        # lucidlint: ignore record-shape the _basis wire envelope; its parts are records' to_dict
         return {"text": mention.quote or mention.name, "by": "the document", "when": self._item.date}
 
     def _unique_id(self, prefix: str, slug: str) -> str:

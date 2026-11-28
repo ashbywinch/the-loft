@@ -188,6 +188,7 @@ def _bytes(value: dict[str, Any]) -> bytes:
 def page_payload(page: PageState, reading: ReadingState | None, adjustment: AdjustmentState | None) -> str:
     """The event payload: the page's state, its reading and its correction."""
     return json.dumps(
+        # lucidlint: ignore record-shape the page_payload wire envelope; its parts are records' to_dict
         {
             "page": _page_dict(page),
             "reading": _reading_dict(reading),
@@ -200,6 +201,7 @@ def page_payload(page: PageState, reading: ReadingState | None, adjustment: Adju
 
 
 def _page_dict(page: PageState) -> dict[str, Any]:
+    # lucidlint: ignore record-shape the _page_dict wire envelope; its parts are records' to_dict
     return {
         "page_id": page.page_id,
         "image_asset_id": page.image_asset_id,
@@ -214,6 +216,7 @@ def _page_dict(page: PageState) -> dict[str, Any]:
 def _reading_dict(reading: ReadingState | None) -> dict[str, Any] | None:
     if reading is None:
         return None
+    # lucidlint: ignore record-shape the _reading_dict wire envelope; its parts are records' to_dict
     return {
         "sha256": reading.reading_sha,
         "corrected": reading.corrected_sha,
@@ -225,6 +228,7 @@ def _reading_dict(reading: ReadingState | None) -> dict[str, Any] | None:
 def _adjustment_dict(adjustment: AdjustmentState | None) -> dict[str, Any] | None:
     if adjustment is None:
         return None
+    # lucidlint: ignore record-shape the _adjustment_dict wire envelope; its parts are records' to_dict
     return {"sha256": adjustment.sha256, "updated_at": adjustment.updated_at}
 
 

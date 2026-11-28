@@ -178,6 +178,7 @@ def build_contents(
 def item_payload(item: Item, contents: tuple[ItemContent, ...], catalog: tuple[AssetRecord, ...]) -> str:
     """The event payload: the sidecar, its content shas and its asset catalog."""
     return json.dumps(
+        # lucidlint: ignore record-shape the item_payload wire envelope; its parts are records' to_dict
         {
             "item": item.to_dict(),
             "content": {row.kind: row.to_dict() for row in contents},

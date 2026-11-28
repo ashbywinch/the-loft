@@ -184,6 +184,7 @@ class People:
         event = self._write_event(
             loser,
             "merged",
+            # lucidlint: ignore record-shape the merge's extra wire keys
             extra={"merged_into": survivor_id, "by": by},
         )
         self.aliases.write(

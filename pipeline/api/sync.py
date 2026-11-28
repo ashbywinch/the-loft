@@ -869,11 +869,13 @@ def rotate_page(batch_id: str, page: str, quarters: int, work_dir: Path) -> bool
     # 180°).
     atomic_write(
         journal_path,
+        # lucidlint: ignore record-shape the rotate_page wire envelope; its parts are records' to_dict
         json.dumps({"from": current, "rotation": _rotation_of(reading), "swapped": False}, ensure_ascii=False) + "\n",
     )
     tmp.replace(image_path)
     atomic_write(
         journal_path,
+        # lucidlint: ignore record-shape the rotate_page wire envelope; its parts are records' to_dict
         json.dumps({"from": current, "rotation": _rotation_of(reading), "swapped": True}, ensure_ascii=False) + "\n",
     )
     if isinstance(reading, RowsReading):

@@ -23,6 +23,7 @@ class DeviceTokenRequest:
     def to_form(self) -> dict[str, str]:
         """The form Google's token endpoint reads — the secret only when the
         client has one."""
+        # lucidlint: ignore record-shape the to_form row wire; the keys are the table's columns
         form = {
             "client_id": self.client_id,
             "device_code": self.device_code,

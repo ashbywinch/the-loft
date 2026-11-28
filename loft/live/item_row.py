@@ -323,6 +323,7 @@ class ItemProjection:
             for ref in refs:
                 if ref.kind != kind:
                     continue
+                # lucidlint: ignore record-shape the get row wire; the keys are the table's columns
                 entry: dict[str, Any] = {"id": ref.ref_id, "status": ref.status}
                 if ref.date is not None:
                     entry["date"] = ref.date.to_dict()
@@ -331,6 +332,7 @@ class ItemProjection:
                 raw[plural] = matching
         assets = self.assets(item_id)
         if assets:
+            # lucidlint: ignore record-shape the get row wire; the keys are the table's columns
             raw["assets"] = [{"kind": asset.kind, "file": asset.file, "caption": asset.caption} for asset in assets]
         return replace(Item.from_dict(raw), version=row["version"])
 

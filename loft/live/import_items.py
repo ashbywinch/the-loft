@@ -57,6 +57,7 @@ class ItemReport:
 class ItemImport:
     """The item import's content vocabulary."""
 
+    # lucidlint: ignore record-shape a lookup table; the keys are the vocabulary, not fields
     CONTENT_KINDS: dict[str, tuple[str, ...]] = {
         "story": ("story", "transcription"),
         "letter": ("transcription",),
@@ -239,6 +240,7 @@ def _counts(plans: list[PlannedVersion]) -> dict[str, int]:
             refs += 1
         for asset in plan.item.assets:
             asset_ids.add(item_row.ItemRow.asset_id(plan.item.id, asset.file))
+    # lucidlint: ignore record-shape the _counts row wire; the keys are the table's columns
     return {
         "items": len(item_ids),
         "versions": len(plans),

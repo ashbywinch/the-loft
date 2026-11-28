@@ -96,6 +96,7 @@ class Batches:
 def batch_payload(batch: BatchState, scans: tuple[ScanState, ...]) -> str:
     """The event payload: the registry record and its scans."""
     return json.dumps(
+        # lucidlint: ignore record-shape the batch_payload wire envelope; its parts are records' to_dict
         {"batch": batch.to_dict(), "scans": [scan.to_dict() for scan in scans]},
         sort_keys=True,
         separators=(",", ":"),

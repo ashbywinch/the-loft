@@ -31,6 +31,7 @@ class Config:
     # name -> window (page px), scale, the whole-page numbers to draw, the caption
     # Only the boxes at issue are drawn: the chip placer needs free space, and a
     # window full of overlapping boxes leaves none.
+    # lucidlint: ignore record-shape a research fixture's literal; data, not a record
     CASES: dict[str, tuple[tuple[float, float, float, float], float, list[int], list[str]]] = {
         "case-5555": (
             (1040.0, 2730.0, 1160.0, 2880.0),

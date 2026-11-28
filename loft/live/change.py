@@ -130,6 +130,7 @@ class Change:
             (entity_kind, entity_id),
         ).fetchone()
         event_no = int(head["event_no"]) + 1 if head is not None else 1
+        # lucidlint: ignore record-shape the append row wire; the keys are the table's columns
         record: dict[str, Any] = {
             "event_id": uuid.uuid4().hex,
             "change_id": self.change_id,

@@ -383,6 +383,7 @@ class _Routes:
                     {"error": "the archive projection is not published", "detail": "run loft publish"},
                     status_code=503,
                 )
+            # lucidlint: ignore record-shape the bootstrap wire envelope; its parts are records' to_dict
             return {
                 "me": auth.me_payload(archive, session).to_dict(),
                 "index": _projection_document(ProjectionFiles.INDEX),
@@ -1172,6 +1173,7 @@ class _Routes:
             except (KeyError, TypeError, ValueError, RegistryError, ArchiveError) as exc:
                 return JSONResponse({"error": str(exc)}, status_code=400)
             archive.publish(data_dir)
+            # lucidlint: ignore record-shape the sync_approvals wire envelope; its parts are records' to_dict
             return {
                 "batch_id": batch_id,
                 "page": approval.page,

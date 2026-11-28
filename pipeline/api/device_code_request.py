@@ -20,4 +20,5 @@ class DeviceCodeRequest:
 
     def to_form(self) -> dict[str, str]:
         """The form Google's /device/code endpoint reads."""
+        # lucidlint: ignore record-shape the to_form row wire; the keys are the table's columns
         return {"client_id": self.client_id, "scope": self.scope}

@@ -168,6 +168,7 @@ def _disposition_basis(key: str, value: Mapping[str, Any]) -> dict[str, str]:
     confidence = str(value.get("confidence", "")).strip()
     if not kind or not confidence:
         raise ValueError(f"invalid {key}: {value!r} — basis and confidence are required")
+    # lucidlint: ignore record-shape the identity basis wire: basis/confidence plus evidence
     out = {"basis": kind, "confidence": confidence}
     for field_name in RecordField.BASIS_EVIDENCE_FIELDS:
         evidence = str(value.get(field_name, "")).strip()
@@ -1211,6 +1212,7 @@ class Item:
         words."""
         item_type = current.type if current is not None else "item"
         title = current.title if current is not None and current.title else item_id
+        # lucidlint: ignore record-shape the item tombstone's wire; the class owns it
         return cls({"id": item_id, "type": item_type, "title": title, "status": "deleted", "reason": reason})
 
     def to_dict(self) -> dict[str, Any]:

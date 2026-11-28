@@ -33,6 +33,7 @@ class Config:
     FIXTURE = Path(__file__).resolve().parents[2] / "tests" / "fixtures" / "page01-wordseg"
     OUT = Path(__file__).resolve().parent / "evidence"
     # label -> the point inside the flagged box (page px), the window to show, the zoom
+    # lucidlint: ignore record-shape a research fixture's literal; data, not a record
     CASES = {
         "why-47": ((1975.0, 2570.0), (1910.0, 2510.0, 2030.0, 2620.0), 8.0),
         "why-334": ((1470.0, 4520.0), (1380.0, 4410.0, 1560.0, 4600.0), 5.0),

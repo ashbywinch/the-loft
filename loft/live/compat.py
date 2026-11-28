@@ -111,6 +111,7 @@ class CompatibilityExport:
         """Write every table whose content moved and maintain the queue files;
         return the tables written. Every table is built before the first write,
         so a record the old reader cannot parse leaves the tree untouched."""
+        # lucidlint: ignore record-shape the write row wire; the keys are the table's columns
         tables = {"people": self._people(), "places": self._places(), "orgs": self._orgs(), "themes": self._themes()}
         written = tuple(name for name, table in tables.items() if self._write(name, table))
         self.queue.write()
@@ -124,6 +125,7 @@ class CompatibilityExport:
             if person.status != "rejected" and person.id not in losers
         ]
         edges = [legacy_relationship(edge) for edge in self.store.relationships.all() if edge.status != "rejected"]
+        # lucidlint: ignore record-shape the _people row wire; the keys are the table's columns
         return PeopleTable.from_dict({"people": people, "relationships": edges})
 
     def _places(self) -> PlacesTable:

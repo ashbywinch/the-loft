@@ -193,16 +193,22 @@ after the class, its wire format owned by the class (`from_dict`/`to_dict`).
 The refactor landed across `document/`, `pipeline/`, `tools/` and `research/`
 (`document/schemas.py` dissolved; ~150 new record modules).
 
-On 0.10.0 the family is 271 findings, and the trigger is not the old
-"tool bug" claim: it is a constant-key literal whose keys are not all members
-of the enclosing class (§1.5, re-judged with the reduced repro). The
-`constant-key-dict` family's delegation cases are fixed in code (`Word`'s
-`to_dict` delegates to `Rectangle`'s, pinned by a `words.json` key-order
-test); what remains is the compositions — an event payload's `{batch, scans}`,
-an API answer's keys, a row's flattened columns — each a wire envelope with no
-record to delegate to. The config ignore's why names this family and carries
-the repro, so a reader can re-run it; a new bare dict for a record is still a
-review finding.
+On 0.10.0 the trigger is not the old "tool bug" claim: it is a constant-key
+literal whose keys are not all members of the enclosing class (§1.5, re-judged
+with the reduced repro). **The global ignore is gone (2026-11-29).** The 246
+findings were triaged site by site: 52 were genuine and are fixed in code
+(bundles, dispositions, resolutions, the plan records, the answer records'
+wire constants as fields, `Point`/`Box` geometry, `ContentFile`, `StagedLink`),
+and 192 are the record/serialization edge, each with a per-site
+`# lucidlint: ignore record-shape <why>` naming its shape.
+
+The residual is the tool's exemption scope, filed as
+[#143](https://github.com/ashbywinch/lucidlint/issues/143): a boundary caller
+returning `X.to_dict()`, and a `to_dict` literal whose keys are a wire alias
+or a nested envelope. When a release carries that fix the affected site whys
+come out; the data literals (fixtures, lookup tables, the legacy rows) stay
+judged. The `bulk-suppression` warning fires on the 192 — the alternative it
+suggests is the config ignore this PR removes.
 
 ### 2.3 `class-module` (12 findings) — config-ignored for `tools/**`
 

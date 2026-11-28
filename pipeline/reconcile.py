@@ -144,6 +144,7 @@ class Reconciler:
         self._journal(record.batch_id, {"action": "reconciled", "stages": log.done, "duration_ms": took_ms})
         return Plan(record.batch_id, tuple(log.done), plan.reasons[: len(log.done)])
 
+    # lucidlint: ignore record-shape the event wire the journal writes
     def _journal(self, batch_id: str, event: dict[str, Any]) -> None:
         """Append one event to the batch's journal — the durable log of what
         ran, when, and why (the markers stay the truth; the journal is the

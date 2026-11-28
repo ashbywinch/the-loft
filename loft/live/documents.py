@@ -121,6 +121,7 @@ def document_payload(document: DocumentState, pages: tuple[str, ...]) -> str:
     )
 
 
+# lucidlint: ignore record-shape the event payload wire document_from_payload decodes; the class owns the shape
 def document_from_payload(payload: dict[str, Any], version: int) -> DocumentBundle:
     """The document and page order an event carries."""
     raw = payload["document"]

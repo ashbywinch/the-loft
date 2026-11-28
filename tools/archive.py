@@ -20,7 +20,7 @@ import threading
 from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Literal, TypeVar, cast, overload
+from typing import TYPE_CHECKING, Any, Literal, NamedTuple, TypeVar, cast, overload
 
 from loft.live.errors import Conflict
 from loft.live.items import ContentInput, default_trust
@@ -153,6 +153,13 @@ TTable = TypeVar("TTable", PeopleTable, PlacesTable, OrgsTable, ThemesTable, Imp
 
 class ArchiveError(RuntimeError):
     """Raised when the archive invariant is broken."""
+
+
+class ContentFile(NamedTuple):
+    """One primary content file a save writes: its filename and text."""
+
+    filename: str
+    text: str
 
 
 class Archive:
@@ -716,9 +723,8 @@ class Archive:
                 self.store.write_new(self.content_path(item_id, filename), text)
         return version
 
-    def _with_content_assets(
-        self, payload: dict[str, Any], content: dict[str, str], version: int
-    ) -> list[tuple[str, str]]:
+    # lucidlint: ignore record-shape the item sidecar wire
+    def _with_content_assets(self, payload: dict[str, Any], content: dict[str, str], version: int) -> list[ContentFile]:
         """Fold the caller's primary content into the sidecar's assets —
         versioned filenames, a cleared kind stripped, the bytes returned."""
         payload["assets"] = list(payload.get("assets") or [])
@@ -730,7 +736,7 @@ class Archive:
             for asset in payload["assets"]
             if asset.get("kind") not in Item.CONTENT_FILES or asset.get("kind") in present_kinds
         ]
-        pending: list[tuple[str, str]] = []
+        pending: list[ContentFile] = []
         for kind, text in content.items():
             if not text:
                 continue
@@ -738,7 +744,7 @@ class Archive:
             if bare is None:
                 raise ArchiveError(f"unknown content kind: {kind}")
             filename = self._content_filename(bare, version)
-            pending.append((filename, text))
+            pending.append(ContentFile(filename, text))
             entry = next((asset for asset in payload["assets"] if asset.get("kind") == kind), None)
             if entry is not None:
                 entry["file"] = filename

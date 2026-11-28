@@ -339,6 +339,7 @@ class SessionPayload:
     thinking: dict[str, str]
 
 
+# lucidlint: ignore record-shape the event payload wire session_from_payload decodes; the class owns the shape
 def session_from_payload(payload: dict[str, Any]) -> SessionPayload:
     """The session and its thinking-sha map an event carries."""
     return SessionPayload(

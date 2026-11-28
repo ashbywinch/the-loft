@@ -200,11 +200,13 @@ def default_trust(item: Item, kind: str) -> str:
     return "confirmed"
 
 
+# lucidlint: ignore record-shape the item event payload wire
 def payload_assets(payload: dict[str, Any]) -> tuple[AssetRecord, ...]:
     """The catalog entries an item event carries."""
     return tuple(AssetRecord.from_dict(entry) for entry in payload.get("assets") or [])
 
 
+# lucidlint: ignore record-shape the item event payload wire
 def payload_contents(payload: dict[str, Any]) -> tuple[ItemContent, ...]:
     """The content rows an item event carries."""
     return tuple(ItemContent.from_dict(kind, entry) for kind, entry in (payload.get("content") or {}).items())

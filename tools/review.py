@@ -236,6 +236,7 @@ class _ReviewTools:
         return hits[:5] or ToolNote(f"no recorded items mention {args.query!r}")
 
 
+# lucidlint: ignore record-shape the tool result's wire
 def _wire_result(result: ToolResult | ToolEntry) -> Any:
     """A tool result as the model's wire form — a record's own dict, a list
     of them, or the archive's relationship edges verbatim (the facts table

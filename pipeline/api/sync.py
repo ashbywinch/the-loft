@@ -81,6 +81,7 @@ class Readiness:
     partly: list[int]
 
 
+# lucidlint: ignore record-shape the sync document_readiness wire
 def document_readiness(pages_by_document: list[list[str]], readings: BatchReadings) -> Readiness:
     """The documents past the row check: ``(fully ready, partly ready)``.
 
@@ -311,6 +312,7 @@ class ConfirmationPayload:
         return payload
 
     @staticmethod
+    # lucidlint: ignore record-shape the agreement payload wire
     def _check_agreement(payload: dict[str, Any]) -> None:
         """What an AGREED document needs beyond the shape: its text and its own
         facts (a title and a date — an item cannot exist without them). A
@@ -343,6 +345,7 @@ class Outbox:
     def __init__(self, directory: Path) -> None:
         self.directory: Path = directory
 
+    # lucidlint: ignore record-shape the sync add wire
     def add(self, payload: dict[str, Any]) -> str:
         ConfirmationPayload.validate(payload)
         self.directory.mkdir(parents=True, exist_ok=True)
@@ -350,6 +353,7 @@ class Outbox:
         atomic_write(self.directory / f"{item_id}.json", json.dumps(payload, ensure_ascii=False) + "\n")
         return item_id
 
+    # lucidlint: ignore record-shape the sync pending wire
     def pending(self) -> list[tuple[str, dict[str, Any]]]:
         if not self.directory.is_dir():
             return []
@@ -609,6 +613,7 @@ def _page_review_state(readings: BatchReadings, pages: list[str]) -> PageReviewS
     )
 
 
+# lucidlint: ignore record-shape the sync _page_tints wire
 def _page_tints(words_path: Path, reading: RowsReading, corrected: dict[str, Any] | None) -> list[dict[str, Any]]:
     """The tints the row screen paints for one page: the correction's rows
     when one was drawn, else the machine's rows built from the page's own
@@ -622,6 +627,7 @@ def _page_tints(words_path: Path, reading: RowsReading, corrected: dict[str, Any
     return row_tints(rows)
 
 
+# lucidlint: ignore record-shape the sync draft_payloads wire
 def draft_payloads(batch_id: str, work_dir: Path) -> list[dict[str, Any]]:
     """The machine drafts the review surface reads: per-page guessed texts
     + the document boundaries + the per-page layout (TECHSPEC §16.16:

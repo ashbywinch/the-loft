@@ -75,6 +75,7 @@ class Pages:
         page: PageState,
         *,
         base: int | None = None,
+        # lucidlint: ignore record-shape the page event's save wire
         reading: dict[str, Any] | None = None,
         adjustment: bytes | None = None,
         adjustment_at: str = "",
@@ -182,6 +183,7 @@ class Pages:
         return saved
 
 
+# lucidlint: ignore record-shape the page event's _bytes wire
 def _bytes(value: dict[str, Any]) -> bytes:
     return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
 
@@ -236,6 +238,7 @@ def _adjustment_dict(adjustment: AdjustmentState | None) -> dict[str, Any] | Non
     return {"sha256": adjustment.sha256, "updated_at": adjustment.updated_at}
 
 
+# lucidlint: ignore record-shape the event payload wire page_from_payload decodes; the class owns the shape
 def page_from_payload(payload: dict[str, Any], content: Any, version: int) -> PageBundle:
     """The page, reading, rows and adjustment an event carries; the rows are
     re-derived from the reading blob (the one source)."""

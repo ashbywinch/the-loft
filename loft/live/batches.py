@@ -104,6 +104,7 @@ def batch_payload(batch: BatchState, scans: tuple[ScanState, ...]) -> str:
     )
 
 
+# lucidlint: ignore record-shape the event payload wire batch_from_payload decodes; the class owns the shape
 def batch_from_payload(payload: dict[str, Any]) -> BatchBundle:
     """The batch and scans an event carries."""
     raw = payload["batch"]

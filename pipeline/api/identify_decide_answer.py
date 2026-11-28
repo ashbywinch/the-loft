@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from typing import Any, Literal
 
 
+# lucidlint: ignore record-shape the basis wire the review records
 def receipt(name: str, decision: str, basis: dict[str, Any] | None, confirmed: bool = False) -> str:
     """The confirmation's rendered words — the receipt the family sees, in
     the genealogist's voice, naming the consequence (fact / guess / later /

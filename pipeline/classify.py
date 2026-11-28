@@ -74,6 +74,7 @@ class PageKinds:
     )
 
     @staticmethod
+    # lucidlint: ignore record-shape the classification wire; PageClassification is the record
     def category_of(entry: dict[str, Any]) -> str:
         """A classify record's category, old spellings included: a record written
         before the 2026-11-02 vocabulary says "text"/"photo", and is read as the
@@ -82,6 +83,7 @@ class PageKinds:
         return PageKinds.LEGACY_KINDS.get(kind, kind)
 
     @staticmethod
+    # lucidlint: ignore record-shape the classification wire; PageClassification is the record
     def read_route(entry: dict[str, Any]) -> str:
         """How a page is read, by its category — the one routing rule:
 

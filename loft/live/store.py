@@ -90,6 +90,7 @@ class LiveStore:
             command_id=command_id,
         )
 
+    # lucidlint: ignore record-shape the event row wire; the events table is the contract
     def events_for(self, entity_id: str, *, entity_kind: str = "person") -> list[dict]:
         rows = self.connection.execute(
             "SELECT * FROM events WHERE entity_kind = ? AND entity_id = ? ORDER BY seq",

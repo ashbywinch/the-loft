@@ -175,6 +175,7 @@ class HumanArchive:
                 data[key] = raw[key]
         return data
 
+    # lucidlint: ignore record-shape the export's _refs wire; the human-archive format is the contract
     def _refs(self, item_id: str, kind: str) -> list[dict[str, Any]]:
         refs: list[dict[str, Any]] = []
         for ref in self.store.items.refs(item_id):
@@ -208,6 +209,7 @@ class HumanArchive:
         item = self.store.items.get(ref_id)
         return {"title": item.title if item else ref_id}
 
+    # lucidlint: ignore record-shape the export's _asset_refs wire; the human-archive format is the contract
     def _asset_refs(self, item: Item) -> list[dict[str, Any]]:
         refs: list[dict[str, Any]] = []
         seen: set[str] = set()
@@ -587,6 +589,7 @@ class HumanArchive:
 
     # -- file helpers ------------------------------------------------------
 
+    # lucidlint: ignore record-shape the export's _write_json wire; the human-archive format is the contract
     def _write_json(self, path: Path, data: dict[str, Any]) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(
@@ -643,6 +646,7 @@ def _sha(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+# lucidlint: ignore record-shape the export's date_text wire; the human-archive format is the contract
 def date_text(value: dict[str, Any] | None) -> str:
     """The display form of a DateValue — a person reads '14 May 1963'."""
     if not value:

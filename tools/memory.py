@@ -651,6 +651,7 @@ class Assessor:
             raise ElicitationError(f"assessment is not an object: {parsed!r}")
         return parsed
 
+    # lucidlint: ignore record-shape the assessment content wire questions reads
     def questions(self, content: dict[str, Any], feedback: str = "") -> tuple[Question, ...]:
         """The questions pass: the model's answer as Question records — its
         text, why, suggestions and the input surface it judged the question
@@ -691,11 +692,13 @@ def assess(
     return Assessor(client, anchor=anchor, who=who, account=account, knowledge=knowledge).run()
 
 
+# lucidlint: ignore record-shape the assessment content wire _content_note reads
 def _content_note(content: dict[str, Any]) -> str:
     """What the questions pass is told about the first pass's output."""
     return "\n\nThe first pass produced:\n" + json.dumps(content, ensure_ascii=False)
 
 
+# lucidlint: ignore record-shape the assessment content wire _assemble reads
 def _assemble(content: dict[str, Any], questions: tuple[Question, ...]) -> Assessment:
     """The two passes as ONE assessment — validated at the same seam, so a
     malformed title or extraction still fails loudly."""

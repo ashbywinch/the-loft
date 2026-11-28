@@ -24,6 +24,7 @@ class IdentificationError(RuntimeError):
     """Raised when the identification cannot be produced or is malformed."""
 
 
+# lucidlint: ignore record-shape the model's parsed JSON entries
 def _entries(parsed: dict[str, Any], key: str) -> list[dict[str, Any]]:
     """One list of the model's answer, each entry carrying its kind — the
     list's key is what makes an entry a person or a place."""

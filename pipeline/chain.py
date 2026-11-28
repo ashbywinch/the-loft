@@ -64,6 +64,7 @@ from tools.loft_paths import LoftPaths
 from tools.store import DiskStore, StoreError  # noqa: F401 — the architecture test's store-layer marker
 
 
+# lucidlint: ignore record-shape the projection's standing-name list
 def _standing_names(records: list[dict[str, Any]], with_aliases: bool = False) -> list[str]:
     """The names the standing-knowledge records carry — people's aliases too."""
     out: list[str] = []

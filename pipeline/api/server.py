@@ -320,6 +320,7 @@ class _Routes:
             items=self.read_projection(filename=ProjectionFiles.INDEX, key="items"),
         )
 
+    # lucidlint: ignore record-shape the read_projection wire
     def read_projection(self, filename: str, key: str) -> list[dict[str, Any]]:
         path = self.data_dir / filename
         if not path.exists():

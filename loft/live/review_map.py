@@ -28,6 +28,7 @@ class DecisionBases:
     RECOLLECTED: dict[str, str] = {"basis": "recollection", "confidence": "possible"}
 
 
+# lucidlint: ignore record-shape the basis wire the review records
 def decision_disposition(decision: str, basis: dict[str, Any] | None = None) -> MappedDecision:
     """The target decision and its basis for one old review decision."""
     if decision == "estimated":

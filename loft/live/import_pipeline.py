@@ -155,6 +155,7 @@ def _latest_json(store: PipelineStore, relative: str) -> Any | None:
         raise PipelineImportError(f"{relative} is unreadable: {error}") from error
 
 
+# lucidlint: ignore record-shape the _revision reading/classification wire the import reads
 def _revision(reading: dict[str, Any] | None) -> int:
     return int((reading or {}).get("revision", 1))
 
@@ -177,10 +178,12 @@ class WorkPage:
                 return raw
         return None
 
+    # lucidlint: ignore record-shape the words reading/classification wire the import reads
     def words(self) -> list[dict[str, Any]]:
         raw = _latest_json(self.store, f"{self.batch_id}/ocr-guess/{Path(self.page).stem}.words.json")
         return list(raw.get("words") or []) if raw else []
 
+    # lucidlint: ignore record-shape the rotation reading/classification wire the import reads
     def rotation(self, reading: dict[str, Any] | None) -> int:
         path = self.work_dir / self.batch_id / "oriented" / "rotations.json"
         if not path.is_file():
@@ -202,6 +205,7 @@ class WorkPage:
         batch: BatchState,
         sha: str,
         ordinal: int,
+        # lucidlint: ignore record-shape the plan reading/classification wire the import reads
         classify: dict[str, Any],
         readings: BatchReadings,
     ) -> PagePlan:

@@ -28,6 +28,7 @@ from PIL import Image, ImageFilter
 from document.boxes import Boxes
 from document.page_size import PageSize
 from document.point import Point
+from document.reading_line import ReadingLine
 from document.span import Span
 from document.trace import Box, Trace
 from document.word import Word, WordMeasurements
@@ -915,20 +916,19 @@ def reading_for_page(page: Image.Image) -> Reading:
         xs = [s.x0 for s in line.shapes] + [s.x1 for s in line.shapes]
         ys = [s.y0 for s in line.shapes] + [s.y1 for s in line.shapes]
         lines.append(
-            # lucidlint: ignore record-shape the reading_for_page wire envelope; its parts are records' to_dict
-            {
-                "index": index,
-                "text": "",
-                "box": [
+            ReadingLine(
+                index=index,
+                text="",
+                box=[
                     min(xs) * Components.SCALE,
                     min(ys) * Components.SCALE,
                     max(xs) * Components.SCALE,
                     max(ys) * Components.SCALE,
                 ],
-                "orientation": 0,
-                "box_source": "reader",
-                "words": [],
-            }
+                orientation=0,
+                box_source="reader",
+                words=[],
+            ).to_dict()
         )
     words = [_word(shape) for shape in writing.marks]
     return Reading(lines=lines, words=words, width=page.width, height=page.height)

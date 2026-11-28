@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any
 from loft.live.document_row import (
     DocumentBundle,
     DocumentPage,
+    DocumentPayload,
     DocumentProjection,
     DocumentState,
 )
@@ -113,8 +114,7 @@ class Documents:
 def document_payload(document: DocumentState, pages: tuple[str, ...]) -> str:
     """The event payload: the document and its page order."""
     return json.dumps(
-        # lucidlint: ignore record-shape the document_payload wire envelope; its parts are records' to_dict
-        {"document": document.to_dict(), "pages": list(pages)},
+        DocumentPayload(document, pages).to_dict(),
         sort_keys=True,
         separators=(",", ":"),
         ensure_ascii=False,

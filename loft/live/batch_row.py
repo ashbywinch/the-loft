@@ -78,6 +78,17 @@ class ScanState:
 
 
 @dataclass(frozen=True)
+class BatchPayload:
+    """The batch event's payload: the record and its scans."""
+
+    batch: BatchState
+    scans: tuple[ScanState, ...]
+
+    def to_dict(self) -> dict[str, Any]:
+        return {"batch": self.batch.to_dict(), "scans": [scan.to_dict() for scan in self.scans]}
+
+
+@dataclass(frozen=True)
 class BatchBundle:
     """The batch row and its scans."""
 

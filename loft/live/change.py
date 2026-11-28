@@ -11,7 +11,7 @@ import json
 import sqlite3
 import threading
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from typing import Any, Self
 
@@ -19,7 +19,7 @@ from loft.live.batches import Batches
 from loft.live.content import ContentStore
 from loft.live.documents import Documents
 from loft.live.errors import Busy, Conflict
-from loft.live.event import event_hash
+from loft.live.event import Event, event_hash
 from loft.live.identity import ORG, PLACE, RELATIONSHIP, THEME, Collection
 from loft.live.items import Items
 from loft.live.pages import Pages
@@ -131,32 +131,32 @@ class Change:
             (entity_kind, entity_id),
         ).fetchone()
         event_no = int(head["event_no"]) + 1 if head is not None else 1
-        # lucidlint: ignore record-shape the append row wire; the keys are the table's columns
-        record: dict[str, Any] = {
-            "event_id": uuid.uuid4().hex,
-            "change_id": self.change_id,
-            "entity_kind": entity_kind,
-            "entity_id": entity_id,
-            "event_no": event_no,
-            "entity_version": entity_version,
-            "event_type": event_type,
-            "payload": payload,
-            "payload_schema": self.PAYLOAD_SCHEMA,
-            "recorded_at": _now(),
-            "actor_kind": "system" if self.actor in {"pipeline", "sync", "import"} else "person",
-            "actor_id": self.actor,
-            "command_id": self.command_id,
-            "app_version": self.app_version,
-            "prev_hash": head["hash"] if head is not None else None,
-        }
-        record["hash"] = event_hash(record)
+        event = Event(
+            event_id=uuid.uuid4().hex,
+            change_id=self.change_id,
+            entity_kind=entity_kind,
+            entity_id=entity_id,
+            event_no=event_no,
+            entity_version=entity_version,
+            event_type=event_type,
+            payload=payload,
+            payload_schema=self.PAYLOAD_SCHEMA,
+            recorded_at=_now(),
+            actor_kind="system" if self.actor in {"pipeline", "sync", "import"} else "person",
+            actor_id=self.actor,
+            command_id=self.command_id,
+            app_version=self.app_version,
+            prev_hash=head["hash"] if head is not None else None,
+            hash="",
+        )
+        event = replace(event, hash=event_hash(event.to_dict()))
         cursor = self.connection.execute(
             """INSERT INTO events (event_id, change_id, entity_kind, entity_id, event_no,
                                    entity_version, event_type, payload, payload_schema, recorded_at,
                                    actor_kind, actor_id, command_id, app_version, prev_hash, hash)
                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
             tuple(
-                record[column]
+                getattr(event, column)
                 for column in (
                     "event_id",
                     "change_id",
@@ -177,5 +177,6 @@ class Change:
                 )
             ),
         )
-        record["seq"] = cursor.lastrowid
-        return record
+        seq = cursor.lastrowid
+        assert seq is not None, "an INSERT always has a rowid"
+        return replace(event, seq=seq).to_dict()

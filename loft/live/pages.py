@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any
 
 from loft.live.content import ContentStore
@@ -186,6 +186,22 @@ class Pages:
 # lucidlint: ignore record-shape the page event's _bytes wire
 def _bytes(value: dict[str, Any]) -> bytes:
     return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+
+
+@dataclass(frozen=True)
+class PagePayload:
+    """The page event's payload: the page, its reading and its correction."""
+
+    page: PageState
+    reading: ReadingState | None
+    adjustment: AdjustmentState | None
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "page": _page_dict(self.page),
+            "reading": _reading_dict(self.reading),
+            "adjustment": _adjustment_dict(self.adjustment),
+        }
 
 
 def page_payload(page: PageState, reading: ReadingState | None, adjustment: AdjustmentState | None) -> str:

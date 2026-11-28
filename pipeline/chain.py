@@ -34,6 +34,7 @@ from PIL import Image
 
 from document.document import Document
 from document.page_size import PageSize
+from document.reading_line import ReadingLine
 from document.row import Row
 from document.row_adjustments import RowAdjustments
 from document.words import Words
@@ -705,20 +706,19 @@ def _file_sha(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-# lucidlint: ignore record-shape the reading line wire the page event persists
+# lucidlint: ignore record-shape the caller returns ReadingLine's wire; the class names the shape
 def _row_line(index: int, row: Row) -> dict[str, Any]:
     """A corrected row as the reading's line record — the reader's own fields
     (index, text, box, orientation, box_source, words), so the review surface
     renders a corrected reading exactly like a draft one."""
-    # lucidlint: ignore record-shape the _row_line wire envelope; its parts are records' to_dict
-    return {
-        "index": index,
-        "text": row.text,
-        "box": [row.band.x0, row.band.y0, row.band.x1, row.band.y1],
-        "orientation": 0,
-        "box_source": "rows-adjusted",
-        "words": [],
-    }
+    return ReadingLine(
+        index=index,
+        text=row.text,
+        box=[row.band.x0, row.band.y0, row.band.x1, row.band.y1],
+        orientation=0,
+        box_source="rows-adjusted",
+        words=[],
+    ).to_dict()
 
 
 def _transcribe_rows(image_path: Path, rows: list[Row], out_dir: Path) -> dict[int, str]:

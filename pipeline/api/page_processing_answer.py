@@ -8,7 +8,6 @@ and lets the reviewer navigate on.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any
 
 
 @dataclass(frozen=True)
@@ -18,7 +17,4 @@ class PageProcessingAnswer:
     batch_id: str
     page: str
     processing: bool
-
-    def to_dict(self) -> dict[str, Any]:
-        """The answer as its wire record."""
-        return {"ok": True, "batch_id": self.batch_id, "page": self.page, "processing": self.processing}
+    ok: bool = True

@@ -9,7 +9,6 @@ the reviewer to what they just agreed.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any
 
 
 @dataclass(frozen=True)
@@ -19,7 +18,4 @@ class ConfirmationAnswer:
     batch_id: str
     doc_index: int
     item_id: str = ""
-
-    def to_dict(self) -> dict[str, Any]:
-        """The answer as its wire record."""
-        return {"ok": True, "batch_id": self.batch_id, "doc_index": self.doc_index, "item_id": self.item_id}
+    ok: bool = True

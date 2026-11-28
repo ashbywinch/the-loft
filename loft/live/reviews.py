@@ -73,7 +73,8 @@ class Reviews:
         ).fetchone()
         if row is None:
             return None
-        session, thinking = session_from_payload(json.loads(row["payload"]))
+        session_payload = session_from_payload(json.loads(row["payload"]))
+        session, thinking = session_payload.session, session_payload.thinking
         return session_with_thinking(session, thinking, self.content_store)
 
     def session_ids(self) -> tuple[str, ...]:

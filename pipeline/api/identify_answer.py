@@ -24,11 +24,12 @@ class IdentifyAnswer:
     places: tuple[Place, ...] = ()
     message: str = ""
     pending: int = 0
+    ok: bool = True
 
     def to_dict(self) -> dict[str, Any]:
         """The answer as its wire record."""
         return {
-            "ok": True,
+            "ok": self.ok,
             "item": self.item.to_dict(),
             "people": [person.to_dict() for person in self.people],
             "places": [place.to_dict() for place in self.places],

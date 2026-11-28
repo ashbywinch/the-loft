@@ -168,6 +168,7 @@ def _disposition_basis(key: str, value: Mapping[str, Any]) -> dict[str, str]:
     confidence = str(value.get("confidence", "")).strip()
     if not kind or not confidence:
         raise ValueError(f"invalid {key}: {value!r} — basis and confidence are required")
+    # lucidlint: ignore record-shape the identity basis wire: basis/confidence plus evidence
     out = {"basis": kind, "confidence": confidence}
     for field_name in RecordField.BASIS_EVIDENCE_FIELDS:
         evidence = str(value.get(field_name, "")).strip()
@@ -500,9 +501,7 @@ class PeopleTable:
             relationships=tuple(r for r in self.relationships if r.a != person_id and r.b != person_id),
         )
 
-    def resolved(
-        self, person_id: str, decision: str, basis: dict[str, str] | None
-    ) -> tuple[PeopleTable, Person | GonePerson | None]:
+    def resolved(self, person_id: str, decision: str, basis: dict[str, str] | None) -> PeopleResolution:
         """The table after one review determination, and the record as it now
         stands. The decision vocabulary is NOT the status vocabulary —
         ``confirm`` is a status, never an action: ``attested`` -> confirmed (the
@@ -517,20 +516,29 @@ class PeopleTable:
         None."""
         person = self.record(person_id)
         if person is None:
-            return self, None
+            return PeopleResolution(self, None)
         if decision == "pending":
-            return self, person
+            return PeopleResolution(self, person)
         if decision == "delete":
-            return self.dismissed(person_id), GonePerson(person_id)
+            return PeopleResolution(self.dismissed(person_id), GonePerson(person_id))
         if decision == "estimated":
             if basis is None or not str(basis.get("text", "")).strip():
                 raise ValueError(f"estimated needs a basis: {person_id}")
             updated = replace(person, status="estimated", basis=basis)
-            return self.with_record(updated), updated
+            return PeopleResolution(self.with_record(updated), updated)
         if decision == "attested":
             updated = person.as_confirmed()
-            return self.with_record(updated), updated
+            return PeopleResolution(self.with_record(updated), updated)
         raise ValueError(f"unknown decision: {decision!r}")
+
+
+@dataclass(frozen=True)
+class PeopleResolution:
+    """One person-table determination: the table after it, and the record as
+    it now stands (None when the id was not in the table)."""
+
+    table: PeopleTable
+    person: Person | GonePerson | None
 
 
 @dataclass(frozen=True)
@@ -573,9 +581,7 @@ class PlacesTable:
             raise KeyError(f"no place {place_id}")
         return replace(self, places=tuple(p for p in self.places if p.id != place_id))
 
-    def resolved(
-        self, place_id: str, decision: str, basis: dict[str, str] | None
-    ) -> tuple[PlacesTable, Place | GonePlace | None]:
+    def resolved(self, place_id: str, decision: str, basis: dict[str, str] | None) -> PlacesResolution:
         """The table after one review determination, and the record as it now
         stands — the same vocabulary as PeopleTable.resolved (see the
         comment there): ``attested`` -> confirmed, ``estimated`` -> the
@@ -583,20 +589,29 @@ class PlacesTable:
         changes, ``delete`` -> the place leaves the table."""
         place = self.record(place_id)
         if place is None:
-            return self, None
+            return PlacesResolution(self, None)
         if decision == "pending":
-            return self, place
+            return PlacesResolution(self, place)
         if decision == "delete":
-            return self.dismissed(place_id), GonePlace(place_id)
+            return PlacesResolution(self.dismissed(place_id), GonePlace(place_id))
         if decision == "estimated":
             if basis is None or not str(basis.get("text", "")).strip():
                 raise ValueError(f"estimated needs a basis: {place_id}")
             updated = replace(place, status="estimated", basis=basis)
-            return self.with_record(updated), updated
+            return PlacesResolution(self.with_record(updated), updated)
         if decision == "attested":
             updated = place.as_confirmed()
-            return self.with_record(updated), updated
+            return PlacesResolution(self.with_record(updated), updated)
         raise ValueError(f"unknown decision: {decision!r}")
+
+
+@dataclass(frozen=True)
+class PlacesResolution:
+    """One place-table determination: the table after it, and the record as
+    it now stands (None when the id was not in the table)."""
+
+    table: PlacesTable
+    place: Place | GonePlace | None
 
 
 @dataclass(frozen=True)
@@ -1197,6 +1212,7 @@ class Item:
         words."""
         item_type = current.type if current is not None else "item"
         title = current.title if current is not None and current.title else item_id
+        # lucidlint: ignore record-shape the item tombstone's wire; the class owns it
         return cls({"id": item_id, "type": item_type, "title": title, "status": "deleted", "reason": reason})
 
     def to_dict(self) -> dict[str, Any]:

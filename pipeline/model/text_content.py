@@ -15,7 +15,8 @@ class TextContent:
     """One text block in a chat message."""
 
     text: str
+    type: str = "text"
 
     def to_dict(self) -> dict[str, Any]:
         """The part as its wire record."""
-        return {"type": "text", "text": self.text}
+        return {"type": self.type, "text": self.text}

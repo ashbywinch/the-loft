@@ -16,7 +16,7 @@ from dataclasses import dataclass, replace
 from typing import Any, ClassVar
 
 from loft.live.errors import Conflict, StaleVersion
-from loft.live.identity_map import date_value, disposition_of
+from loft.live.identity_map import Disposition, date_value, disposition_of
 from loft.live.person_row import RowPosition
 from tools.asset import Asset
 from tools.dated_fact import DatedFact
@@ -229,8 +229,16 @@ class ItemRow:
                 if ref.id in seen:
                     continue
                 seen.add(ref.id)
-                status, basis = _disposition(ref)
-                out.append(ItemRef(kind=kind, ref_id=ref.id, status=status, date=ref.date, basis=basis))
+                disposition = _disposition(ref)
+                out.append(
+                    ItemRef(
+                        kind=kind,
+                        ref_id=ref.id,
+                        status=disposition.decision,
+                        date=ref.date,
+                        basis=disposition.basis,
+                    )
+                )
         return tuple(out)
 
     @classmethod
@@ -315,6 +323,7 @@ class ItemProjection:
             for ref in refs:
                 if ref.kind != kind:
                     continue
+                # lucidlint: ignore record-shape the get row wire; the keys are the table's columns
                 entry: dict[str, Any] = {"id": ref.ref_id, "status": ref.status}
                 if ref.date is not None:
                     entry["date"] = ref.date.to_dict()
@@ -323,6 +332,7 @@ class ItemProjection:
                 raw[plural] = matching
         assets = self.assets(item_id)
         if assets:
+            # lucidlint: ignore record-shape the get row wire; the keys are the table's columns
             raw["assets"] = [{"kind": asset.kind, "file": asset.file, "caption": asset.caption} for asset in assets]
         return replace(Item.from_dict(raw), version=row["version"])
 
@@ -478,6 +488,6 @@ class ItemProjection:
             )
 
 
-def _disposition(ref: Ref) -> tuple[str, dict[str, str]]:
+def _disposition(ref: Ref) -> Disposition:
     """The ref's old status as the live disposition + basis (the A3 mapping)."""
     return disposition_of(ref.status)

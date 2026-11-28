@@ -31,12 +31,14 @@ class OrientationReport:
         return cls._of(raw, keep_text=True)
 
     @classmethod
+    # lucidlint: ignore record-shape the model's answer wire the class validates
     def from_answer(cls, data: dict[str, Any]) -> OrientationReport:
         """The report a fresh model answer holds: the same record, except
         that a line's own text is left behind (see ``OrientationLine.of``)."""
         return cls._of(data, keep_text=False)
 
     @classmethod
+    # lucidlint: ignore record-shape the model's answer wire the class validates
     def _of(cls, raw: dict[str, Any], *, keep_text: bool) -> OrientationReport:
         raw_hints = raw.get("orientation_hint") if isinstance(raw.get("orientation_hint"), list) else []
         raw_lines = raw.get("lines") if isinstance(raw.get("lines"), list) else []
@@ -51,6 +53,7 @@ class OrientationReport:
 
     def to_dict(self) -> dict[str, Any]:
         """The report as its sidecar record."""
+        # lucidlint: ignore record-shape orientation_hint is the wire name of the report's hints
         return {
             "orientation_hint": [hint.to_dict() for hint in self.hints],
             "lines": [line.to_dict() for line in self.lines],

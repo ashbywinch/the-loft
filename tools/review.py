@@ -15,7 +15,7 @@ import json
 import logging
 import re
 from collections.abc import Mapping, Sequence
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from typing import Any, Protocol
 
 from pipeline.model.ai_client import AIClientError, json_object
@@ -236,6 +236,7 @@ class _ReviewTools:
         return hits[:5] or ToolNote(f"no recorded items mention {args.query!r}")
 
 
+# lucidlint: ignore record-shape the tool result's wire
 def _wire_result(result: ToolResult | ToolEntry) -> Any:
     """A tool result as the model's wire form — a record's own dict, a list
     of them, or the archive's relationship edges verbatim (the facts table
@@ -479,7 +480,15 @@ def _review_user(*, who: str, claim: str, facts: ReviewContext, conversation: st
     )
 
 
-def _review_prompt() -> tuple[str, str]:
+@dataclass(frozen=True)
+class ReviewPrompt:
+    """The investigator's static prompt and the verdict schema it must return."""
+
+    system: str
+    verdict: str
+
+
+def _review_prompt() -> ReviewPrompt:
     """The static investigator prompt and the verdict schema — the schema is
     in the INITIAL prompt, because revealing it only on the correction branch
     made every first call fail once and doubled every exchange."""
@@ -535,7 +544,7 @@ def _review_prompt() -> tuple[str, str]:
         "relevant, contradiction, confidence, note, findings, question — no others, "
         "no misspellings, no missing keys (a misspelled key is a failed verdict)."
     )
-    return prompt, verdict
+    return ReviewPrompt(prompt, verdict)
 
 
 # the reviewer identity, the facts context, the history — a parameter object would add ceremony at the DI boundary
@@ -571,7 +580,7 @@ def investigate(
     # current prompt's prefix (the model's prompt-cache reuses it)
     conversation = render_history(history + (Message(role="user", text=text, when=""),))
     user = _review_user(who=who, claim=claim, facts=facts, conversation=conversation)
-    prompt, verdict = _review_prompt()
+    review_prompt = _review_prompt()
     tool_calls = 0
     trace: list[TraceStep] = []
     # the stable prompt — the static plus the conversation before the
@@ -583,7 +592,7 @@ def investigate(
         Investigation.MAX_STEPS + Investigation.VERDICT_AND_CORRECTION_TURNS
     ):  # the digs, plus the verdict and a correction
         try:
-            raw = _deliberated(client, prompt, user)
+            raw = _deliberated(client, review_prompt.system, user)
             parsed = json_object(raw)
         except AIClientError as e:
             raise ElicitationError(f"investigation failed: {e}") from e
@@ -626,7 +635,7 @@ def investigate(
             "\n\n[your previous answer] "
             + raw
             + "\n\nThat was neither a tool call nor the complete verdict. Keep the reasoning "
-            "above and return the complete verdict JSON now: " + verdict
+            "above and return the complete verdict JSON now: " + review_prompt.verdict
         )
     # pragma: no cover  # defensive: the bounded loop must conclude
     raise ElicitationError("investigation did not conclude")

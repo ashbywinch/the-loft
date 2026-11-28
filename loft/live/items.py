@@ -178,6 +178,7 @@ def build_contents(
 def item_payload(item: Item, contents: tuple[ItemContent, ...], catalog: tuple[AssetRecord, ...]) -> str:
     """The event payload: the sidecar, its content shas and its asset catalog."""
     return json.dumps(
+        # lucidlint: ignore record-shape the item_payload wire envelope; its parts are records' to_dict
         {
             "item": item.to_dict(),
             "content": {row.kind: row.to_dict() for row in contents},
@@ -199,11 +200,13 @@ def default_trust(item: Item, kind: str) -> str:
     return "confirmed"
 
 
+# lucidlint: ignore record-shape the item event payload wire
 def payload_assets(payload: dict[str, Any]) -> tuple[AssetRecord, ...]:
     """The catalog entries an item event carries."""
     return tuple(AssetRecord.from_dict(entry) for entry in payload.get("assets") or [])
 
 
+# lucidlint: ignore record-shape the item event payload wire
 def payload_contents(payload: dict[str, Any]) -> tuple[ItemContent, ...]:
     """The content rows an item event carries."""
     return tuple(ItemContent.from_dict(kind, entry) for kind, entry in (payload.get("content") or {}).items())

@@ -104,15 +104,15 @@ class ReviewRow:
                     )
                 )
             for decision in attempt.decisions:
-                mapped, basis = decision_disposition(decision.decision, decision.basis)
+                mapped_decision = decision_disposition(decision.decision, decision.basis)
                 decisions.append(
                     ReviewDecisionRow(
                         session_id=session.id,
                         ordinal=len(decisions) + 1,
                         subject_kind=cls.DECISION_SUBJECT,
                         subject_id=decision.person_id,
-                        decision=mapped,
-                        basis=basis,
+                        decision=mapped_decision.decision,
+                        basis=mapped_decision.basis,
                         actor_person_id=cls.SYSTEM_ACTOR,
                         at=decision.when,
                     )
@@ -323,6 +323,7 @@ def session_payload(session: Session, thinking: dict[str, str]) -> str:
         for message in attempt["messages"]:
             message.pop("thinking", None)
     return json.dumps(
+        # lucidlint: ignore record-shape the session_payload wire envelope; its parts are records' to_dict
         {"session": data, "thinking": thinking},
         sort_keys=True,
         separators=(",", ":"),
@@ -330,11 +331,21 @@ def session_payload(session: Session, thinking: dict[str, str]) -> str:
     )
 
 
-def session_from_payload(payload: dict[str, Any]) -> tuple[Session, dict[str, str]]:
+@dataclass(frozen=True)
+class SessionPayload:
+    """A review session and its thinking-sha map, as its event carries them."""
+
+    session: Session
+    thinking: dict[str, str]
+
+
+# lucidlint: ignore record-shape the event payload wire session_from_payload decodes; the class owns the shape
+def session_from_payload(payload: dict[str, Any]) -> SessionPayload:
     """The session and its thinking-sha map an event carries."""
-    return Session.from_dict(payload["session"]), {
-        str(key): str(value) for key, value in (payload.get("thinking") or {}).items()
-    }
+    return SessionPayload(
+        Session.from_dict(payload["session"]),
+        {str(key): str(value) for key, value in (payload.get("thinking") or {}).items()},
+    )
 
 
 def session_with_thinking(session: Session, thinking: dict[str, str], content: Any) -> Session:

@@ -28,7 +28,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from PIL import Image
 
@@ -57,6 +57,9 @@ from pipeline.stage_table import EngineView, StageInputs, run_plan
 from pipeline.standing_knowledge import StandingKnowledge
 from pipeline.store import PipelineStore
 from pipeline.transcribe.printed import printed_transcript, structured_transcript
+
+if TYPE_CHECKING:
+    from pipeline.transcribe.printed import TranscriptRead
 from pipeline.transcribe.transcripts import Transcriber, row_transcripts
 from tools.archive import Archive
 from tools.atomic import atomic_write
@@ -64,6 +67,7 @@ from tools.loft_paths import LoftPaths
 from tools.store import DiskStore, StoreError  # noqa: F401 — the architecture test's store-layer marker
 
 
+# lucidlint: ignore record-shape the projection's standing-name list
 def _standing_names(records: list[dict[str, Any]], with_aliases: bool = False) -> list[str]:
     """The names the standing-knowledge records carry — people's aliases too."""
     out: list[str] = []
@@ -76,7 +80,15 @@ def _standing_names(records: list[dict[str, Any]], with_aliases: bool = False) -
     return out
 
 
-def _boundary_prompt(page_texts: list[PageText], label: str, people: list[str], places: list[str]) -> tuple[str, str]:
+@dataclass(frozen=True)
+class BoundaryPrompt:
+    """The system and user prompt for the document-boundary judgement."""
+
+    system: str
+    user: str
+
+
+def _boundary_prompt(page_texts: list[PageText], label: str, people: list[str], places: list[str]) -> BoundaryPrompt:
     """The system + user prompt for the document-boundary judgement.
 
     The reads own the text — this call does not transcribe; it decides where a
@@ -98,7 +110,7 @@ def _boundary_prompt(page_texts: list[PageText], label: str, people: list[str], 
     )
     blocks = "\n\n".join(f"Page {one.page}:\n{one.text}" for one in page_texts)
     user = f"Here is the vision model's reading of each page.\n\n{blocks}"
-    return system, user
+    return BoundaryPrompt(system, user)
 
 
 def page_flags(
@@ -116,9 +128,9 @@ def page_flags(
             f"batch has {len(page_texts)} pages — the boundary call handles up to {Batch.PAGE_LIMIT} per call; "
             "chunking is future work"
         )
-    system, user = _boundary_prompt(page_texts, label, people, places)
+    boundary_prompt = _boundary_prompt(page_texts, label, people, places)
     try:
-        raw = client(system, user)
+        raw = client(boundary_prompt.system, boundary_prompt.user)
     except AIClientError as exc:
         raise PipelineError(f"the boundary call failed: {exc}") from exc
     try:
@@ -277,7 +289,7 @@ class BatchRun(Batch):
     def read_all(
         self,
         classification: Classification,
-        _printed: Callable[[Path], tuple[str, Any]] | None = None,
+        _printed: Callable[[Path], TranscriptRead] | None = None,
     ) -> list[str]:
         """Read every page the category says has writing: printed pages take
         the direct read, forms the structured read, and the rest the row
@@ -372,7 +384,7 @@ class BatchRun(Batch):
     def printed_pages(
         self,
         pages: list[str] | None = None,
-        _transcribe: Callable[[Path], tuple[str, Any]] = printed_transcript,
+        _transcribe: Callable[[Path], TranscriptRead] = printed_transcript,
         *,
         provisional_boundary: bool = True,
     ) -> None:
@@ -387,7 +399,7 @@ class BatchRun(Batch):
     def structured_pages(
         self,
         pages: list[str] | None = None,
-        _transcribe: Callable[[Path], tuple[str, Any]] = structured_transcript,
+        _transcribe: Callable[[Path], TranscriptRead] = structured_transcript,
         *,
         provisional_boundary: bool = True,
     ) -> None:
@@ -400,7 +412,7 @@ class BatchRun(Batch):
         self,
         pages: list[str] | None,
         read: str,
-        transcribe: Callable[[Path], tuple[str, Any]],
+        transcribe: Callable[[Path], TranscriptRead],
         *,
         provisional_boundary: bool,
     ) -> None:
@@ -426,7 +438,8 @@ class BatchRun(Batch):
             if not image.is_file():
                 print(f"{read}: {page} has no image — skipped", file=sys.stderr)
                 continue
-            text, answer = transcribe(image)
+            read_result = transcribe(image)
+            text, answer = read_result.text, read_result.answer
             store.write(self.artefacts.relative(self.artefacts.text(page)), text + "\n")
             store.write(
                 self.artefacts.relative(marker),
@@ -601,7 +614,7 @@ class BatchRun(Batch):
     def process(
         self,
         client: Callable[[str, str], str] | None = None,
-        _printed: Callable[[Path], tuple[str, Any]] | None = None,
+        _printed: Callable[[Path], TranscriptRead] | None = None,
     ) -> None:
         """Classify → orient → read (the category decides: the direct read, the
         structured read, or the page's rows) → review.
@@ -629,7 +642,7 @@ class BatchRun(Batch):
         record: BatchRecord,
         pages: list[Path],
         client: Callable[[str, str], str] | None,
-        _printed: Callable[[Path], tuple[str, Any]] | None = None,
+        _printed: Callable[[Path], TranscriptRead] | None = None,
     ) -> None:
         """The machine stages. Stops at the review gate: the draft rows exist
         and each page waits on its row check (the derived `rows_pending`)."""
@@ -692,10 +705,12 @@ def _file_sha(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+# lucidlint: ignore record-shape the reading line wire the page event persists
 def _row_line(index: int, row: Row) -> dict[str, Any]:
     """A corrected row as the reading's line record — the reader's own fields
     (index, text, box, orientation, box_source, words), so the review surface
     renders a corrected reading exactly like a draft one."""
+    # lucidlint: ignore record-shape the _row_line wire envelope; its parts are records' to_dict
     return {
         "index": index,
         "text": row.text,

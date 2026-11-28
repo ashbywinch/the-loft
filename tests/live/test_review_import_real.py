@@ -37,11 +37,12 @@ def _messages(session: Session) -> list[tuple[str, str, str]]:
 
 
 def _decisions(session: Session) -> list[tuple[str, str, dict | None]]:
-    return [
-        (decision.person_id, *decision_disposition(decision.decision, decision.basis))
-        for attempt in session.attempts
-        for decision in attempt.decisions
-    ]
+    out: list[tuple[str, str, dict | None]] = []
+    for attempt in session.attempts:
+        for decision in attempt.decisions:
+            mapped = decision_disposition(decision.decision, decision.basis)
+            out.append((decision.person_id, mapped.decision, mapped.basis))
+    return out
 
 
 @pytest.mark.archive

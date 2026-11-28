@@ -67,6 +67,7 @@ def _place_values(place: Place, position: RowPosition) -> tuple[Any, ...]:
 
 
 def _place_row(row: sqlite3.Row) -> Place:
+    # lucidlint: ignore record-shape the _place_row row wire; the keys are the table's columns
     raw: dict[str, Any] = {
         "id": row["place_id"],
         "name": row["name"],
@@ -133,6 +134,7 @@ def _org_values(org: Org, position: RowPosition) -> tuple[Any, ...]:
 def _org_row(row: sqlite3.Row) -> Org:
     return replace(
         Org.from_dict(
+            # lucidlint: ignore record-shape the _org_row row wire; the keys are the table's columns
             {
                 "id": row["org_id"],
                 "name": row["name"],
@@ -238,6 +240,7 @@ def _relationship_values(record: Relationship, position: RowPosition) -> tuple[A
 
 
 def _relationship_row(row: sqlite3.Row) -> Relationship:
+    # lucidlint: ignore record-shape the _relationship_row row wire; the keys are the table's columns
     raw: dict[str, Any] = {
         "a": row["a_id"],
         "b": row["b_id"],

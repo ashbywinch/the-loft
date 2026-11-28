@@ -200,6 +200,7 @@ class NonFamily:
     library's copyright holder. The guard stays strict everywhere else — a
     new entry here is a review finding, not a convenience."""
 
+    # lucidlint: ignore record-shape a lookup table; the keys are the vocabulary, not fields
     ALLOWED: ClassVar[dict[str, frozenset[str]]] = {
         "docs/object-model.md": frozenset({"David"}),  # © David Straub, python-gedcom7
         "tests/fixtures/maximal70.ged": frozenset({"David", "John"}),  # the GEDCOM 7 maximal sample

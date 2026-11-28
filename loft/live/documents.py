@@ -113,6 +113,7 @@ class Documents:
 def document_payload(document: DocumentState, pages: tuple[str, ...]) -> str:
     """The event payload: the document and its page order."""
     return json.dumps(
+        # lucidlint: ignore record-shape the document_payload wire envelope; its parts are records' to_dict
         {"document": document.to_dict(), "pages": list(pages)},
         sort_keys=True,
         separators=(",", ":"),
@@ -120,7 +121,8 @@ def document_payload(document: DocumentState, pages: tuple[str, ...]) -> str:
     )
 
 
-def document_from_payload(payload: dict[str, Any], version: int) -> tuple[DocumentState, tuple[DocumentPage, ...]]:
+# lucidlint: ignore record-shape the event payload wire document_from_payload decodes; the class owns the shape
+def document_from_payload(payload: dict[str, Any], version: int) -> DocumentBundle:
     """The document and page order an event carries."""
     raw = payload["document"]
     document = DocumentState(
@@ -144,4 +146,4 @@ def document_from_payload(payload: dict[str, Any], version: int) -> tuple[Docume
         DocumentPage(document_id=document.document_id, page_id=str(page_id), ordinal=index)
         for index, page_id in enumerate(payload.get("pages") or [])
     )
-    return document, pages
+    return DocumentBundle(document=document, pages=pages)

@@ -96,6 +96,7 @@ class Batches:
 def batch_payload(batch: BatchState, scans: tuple[ScanState, ...]) -> str:
     """The event payload: the registry record and its scans."""
     return json.dumps(
+        # lucidlint: ignore record-shape the batch_payload wire envelope; its parts are records' to_dict
         {"batch": batch.to_dict(), "scans": [scan.to_dict() for scan in scans]},
         sort_keys=True,
         separators=(",", ":"),
@@ -103,7 +104,8 @@ def batch_payload(batch: BatchState, scans: tuple[ScanState, ...]) -> str:
     )
 
 
-def batch_from_payload(payload: dict[str, Any]) -> tuple[BatchState, tuple[ScanState, ...]]:
+# lucidlint: ignore record-shape the event payload wire batch_from_payload decodes; the class owns the shape
+def batch_from_payload(payload: dict[str, Any]) -> BatchBundle:
     """The batch and scans an event carries."""
     raw = payload["batch"]
     batch = BatchState(
@@ -131,4 +133,4 @@ def batch_from_payload(payload: dict[str, Any]) -> tuple[BatchState, tuple[ScanS
         )
         for entry in payload.get("scans") or []
     )
-    return batch, scans
+    return BatchBundle(batch=batch, scans=scans)

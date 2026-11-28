@@ -29,6 +29,7 @@ import os
 import socket
 import time
 from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -81,6 +82,14 @@ def _pid_alive(pid: int) -> bool:
     except PermissionError:
         return True
     return True
+
+
+@dataclass(frozen=True)
+class BatchConcerns:
+    """The batches a set of file changes concerns, and whether the scan area was touched."""
+
+    batches: set[str]
+    scan_touched: bool
 
 
 class Worker:
@@ -255,7 +264,8 @@ class Worker:
                     self._resync()
                     last_resync = time.monotonic()
                 continue
-            batch_ids, scan_touched = self._batch_ids(changes)
+            concerns = self._batch_ids(changes)
+            batch_ids, scan_touched = concerns.batches, concerns.scan_touched
             if scan_touched:
                 new_piles = {
                     result.path.resolve() for result in self.pickup() if result.outcome != "already-registered"
@@ -296,7 +306,7 @@ class Worker:
             self._inflight.discard(batch_id)
         return None
 
-    def _batch_ids(self, changes: set[tuple[Change, str]]) -> tuple[set[str], bool]:
+    def _batch_ids(self, changes: set[tuple[Change, str]]) -> BatchConcerns:
         """The batches a set of file changes concerns, and whether the scan
         area was touched (a new pile needs the pickup before a batch id
         exists)."""
@@ -320,4 +330,4 @@ class Worker:
                 batches.add(batch_id)
             elif path.is_relative_to(scan):
                 scan_touched = True
-        return batches, scan_touched
+        return BatchConcerns(batches, scan_touched)

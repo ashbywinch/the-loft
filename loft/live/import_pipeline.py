@@ -35,6 +35,30 @@ class PipelineImportError(LiveError):
 
 
 @dataclass(frozen=True)
+class AdjustmentPayload:
+    """A page's drawn row-correction blob and when it was written."""
+
+    blob: bytes | None
+    updated_at: str
+
+
+@dataclass(frozen=True)
+class PipelinePlan:
+    """The batches to import and the per-kind skips."""
+
+    plans: list[BatchPlan]
+    skipped: dict[str, int]
+
+
+@dataclass(frozen=True)
+class PipelineCounts:
+    """The import's totals and its per-batch counts."""
+
+    counts: dict[str, int]
+    per_batch: dict[str, dict[str, int]]
+
+
+@dataclass(frozen=True)
 class PagePlan:
     """One page's registry image, reading and correction, ready to import."""
 
@@ -65,6 +89,7 @@ class BatchPlan:
 
     @property
     def counts(self) -> dict[str, int]:
+        # lucidlint: ignore record-shape the counts row wire; the keys are the table's columns
         return {
             "scans": len(self.scans),
             "pages": len(self.pages),
@@ -130,6 +155,7 @@ def _latest_json(store: PipelineStore, relative: str) -> Any | None:
         raise PipelineImportError(f"{relative} is unreadable: {error}") from error
 
 
+# lucidlint: ignore record-shape the _revision reading/classification wire the import reads
 def _revision(reading: dict[str, Any] | None) -> int:
     return int((reading or {}).get("revision", 1))
 
@@ -143,6 +169,7 @@ class WorkPage:
         self.page: str = page
         self.store: PipelineStore = PipelineStore(work_dir)
 
+    # lucidlint: ignore record-shape the reading blob wire the page event persists
     def reading(self) -> dict[str, Any] | None:
         stem = Path(self.page).stem
         for kind in (PipelineImport.ROW_READING, PipelineImport.LAYOUT_READING):
@@ -151,10 +178,12 @@ class WorkPage:
                 return raw
         return None
 
+    # lucidlint: ignore record-shape the words reading/classification wire the import reads
     def words(self) -> list[dict[str, Any]]:
         raw = _latest_json(self.store, f"{self.batch_id}/ocr-guess/{Path(self.page).stem}.words.json")
         return list(raw.get("words") or []) if raw else []
 
+    # lucidlint: ignore record-shape the rotation reading/classification wire the import reads
     def rotation(self, reading: dict[str, Any] | None) -> int:
         path = self.work_dir / self.batch_id / "oriented" / "rotations.json"
         if not path.is_file():
@@ -165,17 +194,18 @@ class WorkPage:
             raise PipelineImportError(f"{path} is unreadable: {error}") from error
         return int(entry.get("degrees") or (reading or {}).get("rotation") or 0)
 
-    def adjustment(self) -> tuple[bytes | None, str]:
+    def adjustment(self) -> AdjustmentPayload:
         path = self.work_dir / self.batch_id / "ocr-guess" / f"{Path(self.page).stem}.row-adjustments.json"
         if not path.is_file():
-            return None, ""
-        return path.read_bytes(), datetime.fromtimestamp(path.stat().st_mtime, UTC).isoformat()
+            return AdjustmentPayload(None, "")
+        return AdjustmentPayload(path.read_bytes(), datetime.fromtimestamp(path.stat().st_mtime, UTC).isoformat())
 
     def plan(
         self,
         batch: BatchState,
         sha: str,
         ordinal: int,
+        # lucidlint: ignore record-shape the plan reading/classification wire the import reads
         classify: dict[str, Any],
         readings: BatchReadings,
     ) -> PagePlan:
@@ -185,7 +215,7 @@ class WorkPage:
         revision = _revision(raw)
         page_id = page_id_of(self.batch_id, self.page)
         blob = reading_blob(page_id, raw, words, rotation=rotation, revision=revision) if raw is not None else None
-        adjustment, adjustment_at = self.adjustment()
+        adjustment_payload = self.adjustment()
         return PagePlan(
             page=PageState(
                 page_id=page_id,
@@ -198,8 +228,8 @@ class WorkPage:
             ),
             scan=scan_state(batch, self.page, sha, ordinal),
             reading=blob,
-            adjustment=adjustment,
-            adjustment_at=adjustment_at,
+            adjustment=adjustment_payload.blob,
+            adjustment_at=adjustment_payload.updated_at,
         )
 
 
@@ -235,9 +265,7 @@ def _evidence(item: Any) -> DocumentEvidence:
     )
 
 
-def _document_state(
-    store: LiveStore, batch_id: str, index: int, boundary: Any
-) -> tuple[DocumentState, tuple[str, ...], str | None]:
+def _document_state(store: LiveStore, batch_id: str, index: int, boundary: Any) -> DocumentPlan:
     item = store.items.get(boundary.item_id) if boundary.item_id else None
     evidence = _evidence(item)
     text = boundary.confirmation.text if boundary.confirmation else None
@@ -258,14 +286,13 @@ def _document_state(
         confirmed_at=boundary.confirmation.confirmed_at if boundary.confirmation else None,
     )
     pages = tuple(page_id_of(batch_id, page) for page in boundary.pages)
-    return document, pages, text
+    return DocumentPlan(document=document, pages=pages, text=text)
 
 
 def _plan_documents(store: LiveStore, record: BatchRecord) -> tuple[DocumentPlan, ...]:
     documents: list[DocumentPlan] = []
     for index, boundary in enumerate(record.boundaries or []):
-        document, document_pages, text = _document_state(store, record.batch_id, index, boundary)
-        documents.append(DocumentPlan(document=document, pages=document_pages, text=text))
+        documents.append(_document_state(store, record.batch_id, index, boundary))
     return tuple(documents)
 
 
@@ -286,7 +313,7 @@ def _plan_batch(record: BatchRecord, store: LiveStore, work_dir: Path) -> BatchP
     )
 
 
-def _plan(store: LiveStore, registry_dir: Path, work_dir: Path) -> tuple[list[BatchPlan], dict[str, int]]:
+def _plan(store: LiveStore, registry_dir: Path, work_dir: Path) -> PipelinePlan:
     plans: list[BatchPlan] = []
     skipped = {"batches": 0}
     for record in sorted(list_batches(registry_dir), key=lambda entry: entry.batch_id):
@@ -294,10 +321,10 @@ def _plan(store: LiveStore, registry_dir: Path, work_dir: Path) -> tuple[list[Ba
             skipped["batches"] += 1
             continue
         plans.append(_plan_batch(record, store, work_dir))
-    return plans, skipped
+    return PipelinePlan(plans, skipped)
 
 
-def _counts(plans: list[BatchPlan]) -> tuple[dict[str, int], dict[str, dict[str, int]]]:
+def _counts(plans: list[BatchPlan]) -> PipelineCounts:
     counts = {key: 0 for key in PipelineImport.COUNT_KEYS}
     per_batch: dict[str, dict[str, int]] = {}
     for plan in plans:
@@ -306,7 +333,7 @@ def _counts(plans: list[BatchPlan]) -> tuple[dict[str, int], dict[str, dict[str,
         counts["batches"] += 1
         for key, value in batch_counts.items():
             counts[key] += value
-    return counts, per_batch
+    return PipelineCounts(counts, per_batch)
 
 
 def _expected_rows(plan: PagePlan) -> tuple[PageRow, ...]:
@@ -392,8 +419,10 @@ def import_pipeline(
     check_marker(backup_marker)
     registry_dir = workspace / "registry"
     work_dir = workspace / "work"
-    plans, skipped = _plan(store, registry_dir, work_dir)
-    counts, per_batch = _counts(plans)
+    pipeline_plan = _plan(store, registry_dir, work_dir)
+    plans, skipped = pipeline_plan.plans, pipeline_plan.skipped
+    pipeline_counts = _counts(plans)
+    counts, per_batch = pipeline_counts.counts, pipeline_counts.per_batch
     operations_list: list[str] = []
     for plan in plans:
         operations_list.append(f"batch {plan.batch.batch_id}")

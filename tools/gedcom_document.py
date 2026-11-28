@@ -260,6 +260,7 @@ class _FamilyUnits:
         return tuple(families)
 
 
+# lucidlint: ignore record-shape by_id is person id -> GedcomPerson; the value type names each entry
 def _family_lines(fam: GedcomFamily, by_id: dict[str, GedcomPerson], xref: dict[str, str]) -> list[str]:
     """The GEDCOM lines for one FAM record."""
     lines = [f"0 @{fam.id}@ FAM"]

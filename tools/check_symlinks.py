@@ -20,6 +20,14 @@ from __future__ import annotations
 import subprocess
 import sys
 from dataclasses import dataclass
+from typing import NamedTuple
+
+
+class StagedLink(NamedTuple):
+    """One staged symlink from git's index: its path and the blob's sha."""
+
+    path: str
+    blob: str
 
 
 @dataclass(frozen=True)
@@ -33,11 +41,11 @@ class AbsoluteLink:
         return f"{self.path} -> {self.target}"
 
 
-def staged_symlinks() -> list[tuple[str, str]]:
+def staged_symlinks() -> list[StagedLink]:
     """Every staged symlink, as (path, blob sha), read from the index."""
     symlink_mode = "120000"  # git's index mode for a symlink
     listed = subprocess.run(["git", "ls-files", "-s", "-z"], capture_output=True, text=True, check=True).stdout
-    links: list[tuple[str, str]] = []
+    links: list[StagedLink] = []
     for entry in listed.split("\0"):
         if not entry:
             continue
@@ -45,7 +53,7 @@ def staged_symlinks() -> list[tuple[str, str]]:
         meta, _, path = entry.partition("\t")
         fields = meta.split()
         if len(fields) >= 2 and fields[0] == symlink_mode:
-            links.append((path, fields[1]))
+            links.append(StagedLink(path, fields[1]))
     return links
 
 

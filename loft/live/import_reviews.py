@@ -29,6 +29,22 @@ class ReviewImportError(LiveError):
 
 
 @dataclass(frozen=True)
+class ReviewPlan:
+    """The sessions to import and the skips."""
+
+    plans: list[PlannedReview]
+    skipped: dict[str, int]
+
+
+@dataclass(frozen=True)
+class ReviewCounts:
+    """The import's totals and its per-session counts."""
+
+    counts: dict[str, int]
+    per_session: dict[str, dict[str, int]]
+
+
+@dataclass(frozen=True)
 class PlannedReview:
     """One session ready to import and its expected counts."""
 
@@ -39,6 +55,7 @@ class PlannedReview:
     def counts(self) -> dict[str, int]:
         messages = sum(len(attempt.messages) for attempt in self.session.attempts)
         decisions = sum(len(attempt.decisions) for attempt in self.session.attempts)
+        # lucidlint: ignore record-shape the counts row wire; the keys are the table's columns
         return {
             "attempts": len(self.session.attempts),
             "messages": messages,
@@ -83,7 +100,7 @@ def _thinking_bytes(session: Session) -> dict[str, bytes]:
     return thinking
 
 
-def _plan(store: ItemStore, table: ImportsTable) -> tuple[list[PlannedReview], dict[str, int]]:
+def _plan(store: ItemStore, table: ImportsTable) -> ReviewPlan:
     plans: list[PlannedReview] = []
     skipped = {"sessions": 0}
     for session in table.imports:
@@ -91,10 +108,10 @@ def _plan(store: ItemStore, table: ImportsTable) -> tuple[list[PlannedReview], d
             skipped["sessions"] += 1
             continue
         plans.append(PlannedReview(session=session, thinking=_thinking_bytes(session)))
-    return plans, skipped
+    return ReviewPlan(plans, skipped)
 
 
-def _counts(plans: list[PlannedReview]) -> tuple[dict[str, int], dict[str, dict[str, int]]]:
+def _counts(plans: list[PlannedReview]) -> ReviewCounts:
     counts = {key: 0 for key in ReviewImport.COUNT_KEYS}
     per_session: dict[str, dict[str, int]] = {}
     for plan in plans:
@@ -104,7 +121,7 @@ def _counts(plans: list[PlannedReview]) -> tuple[dict[str, int], dict[str, dict[
         counts["messages"] += session_counts["messages"]
         counts["decisions"] += session_counts["decisions"]
         counts["thinking"] += session_counts["thinking"]
-    return counts, per_session
+    return ReviewCounts(counts, per_session)
 
 
 def _sha_map(plan: PlannedReview) -> dict[str, str]:
@@ -157,8 +174,8 @@ def import_reviews(
 ) -> ReviewReport:
     """Import the latest imports table's sessions, messages and decisions."""
     check_marker(backup_marker)
-    plans, skipped = _plan(store, _latest(archive_root))
-    return _apply(store, plans, skipped, dry_run=dry_run)
+    review_plan = _plan(store, _latest(archive_root))
+    return _apply(store, review_plan.plans, review_plan.skipped, dry_run=dry_run)
 
 
 def sync_reviews(store: ItemStore, archive: Archive) -> ReviewReport:
@@ -166,14 +183,15 @@ def sync_reviews(store: ItemStore, archive: Archive) -> ReviewReport:
     import (B3). A session the store holds is skipped, so a newer DB record
     is never regressed; the backup marker guards the first migration only."""
     table = archive.get_identity("imports")
-    plans, skipped = _plan(store, table if isinstance(table, ImportsTable) else ImportsTable(imports=()))
-    return _apply(store, plans, skipped)
+    review_plan = _plan(store, table if isinstance(table, ImportsTable) else ImportsTable(imports=()))
+    return _apply(store, review_plan.plans, review_plan.skipped)
 
 
 def _apply(
     store: ItemStore, plans: list[PlannedReview], skipped: dict[str, int], *, dry_run: bool = False
 ) -> ReviewReport:
-    counts, per_session = _counts(plans)
+    review_counts = _counts(plans)
+    counts, per_session = review_counts.counts, review_counts.per_session
     operations = tuple(f"review {plan.session.id}" for plan in plans)
     if dry_run:
         return ReviewReport(

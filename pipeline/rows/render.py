@@ -54,6 +54,7 @@ def _stroke_font() -> ImageFont.ImageFont | ImageFont.FreeTypeFont:
     return ImageFont.load_default()
 
 
+# lucidlint: ignore record-shape the tint wire the render reads
 def row_tints(rows: Sequence[Row], style: RenderStyle = DEFAULT_STYLE) -> list[dict[str, Any]]:
     """The rows as their wire tint records, in reading order — the colour and
     the rectangles each row is drawn as. The pipeline paints them here; the

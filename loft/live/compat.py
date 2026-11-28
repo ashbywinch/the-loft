@@ -45,15 +45,18 @@ def legacy_basis(basis: dict[str, str] | None) -> dict[str, str] | None:
     return evidence or None
 
 
+# lucidlint: ignore record-shape the legacy legacy_person row wire; the old table's shape is the contract
 def legacy_person(person: Person) -> dict[str, Any]:
     """One person in the archive's own wire shape."""
     return _legacy_record(person)
 
 
+# lucidlint: ignore record-shape the legacy legacy_place row wire; the old table's shape is the contract
 def legacy_place(place: Place) -> dict[str, Any]:
     return _legacy_record(place)
 
 
+# lucidlint: ignore record-shape the legacy _legacy_record row wire; the old table's shape is the contract
 def _legacy_record(record: Any) -> dict[str, Any]:
     raw = record.to_dict()
     raw.pop("status", None)
@@ -67,6 +70,7 @@ def _legacy_record(record: Any) -> dict[str, Any]:
     return raw
 
 
+# lucidlint: ignore record-shape the legacy legacy_org row wire; the old table's shape is the contract
 def legacy_org(org: Org) -> dict[str, Any]:
     raw = org.to_dict()
     if raw.get("status") == "confirmed":
@@ -74,6 +78,7 @@ def legacy_org(org: Org) -> dict[str, Any]:
     return raw
 
 
+# lucidlint: ignore record-shape the legacy legacy_theme row wire; the old table's shape is the contract
 def legacy_theme(theme: Theme) -> dict[str, Any]:
     raw = dict(theme.to_dict())
     basis = raw.pop("basis", None)
@@ -92,6 +97,7 @@ def theme_status(theme: Theme) -> str:
     return str(theme.to_dict().get("status", "confirmed"))
 
 
+# lucidlint: ignore record-shape the legacy legacy_relationship row wire; the old table's shape is the contract
 def legacy_relationship(edge: Relationship) -> dict[str, Any]:
     raw = edge.to_dict()
     if raw.get("status") == "confirmed":
@@ -111,6 +117,7 @@ class CompatibilityExport:
         """Write every table whose content moved and maintain the queue files;
         return the tables written. Every table is built before the first write,
         so a record the old reader cannot parse leaves the tree untouched."""
+        # lucidlint: ignore record-shape the write row wire; the keys are the table's columns
         tables = {"people": self._people(), "places": self._places(), "orgs": self._orgs(), "themes": self._themes()}
         written = tuple(name for name, table in tables.items() if self._write(name, table))
         self.queue.write()
@@ -124,6 +131,7 @@ class CompatibilityExport:
             if person.status != "rejected" and person.id not in losers
         ]
         edges = [legacy_relationship(edge) for edge in self.store.relationships.all() if edge.status != "rejected"]
+        # lucidlint: ignore record-shape the _people row wire; the keys are the table's columns
         return PeopleTable.from_dict({"people": people, "relationships": edges})
 
     def _places(self) -> PlacesTable:

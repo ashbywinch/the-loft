@@ -26,6 +26,7 @@ from pipeline.artefacts import BatchArtefacts
 from pipeline.batch_record import BatchRecord
 from pipeline.classify import PageKinds
 from pipeline.registry import load_batch
+from pipeline.transcribe.printed import TranscriptRead
 
 if TYPE_CHECKING:  # the runner is duck-typed: BatchRun supplies it at runtime
     from pipeline.chain import BatchRun
@@ -146,7 +147,7 @@ class StageInputs:
     """What a runner needs besides the batch and its view."""
 
     client: Callable[[str, str], str] | None = None
-    printed: Callable[[Path], tuple[str, Any]] | None = None
+    printed: Callable[[Path], TranscriptRead] | None = None
 
 
 @dataclass(frozen=True)
@@ -201,6 +202,7 @@ StageSpec.ALL = (
 )
 
 
+# lucidlint: ignore record-shape the plan_stages wire the stage plan carries
 def plan_stages(view: EngineView) -> list[tuple[StageSpec, str]]:
     """The stages this batch still needs, with the reason for each — in order."""
     gaps: list[tuple[StageSpec, str]] = []
@@ -241,6 +243,7 @@ def run_plan(
         view = view.fresh(record)
 
 
+# lucidlint: ignore record-shape the _boundaries wire the stage plan carries
 def _boundaries(artefacts: BatchArtefacts) -> list[dict[str, Any]] | None:
     """The batch's boundaries entries, or None when the file is absent or
     unreadable (an empty list is a grouped pile that holds no documents)."""
@@ -253,6 +256,7 @@ def _boundaries(artefacts: BatchArtefacts) -> list[dict[str, Any]] | None:
     return [entry for entry in entries if isinstance(entry, dict)] if isinstance(entries, list) else None
 
 
+# lucidlint: ignore record-shape the page classification map's wire; PageClassification names the value
 def classification_of(artefacts: BatchArtefacts) -> dict[str, Any]:
     """The batch's classify.json, or an empty mapping when none exists or it
     is unreadable."""

@@ -6,6 +6,7 @@ from PIL import Image
 from pipeline.chain import BatchRun
 from pipeline.model.token_usage import TokenUsage
 from pipeline.model.vlm_answer import VlmAnswer
+from pipeline.transcribe.printed import TranscriptRead
 
 
 def _seed(tmp_path: Path) -> BatchRun:
@@ -52,9 +53,12 @@ def test_the_process_pass_routes_a_printed_page_by_its_category(tmp_path: Path) 
     (guess / "classify.json").write_text(json.dumps({"p1.jpg": {"kind": "printed", "confidences": {"printed": 0.99}}}))
     calls: list[Path] = []
 
-    def fake(image: Path) -> tuple[str, VlmAnswer]:
+    def fake(image: Path) -> TranscriptRead:
         calls.append(image)
-        return "PRINTED PAGE", VlmAnswer("raw", TokenUsage(prompt_tokens=1, completion_tokens=1, total_tokens=2))
+        return TranscriptRead(
+            "PRINTED PAGE",
+            VlmAnswer("raw", TokenUsage(prompt_tokens=1, completion_tokens=1, total_tokens=2)),
+        )
 
     run.process(client=_one_document, _printed=fake)
     assert len(calls) == 1
@@ -71,10 +75,11 @@ def test_a_printed_page_is_transcribed_directly_and_the_marker_makes_it_idempote
     run = _seed(tmp_path)
     calls: list[Path] = []
 
-    def fake(image: Path) -> tuple[str, VlmAnswer]:
+    def fake(image: Path) -> TranscriptRead:
         calls.append(image)
-        return "POST CARD\nPrinted in Great Britain", VlmAnswer(
-            "raw", TokenUsage(prompt_tokens=10, completion_tokens=5, total_tokens=15)
+        return TranscriptRead(
+            "POST CARD\nPrinted in Great Britain",
+            VlmAnswer("raw", TokenUsage(prompt_tokens=10, completion_tokens=5, total_tokens=15)),
         )
 
     run.printed_pages(_transcribe=fake)
@@ -125,9 +130,12 @@ def test_a_page_with_a_marker_is_not_paid_for_again(tmp_path: Path) -> None:
     (guess / "ocr-guess" / "p1.printed.json").write_text("{}")  # marker, no p1.txt
     calls: list[Path] = []
 
-    def fake(image: Path) -> tuple[str, VlmAnswer]:
+    def fake(image: Path) -> TranscriptRead:
         calls.append(image)
-        return "PRINTED PAGE", VlmAnswer("raw", TokenUsage(prompt_tokens=1, completion_tokens=1, total_tokens=2))
+        return TranscriptRead(
+            "PRINTED PAGE",
+            VlmAnswer("raw", TokenUsage(prompt_tokens=1, completion_tokens=1, total_tokens=2)),
+        )
 
     run.process(client=_one_document, _printed=fake)
     assert calls == []  # the receipt stands; the pass does not pay twice

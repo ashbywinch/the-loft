@@ -31,6 +31,7 @@ class PageExportError(LiveError):
     """The page's correction cannot be reproduced from the stored blobs."""
 
 
+# lucidlint: ignore record-shape the old table's adjusted_rows wire; the compatibility format is the contract
 def adjusted_rows(blob: dict[str, Any], drawn: str) -> list[Row]:
     """The correction's rows: the reading's lines regrouped by the drawn
     lines, exactly as `Rows.adjust` builds them for the response. A reading

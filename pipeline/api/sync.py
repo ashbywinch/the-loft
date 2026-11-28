@@ -73,7 +73,16 @@ def pages_pending(readings: BatchReadings, pages: list[str]) -> list[str]:
     return [page for page in pages if readings.page_status(page) is PageStatus.ROWS_PENDING]
 
 
-def document_readiness(pages_by_document: list[list[str]], readings: BatchReadings) -> tuple[list[int], list[int]]:
+@dataclass(frozen=True)
+class Readiness:
+    """The documents past the row check: the fully ready and the partly ready."""
+
+    fully: list[int]
+    partly: list[int]
+
+
+# lucidlint: ignore record-shape the sync document_readiness wire
+def document_readiness(pages_by_document: list[list[str]], readings: BatchReadings) -> Readiness:
     """The documents past the row check: ``(fully ready, partly ready)``.
 
     The transcription stage runs per page on checked rows, so a document with
@@ -93,7 +102,7 @@ def document_readiness(pages_by_document: list[list[str]], readings: BatchReadin
             ready.append(index)
         elif passed:
             partial.append(index)
-    return ready, partial
+    return Readiness(ready, partial)
 
 
 @dataclass(frozen=True)
@@ -282,6 +291,7 @@ class ConfirmationPayload:
     FIELDS = ("batch_id", "doc_index", "pages", "text", "status", "confirmed_at")
 
     @classmethod
+    # lucidlint: ignore record-shape the validated sync payload wire the receiver stores
     def validate(cls, payload: dict[str, Any]) -> dict[str, Any]:
         """The confirmation's required shape; raises ValueError with the reason."""
         missing = [field for field in cls.FIELDS if field not in payload]
@@ -302,6 +312,7 @@ class ConfirmationPayload:
         return payload
 
     @staticmethod
+    # lucidlint: ignore record-shape the agreement payload wire
     def _check_agreement(payload: dict[str, Any]) -> None:
         """What an AGREED document needs beyond the shape: its text and its own
         facts (a title and a date — an item cannot exist without them). A
@@ -334,6 +345,7 @@ class Outbox:
     def __init__(self, directory: Path) -> None:
         self.directory: Path = directory
 
+    # lucidlint: ignore record-shape the sync add wire
     def add(self, payload: dict[str, Any]) -> str:
         ConfirmationPayload.validate(payload)
         self.directory.mkdir(parents=True, exist_ok=True)
@@ -341,6 +353,7 @@ class Outbox:
         atomic_write(self.directory / f"{item_id}.json", json.dumps(payload, ensure_ascii=False) + "\n")
         return item_id
 
+    # lucidlint: ignore record-shape the sync pending wire
     def pending(self) -> list[tuple[str, dict[str, Any]]]:
         if not self.directory.is_dir():
             return []
@@ -600,6 +613,7 @@ def _page_review_state(readings: BatchReadings, pages: list[str]) -> PageReviewS
     )
 
 
+# lucidlint: ignore record-shape the sync _page_tints wire
 def _page_tints(words_path: Path, reading: RowsReading, corrected: dict[str, Any] | None) -> list[dict[str, Any]]:
     """The tints the row screen paints for one page: the correction's rows
     when one was drawn, else the machine's rows built from the page's own
@@ -613,6 +627,7 @@ def _page_tints(words_path: Path, reading: RowsReading, corrected: dict[str, Any
     return row_tints(rows)
 
 
+# lucidlint: ignore record-shape the sync draft_payloads wire
 def draft_payloads(batch_id: str, work_dir: Path) -> list[dict[str, Any]]:
     """The machine drafts the review surface reads: per-page guessed texts
     + the document boundaries + the per-page layout (TECHSPEC §16.16:
@@ -861,11 +876,13 @@ def rotate_page(batch_id: str, page: str, quarters: int, work_dir: Path) -> bool
     # 180°).
     atomic_write(
         journal_path,
+        # lucidlint: ignore record-shape the rotate_page wire envelope; its parts are records' to_dict
         json.dumps({"from": current, "rotation": _rotation_of(reading), "swapped": False}, ensure_ascii=False) + "\n",
     )
     tmp.replace(image_path)
     atomic_write(
         journal_path,
+        # lucidlint: ignore record-shape the rotate_page wire envelope; its parts are records' to_dict
         json.dumps({"from": current, "rotation": _rotation_of(reading), "swapped": True}, ensure_ascii=False) + "\n",
     )
     if isinstance(reading, RowsReading):

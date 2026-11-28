@@ -57,7 +57,8 @@ def _unique_refs(refs: Iterable[Ref]) -> list[Ref]:
 
 def _ref_facts(refs: Iterable[Ref]) -> list[tuple[str, str, dict[str, Any] | None]]:
     return [
-        (ref.id, disposition_of(ref.status)[0], ref.date.to_dict() if ref.date else None) for ref in _unique_refs(refs)
+        (ref.id, disposition_of(ref.status).decision, ref.date.to_dict() if ref.date else None)
+        for ref in _unique_refs(refs)
     ]
 
 

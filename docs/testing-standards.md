@@ -67,6 +67,14 @@ The marker's name is `eval`, not `e2e`, so "e2e" keeps its definition: most eval
   `app/bar.js` → `app/tests/bar.test.js`.
 - **Deterministic, always.** No wall-clock, no network, no order dependence,
   no unseeded randomness. Fake data uses seeded generators.
+- **A real filesystem is the subject where the standard says so.** A test
+  that exercises `sqlite3`, `os.replace` atomicity, crash resumption, file
+  modes, or subprocess interop (tesseract, ImageMagick) uses a real
+  filesystem under pytest's `tmp_path`, never `pyfakefs`: those semantics
+  are the behaviour under test, and a fake cannot model them faithfully.
+  The test still owns its files — every path is under its own `tmp_path`,
+  nothing is written outside it. `pyfakefs` is for tests whose I/O is
+  incidental, not the subject.
 - **Never sleep.** A test must not wait wall-clock — `time.sleep`,
   `await sleep`, a busy-wait loop, or a fixed tick count in a test is a
   bug, not a convenience: it makes the suite order- and

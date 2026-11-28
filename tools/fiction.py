@@ -20,6 +20,7 @@ class HouseFiction:
     """The Barlow cast: its people, typed edges and invented geography."""
 
     PEOPLE: ClassVar[tuple[dict[str, Any], ...]] = (
+        # lucidlint: ignore record-shape a fixture writing the model's wire; the record class validates it
         {
             "id": "p-aria",
             "name": "Aria Barlow",
@@ -30,6 +31,7 @@ class HouseFiction:
             "bio": "Wrote weekly letters home for years; kept every reply.",
             "hue": "amber",
         },
+        # lucidlint: ignore record-shape a fixture writing the model's wire; the record class validates it
         {
             "id": "p-jack",
             "name": "Jack Barlow",
@@ -40,6 +42,7 @@ class HouseFiction:
             "bio": "Repaired clocks and watches at the Mallowfield shop.",
             "hue": "slate",
         },
+        # lucidlint: ignore record-shape a fixture writing the model's wire; the record class validates it
         {
             "id": "p-meg",
             "name": "Meg Barlow",
@@ -50,6 +53,7 @@ class HouseFiction:
             "bio": "Aria and Jack's daughter. Moved to Riverfield in 1971.",
             "hue": "rose",
         },
+        # lucidlint: ignore record-shape a fixture writing the model's wire; the record class validates it
         {
             "id": "p-harry",
             "name": "Harry Barlow",
@@ -59,6 +63,7 @@ class HouseFiction:
             "bio": "Aria and Jack's son; built dinghies at the old yard.",
             "hue": "sky",
         },
+        # lucidlint: ignore record-shape a fixture writing the model's wire; the record class validates it
         {
             "id": "p-nora",
             "name": "Nora Barlow",
@@ -69,6 +74,7 @@ class HouseFiction:
             "bio": "Ran the village shop with Meg after the move.",
             "hue": "sage",
         },
+        # lucidlint: ignore record-shape a fixture writing the model's wire; the record class validates it
         {
             "id": "p-lily",
             "name": "Lily Barlow",
@@ -79,6 +85,7 @@ class HouseFiction:
             "bio": "Meg and Nora's child; remembers the picnics and the school.",
             "hue": "lilac",
         },
+        # lucidlint: ignore record-shape a fixture writing the model's wire; the record class validates it
         {
             "id": "p-pip",
             "name": "Pip Barlow",
@@ -88,6 +95,7 @@ class HouseFiction:
             "bio": "Meg and Nora's child.",
             "hue": "sky",
         },
+        # lucidlint: ignore record-shape a fixture writing the model's wire; the record class validates it
         {
             "id": "p-quinn",
             "name": "Mrs Rosa Quinn",

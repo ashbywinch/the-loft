@@ -65,6 +65,7 @@ class ItemCompatibility:
                 written.append(item.id)
         return tuple(written)
 
+    # lucidlint: ignore record-shape the old table's _write_version wire; the compatibility format is the contract
     def _write_version(self, item_id: str, version: int, payload: dict[str, Any]) -> None:
         sidecar = dict(payload["item"])
         if version > 1:
@@ -80,11 +81,13 @@ class ItemCompatibility:
             )
         self._write_content(item_id, version, item, payload.get("content") or {})
 
+    # lucidlint: ignore record-shape the old table's _repair_content wire; the compatibility format is the contract
     def _repair_content(self, item_id: str, version: int, payload: dict[str, Any]) -> None:
         """A missing content file for a version already on disk."""
         item = Item.from_dict(payload["item"])
         self._write_content(item_id, version, item, payload.get("content") or {})
 
+    # lucidlint: ignore record-shape the old table's _write_content wire; the compatibility format is the contract
     def _write_content(self, item_id: str, version: int, item: Item, contents: dict[str, Any]) -> None:
         """Write the content files a version names, skipping any that exist."""
         for filename, sha in self._content_files(item, version, contents):
@@ -92,6 +95,7 @@ class ItemCompatibility:
             if not self.archive.store.exists(path):
                 self.archive.store.write_new(path, self.store.content.get(sha))
 
+    # lucidlint: ignore record-shape the old table's _content_files wire; the compatibility format is the contract
     def _content_files(self, item: Item, version: int, contents: dict[str, Any]) -> list[tuple[str, str]]:
         """The content asset's filename and sha for each content kind — the
         sidecar names the file, the payload carries the sha."""

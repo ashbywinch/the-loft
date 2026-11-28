@@ -8,7 +8,6 @@ duplicates the transcript.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any
 
 
 @dataclass(frozen=True)
@@ -16,7 +15,4 @@ class ReviewStartAnswer:
     """The start route's answer: the attempt's recorded lines."""
 
     messages: list[str]
-
-    def to_dict(self) -> dict[str, Any]:
-        """The answer as its wire record."""
-        return {"ok": True, "messages": self.messages}
+    ok: bool = True

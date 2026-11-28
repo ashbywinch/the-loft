@@ -106,13 +106,13 @@ evals: setup
 # release bundle (SHA256SUMS-verified) into lucidlint-dist/ (gitignored), so
 # CI == developer on the same compiled binary.
 #
-# The pin is authoritative. Current: 0.7.1 (2026-11-11) — its two new fail
-# families, global-state and duplicate-module, are judged and recorded in
-# docs/PLAN/lucidlint-review-log.md §1.6/§1.7; the one genuine copy-paste
-# family they found was deduplicated in code. History: 0.5.0 from 2026-09-16
-# (0.6.1 was used to find and fix the pipeline's latent classes —
-# pipeline/detect/reader.py and pipeline/detect/mark.py now pass it with no
-# suppressions), 0.1.0 from 2026-08-29. install-lucidlint verifies the
+# The pin is authoritative. Current: 0.10.0 (2026-11-29) — its four new fail
+# families (undeclared-attribute, latent-class, large-function,
+# stale-suppression) were cleared in code, and record-shape's global ignore
+# was removed: 52 findings fixed in code, the residual wire/data shapes judged
+# per site (docs/PLAN/lucidlint-review-log.md §1.5, §2.2). History: 0.7.1
+# from 2026-11-11 (global-state and duplicate-module, §1.6/§1.7), 0.5.0 from
+# 2026-09-16, 0.1.0 from 2026-08-29. install-lucidlint verifies the
 # installed bundle's version marker against LUCIDLINT_VERSION and re-downloads
 # only on a mismatch or a missing marker. A bare file-existence guard let a
 # stale bundle from an earlier release sit in the gitignored dist (never
@@ -121,7 +121,7 @@ evals: setup
 # saw. The marker is written only by the verified download; a bundle whose
 # marker matches the pin IS the pinned version.
 .PHONY: install-lucidlint lucidlint
-LUCIDLINT_VERSION ?= 0.7.1
+LUCIDLINT_VERSION ?= 0.10.0
 LUCIDLINT_ARCH ?= x86_64-unknown-linux-musl
 LUCIDLINT_DIST := lucidlint-dist
 LUCIDLINT_BUNDLE := $(LUCIDLINT_DIST)/lucidlint.py

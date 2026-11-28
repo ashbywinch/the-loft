@@ -12,6 +12,7 @@ the reading stage writes, so the review surface consumes it unchanged.
 from __future__ import annotations
 
 import json
+from dataclasses import dataclass
 from pathlib import Path
 
 from pipeline.model.config import ModelConfig
@@ -44,10 +45,18 @@ def _as_lines(answer: str) -> str:
         return text  # not JSON after all — the answer IS the transcription
 
 
-def printed_transcript(image: Path, *, model: str = ModelConfig.VISION_MODEL) -> tuple[str, VlmAnswer]:
+@dataclass(frozen=True)
+class TranscriptRead:
+    """One page's transcript and the VLM call's answer (its cost evidence)."""
+
+    text: str
+    answer: VlmAnswer
+
+
+def printed_transcript(image: Path, *, model: str = ModelConfig.VISION_MODEL) -> TranscriptRead:
     """One printed page transcribed: the page's text and the call's cost."""
     answer = transcribe_image_vlm(image, model=model, system=VlmPrompts.SYSTEM, user_text=printed_prompt())
-    return _as_lines(answer.answer), answer
+    return TranscriptRead(_as_lines(answer.answer), answer)
 
 
 def structured_prompt() -> str:
@@ -66,7 +75,7 @@ def structured_prompt() -> str:
     return f"{note}\n\n{VlmPrompts.FORMAT_PLAIN}"
 
 
-def structured_transcript(image: Path, *, model: str = ModelConfig.VISION_MODEL) -> tuple[str, VlmAnswer]:
+def structured_transcript(image: Path, *, model: str = ModelConfig.VISION_MODEL) -> TranscriptRead:
     """One form page read as structure: the table text and the call's cost."""
     answer = transcribe_image_vlm(image, model=model, system=VlmPrompts.SYSTEM, user_text=structured_prompt())
-    return _as_lines(answer.answer), answer
+    return TranscriptRead(_as_lines(answer.answer), answer)

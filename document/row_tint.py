@@ -58,6 +58,7 @@ class RowTint:
         }
 
 
+# lucidlint: ignore record-shape the tint's stated-fields wire the row render reads
 def _stated_fields(raw: Any, what: str) -> dict[str, Any]:
     """The record's fields, checked against the tint's shape: a missing or an
     extra field both fail loudly, naming which."""

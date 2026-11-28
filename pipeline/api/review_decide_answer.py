@@ -20,7 +20,4 @@ class ReviewDecideAnswer:
     person: dict[str, Any] | None
     message: str
     pending: int
-
-    def to_dict(self) -> dict[str, Any]:
-        """The answer as its wire record."""
-        return {"ok": True, "person": self.person, "message": self.message, "pending": self.pending}
+    ok: bool = True

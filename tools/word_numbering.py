@@ -40,9 +40,8 @@ from tools.chip import Chip
 from tools.chip_extent import ChipExtent
 from tools.numbered_render import NumberedRender
 from tools.numbered_word import NumberedWord
+from tools.numbering_box import Box
 from tools.numbering_candidate import NumberingCandidate
-
-Box = tuple[float, float, float, float]  # x0, y0, x1, y1, page px
 
 
 @lru_cache(maxsize=64)
@@ -149,32 +148,25 @@ def candidates(box: Box, width: float, height: float) -> list[NumberingCandidate
     gap = NumberedWords.CHIP_GAP
     w, h = width, height
     box_w, box_h = x1 - x0, y1 - y0
-    return [
-        NumberingCandidate("corner", (x0 - gap - w, y0 - gap - h, x0 - gap, y0 - gap)),
-        NumberingCandidate("above", (cx - w / 2, y0 - gap - h, cx + w / 2, y0 - gap)),
-        NumberingCandidate("below", (cx - w / 2, y1 + gap, cx + w / 2, y1 + gap + h)),
-        NumberingCandidate("left", (x0 - gap - w, cy - h / 2, x0 - gap, cy + h / 2)),
-        NumberingCandidate("right", (x1 + gap, cy - h / 2, x1 + gap + w, cy + h / 2)),
-        NumberingCandidate("top-right", (x1 + gap, y0 - gap - h, x1 + gap + w, y0 - gap)),
-        NumberingCandidate("bottom-left", (x0 - gap - w, y1 + gap, x0 - gap, y1 + gap + h)),
-        NumberingCandidate("bottom-right", (x1 + gap, y1 + gap, x1 + gap + w, y1 + gap + h)),
-        NumberingCandidate("above-left", (x0 + box_w / 3 - w / 2, y0 - gap - h, x0 + box_w / 3 + w / 2, y0 - gap)),
-        NumberingCandidate(
-            "above-right", (x0 + 2 * box_w / 3 - w / 2, y0 - gap - h, x0 + 2 * box_w / 3 + w / 2, y0 - gap)
-        ),
-        NumberingCandidate("below-left", (x0 + box_w / 3 - w / 2, y1 + gap, x0 + box_w / 3 + w / 2, y1 + gap + h)),
-        NumberingCandidate(
-            "below-right", (x0 + 2 * box_w / 3 - w / 2, y1 + gap, x0 + 2 * box_w / 3 + w / 2, y1 + gap + h)
-        ),
-        NumberingCandidate("left-top", (x0 - gap - w, y0 + box_h / 3 - h / 2, x0 - gap, y0 + box_h / 3 + h / 2)),
-        NumberingCandidate(
-            "left-bottom", (x0 - gap - w, y0 + 2 * box_h / 3 - h / 2, x0 - gap, y0 + 2 * box_h / 3 + h / 2)
-        ),
-        NumberingCandidate("right-top", (x1 + gap, y0 + box_h / 3 - h / 2, x1 + gap + w, y0 + box_h / 3 + h / 2)),
-        NumberingCandidate(
-            "right-bottom", (x1 + gap, y0 + 2 * box_h / 3 - h / 2, x1 + gap + w, y0 + 2 * box_h / 3 + h / 2)
-        ),
+    raw = [
+        ("corner", (x0 - gap - w, y0 - gap - h, x0 - gap, y0 - gap)),
+        ("above", (cx - w / 2, y0 - gap - h, cx + w / 2, y0 - gap)),
+        ("below", (cx - w / 2, y1 + gap, cx + w / 2, y1 + gap + h)),
+        ("left", (x0 - gap - w, cy - h / 2, x0 - gap, cy + h / 2)),
+        ("right", (x1 + gap, cy - h / 2, x1 + gap + w, cy + h / 2)),
+        ("top-right", (x1 + gap, y0 - gap - h, x1 + gap + w, y0 - gap)),
+        ("bottom-left", (x0 - gap - w, y1 + gap, x0 - gap, y1 + gap + h)),
+        ("bottom-right", (x1 + gap, y1 + gap, x1 + gap + w, y1 + gap + h)),
+        ("above-left", (x0 + box_w / 3 - w / 2, y0 - gap - h, x0 + box_w / 3 + w / 2, y0 - gap)),
+        ("above-right", (x0 + 2 * box_w / 3 - w / 2, y0 - gap - h, x0 + 2 * box_w / 3 + w / 2, y0 - gap)),
+        ("below-left", (x0 + box_w / 3 - w / 2, y1 + gap, x0 + box_w / 3 + w / 2, y1 + gap + h)),
+        ("below-right", (x0 + 2 * box_w / 3 - w / 2, y1 + gap, x0 + 2 * box_w / 3 + w / 2, y1 + gap + h)),
+        ("left-top", (x0 - gap - w, y0 + box_h / 3 - h / 2, x0 - gap, y0 + box_h / 3 + h / 2)),
+        ("left-bottom", (x0 - gap - w, y0 + 2 * box_h / 3 - h / 2, x0 - gap, y0 + 2 * box_h / 3 + h / 2)),
+        ("right-top", (x1 + gap, y0 + box_h / 3 - h / 2, x1 + gap + w, y0 + box_h / 3 + h / 2)),
+        ("right-bottom", (x1 + gap, y0 + 2 * box_h / 3 - h / 2, x1 + gap + w, y0 + 2 * box_h / 3 + h / 2)),
     ]
+    return [NumberingCandidate(name, Box(*rect)) for name, rect in raw]
 
 
 def _intersects(chip: Box, box: Box) -> bool:
@@ -258,7 +250,12 @@ def place_numbering(words: list[NumberedWord], section: Box, scale: float) -> Nu
     `draw_numbering` is the only stage that paints."""
     x0, y0, _x1, _y1 = section
     scaled = [
-        ((word.box[0] - x0) * scale, (word.box[1] - y0) * scale, (word.box[2] - x0) * scale, (word.box[3] - y0) * scale)
+        Box(
+            (word.box[0] - x0) * scale,
+            (word.box[1] - y0) * scale,
+            (word.box[2] - x0) * scale,
+            (word.box[3] - y0) * scale,
+        )
         for word in words
     ]
     order = numbered_order(scaled)

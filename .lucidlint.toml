@@ -4,16 +4,13 @@
 # 2026-08-16, first full-repo run).
 
 [lucidlint]
-# record-shape: the family is FIXED IN CODE (2026-10-17) — every record is a
-# class in a file named after it, owning its wire format; `document/schemas.py`
-# (a TypedDict bag) is dissolved and ~150 record modules landed. What the rule
-# still reports is a TOOL BUG: it fires on the very pattern its own message
-# prescribes — `from_dict(cls, raw: dict[str, Any])`, `to_dict(self) ->
-# dict[str, Any]`, and the constant-key literal that method builds (the
-# serialization edge, where a bare dict is correct). The minimal repro and the
-# reasoning: docs/PLAN/lucidlint-review-log.md §1.5 and §2.2. The rule stays
-# ignored so the gate's verdict is not polluted by the tool's own bug; a NEW
-# bare dict for a record is still a finding at review.
+# record-shape: the global ignore is gone (2026-11-29). The remaining
+# findings are the record/serialization edge and each carries a per-site
+# `# lucidlint: ignore record-shape <why>` where it occurs; the trigger and
+# the reduced repro are docs/PLAN/lucidlint-review-log.md §1.5. The delegation
+# cases are fixed in code (Word, the bundles, the plans, the answer records),
+# and the tool's #143 gap (a boundary caller returning X.to_dict(), the
+# wire-alias literal) is the residual the site whys name.
 # global-state: the repo standard REQUIRES named constants and forbids the
 # thing this rule should catch — module-level mutable state. On 0.7.1 the rule
 # flags every module-level constant (348 on this tree); the repo's answer is
@@ -32,7 +29,6 @@
 # reasoning: docs/PLAN/lucidlint-review-log.md §1.7. A real fork is still a
 # review finding.
 ignore = [
-    "record-shape",
     "class-module",
     "vague-name",
     "magic-number",
@@ -52,10 +48,13 @@ ignore = [
 # list collides with the house vocabulary.
 
 # fakefs: the repo's testing standards permit deterministic real-FS tests
-# (tmp_path) — the archive/store tests need real os.replace/subprocess/
-# sqlite semantics that pyfakefs cannot fake faithfully; the private
-# dataset checks must read the real repo tree. Suppressed at the tests
-# scope with the standards' citation.
+# where the filesystem is the subject (tmp_path, sqlite3, os.replace,
+# subprocess interop) — docs/testing-standards.md, "A real filesystem is the
+# subject where the standard says so." Measured on 0.10.0: 300 fail-severity
+# findings, all under tests/, whose DISPLAY KIND is `standard` (count by
+# severity and message, never by kind — that is how this was once reported as
+# zero). `tests/**` matches only direct children, so the nested scopes below
+# are required, not redundant.
 
 # unused in the eval modules: their entry points (run_flow, condition_*,
 # load_projection) exist to be driven by tests/test_evals.py — the module

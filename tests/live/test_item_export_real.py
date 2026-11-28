@@ -21,7 +21,7 @@ from pathlib import Path
 import pytest
 
 from loft.live.compat_items import ItemCompatibility
-from loft.live.import_items import _normal, import_items, sync_items
+from loft.live.import_items import ImportSources, _normal, import_items, sync_items
 from loft.live.store import LiveStore
 from tools.archive import Archive
 from tools.loft_paths import LoftPaths
@@ -107,9 +107,9 @@ def test_the_real_item_chain_exports_and_reimports(tmp_path: Path) -> None:
         # a fresh import of the exported chain is a no-op
         fresh = LiveStore.create(tmp_path / "fresh.db", app_version="test")
         try:
-            reimported = sync_items(fresh, archive)
+            reimported = sync_items(ImportSources(fresh, archive))
             assert reimported.mismatches == ()
-            assert sync_items(fresh, archive).operations == ()
+            assert sync_items(ImportSources(fresh, archive)).operations == ()
         finally:
             fresh.close()
     finally:

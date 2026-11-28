@@ -40,7 +40,7 @@ from loft.live.compat_pages import PageCompatibility
 from loft.live.compat_reviews import ImportsCompatibility
 from loft.live.errors import LiveError
 from loft.live.import_identity import sync_from_archive
-from loft.live.import_items import sync_items
+from loft.live.import_items import ImportSources, sync_items
 from loft.live.import_reviews import sync_reviews
 from loft.live.item_writes import ItemWrites
 from loft.live.page_writes import PageWrites
@@ -149,6 +149,14 @@ def _review_item_text(archive: Archive, item: Item, person_id: str, needles: tup
     if not any(needle in transcription.lower() for needle in needles):
         return None
     return transcription
+
+
+@dataclass(frozen=True)
+class DocumentRecords:
+    """The archive records a document's refs name."""
+
+    people: tuple[Person, ...]
+    places: tuple[Place, ...]
 
 
 def _review_items(archive: Archive, person: Person, person_id: str) -> tuple[ReviewItem, ...]:
@@ -312,12 +320,14 @@ class _Routes:
             items=self.read_projection(filename=ProjectionFiles.INDEX, key="items"),
         )
 
+    # lucidlint: ignore record-shape the read_projection wire
     def read_projection(self, filename: str, key: str) -> list[dict[str, Any]]:
         path = self.data_dir / filename
         if not path.exists():
             return []
         return json.loads(path.read_text(encoding="utf-8")).get(key, [])
 
+    # lucidlint: ignore record-shape the projection_document route returns its answer record's wire; the class name
     def projection_document(self, filename: str) -> dict[str, Any]:
         path = self.data_dir / filename
         if not path.exists():
@@ -343,14 +353,16 @@ class _Routes:
         )
 
         @app.get("/api/health")
-        def health() -> dict[str, Any]:
-            return HealthAnswer(ai=client is not None).to_dict()
+        def health() -> HealthAnswer:
+            return HealthAnswer(ai=client is not None)
 
         @app.get("/api/auth/login")
+        # lucidlint: ignore record-shape the login route returns its answer record's wire; the class names the shape
         def login() -> dict[str, Any]:
             return auth.login_url().to_dict()
 
         @app.get("/api/auth/me")
+        # lucidlint: ignore record-shape the me route returns its answer record's wire; the class names the shape
         def me(request: Request) -> dict[str, Any]:
             session = session_user(request)
             logger.info("auth: /me saw %s", "a session" if session else "no session")
@@ -375,6 +387,7 @@ class _Routes:
                     {"error": "the archive projection is not published", "detail": "run loft publish"},
                     status_code=503,
                 )
+            # lucidlint: ignore record-shape the bootstrap wire envelope; its parts are records' to_dict
             return {
                 "me": auth.me_payload(archive, session).to_dict(),
                 "index": _projection_document(ProjectionFiles.INDEX),
@@ -404,10 +417,12 @@ class _Routes:
             return response
 
         @app.get("/api/auth/device/start")
+        # lucidlint: ignore record-shape the device_start route returns its answer record's wire; the class names t
         def device_start() -> dict[str, Any]:
             return auth.start_device_grant().to_dict()
 
         @app.post("/api/auth/device/poll")
+        # lucidlint: ignore record-shape the device_poll route returns its answer record's wire; the class names th
         def device_poll(body: Mapping[str, Any]) -> dict[str, Any]:
             """The device grant's poll (headless tools; the browser uses the web
             flow). The cookie rides the complete NAVIGATION, never this response
@@ -452,6 +467,7 @@ class _Routes:
         )
 
         @app.post("/api/assess", response_model=None)
+        # lucidlint: ignore record-shape the assess route returns its answer record's wire; the class names the shape
         def assess(request: Request, body: Mapping[str, Any]) -> dict[str, Any] | JSONResponse:
             mine = narrator(request)
             # the 401 auth gate IS the absent case — a stand-in would hide the boundary
@@ -470,7 +486,7 @@ class _Routes:
             return {"ok": True, **assessment.to_dict()}
 
         @app.post("/api/save", response_model=None)
-        def save(request: Request, body: Mapping[str, Any]) -> dict[str, Any] | JSONResponse:
+        def save(request: Request, body: Mapping[str, Any]) -> SaveAnswer | JSONResponse:
             mine = _require_signed_in(narrator, request, message="sign in to tell a story")
             fields = SaveRequest.from_dict(body)
             # typed answers to date questions arrive as pending facts (value
@@ -510,9 +526,10 @@ class _Routes:
                 story=built.story.to_dict(),
                 people=[person.to_dict() for person in built.new_people],
                 places=[place.to_dict() for place in built.new_places],
-            ).to_dict()
+            )
 
         @app.post("/api/delete", response_model=None)
+        # lucidlint: ignore record-shape the delete route returns its answer record's wire; the class names the shape
         def delete(request: Request, body: Mapping[str, Any]) -> dict[str, Any] | JSONResponse:
             """Abandon: the draft is superseded with a tombstone — append-only,
             the files stay, the newest version says deleted (user)."""
@@ -535,7 +552,7 @@ class _Routes:
         )
 
         @app.post("/api/review/start", response_model=None)
-        def review_start(request: Request, body: Mapping[str, Any]) -> dict[str, Any] | JSONResponse:
+        def review_start(request: Request, body: Mapping[str, Any]) -> ReviewStartAnswer | JSONResponse:
             """Begin a new walk of the review — the sessions' storage is
             attempt-separated: a fresh attempt starts only when
             the last is empty or finished, so a mid-walk re-render continues
@@ -558,9 +575,10 @@ class _Routes:
             session_record = archive.get_review_session(session_id)
             attempt = session_record.current_attempt() if session_record else None
             messages = attempt.messages if attempt else ()
-            return ReviewStartAnswer(messages=[m.text for m in messages]).to_dict()
+            return ReviewStartAnswer(messages=[m.text for m in messages])
 
         @app.post("/api/review/message", response_model=None)
+        # lucidlint: ignore record-shape the review_message route returns its answer record's wire; the class names
         def review_message(request: Request, body: Mapping[str, Any]) -> dict[str, Any] | JSONResponse:
             """Record one of the app's own rendered lines (the opening, the
             claim) so the transcript is exactly what the family saw (user:
@@ -591,7 +609,7 @@ class _Routes:
         )
 
         @app.post("/api/review/decide", response_model=None)
-        def review_decide(request: Request, body: Mapping[str, Any]) -> dict[str, Any] | JSONResponse:
+        def review_decide(request: Request, body: Mapping[str, Any]) -> ReviewDecideAnswer | JSONResponse:
             """The import review (user): one decision per proposed
             link — attested (→ confirmed, the reviewer's own verified word),
             estimated (→ estimated with the recorded basis {text, by, when}),
@@ -660,7 +678,7 @@ class _Routes:
             # the accurate remaining count — the server's post-decision truth
             # (the client's projection is stale until reload; the count must
             # always be right, user)
-            return ReviewDecideAnswer(person=person_payload, message=message, pending=len(queue.pending)).to_dict()
+            return ReviewDecideAnswer(person=person_payload, message=message, pending=len(queue.pending))
 
     def _register_review_text_route(self) -> None:
         """The free-text review against the claim."""
@@ -673,6 +691,7 @@ class _Routes:
         )
 
         @app.post("/api/review/text", response_model=None)
+        # lucidlint: ignore record-shape the review_text route returns its answer record's wire; the class names th
         def review_text(request: Request, body: Mapping[str, Any]) -> dict[str, Any] | JSONResponse:
             """The reviewer's free text vs the exact claim under review: the
             relevance check — on-topic (the answer addresses
@@ -861,11 +880,11 @@ class _Routes:
                     record = batch.to_dict()
                     readings = BatchReadings(work_dir, str(record["batch_id"]))
                     record["pages_pending"] = pages_pending(readings, list(record.get("pages") or {}))
-                    ready, partial = document_readiness(
+                    readiness = document_readiness(
                         [list(boundary.get("pages") or []) for boundary in record.get("boundaries") or []], readings
                     )
-                    record["documents_ready"] = ready
-                    record["documents_partial"] = partial
+                    record["documents_ready"] = readiness.fully
+                    record["documents_partial"] = readiness.partly
                     batches.append(record)
                 return {"batches": batches}
             except RegistryError as exc:
@@ -975,12 +994,12 @@ class _Routes:
             self.reprocess,
         )
 
-        def _start_processing(batch_id: str, page: str) -> dict[str, Any]:
+        def _start_processing(batch_id: str, page: str) -> PageProcessingAnswer:
             """Record the job and hand the page to the reprocess seam — the
             rotate and re-read routes' one way through."""
             set_page_job(batch_id, page, "transcribing", work_dir)
             (_reprocess or _reprocess_page)(batch_id, page)
-            return PageProcessingAnswer(batch_id=batch_id, page=page, processing=True).to_dict()
+            return PageProcessingAnswer(batch_id=batch_id, page=page, processing=True)
 
         @app.get("/api/sync/batch/{batch_id}/page/{page}")
         def sync_page(batch_id: str, page: str, request: Request) -> Any:
@@ -1062,7 +1081,7 @@ class _Routes:
             except ValueError as exc:
                 return JSONResponse({"error": str(exc)}, status_code=400)
             if not rotated:
-                return PageProcessingAnswer(batch_id=batch_id, page=page, processing=False).to_dict()
+                return PageProcessingAnswer(batch_id=batch_id, page=page, processing=False)
             return _start_processing(batch_id, page)
 
         @app.post("/api/sync/batch/{batch_id}/page/{page}/reread")
@@ -1164,6 +1183,7 @@ class _Routes:
             except (KeyError, TypeError, ValueError, RegistryError, ArchiveError) as exc:
                 return JSONResponse({"error": str(exc)}, status_code=400)
             archive.publish(data_dir)
+            # lucidlint: ignore record-shape the sync_approvals wire envelope; its parts are records' to_dict
             return {
                 "batch_id": batch_id,
                 "page": approval.page,
@@ -1196,9 +1216,7 @@ class _Routes:
             except (TypeError, ValueError, RegistryError, ArchiveError) as exc:
                 return JSONResponse({"error": str(exc)}, status_code=400)  # client errors are 4xx, never 500
             archive.publish(data_dir)
-            return ConfirmationAnswer(
-                batch_id=confirmation.batch_id, doc_index=confirmation.doc_index, item_id=item_id
-            ).to_dict()
+            return ConfirmationAnswer(batch_id=confirmation.batch_id, doc_index=confirmation.doc_index, item_id=item_id)
 
     def _register_identify_routes(self) -> None:
         """The identification surface: one item, then the decision."""
@@ -1210,7 +1228,7 @@ class _Routes:
             self.session_user,
         )
 
-        def _identification_records(item: Item) -> tuple[tuple[Person, ...], tuple[Place, ...]]:
+        def _identification_records(item: Item) -> DocumentRecords:
             """The records the document's refs name — the surface renders their
             names and the proposal's evidence beside each ref."""
             people_table = archive.get_identity("people")
@@ -1225,7 +1243,7 @@ class _Routes:
                 place = places_table.record(ref.id) if places_table is not None else None
                 if place is not None:
                     places.append(place)
-            return tuple(people), tuple(places)
+            return DocumentRecords(tuple(people), tuple(places))
 
         def _identification_knowledge() -> Knowledge:
             """The pass resolves names against the ARCHIVE's tables, not the
@@ -1265,7 +1283,8 @@ class _Routes:
                     return JSONResponse(ErrorAnswer(str(exc)).to_dict(), status_code=400)
                 archive.publish(data_dir)
                 item = archive.get_item(item_id) or item
-            people, places = _identification_records(item)
+            document_records = _identification_records(item)
+            people, places = document_records.people, document_records.places
             return IdentifyAnswer(item=item, people=people, places=places, pending=item.pending_refs()).to_dict()
 
     def _register_identify_decide_route(self) -> None:
@@ -1384,7 +1403,7 @@ def build_app(
         review_export = ImportsCompatibility(live, archive)
         archive.bind_review_service(ReviewWrites(live), review_export.write)
         # each flip's opening import, then any record a crash left unexported
-        sync_items(live, archive)
+        sync_items(ImportSources(live, archive))
         item_export.write_all()
         sync_reviews(live, archive)
         review_export.write()

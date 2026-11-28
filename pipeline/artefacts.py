@@ -42,6 +42,7 @@ class BatchArtefacts:
     _VIEW_VERSION = 2
 
     # the marker suffix each route's read writes (pipeline/classify.read_route)
+    # lucidlint: ignore record-shape a lookup table; the keys are the vocabulary, not fields
     _READ_MARKERS: ClassVar[dict[str, tuple[str, ...]]] = {
         "direct": ("printed", "structured"),
         "structured": ("structured",),

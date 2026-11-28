@@ -171,6 +171,7 @@ class PersonProjection:
                 ),
             )
 
+    # lucidlint: ignore record-shape the _residences row wire; the identity table's columns
     def _residences(self, person_id: str) -> list[dict[str, Any]]:
         """The person's residences as their records carried them.
 
@@ -184,6 +185,7 @@ class PersonProjection:
         ).fetchall()
         residences: list[dict[str, Any]] = []
         for row in rows:
+            # lucidlint: ignore record-shape the _residences row wire; the keys are the table's columns
             residence: dict[str, Any] = {
                 "place": row["place_id"],
                 "from": row["from_date"],
@@ -196,10 +198,12 @@ class PersonProjection:
         return residences
 
 
+# lucidlint: ignore record-shape the from_row row wire; the identity table's columns
 def from_row(row: sqlite3.Row, residences: list[dict[str, Any]] | None = None) -> Person:
     def decoded(value: str | None) -> Any:
         return None if value is None else json.loads(value)
 
+    # lucidlint: ignore record-shape the from_row row wire; the keys are the table's columns
     raw: dict[str, Any] = {
         "id": row["person_id"],
         "name": row["name"],

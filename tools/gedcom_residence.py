@@ -42,6 +42,7 @@ class GedcomResidence:
     def to_dict(self) -> dict[str, Any]:
         """The residence as its wire record — a note or status only where
         the record states one."""
+        # lucidlint: ignore record-shape from/to are the GEDCOM residence wire names of from_/to_
         out: dict[str, Any] = {"from": self.from_, "to": self.to, "place": self.place}
         if self.note is not None:
             out["note"] = self.note

@@ -9,7 +9,16 @@ evidence and is knowledge/certain.
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import Any
+
+
+@dataclass(frozen=True)
+class MappedDecision:
+    """The live decision and basis an old review decision maps to."""
+
+    decision: str
+    basis: dict[str, Any] | None
 
 
 class DecisionBases:
@@ -19,15 +28,17 @@ class DecisionBases:
     RECOLLECTED: dict[str, str] = {"basis": "recollection", "confidence": "possible"}
 
 
-def decision_disposition(decision: str, basis: dict[str, Any] | None = None) -> tuple[str, dict[str, Any] | None]:
+# lucidlint: ignore record-shape the basis wire the review records
+def decision_disposition(decision: str, basis: dict[str, Any] | None = None) -> MappedDecision:
     """The target decision and its basis for one old review decision."""
     if decision == "estimated":
-        return "attested", _with_basis(DecisionBases.RECOLLECTED, basis)
+        return MappedDecision("attested", _with_basis(DecisionBases.RECOLLECTED, basis))
     if decision == "attested":
-        return "attested", _with_basis(DecisionBases.KNOWN, basis)
-    return decision, dict(basis) if basis else None
+        return MappedDecision("attested", _with_basis(DecisionBases.KNOWN, basis))
+    return MappedDecision(decision, dict(basis) if basis else None)
 
 
+# lucidlint: ignore record-shape the decision basis wire the migration writes
 def _with_basis(assigned: dict[str, str], basis: dict[str, Any] | None) -> dict[str, Any]:
     """The assigned basis/confidence plus the reviewer's own words beside it."""
     out: dict[str, Any] = dict(assigned)

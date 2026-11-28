@@ -54,24 +54,23 @@ def _latest(archive: Path, name: str) -> Path:
 
 
 def _mapped_person(person: Any) -> Any:
-    status, basis = disposition_of(person.status, person.basis)
-    return replace(person, status=cast(Any, status), basis=basis)
+    disposition = disposition_of(person.status, person.basis)
+    return replace(person, status=cast(Any, disposition.decision), basis=disposition.basis)
 
 
 def _mapped_place(place: Place) -> Place:
-    status, basis = disposition_of(place.status, place.basis)
-    return replace(place, status=cast(Any, status), basis=basis)
+    disposition = disposition_of(place.status, place.basis)
+    return replace(place, status=cast(Any, disposition.decision), basis=disposition.basis)
 
 
 def _mapped_org(org: Org) -> Org:
-    status, _basis = disposition_of(org.status)
-    return replace(org, status=cast(Any, status))
+    return replace(org, status=cast(Any, disposition_of(org.status).decision))
 
 
 def _mapped_theme(theme: Theme) -> Theme:
     raw = theme.to_dict()
-    status, basis = disposition_of(str(raw.get("status", "confirmed")), raw.get("basis"))
-    return Theme.from_dict({**raw, "status": status, "basis": basis})
+    disposition = disposition_of(str(raw.get("status", "confirmed")), raw.get("basis"))
+    return Theme.from_dict({**raw, "status": disposition.decision, "basis": disposition.basis})
 
 
 @dataclass(frozen=True)
@@ -108,40 +107,56 @@ def tables_from_archive(archive: Any) -> IdentityTables:
     )
 
 
-def _plan(store: IdentityStore, tables: IdentityTables) -> tuple[list[tuple[str, Any]], dict[str, int]]:
+@dataclass(frozen=True)
+class PlannedRecord:
+    """One record queued for import and the collection kind it belongs to."""
+
+    kind: str
+    record: Any
+
+
+@dataclass(frozen=True)
+class IdentityPlan:
+    """The records to import and the per-kind skips."""
+
+    planned: list[PlannedRecord]
+    skipped: dict[str, int]
+
+
+def _plan(store: IdentityStore, tables: IdentityTables) -> IdentityPlan:
     """The records to import (skipping what the store holds) and the skips."""
-    planned: list[tuple[str, Any]] = []
+    planned: list[PlannedRecord] = []
     skipped = {"people": 0, "relationships": 0, "places": 0, "orgs": 0, "themes": 0}
     for person in tables.people.people:
         mapped = _mapped_person(person)
         if store.people.get(mapped.id) is not None:
             skipped["people"] += 1
         else:
-            planned.append(("people", mapped))
+            planned.append(PlannedRecord("people", mapped))
     for edge in tables.people.relationships:
         if store.relationships.get(relationship_id(edge)) is not None:
             skipped["relationships"] += 1
         else:
-            planned.append(("relationships", edge))
+            planned.append(PlannedRecord("relationships", edge))
     for place in tables.places.places:
         mapped = _mapped_place(place)
         if store.places.get(mapped.id) is not None:
             skipped["places"] += 1
         else:
-            planned.append(("places", mapped))
+            planned.append(PlannedRecord("places", mapped))
     for org in tables.orgs.orgs:
         mapped = _mapped_org(org)
         if store.orgs.get(mapped.id) is not None:
             skipped["orgs"] += 1
         else:
-            planned.append(("orgs", mapped))
+            planned.append(PlannedRecord("orgs", mapped))
     for theme in tables.themes.themes:
         mapped = _mapped_theme(theme)
         if store.themes.get(mapped.id) is not None:
             skipped["themes"] += 1
         else:
-            planned.append(("themes", mapped))
-    return planned, skipped
+            planned.append(PlannedRecord("themes", mapped))
+    return IdentityPlan(planned, skipped)
 
 
 def _entity_id(kind: str, record: Any) -> str:
@@ -150,9 +165,10 @@ def _entity_id(kind: str, record: Any) -> str:
     return str(record.id)
 
 
-def _compare(store: IdentityStore, planned: list[tuple[str, Any]]) -> tuple[str, ...]:
+def _compare(store: IdentityStore, planned: list[PlannedRecord]) -> tuple[str, ...]:
     mismatches: list[str] = []
-    for kind, record in planned:
+    for entry in planned:
+        kind, record = entry.kind, entry.record
         stored = getattr(store, kind).require(_entity_id(kind, record))
         if stored.to_dict() != record.to_dict():
             mismatches.append(f"{kind} {_entity_id(kind, record)} differs from the imported record")
@@ -187,10 +203,11 @@ def sync_from_archive(store: IdentityStore, archive: Any) -> IdentityReport:
 
 
 def _import(store: IdentityStore, tables: IdentityTables, *, dry_run: bool = False) -> IdentityReport:
-    planned, skipped = _plan(store, tables)
+    identity_plan = _plan(store, tables)
+    planned, skipped = identity_plan.planned, identity_plan.skipped
     counts = {"people": 0, "relationships": 0, "places": 0, "orgs": 0, "themes": 0}
-    for kind, _record in planned:
-        counts[kind] += 1
+    for entry in planned:
+        counts[entry.kind] += 1
     singular = {
         "people": "person",
         "relationships": "relationship",
@@ -198,13 +215,13 @@ def _import(store: IdentityStore, tables: IdentityTables, *, dry_run: bool = Fal
         "orgs": "org",
         "themes": "theme",
     }
-    operations = tuple(f"{singular[kind]} {_entity_id(kind, record)}" for kind, record in planned)
+    operations = tuple(f"{singular[entry.kind]} {_entity_id(entry.kind, entry.record)}" for entry in planned)
     if dry_run:
         return IdentityReport(counts=counts, skipped=skipped, operations=operations, dry_run=True)
     if planned:
         with store.change(actor="import", note="identity tables") as change:
-            for kind, record in planned:
-                getattr(change, kind).save(record)
+            for entry in planned:
+                getattr(change, entry.kind).save(entry.record)
     return IdentityReport(
         counts=counts,
         skipped=skipped,

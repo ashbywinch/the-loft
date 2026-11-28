@@ -24,6 +24,7 @@ class IdentificationError(RuntimeError):
     """Raised when the identification cannot be produced or is malformed."""
 
 
+# lucidlint: ignore record-shape the model's parsed JSON entries
 def _entries(parsed: dict[str, Any], key: str) -> list[dict[str, Any]]:
     """One list of the model's answer, each entry carrying its kind — the
     list's key is what makes an entry a person or a place."""
@@ -166,6 +167,7 @@ Return ONLY this JSON: {"people": [{"name": string, "match": string|null, \
         """The proposal's evidence — the document's words, its name and its
         date. A mention the model did not quote still carries the name it
         read; the review reads the text beside it."""
+        # lucidlint: ignore record-shape the _basis wire envelope; its parts are records' to_dict
         return {"text": mention.quote or mention.name, "by": "the document", "when": self._item.date}
 
     def _unique_id(self, prefix: str, slug: str) -> str:

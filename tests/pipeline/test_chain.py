@@ -378,13 +378,13 @@ def test_the_boundary_call_judges_documents_over_the_pages_readings() -> None:
     from pipeline.chain import _boundary_prompt, page_flags
     from pipeline.page_text import PageText
 
-    system, user = _boundary_prompt(
+    boundary_prompt = _boundary_prompt(
         [PageText("p1.jpg", "Dear Mum,"), PageText("p2.jpg", "Yours, Nora")], "Box 1", ["nora"], ["hull"]
     )
-    assert "do not correct or rewrite" in system
-    assert "STARTS a document" in system and "ENDS one at a sign-off" in system
-    assert "nora" in system and "Box 1" in system
-    assert "vision model's reading" in user and "Dear Mum," in user
+    assert "do not correct or rewrite" in boundary_prompt.system
+    assert "STARTS a document" in boundary_prompt.system and "ENDS one at a sign-off" in boundary_prompt.system
+    assert "nora" in boundary_prompt.system and "Box 1" in boundary_prompt.system
+    assert "vision model's reading" in boundary_prompt.user and "Dear Mum," in boundary_prompt.user
 
     def client(_system: str, _user: str) -> str:
         return json.dumps(

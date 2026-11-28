@@ -2,25 +2,25 @@
 
 from __future__ import annotations
 
-from loft.live.identity_map import date_value, disposition_of
+from loft.live.identity_map import Disposition, date_value, disposition_of
 
 
 def test_confirmed_is_knowledge_certain() -> None:
-    assert disposition_of("confirmed") == ("confirmed", {"basis": "knowledge", "confidence": "certain"})
-    assert disposition_of(None) == ("confirmed", {"basis": "knowledge", "confidence": "certain"})
+    assert disposition_of("confirmed") == Disposition("confirmed", {"basis": "knowledge", "confidence": "certain"})
+    assert disposition_of(None) == Disposition("confirmed", {"basis": "knowledge", "confidence": "certain"})
 
 
 def test_estimated_is_confirmed_recollection_and_keeps_its_basis() -> None:
-    status, basis = disposition_of("estimated", {"text": "Aunt Nora's memory", "by": "Nora", "when": "2026"})
-    assert status == "confirmed"
-    assert basis["basis"] == "recollection"
-    assert basis["confidence"] == "possible"
-    assert basis["text"] == "Aunt Nora's memory"
-    assert basis["by"] == "Nora"
+    disposition = disposition_of("estimated", {"text": "Aunt Nora's memory", "by": "Nora", "when": "2026"})
+    assert disposition.decision == "confirmed"
+    assert disposition.basis["basis"] == "recollection"
+    assert disposition.basis["confidence"] == "possible"
+    assert disposition.basis["text"] == "Aunt Nora's memory"
+    assert disposition.basis["by"] == "Nora"
 
 
 def test_proposed_stays_proposed() -> None:
-    assert disposition_of("proposed")[0] == "proposed"
+    assert disposition_of("proposed").decision == "proposed"
 
 
 def test_exact_date_is_a_dated_value_with_parts() -> None:

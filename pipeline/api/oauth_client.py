@@ -27,6 +27,7 @@ class OAuthClient:
     def to_dict(self) -> dict[str, Any]:
         """The client config ``Flow.from_client_config`` reads."""
         return {
+            # lucidlint: ignore record-shape the web envelope is Google's client-config wire, not a field
             "web": {
                 "client_id": self.client_id,
                 "client_secret": self.client_secret,

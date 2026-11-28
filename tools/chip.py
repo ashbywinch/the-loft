@@ -10,8 +10,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from document.colour import Colour
-
-Box = tuple[float, float, float, float]  # x0, y0, x1, y1, section px
+from tools.numbering_box import Box
 
 
 @dataclass(frozen=True)

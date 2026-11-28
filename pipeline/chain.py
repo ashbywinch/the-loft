@@ -28,7 +28,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from PIL import Image
 
@@ -56,7 +56,10 @@ from pipeline.rows_reading import RowsReading
 from pipeline.stage_table import EngineView, StageInputs, run_plan
 from pipeline.standing_knowledge import StandingKnowledge
 from pipeline.store import PipelineStore
-from pipeline.transcribe.printed import TranscriptRead, printed_transcript, structured_transcript
+from pipeline.transcribe.printed import printed_transcript, structured_transcript
+
+if TYPE_CHECKING:
+    from pipeline.transcribe.printed import TranscriptRead
 from pipeline.transcribe.transcripts import Transcriber, row_transcripts
 from tools.archive import Archive
 from tools.atomic import atomic_write

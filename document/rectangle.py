@@ -92,15 +92,16 @@ class Rectangle(NamedTuple):
             return 0.0
         corners = ((self.x0, self.y0), (self.x1, self.y0), (self.x0, self.y1), (self.x1, self.y1))
         return min(
-            self.distance_to_point(*a),
-            self.distance_to_point(*b),
+            self.distance_to_point(a.x, a.y),
+            self.distance_to_point(b.x, b.y),
             *(point_segment_distance(x, y, a, b) for x, y in corners),
         )
 
     def crosses_segment(self, a: Point, b: Point) -> bool:
         """Whether the segment a-b crosses this box (Liang–Barsky's clip test)."""
         t0, t1 = 0.0, 1.0
-        (ax, ay), (bx, by) = a, b
+        ax, ay = a.x, a.y
+        bx, by = b.x, b.y
         dx, dy = bx - ax, by - ay
         for p, q in ((-dx, ax - self.x0), (dx, self.x1 - ax), (-dy, ay - self.y0), (dy, self.y1 - ay)):
             if p == 0:
@@ -125,7 +126,8 @@ class Rectangle(NamedTuple):
 
 def point_segment_distance(px: float, py: float, a: Point, b: Point) -> float:
     """How far the point lies from the segment a-b."""
-    (ax, ay), (bx, by) = a, b
+    ax, ay = a.x, a.y
+    bx, by = b.x, b.y
     dx, dy = bx - ax, by - ay
     length2 = dx * dx + dy * dy
     t = 0.0 if not length2 else min(1.0, max(0.0, ((px - ax) * dx + (py - ay) * dy) / length2))

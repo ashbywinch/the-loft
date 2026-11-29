@@ -135,9 +135,15 @@ good.
   helper with one reader keeps its measure local to the function; a holder
   class invented to wrap one number is the ceremony this rule exists to
   avoid.
-- **Each class in its own module.** Named after the class; exception for a
-  module grouping closely related handful-of-fields models that share one
-  reason to change. Extract once a class grows non-trivial behaviour.
+- **Each class in its own module; a family is a package.** A module holds
+  one class, named after it, plus at most a module-level `__main__` entry
+  point. When several closely related classes form one family (a row's
+  records, a stage's plan), the module becomes a **package named after the
+  family**: one file per class inside it, named after the class, and
+  re-exported from `__init__.py` so callers keep the family's import path.
+  A free function that shares one state belongs on the class that owns it; a
+  single pure helper may keep its own module. Extract once a class grows
+  non-trivial behaviour.
 - **No over-abstraction.** No abstract base classes with a single concrete
   implementation, no plugin systems or pipeline frameworks — write
   straightforward functions that call each other. Protocols or `Callable`

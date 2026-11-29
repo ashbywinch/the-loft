@@ -3,19 +3,22 @@
 from __future__ import annotations
 
 import json
-import sqlite3
 from typing import ClassVar
 
 from loft.live.errors import StaleVersion
 from loft.live.person_row import RowPosition
+from loft.live.projection import Projection
 from loft.live.review_row.review_decision_row import ReviewDecisionRow
 from loft.live.review_row.review_message_row import ReviewMessageRow
 from loft.live.review_row.review_rows import ReviewRows
 from loft.live.review_row.review_session_row import ReviewSessionRow
 
 
-class ReviewProjection:
+class ReviewProjection(Projection[ReviewSessionRow]):
     """One connection's review rows: the reader and the guarded writer."""
+
+    TABLE = "review_sessions"
+    ID_COLUMN = "session_id"
 
     COLUMNS: ClassVar[tuple[str, ...]] = (
         "session_id",
@@ -31,15 +34,6 @@ class ReviewProjection:
         "event_seq",
         "updated_at",
     )
-
-    def __init__(self, connection: sqlite3.Connection) -> None:
-        self.connection: sqlite3.Connection = connection
-
-    def current_version(self, session_id: str) -> int | None:
-        row = self.connection.execute(
-            "SELECT version FROM review_sessions WHERE session_id = ?", (session_id,)
-        ).fetchone()
-        return None if row is None else int(row["version"])
 
     def get(self, session_id: str) -> ReviewSessionRow | None:
         row = self.connection.execute("SELECT * FROM review_sessions WHERE session_id = ?", (session_id,)).fetchone()

@@ -2,25 +2,20 @@
 
 from __future__ import annotations
 
-import sqlite3
-
 from loft.live.batch_row.batch_bundle import BatchBundle
 from loft.live.batch_row.batch_row import BatchRow
 from loft.live.batch_row.batch_state import BatchState
 from loft.live.batch_row.scan_state import ScanState
 from loft.live.errors import StaleVersion
 from loft.live.person_row import RowPosition
+from loft.live.projection import Projection
 
 
-class BatchProjection:
+class BatchProjection(Projection[BatchState]):
     """One connection's batch rows: the reader and the guarded writer."""
 
-    def __init__(self, connection: sqlite3.Connection) -> None:
-        self.connection: sqlite3.Connection = connection
-
-    def current_version(self, batch_id: str) -> int | None:
-        row = self.connection.execute("SELECT version FROM batches WHERE batch_id = ?", (batch_id,)).fetchone()
-        return None if row is None else int(row["version"])
+    TABLE = "batches"
+    ID_COLUMN = "batch_id"
 
     def get(self, batch_id: str) -> BatchState | None:
         row = self.connection.execute("SELECT * FROM batches WHERE batch_id = ?", (batch_id,)).fetchone()

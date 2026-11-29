@@ -2,41 +2,31 @@
 
 from __future__ import annotations
 
-import sqlite3
 from dataclasses import replace
 from typing import TYPE_CHECKING
 
 from loft.live.batch_row import BatchBundle, BatchProjection, BatchState, ScanState
 from loft.live.errors import Conflict, NotFound, StaleVersion
 from loft.live.person_row import RowPosition
+from loft.live.repository import Repository
 
 if TYPE_CHECKING:
-    from loft.live.change import Change
+    pass
 
 from loft.live.batches.batch_payload import batch_payload
 
 
-class Batches:
+class Batches(Repository[BatchState]):
     """The batch collection: read through the store, write through a change."""
 
-    def __init__(self, connection: sqlite3.Connection, change: Change | None = None) -> None:
-        self.projection: BatchProjection = BatchProjection(connection)
-        self.change: Change | None = change
+    PROJECTION = BatchProjection
+    KIND = "batch"
 
     # -- reads -------------------------------------------------------------
-
-    def get(self, batch_id: str) -> BatchState | None:
-        return self.projection.get(batch_id)
 
     def all(self) -> tuple[BatchState, ...]:
         rows = self.projection.connection.execute("SELECT batch_id FROM batches ORDER BY batch_id").fetchall()
         return tuple(self.require(row["batch_id"]) for row in rows)
-
-    def require(self, batch_id: str) -> BatchState:
-        batch = self.get(batch_id)
-        if batch is None:
-            raise NotFound(f"no batch {batch_id}")
-        return batch
 
     def scans(self, batch_id: str) -> tuple[ScanState, ...]:
         return self.projection.scans(batch_id)

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import sqlite3
 from dataclasses import replace
 from typing import Any
 
@@ -16,19 +15,16 @@ from loft.live.item_row.item_ref import ItemRef
 from loft.live.item_row.item_row import ItemRow
 from loft.live.item_row.item_state import ItemState
 from loft.live.item_row.json_value import json_value
+from loft.live.projection import Projection
 from tools.dated_fact import DatedFact
 from tools.records import Item
 
 
-class ItemProjection:
+class ItemProjection(Projection[Item]):
     """One connection's item rows: the reader and the guarded writer."""
 
-    def __init__(self, connection: sqlite3.Connection) -> None:
-        self.connection: sqlite3.Connection = connection
-
-    def current_version(self, item_id: str) -> int | None:
-        row = self.connection.execute("SELECT version FROM items WHERE item_id = ?", (item_id,)).fetchone()
-        return None if row is None else int(row["version"])
+    TABLE = "items"
+    ID_COLUMN = "item_id"
 
     def get(self, item_id: str) -> Item | None:
         """The item a projection row holds, with its refs and assets, or None."""

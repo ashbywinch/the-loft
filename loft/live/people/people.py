@@ -12,6 +12,7 @@ from loft.live.aliases import Aliases
 from loft.live.errors import Conflict, NotFound, StaleVersion
 from loft.live.identity import relationship_id
 from loft.live.identity_map import BasisKinds, basis_after, renders_estimated
+from loft.live.repository import Repository
 from tools.gone_person import GonePerson
 from tools.records import Person
 
@@ -23,17 +24,17 @@ from loft.live.people.merge_payload import MergePayload
 
 
 # lucidlint: ignore latent-class the read/write halves are one collection; writes exist only inside a change
-class People:
+class People(Repository[Person]):
     """The person collection: read through the store, write through a change."""
+
+    PROJECTION = person_row.PersonProjection
+    KIND = "person"
 
     def __init__(self, connection: sqlite3.Connection, change: Change | None = None) -> None:
         self.connection: sqlite3.Connection = connection
-        self.change: Change | None = change
-        self.rows: person_row.PersonProjection = person_row.PersonProjection(connection)
+        super().__init__(connection, change)
+        self.rows: person_row.PersonProjection = self.projection
         self.aliases: Aliases = Aliases(connection)
-
-    def get(self, person_id: str) -> Person | None:
-        return self.rows.get(person_id)
 
     def all(self) -> tuple[Person, ...]:
         """Every person in the archive's own order — the create sequence, so a
@@ -47,12 +48,6 @@ class People:
                ORDER BY COALESCE(e.first_seq, 0), p.person_id"""
         ).fetchall()
         return tuple(self.require(row["person_id"]) for row in rows)
-
-    def require(self, person_id: str) -> Person:
-        person = self.get(person_id)
-        if person is None:
-            raise NotFound(f"no person {person_id}")
-        return person
 
     def save(self, person: Person, base: int | None = None) -> Person:
         """Write a create (base None) or a supersede, version-checked."""

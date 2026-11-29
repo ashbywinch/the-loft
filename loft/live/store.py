@@ -243,7 +243,7 @@ class LiveStore:
                 pages.write(
                     bundle,
                     position,
-                    base=pages.current_revision(bundle.page.page_id),
+                    base=pages.current_version(bundle.page.page_id),
                 )
             else:
                 document_bundle = document_from_payload(payload, int(event["entity_version"]))

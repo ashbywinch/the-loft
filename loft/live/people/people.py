@@ -23,10 +23,11 @@ from loft.live.people.merge_note import MergeNote
 from loft.live.people.merge_payload import MergePayload
 
 
-# The two halves share one collection: reads serve the store, writes exist
-# only inside a change, over the same connection and aliases. Splitting would
-# duplicate the collection setup and make callers choose the seam.
-# lucidlint: ignore latent-class the halves share one collection over one connection and aliases
+# TECHSPEC/08 §19.4: one collection per family — reads through the store,
+# writes only inside a change. tests/live/test_live_store.py drives both halves
+# through one People, over the same connection and aliases; splitting would
+# duplicate the setup and make callers choose the seam.
+# lucidlint: ignore latent-class TECHSPEC/08 §19.4 one collection per family
 class People(Repository[Person]):
     """The person collection: read through the store, write through a change."""
 

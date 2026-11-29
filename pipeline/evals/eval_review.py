@@ -19,30 +19,28 @@ household's data, and the PII guard never sees a real name.
 
 from __future__ import annotations
 
-import json as _json
 from dataclasses import dataclass
 from typing import Any, ClassVar
 
 from pipeline.model.ai_client import AIClient
 from tools.records import Message, Person, ReviewContext
-from tools.review import assistant_message, investigate
+from tools.review import investigate
 from tools.review_verdict import ReviewVerdict
+
 
 # The review's subject is the import's PROPOSED person: its relation field is
 # the unverified guess under review. Without the status, the fixture hands the
 # model a confirmed record and the guess reads as an attested fact (the
 # never-an-unverified-import-guess flow).
-PERSON: Person = Person.from_dict(
-    {"id": "p-walter", "name": "Walter Whitlock", "relation": "sibling of Nora Whitlock", "status": "proposed"}
-)
-
-
 class ReviewFixtures:
-    FLOWS: ClassVar[tuple[ReviewFlow, ...]] = ()
-    CONDITIONS: ClassVar[tuple[tuple[str, Any], ...]] = ()
-
     """The review eval's standing fixtures: the family, its edges, the items,
     and the process jargon the persona must never echo."""
+
+    PERSON: Person = Person.from_dict(
+        {"id": "p-walter", "name": "Walter Whitlock", "relation": "sibling of Nora Whitlock", "status": "proposed"}
+    )
+    FLOWS: ClassVar[tuple[ReviewFlow, ...]] = ()
+    CONDITIONS: ClassVar[tuple[tuple[str, Any], ...]] = ()
 
     PEOPLE: list[dict[str, Any]] = [
         {"id": "p-pearl", "name": "Pearl Whitlock"},
@@ -261,7 +259,7 @@ def run_flow(client: AIClient, flow: ReviewFlow) -> ReviewVerdict:
     The condition tests evaluate the single output; the run is never
     repeated for a condition (2026-08-10, user: one run, many
     conditions)."""
-    return investigate(client, text=flow.text, person=PERSON, who="Alex", facts=_facts())
+    return investigate(client, text=flow.text, person=ReviewFixtures.PERSON, who="Alex", facts=_facts())
 
 
 def _join_errors(errors: list[str]) -> str | None:
@@ -443,20 +441,15 @@ class ArcRun:
 
 def run_arc(client: AIClient) -> ArcRun:
     """Run the two-turn arc ONCE; the condition tests verify the output."""
-    t1 = investigate(client, text=MultiTurnArcFlow.turn1, person=PERSON, who="Alex", facts=_facts())
+    t1 = investigate(client, text=MultiTurnArcFlow.turn1, person=ReviewFixtures.PERSON, who="Alex", facts=_facts())
     history = (
         Message(role="user", text=MultiTurnArcFlow.turn1, when=""),
-        Message(
-            role="assistant",
-            text=assistant_message(t1, PERSON),
-            when="",
-            thinking=_json.dumps([step.to_dict() for step in t1.trace], ensure_ascii=False),
-        ),
+        t1.to_message(t1.rendered()),
     )
     t2 = investigate(
         client,
         text=MultiTurnArcFlow.turn2,
-        person=PERSON,
+        person=ReviewFixtures.PERSON,
         who="Alex",
         facts=_facts(),
         history=history,
@@ -514,16 +507,13 @@ def run_caching(client: AIClient) -> CachingRun:
     history: tuple[Message, ...] = ()
     prompts: list[str] = []
     for text in CachingFlow.turns:
-        result = investigate(client, text=text, person=PERSON, who="Alex", facts=_facts(), history=history)
+        result = investigate(
+            client, text=text, person=ReviewFixtures.PERSON, who="Alex", facts=_facts(), history=history
+        )
         prompts.append(result.prompt)
         history = history + (
             Message(role="user", text=text, when=""),
-            Message(
-                role="assistant",
-                text=assistant_message(result, PERSON),
-                when="",
-                thinking=_json.dumps([step.to_dict() for step in result.trace], ensure_ascii=False),
-            ),
+            result.to_message(result.rendered()),
         )
     return CachingRun(prompts=tuple(prompts))
 

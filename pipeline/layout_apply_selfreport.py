@@ -75,7 +75,7 @@ def _apply_report(report: Path) -> None:
     the part before ``.selfreport``: page-01.selfreport.json -> page-01. A
     report whose layout is absent is skipped — nothing to rewrite."""
     page_stem = report.stem.split(".")[0]
-    layout_path = report.parent / f"{page_stem}.layout.json"
+    layout_path = report.parent / f"{page_stem}{Layout.SUFFIX}"
     if not layout_path.exists():
         return
     layout = Layout.from_dict(json.loads(layout_path.read_text(encoding="utf-8")))

@@ -53,11 +53,7 @@ class EngineView:
 
     def text_pages(self) -> list[str]:
         """The pages whose category carries writing to read."""
-        return [
-            name
-            for name in self.pages
-            if name in self.classify and PageKinds.category_of(self.classify[name]) in PageKinds.TEXT_KINDS
-        ]
+        return PageKinds.text_pages(self.pages, self.classify)
 
     def row_pages(self) -> list[str]:
         """The text pages the row pipeline reads (they need an upright first)."""

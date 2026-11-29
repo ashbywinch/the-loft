@@ -275,19 +275,6 @@ def run_tool(tool: str, args: ToolArgs | None, facts: ReviewContext) -> ToolResu
     return _ReviewTools(facts).run(tool, args)
 
 
-def assistant_message(verdict: ReviewVerdict, person: Person) -> str:
-    """The assistant's rendered words for one investigation response — what
-    the family sees, verbatim. The server builds the words;
-    the app shows them unmodified; the record stores them. The model's
-    internal note never surfaces."""
-    parts: list[str] = []
-    if verdict.findings:
-        parts.append("The documents show: " + " ".join(finding.text for finding in verdict.findings))
-    if verdict.question:
-        parts.append(verdict.question)
-    return " ".join(parts)
-
-
 def confirmation_message(name: str, decision: str, basis: DecisionBasis | None) -> str:
     """The assistant's rendered confirmation — the receipt the family sees,
     in the genealogist's voice, naming the consequence (the vocabulary is

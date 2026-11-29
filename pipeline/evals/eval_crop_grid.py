@@ -171,6 +171,14 @@ class _Reading:
     vertical: bool = False
     failure: ReadFailure | None = None
 
+    def crop_lines(self) -> list[CropLine]:
+        """The read's lines as the crop's own: each already carries its text
+        with the box it was measured in (``Transcription.boxed_lines`` — the
+        pairing is the transcription's, never recomputed here), and gains the
+        orientation the read found — the +90 re-read's lines are vertical on
+        the page, the upright read's are not."""
+        return [CropLine(text=line.text, box=line.box, orientation=self.orientation) for line in self.lines]
+
     @classmethod
     def of(cls, lines: list[TranscribedLine], tokens: int) -> _Reading:
         """The upright read: its lines, its cost, and the orientation their
@@ -241,15 +249,6 @@ def _crop_image(image_path: Path, crop: CropReading, crop_path: Path) -> None:
     box = (int(crop.x), int(crop.y), int(crop.x + crop.w), int(crop.y + crop.h))
     with Image.open(image_path) as im:
         im.crop(box).save(crop_path)
-
-
-def _crop_lines(reading: _Reading) -> list[CropLine]:
-    """The read's lines as the crop's own: each already carries its text with
-    the box it was measured in (``Transcription.boxed_lines`` — the pairing is
-    the transcription's, never recomputed here), and gains the orientation the
-    read found — the +90 re-read's lines are vertical on the page, the upright
-    read's are not."""
-    return [CropLine(text=line.text, box=line.box, orientation=reading.orientation) for line in reading.lines]
 
 
 def _rotated_reading(rotated: _RotatedCrop, options: VlmOptions, upright: _Reading) -> _Reading:
@@ -352,7 +351,7 @@ def read_crop(
         except (OSError, VlmError) as exc:
             # the upright read stands in; the result says why the re-read did not
             reading = replace(reading, failure=_failure(exc))
-    lines = _crop_lines(reading)
+    lines = reading.crop_lines()
     print(
         f"crop {index} ({int(crop.x)},{int(crop.y)}) {crop.w:.0f}x{crop.h:.0f}: {len(lines)} lines, "
         f"{monotonic() - t0:.1f}s, {reading.tokens} tokens",
@@ -453,7 +452,7 @@ def run(request: PageCropRun) -> CropGridReport:
     read_options = request.options or DEFAULT_VISION_OPTIONS
     image_path = BatchArtefacts(work_dir, batch_id).oriented(f"{page}.jpg")
     store = PipelineStore(work_dir)
-    layout = load_layout_store(store, f"{batch_id}/ocr-guess/{page}.layout.json")
+    layout = load_layout_store(store, f"{batch_id}/ocr-guess/{page}{Layout.SUFFIX}")
     with Image.open(image_path) as im:
         width, height = im.size
     bounds = _content_bounds(layout)

@@ -128,8 +128,9 @@ class SidecarVersion:
             files[asset.file] = data
         return files
 
+    @staticmethod
     # lucidlint: ignore record-shape _read_content's map is kind -> ContentInput; the value type names it
-    def _read_content(self, item: Item, split: dict[str, str], files: dict[str, bytes]) -> dict[str, ContentInput]:
+    def _read_content(item: Item, split: dict[str, str], files: dict[str, bytes]) -> dict[str, ContentInput]:
         """Primary content: the versioned file when listed, else the inline text."""
         content: dict[str, ContentInput] = {}
         for kind in _content_kinds(item):
@@ -278,9 +279,7 @@ def _normal(item: Item) -> dict[str, Any]:
 
 def _compare(store: ItemStore, plans: list[PlannedVersion]) -> tuple[str, ...]:
     mismatches: list[str] = []
-    last: dict[str, PlannedVersion] = {}
-    for plan in plans:
-        last[plan.item.id] = plan
+    last: dict[str, PlannedVersion] = {plan.item.id: plan for plan in plans}
     for plan in last.values():
         stored = store.items.get(plan.item.id)
         if stored is None:

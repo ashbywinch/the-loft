@@ -85,7 +85,7 @@ def _main() -> int:
         for entry in numbered
     ]
     Config.STAGED.write_text(json.dumps({"words": [mark.to_dict() for mark in staged]}, indent=1), encoding="utf-8")
-    section = Box(0.0, 0.0, float(page.width), float(page.height))
+    section = Box(x0=0.0, y0=0.0, x1=float(page.width), y1=float(page.height))
     layout = place_numbering(numbered, section, 1.0)
     img = draw_numbering(page, layout)
     Config.OUT.write_bytes(PagePainter.review_image(img))

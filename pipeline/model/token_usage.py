@@ -38,14 +38,15 @@ class TokenUsage:
     def to_dict(self) -> dict[str, Any]:
         """The usage as its record: the counts the API sent, plus the
         reasoning when the call produced any (even empty)."""
-        out: dict[str, Any] = {}
-        for key, value in (
-            ("prompt_tokens", self.prompt_tokens),
-            ("completion_tokens", self.completion_tokens),
-            ("total_tokens", self.total_tokens),
-        ):
-            if value is not None:
-                out[key] = value
+        out: dict[str, Any] = {
+            key: value
+            for key, value in (
+                ("prompt_tokens", self.prompt_tokens),
+                ("completion_tokens", self.completion_tokens),
+                ("total_tokens", self.total_tokens),
+            )
+            if value is not None
+        }
         if self.reasoning is not None:
             out["reasoning"] = self.reasoning
         return out

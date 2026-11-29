@@ -178,7 +178,7 @@ class Transcriber:
             stem=self.image_path.stem,
             out_dir=self.out_dir,
             model=self.model,
-            call=self.call,
+            seam=VlmSeam(self.call),
         ).read()
         every = sorted({number for strip in bands.numbered for number in strip.numbers.values()})
         needing = _rows_needing_a_second_look(band_transcripts.transcripts, every)
@@ -283,9 +283,9 @@ def transcribe(
     detector's own otherwise — the pass itself is `Transcriber.transcribe`.
     """
     image = Image.open(image_path)
-    words = words_from(fixture / "words.json") if fixture else words_for(image_path, image)
+    words = words_from(fixture / Words.FILE) if fixture else words_for(image_path, image)
     builder = Rows.from_words(words, PageSize(image.width, image.height))
-    rows = builder.adjust(drawn_lines(fixture / "user-row-adjustments.json")) if fixture else builder.rows()
+    rows = builder.adjust(drawn_lines(fixture / RowAdjustments.FIXTURE)) if fixture else builder.rows()
     return Transcriber(
         image_path=image_path,
         rows=rows,
@@ -354,14 +354,14 @@ def transcribe_rows_alone(
     """
     image = Image.open(image_path)
     if rows is None:
-        words = words_from(fixture / "words.json") if fixture else words_for(image_path, image)
+        words = words_from(fixture / Words.FILE) if fixture else words_for(image_path, image)
         builder = Rows.from_words(words, PageSize(image.width, image.height))
-        rows = builder.adjust(drawn_lines(fixture / "user-row-adjustments.json")) if fixture else builder.rows()
+        rows = builder.adjust(drawn_lines(fixture / RowAdjustments.FIXTURE)) if fixture else builder.rows()
     ordered = sorted(rows, key=lambda row: row.number)
     out_dir = out_dir or Transcriber.OUT_DIR
     out_dir.mkdir(parents=True, exist_ok=True)
     stem = image_path.stem
-    alone = _AlonePage(image=image, out_dir=out_dir, stem=stem, call=call, ordered=ordered)
+    alone = _AlonePage(image=image, out_dir=out_dir, stem=stem, seam=VlmSeam(call), ordered=ordered)
     read: list[RowReading] = []
     for row in ordered:
         if row.number in numbers and row.word_boxes:
@@ -378,6 +378,19 @@ def _record_read(alone: _AlonePage, row: Row, read: list[RowReading]) -> None:
     """One row's read alone — the running transcript threads it with the
     rows read so far — recorded in the read list."""
     read.append(RowReading(number=row.number, text=alone.text_of(row, read)))
+
+
+@dataclass(frozen=True)
+class VlmSeam:
+    """The vision call seam: the injected call, or the default model call."""
+
+    call: Callable[..., VlmAnswer] | None = None
+
+    def read_image(self, path: Path, options: VlmOptions) -> VlmAnswer:
+        """One image's VLM read — the injected seam when there is one."""
+        if self.call is not None:
+            return self.call([path], options=options)
+        return transcribe_images_vlm([path], options=options)
 
 
 @dataclass(frozen=True)
@@ -427,7 +440,7 @@ class _AlonePage:
     image: Image.Image
     out_dir: Path
     stem: str
-    call: Callable[..., VlmAnswer] | None
+    seam: VlmSeam
     ordered: list[Row]
 
     def text_of(self, row: Row, above: list[RowReading]) -> str:
@@ -443,11 +456,7 @@ class _AlonePage:
             + (f". The rows immediately above it read:\n{read_above}" if read_above else ".")
         )
         options = VlmOptions(system=Transcriber.SYSTEM, user_text=prompt)
-        answer = (
-            self.call([path], options=options)
-            if self.call is not None
-            else transcribe_images_vlm([path], options=options)
-        )
+        answer = self.seam.read_image(path, options)
         row_transcripts = Transcript.from_answer(answer.answer, rows=[row.number]).row_transcripts
         text = row_transcripts[0].text if row_transcripts else ""
         print(f"  row {row.number}: {text!r}")
@@ -500,7 +509,7 @@ class _Bands:
     stem: str
     out_dir: Path
     model: str | None
-    call: Callable[..., VlmAnswer] | None
+    seam: VlmSeam
 
     def read(self) -> _BandTranscripts:
         """Every band read in its own call, with the running transcript as
@@ -545,11 +554,7 @@ class _Bands:
     def _call(self, index: int, options: VlmOptions) -> VlmAnswer:
         """One band's call, and its answer written beside the run."""
         path = self.bands.paths[index]
-        answer = (
-            self.call([path], options=options)
-            if self.call is not None
-            else transcribe_images_vlm([path], options=options)
-        )
+        answer = self.seam.read_image(path, options)
         (self.out_dir / f"{self.stem}.band-{index + 1}.answer.json").write_text(json.dumps(answer.to_dict(), indent=1))
         return answer
 

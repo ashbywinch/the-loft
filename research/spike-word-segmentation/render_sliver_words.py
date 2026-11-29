@@ -19,15 +19,16 @@ from PIL import Image
 
 from document.colour import Colour
 from document.point import Point
+from document.words import Words
 from pipeline.rows.page_visuals import CaptionSheet, Crop, PagePainter, halo_text, scaled_crop
 
 SCAN = Path("/run/media/ashby/One Touch/Loft/work/adopt-20260813-201004/oriented/page-01.jpg")
-WORDS = Path("/tmp/reparse-sept14/words.json")
 
 
 class Config:
     """This script's fixed inputs and outputs."""
 
+    WORDS = Path("/tmp/reparse-sept14") / Words.FILE
     OUT = Path(__file__).resolve().parent / "evidence" / "sliver-words.jpg"
     # the slivers (page px, from the splitter)
     SLIVERS = [(2006.0, 2554.0, 2008.0, 2614.0), (2008.0, 2616.0, 2010.0, 2672.0)]
@@ -39,7 +40,7 @@ X0, Y0, X1, Y1, SCALE_OUT = 1900.0, 2520.0, 2070.0, 2720.0, 5.0
 
 def _main() -> int:
     page = Image.open(SCAN).convert("RGB")
-    words = json.loads(WORDS.read_text())["words"]
+    words = json.loads(Config.WORDS.read_text())["words"]
     crop = scaled_crop(page, Crop(X0, Y0, X1, Y1, SCALE_OUT))
     caption = [
         "4847's window: every detected word boxed (yellow) — the mark is one",

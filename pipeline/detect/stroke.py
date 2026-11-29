@@ -18,6 +18,8 @@ from document.point import Point
 class Stroke:
     """One drawn stroke: the points it passes through, in the caller's unit."""
 
+    FILE = "strokes.json"
+
     points: list[Point]
 
     @classmethod

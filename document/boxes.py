@@ -13,6 +13,7 @@ from __future__ import annotations
 from typing import Any
 
 from document.page_size import PageSize
+from document.point import Point
 from document.trace import Box
 
 
@@ -35,7 +36,7 @@ class Boxes:
             raise ValueError("no page size — not a Boxes")
         boxes: list[Box] = []
         for index, box in enumerate(records):
-            if not isinstance(box, list) or not box or not all(_is_point(point) for point in box):
+            if not isinstance(box, list) or not box or not all(Point.is_wire(point) for point in box):
                 raise ValueError(f"boxes[{index}] — expected a polygon of [x, y] points")
             boxes.append(box)
         return cls(PageSize.from_dict(page), boxes)
@@ -43,8 +44,3 @@ class Boxes:
     def to_dict(self) -> dict[str, Any]:
         """The boxes as the boxes.json artefact."""
         return {"page": self.page.to_dict(), "boxes": [list(box) for box in self.boxes]}
-
-
-def _is_point(point: Any) -> bool:
-    """Whether a value is one [x, y] point of a polygon."""
-    return isinstance(point, list) and len(point) == 2 and all(isinstance(c, (int, float)) for c in point)

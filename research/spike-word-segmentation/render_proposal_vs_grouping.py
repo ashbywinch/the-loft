@@ -21,10 +21,11 @@ from document.rectangle import Rectangle
 from document.row import Row
 from document.span import Span
 from document.word import Word
+from document.words import Words
 from pipeline.detect.reader import reading_for_page
 from pipeline.layout_line import LayoutLine
 from pipeline.rows.box_difference import BoxDifference
-from pipeline.rows.page_visuals import CaptionSheet, stack_sheets
+from pipeline.rows.page_visuals import CaptionSheet, PagePainter, stack_sheets
 from pipeline.rows.render import render_rows
 from pipeline.rows.row_set import RowSet
 from pipeline.rows.rows import Rows
@@ -66,7 +67,7 @@ def _zoom_panels(
         drawn = render_rows(page, list(rowset.rows), [])
         top, bottom = max(0, int(window.start)), min(drawn.height, int(window.end))
         crop = drawn.crop((0, top, drawn.width, bottom))
-        fitted = crop.resize((width, int(crop.height * width / crop.width)), Image.Resampling.LANCZOS)
+        fitted = PagePainter.fit_width(crop, width)
         sheet = CaptionSheet.captioned_sheet(fitted, [rowset.title])
         panels.append(sheet.sheet)
     return stack_sheets(panels, max_width=width)
@@ -114,8 +115,8 @@ def _reference_rows(adjudicated: list[Row], words: list[Word]) -> list[Row]:
 def _both_proposals() -> _Comparison:
     """The two engines' rows over page-01, scored, with the user's own rows
     as the reference — the decision material, measured and captioned."""
-    words = words_from(FIXTURE / "words.json")
-    adjudicated = Rows.from_dict(json.loads((FIXTURE / "rows.json").read_text(encoding="utf-8")))
+    words = words_from(FIXTURE / Words.FILE)
+    adjudicated = Rows.from_dict(json.loads((FIXTURE / Rows.FIXTURE).read_text(encoding="utf-8")))
     word_adj = gold.adjudicated_words(words, adjudicated)
 
     # A — the reader's fitted writing lines, words assigned by their centres
@@ -128,11 +129,9 @@ def _both_proposals() -> _Comparison:
 
     # B — the drawn-lines builder with no lines (the words' own reading lines)
     b_rows = Rows.from_words(words, PAGE_SIZE).rows()
-    b_row: dict[int, int] = {}
-    for k, row in enumerate(b_rows):
-        for i, w in enumerate(words):
-            if any(b is w for b in row.word_boxes):
-                b_row[i] = k
+    b_row: dict[int, int] = {
+        i: k for k, row in enumerate(b_rows) for i, w in enumerate(words) if any(b is w for b in row.word_boxes)
+    }
     b = gold.score("B  rows.from_words (no lines)", b_row, len(b_rows), word_adj)
 
     reference = _reference_rows(adjudicated, words)

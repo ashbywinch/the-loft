@@ -71,10 +71,9 @@ class Schema:
             ("trigger", _declared(_TRIGGER, truth)),
             ("index", _declared(_INDEX, truth + projections)),
         )
-        for kind, names in declarations:
-            for name in names:
-                if (kind, name) not in installed:
-                    findings.append(f"missing {kind}: {name}")
+        findings.extend(
+            f"missing {kind}: {name}" for kind, names in declarations for name in names if (kind, name) not in installed
+        )
 
         journal = connection.execute("PRAGMA journal_mode").fetchone()[0]
         if str(journal).lower() != journal_mode:

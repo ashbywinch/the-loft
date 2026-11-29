@@ -101,8 +101,7 @@ def text_extent_violation(text: str, box: list[float], orientation: float | None
         # association candidates include roomy boxes where a sparse
         # advance is fine — the strict glyph-relative pair lives in
         # glyph_extent_violation for measured ink unions only.
-        vertical = orientation is not None and orientation % 180 != 0
-        perpendicular = (box[2] - box[0]) if vertical else (box[3] - box[1])
+        perpendicular = _perpendicular(box, _is_vertical(orientation))
         # Two calibrated ceilings. Handwriting's 1.7 stays for SHORT
         # texts (< 8 glyphs): a 2-glyph text matching a 1341px band is
         # the false-match signature (the postcard's stamp).
@@ -120,6 +119,15 @@ def text_extent_violation(text: str, box: list[float], orientation: float | None
     return None
 
 
+def _is_vertical(orientation: float | None) -> bool:
+    return orientation is not None and orientation % 180 != 0
+
+
+def _perpendicular(box: list[float], vertical: bool) -> float:
+    """The box's extent across the reading direction."""
+    return (box[2] - box[0]) if vertical else (box[3] - box[1])
+
+
 def glyph_extent_violation(text: str, box: list[float], orientation: float | None) -> str | None:
     """The STRICT pair for MEASURED ink unions: the batch's
     boxes come from the rec's detection pieces, so their perpendicular
@@ -129,8 +137,7 @@ def glyph_extent_violation(text: str, box: list[float], orientation: float | Non
     column at 0.10). Association candidates must not use this — their
     boxes are roomier than their ink."""
     axis = reading_axis(box, orientation)
-    vertical = orientation is not None and orientation % 180 != 0
-    perpendicular = (box[2] - box[0]) if vertical else (box[3] - box[1])
+    perpendicular = _perpendicular(box, _is_vertical(orientation))
     if not text.strip():
         return None  # emptiness is text_extent_violation's business
     glyphs = len(text.strip().replace(" ", ""))

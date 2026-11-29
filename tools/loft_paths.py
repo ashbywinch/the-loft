@@ -35,8 +35,10 @@ class LoftPaths:
 
     USER_SCAN_AREA = _DISK / "scans"
     WORKSPACE = _DISK / "Loft"
-    REGISTRY_DIR = WORKSPACE / "registry"
-    WORK_DIR = WORKSPACE / "work"
+    REGISTRY = "registry"
+    REGISTRY_DIR = WORKSPACE / REGISTRY
+    WORK = "work"
+    WORK_DIR = WORKSPACE / WORK
     ARCHIVE_DIR = WORKSPACE / "archive"
 
     scan_area: Path = USER_SCAN_AREA

@@ -20,6 +20,7 @@ from loft.live.batch_row import page_id_of
 from loft.live.store import LiveStore
 from pipeline.registry import list_batches
 from tools.archive import Archive
+from tools.loft_paths import LoftPaths
 from tools.records import ImportsTable, OrgsTable, PeopleTable, PlacesTable, ThemesTable
 from tools.store import DiskStore
 
@@ -168,7 +169,7 @@ class Verification:
     def _expected_counts(self) -> dict[str, int]:
         identity = self._identity_tables()
         imports = self._imports_table()
-        batches = list_batches(self.workspace / "registry")
+        batches = list_batches(self.workspace / LoftPaths.REGISTRY)
         # lucidlint: ignore record-shape the _expected_counts row wire; the keys are the table's columns
         return {
             "people": len(identity.people.people),
@@ -274,7 +275,7 @@ class Verification:
         for person in people.people[:5]:
             if self.store.people.get(person.id) is None:
                 self.findings.append(f"sample person {person.id} is missing")
-        batches = list_batches(self.workspace / "registry")
+        batches = list_batches(self.workspace / LoftPaths.REGISTRY)
         for batch in batches:
             for index, boundary in enumerate((batch.boundaries or [])[:5]):
                 document = self.store.documents.get(f"{batch.batch_id}/doc-{index + 1}")

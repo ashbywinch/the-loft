@@ -17,7 +17,7 @@ from typing import Any, ClassVar
 from loft.live.errors import StaleVersion
 from loft.live.person_row import RowPosition
 from loft.live.review_map import decision_disposition
-from tools.records import Session
+from tools.records import Session, string_map
 
 
 @dataclass(frozen=True)
@@ -354,7 +354,7 @@ def session_from_payload(payload: dict[str, Any]) -> SessionPayload:
     """The session and its thinking-sha map an event carries."""
     return SessionPayload(
         Session.from_dict(payload["session"]),
-        {str(key): str(value) for key, value in (payload.get("thinking") or {}).items()},
+        string_map(payload.get("thinking")),
     )
 
 

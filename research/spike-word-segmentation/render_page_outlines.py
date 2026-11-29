@@ -19,6 +19,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from PIL import Image
 
 from document.rectangle import Rectangle
+from document.words import Words
 from pipeline.rows.page_visuals import CaptionSheet, PagePainter
 from tools.numbering_box import Box
 from tools.word_numbering import render_numbered, unplaced
@@ -37,7 +38,7 @@ class Config:
 
 def _words() -> list[Rectangle]:
     """Every word box the pipeline measured, in page px."""
-    words = json.loads((DATA / "words.json").read_text())["words"]
+    words = json.loads((DATA / Words.FILE).read_text())["words"]
     return [Rectangle(x0=w["x0"], y0=w["y0"], x1=w["x1"], y1=w["y1"]) for w in words]
 
 
@@ -62,7 +63,7 @@ def _draw(path: Path, title: str, boxes: list[Rectangle]) -> None:
     inside the writing and reads as a white box across the page (user,
     2026-09-16)."""
     page = Image.open(SCAN).convert("RGB")
-    section = Box(0.0, 0.0, float(page.width), float(page.height))
+    section = Box(x0=0.0, y0=0.0, x1=float(page.width), y1=float(page.height))
     rendered = render_numbered(page, section, [Box(b.x0, b.y0, b.x1, b.y1) for b in boxes], 1.0)
     sheet = CaptionSheet.captioned_sheet(rendered.image, [title, f"{len(boxes)} boxes, numbered in reading order"])
     sheet.sheet.save(path.with_suffix(".png"))

@@ -66,10 +66,9 @@ def _piles_under(folder: Path) -> list[Path]:
     directly, else its child folders that do (recursively)."""
     if _is_pile(folder):
         return [folder]
-    piles: list[Path] = []
-    for child in sorted(path for path in folder.iterdir() if path.is_dir()):
-        piles.extend(_piles_under(child))
-    return piles
+    return [
+        pile for child in sorted(path for path in folder.iterdir() if path.is_dir()) for pile in _piles_under(child)
+    ]
 
 
 def _pid_alive(pid: int) -> bool:
@@ -176,9 +175,11 @@ class Worker:
         if not self.paths.scan_area.is_dir():
             return ()
         adopted: list[AdoptionResult] = []
-        piles: list[Path] = []
-        for folder in sorted(path for path in self.paths.scan_area.iterdir() if path.is_dir()):
-            piles.extend(_piles_under(folder))
+        piles: list[Path] = [
+            pile
+            for folder in sorted(path for path in self.paths.scan_area.iterdir() if path.is_dir())
+            for pile in _piles_under(folder)
+        ]
         for folder in piles:
             result = register_adopted(folder, registry_dir=self.paths.registry_dir, work_dir=self.paths.work_dir)
             if result.outcome != "already-registered":

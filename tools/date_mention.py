@@ -38,6 +38,11 @@ class DateMention:
             note=str(raw.get("note", "")),
         )
 
+    @classmethod
+    def from_list(cls, raw: Any) -> tuple[DateMention, ...]:
+        """The date mentions a raw item states, each validated by its record."""
+        return tuple(cls.from_dict(mention) for mention in raw or [])
+
     def to_dict(self) -> dict[str, Any]:
         """The mention as its wire record — an unwritten note stays absent."""
         out: dict[str, Any] = {"date": self.date, "precision": self.precision}

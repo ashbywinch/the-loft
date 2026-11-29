@@ -25,6 +25,7 @@ from document.rectangle import Rectangle
 from document.row import Row
 from document.row_adjustments import RowAdjustments
 from document.word import Word
+from document.words import Words
 from pipeline.detect.reader import reading_for_page
 from pipeline.layout_line import LayoutLine
 from pipeline.rows.page_visuals import CaptionSheet, PagePainter, stack_sheets
@@ -115,12 +116,7 @@ def _word_rows(rows: Sequence[Row], words: Sequence[Word]) -> dict[int, int]:
     """Every word's row among `rows`, by identity — the rows hold the very
     words they claimed."""
     index = {word: i for i, word in enumerate(words)}
-    out: dict[int, int] = {}
-    for r_i, row in enumerate(rows):
-        for bx in row.word_boxes:
-            if bx in index:
-                out[index[bx]] = r_i
-    return out
+    return {index[bx]: r_i for r_i, row in enumerate(rows) for bx in row.word_boxes if bx in index}
 
 
 def _row(number: int, words: Sequence[int], page_words: Sequence[Word]) -> Row:
@@ -162,10 +158,10 @@ def _panels(
 # one fixture; a parameter object would carry the same six names once
 # lucidlint: ignore latent-class one fixture, one flat report body — a carrier object is one-use ceremony
 def main() -> None:
-    words = words_from(FIXTURE / "words.json")
-    adjustments = drawn_lines(FIXTURE / "user-row-adjustments.json")
+    words = words_from(FIXTURE / Words.FILE)
+    adjustments = drawn_lines(FIXTURE / RowAdjustments.FIXTURE)
     lines = adjustments.lines
-    gold = Rows.from_dict(json.loads((FIXTURE / "rows.json").read_text(encoding="utf-8")))
+    gold = Rows.from_dict(json.loads((FIXTURE / Rows.FIXTURE).read_text(encoding="utf-8")))
     page_size = PageSize.from_dict(json.loads(BOXES.read_text(encoding="utf-8"))["page"])
     word_adj = adjudicated_words(words, gold)
     proposal = [LayoutLine.from_dict(line) for line in reading_for_page(Image.open(SCAN)).lines]

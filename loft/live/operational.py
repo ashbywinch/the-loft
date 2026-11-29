@@ -281,9 +281,10 @@ class OperationalBackup:
         )
 
     def _write_manifest(self, counts: dict[str, int], exported_through: int) -> None:
-        heads: dict[str, str] = {}
-        for row in self.store.connection.execute("SELECT entity_kind, entity_id, hash FROM events ORDER BY seq"):
-            heads[f"{row['entity_kind']}/{row['entity_id']}"] = row["hash"]
+        heads: dict[str, str] = {
+            f"{row['entity_kind']}/{row['entity_id']}": row["hash"]
+            for row in self.store.connection.execute("SELECT entity_kind, entity_id, hash FROM events ORDER BY seq")
+        }
         files = {
             path.relative_to(self.out).as_posix(): _sha(path)
             for path in self.out.rglob("*")

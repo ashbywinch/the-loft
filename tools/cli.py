@@ -339,7 +339,11 @@ def cmd_migrate(args: argparse.Namespace) -> int:
     if store is None:
         return 1
     try:
-        tree_before = tree_digest((archive_dir, workspace / "registry", workspace / "work")) if args.verify else ""
+        tree_before = (
+            tree_digest((archive_dir, workspace / LoftPaths.REGISTRY, workspace / LoftPaths.WORK))
+            if args.verify
+            else ""
+        )
         dry = (
             migrate(store, archive_dir=archive_dir, workspace=workspace, backup_marker=Path(args.marker), dry_run=True)
             if args.verify
@@ -546,7 +550,7 @@ def _serve_command(sub: Any) -> None:
     p.add_argument("--port", type=int, default=8124)
     p.add_argument("--archive", default=str(LoftPaths.ARCHIVE_DIR))
     p.add_argument("--data", default="app/data")
-    p.add_argument("--app", default=str(Repo.ROOT / "app"))
+    p.add_argument("--app", default=str(Repo.APP))
     p.add_argument(
         "--db",
         default=str(default_database_path()),

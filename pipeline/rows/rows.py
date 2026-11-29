@@ -79,6 +79,9 @@ class Rows:
     a proposed row are the same Row.
     """
 
+    # the reference rows fixture the gold render and the tests read
+    FIXTURE = "rows.json"
+
     def __init__(self, words: list[Word], page_size: PageSize) -> None:
         self.words: list[Word] = list(words)
         self.page_size: PageSize = page_size
@@ -117,7 +120,8 @@ class Rows:
         proposed row are the same Row."""
         return _Claims(self.words, adjustments, self.page_size).rows()
 
-    def validate(self, traces: Traces) -> list[str]:
+    @staticmethod
+    def validate(traces: Traces) -> list[str]:
         """The row invariants, over these traces — one line per violation.
 
         The acceptance check for the boxes lives here rather than in a script
@@ -256,21 +260,22 @@ class _Claims:
         under = [self._under(span) for span in self.spans]
         widths = self._line_widths()
         replacing = [
-            self._replaced(span, self._counts(cov), self._counts(reach), widths)
+            self._replaced(span, cov, reach, widths)
             for span, cov, reach in zip(self.spans, covered, under, strict=True)
         ]
         for i, word in enumerate(self.words):
             if self._is_rule(word):
                 continue
-            candidates: list[tuple[float, int]] = []
-            for index, span in enumerate(self.spans):
+            candidates: list[tuple[float, int]] = [
+                (span.distance_to(word.rect), index)
+                for index, span in enumerate(self.spans)
                 if (
                     word.line is not None
                     and word.line in replacing[index]
                     or i in covered[index]
                     and (word.line is None or span.distance_to_point(word.cx, word.cy) <= self.unit / 2)
-                ):
-                    candidates.append((span.distance_to(word.rect), index))
+                )
+            ]
             if candidates:
                 owner_of[i] = min(candidates)[1]
         self._discount_annotations(owner_of)
@@ -315,9 +320,7 @@ class _Claims:
             extents[word.line] = (min(low, word.x0), max(high, word.x1))
         return {line: high - low for line, (low, high) in extents.items()}
 
-    def _replaced(
-        self, span: _Span, counts: dict[int, int], reach: dict[int, int], widths: dict[int, float]
-    ) -> set[int]:
+    def _replaced(self, span: _Span, covered: set[int], under: set[int], widths: dict[int, float]) -> set[int]:
         """The reading lines a stroke replaces.
 
         Two measures must agree. The stroke must RUN ACROSS the row — its x
@@ -331,6 +334,8 @@ class _Claims:
         A stroke that replaces a row never takes another row's words: that is
         what keeps one drawn line from moving its neighbour's writing."""
         across = span.x_hi - span.x_lo
+        counts = self._counts(covered)
+        reach = self._counts(under)
         return {
             line
             for line, count in counts.items()

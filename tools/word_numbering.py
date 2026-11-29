@@ -238,7 +238,7 @@ def number_words(boxes: list[Box]) -> list[NumberedWord]:
             render_id=render_id,
             page_index=word_index,
             box=boxes[word_index],
-            colour=NumberedWords.PALETTE[word_index % len(NumberedWords.PALETTE)],
+            colour=Colour(*NumberedWords.PALETTE[word_index % len(NumberedWords.PALETTE)]),
         )
         for render_id, word_index in enumerate(numbered_order(boxes), start=1)
     ]

@@ -51,6 +51,10 @@ class OrientationReport:
             ],
         )
 
+    def right_angles(self) -> set[int]:
+        """The quarter-turn degrees the report states — 0/90/180/270 only."""
+        return {hint.degrees for hint in self.hints} | {line.degrees for line in self.lines}
+
     def to_dict(self) -> dict[str, Any]:
         """The report as its sidecar record."""
         # lucidlint: ignore record-shape orientation_hint is the wire name of the report's hints

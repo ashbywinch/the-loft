@@ -17,6 +17,7 @@ from loft.live.import_pipeline import PipelineReport, import_pipeline
 from loft.live.import_reviews import ReviewReport, import_reviews
 from loft.live.store import LiveStore
 from loft.live.verify import Verification, VerificationReport, tree_digest
+from tools.loft_paths import LoftPaths
 
 
 @dataclass(frozen=True)
@@ -44,16 +45,16 @@ class MigrationRun:
 
     @property
     def counts(self) -> dict[str, int]:
-        merged: dict[str, int] = {}
-        for prefix, report in (
-            ("identities", self.identities.counts),
-            ("items", self.items.counts),
-            ("reviews", self.reviews.counts),
-            ("pipeline", self.pipeline.counts),
-        ):
-            for key, value in report.items():
-                merged[f"{prefix}.{key}"] = value
-        return merged
+        return {
+            f"{prefix}.{key}": value
+            for prefix, report in (
+                ("identities", self.identities.counts),
+                ("items", self.items.counts),
+                ("reviews", self.reviews.counts),
+                ("pipeline", self.pipeline.counts),
+            )
+            for key, value in report.items()
+        }
 
 
 @dataclass(frozen=True)
@@ -86,7 +87,9 @@ def migrate(
 
 def verify(store: LiveStore, run: MigrationRun, inputs: VerificationInputs) -> VerificationReport:
     """The A7 gate: counts, versions, bytes, records, sample, rebuild, tree."""
-    tree_after = tree_digest((inputs.archive_dir, inputs.workspace / "registry", inputs.workspace / "work"))
+    tree_after = tree_digest(
+        (inputs.archive_dir, inputs.workspace / LoftPaths.REGISTRY, inputs.workspace / LoftPaths.WORK)
+    )
     return Verification(store, archive_dir=inputs.archive_dir, workspace=inputs.workspace).findings_for(
         dry_operations=inputs.dry_operations,
         executed_operations=run.operations,

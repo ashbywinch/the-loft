@@ -121,7 +121,8 @@ class Identities:
 
     # -- guards ------------------------------------------------------------
 
-    def _refuse_referenced(self, change: Any, record_id: str, kind: str) -> None:
+    @staticmethod
+    def _refuse_referenced(change: Any, record_id: str, kind: str) -> None:
         """A record a catalogued item still names is refused: relink the
         stories first (the old reject seam's rule, kept for the new one). A
         link and a kept chat extraction are both references — the item's own

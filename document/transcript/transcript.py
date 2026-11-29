@@ -38,11 +38,16 @@ class Transcript:
         or a refusal naming the segment and what is wrong with it."""
         stripped = answer.strip()
         if stripped.startswith(cls._FENCE):
-            # a fence line is formatting, never content: a valid JSON line
-            # starts with a brace, a bracket or a quote, never a fence
-            stripped = "\n".join(
-                line for line in stripped.splitlines() if not line.strip().startswith(cls._FENCE)
-            ).strip()
+            # strip the OUTER fence only: a valid JSON line starts with a brace,
+            # a bracket or a quote, never a fence, so nothing inside is a fence
+            lines = stripped.splitlines()
+            if lines and lines[0].strip().startswith(cls._FENCE):
+                lines = lines[1:]
+            while lines and not lines[-1].strip():
+                lines.pop()
+            if lines and lines[-1].strip().startswith(cls._FENCE):
+                lines = lines[:-1]
+            stripped = "\n".join(lines).strip()
         try:
             parsed = json.loads(stripped)
         except json.JSONDecodeError as exc:

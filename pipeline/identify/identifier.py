@@ -1,45 +1,16 @@
-"""The identification pass (stage 7): an agreed document's text read for the
-people and places it names.
-
-The pass is the machine's reading, proposed for the stage-8 review (UR1 7→8):
-the model names the entities, and this module resolves each name against the
-standing knowledge — a known person or place is linked to its record, an
-unknown one becomes a proposed record carrying the document's own words. The
-model never asserts a relationship or a fact: the review asks the family.
-"""
+"""Identifier."""
 
 from __future__ import annotations
 
-import re
-from typing import Any
-
 from pipeline.identification import Identification
+from pipeline.identify.entries_of import entries_of
+from pipeline.identify.identification_error import IdentificationError
+from pipeline.identify.slug_of import slug_of
 from pipeline.mention import Mention
 from pipeline.model.ai_client import AIClientError, json_object
 from tools.decision_basis import DecisionBasis
 from tools.memory import ChatClient, Knowledge
 from tools.records import Item, Person, Place
-
-
-class IdentificationError(RuntimeError):
-    """Raised when the identification cannot be produced or is malformed."""
-
-
-# lucidlint: ignore record-shape the model's parsed JSON entries
-def _entries(parsed: dict[str, Any], key: str) -> list[dict[str, Any]]:
-    """One list of the model's answer, each entry carrying its kind — the
-    list's key is what makes an entry a person or a place."""
-    raw = parsed.get(key)
-    if not isinstance(raw, list):
-        return []
-    kind = "person" if key == "people" else "place"
-    return [{"kind": kind, **entry} for entry in raw if isinstance(entry, dict)]
-
-
-def _slug(name: str) -> str:
-    """An id fragment from a name — lowercase letters, digits and hyphens."""
-    slug = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")
-    return slug[:40] or "new"
 
 
 class Identifier:
@@ -90,7 +61,7 @@ Return ONLY this JSON: {"people": [{"name": string, "match": string|null, \
             raise IdentificationError(f"identification failed: {e}") from e
         if not isinstance(parsed, dict):
             raise IdentificationError(f"identification is not an object: {parsed!r}")
-        mentions = Mention.from_list(_entries(parsed, "people")) + Mention.from_list(_entries(parsed, "places"))
+        mentions = Mention.from_list(entries_of(parsed, "people")) + Mention.from_list(entries_of(parsed, "places"))
         people: dict[str, Person] = {}
         places: dict[str, Place] = {}
         for mention in mentions:
@@ -125,7 +96,7 @@ Return ONLY this JSON: {"people": [{"name": string, "match": string|null, \
         if isinstance(matched, Person):
             return matched
         return Person(
-            id=self._unique_id("p", _slug(mention.name)),
+            id=self._unique_id("p", slug_of(mention.name)),
             name=mention.name,
             relation=f"Mentioned in {self._item.title or self._item.id}",
             status="proposed",
@@ -139,7 +110,7 @@ Return ONLY this JSON: {"people": [{"name": string, "match": string|null, \
         if isinstance(matched, Place):
             return matched
         return Place(
-            id=self._unique_id("pl", _slug(mention.name)),
+            id=self._unique_id("pl", slug_of(mention.name)),
             name=mention.name,
             note=f"Mentioned in {self._item.title or self._item.id} — location unknown.",
             status="proposed",
@@ -183,10 +154,3 @@ Return ONLY this JSON: {"people": [{"name": string, "match": string|null, \
         unique = f"{candidate}-{n}"
         self._used.add(unique)
         return unique
-
-
-def identify(client: ChatClient, *, item: Item, text: str, knowledge: Knowledge) -> Identification:
-    """Read one agreed document's text for the people and places it names.
-    The module's face over `Identifier`, which owns the model call and the
-    resolution."""
-    return Identifier(item=item, text=text, knowledge=knowledge).read(client)

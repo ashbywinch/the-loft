@@ -1,43 +1,11 @@
-"""The document grouping scorer (TECHSPEC §16.14).
-
-The guess's model flags (greeting/sign-off boundaries) decide text-only
-grouping; the scorer adds the physical evidence the model never sees —
-the full page sequence (photo pages included), the paper sizes, and the
-page numbers. Evidence priority (user):
-
-1. Duplex sides — a photo/drawing page adjacent to a text page of the
-   same paper is the two sides of one sheet: same document, the picture
-   side first. Fires only on the duplex cue — never random association.
-2. Paper size — different papers are probably not the same document.
-3. Page numbers — a page starting "2" continues its document; a fresh
-   "1" starts one.
-4. The model's greeting/sign-off flags — the fallback for text pages.
-
-A pair with no evidence follows the model's flags. Out-of-order or
-missing pages simply score lower — the scorer never invents a
-relationship (the graceful-degradation rule).
-"""
+"""GroupingScorer."""
 
 from __future__ import annotations
 
-import re
-
 from document.page_size import PageSize
 from pipeline.boundary import Boundary
+from pipeline.grouping.first_page_number import first_page_number
 from pipeline.page_flag import PageFlag
-
-_PAGE_NUMBER = re.compile(r"^\s*(?:page\s*)?(\d{1,3})\s*[.)]?\s*$", re.IGNORECASE)
-
-
-def first_page_number(text: str | None) -> int | None:
-    """A page's first line that is a page number — "2", "page 2", "2."
-    (the model's corrected text; photo pages have none). None when the
-    line is not a plain number, so a date or a greeting never fires."""
-    if not text:
-        return None
-    first = text.split("\n", 1)[0].strip()
-    m = _PAGE_NUMBER.match(first)
-    return int(m.group(1)) if m else None
 
 
 class GroupingScorer:
@@ -169,20 +137,3 @@ class GroupingScorer:
                 current = self._open_boundary(boundaries, page)
             prev = page
         return boundaries
-
-
-def score_boundaries(
-    pages: list[str],
-    kinds: dict[str, str],
-    # lucidlint: ignore record-shape dims is page -> PageSize; the value type names each entry, no collection class
-    dims: dict[str, PageSize],
-    texts: dict[str, str | None],
-    # lucidlint: ignore record-shape flags is page -> PageFlag; the value type names each entry, no collection class
-    flags: dict[str, PageFlag],
-) -> list[Boundary]:
-    """Group the FULL page sequence (photos included, in scan order) into
-    documents by the evidence hierarchy. Returns the boundaries list —
-    the same shape the guess stage publishes. ``flags`` is the model's
-    per-page boundary report (text pages only); ``dims`` the image
-    sizes; ``texts`` the corrected page text (None for photos)."""
-    return GroupingScorer(kinds, dims, texts, flags).score(pages)

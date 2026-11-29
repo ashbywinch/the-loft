@@ -1,22 +1,19 @@
-"""The operational backup — the full DB, content store and event log.
-
-TECHSPEC/07 §18.8: the backup is the restore source and the audit trail, never
-filtered. It writes the SQL dump, `content/`, the event log by year, the
-content catalog, the schema/migration files, the vocabulary and the manifest;
-`verify()` restores the dump into a scratch DB and compares every table.
-"""
+"""OperationalBackup."""
 
 from __future__ import annotations
 
 import hashlib
 import json
 import sqlite3
-from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, ClassVar
 
-from loft.live.errors import LiveError
+from loft.live.operational.backup_error import BackupError
+from loft.live.operational.backup_report import BackupReport
+from loft.live.operational.backup_verification import BackupVerification
+from loft.live.operational.file_sha import file_sha
+from loft.live.operational.row_count import row_count
 from loft.live.schema import Schema
 from loft.live.store import LiveStore
 from loft.live.verify import Projections
@@ -30,32 +27,6 @@ from tools.records import (
     RELATIONSHIP_KINDS,
     TRANSCRIPTION_STATUSES,
 )
-
-
-class BackupError(LiveError):
-    """The operational backup cannot be written to this path or is corrupt."""
-
-
-@dataclass(frozen=True)
-class BackupReport:
-    """What the backup wrote: its counts and the exported point."""
-
-    out: Path
-    counts: dict[str, int]
-    files: int
-    exported_through: int
-
-
-@dataclass(frozen=True)
-class BackupVerification:
-    """The backup's restore check: findings and the restored counts."""
-
-    findings: tuple[str, ...]
-    counts: dict[str, int]
-
-    @property
-    def ok(self) -> bool:
-        return not self.findings
 
 
 class OperationalBackup:
@@ -132,7 +103,7 @@ class OperationalBackup:
         self._write_schema()
         self._write_vocabulary()
         self._write_readme()
-        counts = {table: self._count(table) for table in self.CONTRACT_TABLES}
+        counts = {table: self.row_count(table) for table in self.CONTRACT_TABLES}
         exported_through = int(self.store.connection.execute("SELECT COALESCE(MAX(seq), 0) FROM events").fetchone()[0])
         self._write_manifest(counts, exported_through)
         return BackupReport(
@@ -155,7 +126,7 @@ class OperationalBackup:
             path = self.out / name
             if not path.is_file():
                 findings.append(f"manifest lists a missing file: {name}")
-            elif _sha(path) != digest:
+            elif file_sha(path) != digest:
                 findings.append(f"{name} does not match its sha256")
         for name in sorted(actual - set(listed) - {"db-manifest.json"}):
             findings.append(f"file not in db-manifest.json: {name}")
@@ -169,7 +140,7 @@ class OperationalBackup:
                 findings.append(f"restored database integrity: {integrity}")
             if Projections.digest(restored) != Projections.digest(self.store.connection):
                 findings.append("the restored projections differ from the source")
-            counts = {table: _count(restored, table) for table in self.CONTRACT_TABLES}
+            counts = {table: row_count(restored, table) for table in self.CONTRACT_TABLES}
             if counts != manifest.get("counts"):
                 findings.append("the restored counts differ from the manifest")
             findings.extend(self._verify_content(restored))
@@ -286,7 +257,7 @@ class OperationalBackup:
             for row in self.store.connection.execute("SELECT entity_kind, entity_id, hash FROM events ORDER BY seq")
         }
         files = {
-            path.relative_to(self.out).as_posix(): _sha(path)
+            path.relative_to(self.out).as_posix(): file_sha(path)
             for path in self.out.rglob("*")
             if path.is_file() and path.name != "db-manifest.json"
         }
@@ -305,8 +276,8 @@ class OperationalBackup:
 
     # -- helpers -----------------------------------------------------------
 
-    def _count(self, table: str) -> int:
-        return _count(self.store.connection, table)
+    def row_count(self, table: str) -> int:
+        return row_count(self.store.connection, table)
 
     def _files(self) -> list[Path]:
         return [path for path in self.out.rglob("*") if path.is_file()]
@@ -319,13 +290,13 @@ class OperationalBackup:
     def _verify_content(self, restored: sqlite3.Connection) -> list[str]:
         findings: list[str] = []
         catalog = json.loads((self.out / "content.json").read_text(encoding="utf-8"))
-        if len(catalog) != _count(restored, "content"):
+        if len(catalog) != row_count(restored, "content"):
             findings.append("content.json does not cover the restored content rows")
         for row in catalog:
             path = self.out / "content" / row["sha256"][:2] / row["sha256"]
             if not path.is_file():
                 findings.append(f"content file {row['sha256']} is missing")
-            elif _sha(path) != row["sha256"]:
+            elif file_sha(path) != row["sha256"]:
                 findings.append(f"content file {row['sha256']} does not match its sha")
             stored = restored.execute("SELECT bytes FROM content WHERE sha256 = ?", (row["sha256"],)).fetchone()
             if (
@@ -335,11 +306,3 @@ class OperationalBackup:
             ):
                 findings.append(f"restored content {row['sha256']} does not match its bytes")
         return findings
-
-
-def _count(connection: sqlite3.Connection, table: str) -> int:
-    return int(connection.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0])
-
-
-def _sha(path: Path) -> str:
-    return hashlib.sha256(path.read_bytes()).hexdigest()

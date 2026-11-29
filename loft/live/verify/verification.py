@@ -1,114 +1,21 @@
-"""The A7 verification gate — TECHSPEC/11 §Verification.
-
-The gate checks counts, item versions, content bytes, the identity/review/
-pipeline records, a 10 items / 5 people / 5 documents sample read, rebuild
-equality (the projections before and after replaying the event log), the old
-tree's byte-identity, and that the dry-run's operation list is the executed
-one. It never writes; the only write is the rebuild's own projection replay.
-"""
+"""Verification."""
 
 from __future__ import annotations
 
 import hashlib
-import json
-import sqlite3
-from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, ClassVar
+from typing import Any
 
 from loft.live.batch_row import page_id_of
 from loft.live.store import LiveStore
+from loft.live.verify.identity_sources import IdentitySources
+from loft.live.verify.projections import Projections
+from loft.live.verify.verification_report import VerificationReport
 from pipeline.registry import list_batches
 from tools.archive import Archive
 from tools.loft_paths import LoftPaths
 from tools.records import ImportsTable, OrgsTable, PeopleTable, PlacesTable, ThemesTable
 from tools.store import DiskStore
-
-
-@dataclass(frozen=True)
-class IdentitySources:
-    """The archive's four identity tables, as the gate reads them."""
-
-    people: PeopleTable
-    places: PlacesTable
-    orgs: OrgsTable
-    themes: ThemesTable
-
-
-@dataclass(frozen=True)
-class VerificationReport:
-    """What the gate found and the counts it compared."""
-
-    findings: tuple[str, ...]
-    counts: dict[str, int]
-    digest_before: str
-    digest_after: str
-
-    @property
-    def ok(self) -> bool:
-        return not self.findings
-
-
-class Projections:
-    """The projection tables the rebuild replays and the digest covers."""
-
-    TABLES: ClassVar[tuple[str, ...]] = (
-        "people",
-        "person_residences",
-        "places",
-        "orgs",
-        "themes",
-        "theme_items",
-        "relationships",
-        "items",
-        "item_refs",
-        "item_assets",
-        "item_content",
-        "documents",
-        "document_pages",
-        "batches",
-        "scans",
-        "pages",
-        "readings",
-        "page_rows",
-        "page_row_links",
-        "row_checks",
-        "row_adjustments",
-        "review_sessions",
-        "review_messages",
-        "review_decisions",
-        "assets",
-        "aliases",
-        "claims",
-        "commands",
-        "jobs",
-        "accounts",
-        "search_docs",
-    )
-
-    @classmethod
-    def digest(cls, connection: sqlite3.Connection) -> str:
-        """A stable sha over every projection row, in rowid order."""
-        digest = hashlib.sha256()
-        for table in cls.TABLES:
-            digest.update(table.encode("utf-8"))
-            for row in connection.execute(f"SELECT * FROM {table} ORDER BY rowid"):
-                digest.update(json.dumps(dict(row), sort_keys=True, default=str).encode("utf-8"))
-        return digest.hexdigest()
-
-
-def tree_digest(roots: tuple[Path, ...]) -> str:
-    """A stable sha over every file's relative path and bytes in the roots."""
-    digest = hashlib.sha256()
-    for root in roots:
-        if not root.is_dir():
-            continue
-        for path in sorted(root.rglob("*")):
-            if not path.is_file():
-                continue
-            digest.update(str(path.relative_to(root)).encode("utf-8"))
-            digest.update(path.read_bytes())
-    return digest.hexdigest()
 
 
 class Verification:

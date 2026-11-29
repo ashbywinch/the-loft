@@ -23,7 +23,10 @@ from loft.live.people.merge_note import MergeNote
 from loft.live.people.merge_payload import MergePayload
 
 
-# lucidlint: ignore latent-class the read/write halves are one collection; writes exist only inside a change
+# The two halves share one collection: reads serve the store, writes exist
+# only inside a change, over the same connection and aliases. Splitting would
+# duplicate the collection setup and make callers choose the seam.
+# lucidlint: ignore latent-class the halves share one collection over one connection and aliases
 class People(Repository[Person]):
     """The person collection: read through the store, write through a change."""
 
@@ -31,9 +34,7 @@ class People(Repository[Person]):
     KIND = "person"
 
     def __init__(self, connection: sqlite3.Connection, change: Change | None = None) -> None:
-        self.connection: sqlite3.Connection = connection
         super().__init__(connection, change)
-        self.rows: person_row.PersonProjection = self.projection
         self.aliases: Aliases = Aliases(connection)
 
     def all(self) -> tuple[Person, ...]:
@@ -75,7 +76,7 @@ class People(Repository[Person]):
             payload=payload,
         )
         saved = replace(person, version=version)
-        self.rows.write(
+        self.projection.write(
             saved,
             person_row.RowPosition(
                 version=version,
@@ -164,7 +165,7 @@ class People(Repository[Person]):
         ``delete``. The log keeps the record it deletes; its edges go too."""
         current = self.require(person_id)
         self._write_event(current, "deleted")
-        self.rows.delete(person_id)
+        self.projection.delete(person_id)
         self._delete_edges(person_id)
 
     def merge(self, loser_id: str, survivor_id: str, by: str) -> Person:
@@ -218,7 +219,7 @@ class People(Repository[Person]):
             entity_version=version,
             payload=json.dumps(payload_record, sort_keys=True, separators=(",", ":"), ensure_ascii=False),
         )
-        self.rows.write(
+        self.projection.write(
             record,
             person_row.RowPosition(
                 version=version,

@@ -26,6 +26,7 @@ class Repository[RecordT]:
     KIND: ClassVar[str]
 
     def __init__(self, connection: sqlite3.Connection, change: Change | None = None) -> None:
+        self.connection: sqlite3.Connection = connection
         self.projection: Any = self.PROJECTION(connection)
         self.change: Change | None = change
 

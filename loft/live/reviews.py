@@ -40,7 +40,6 @@ class Reviews(Repository[ReviewSessionRow]):
     KIND = "review session"
 
     def __init__(self, connection: sqlite3.Connection, content: ContentStore, change: Change | None = None) -> None:
-        self.connection: sqlite3.Connection = connection
         self.content_store: ContentStore = content
         super().__init__(connection, change)
 

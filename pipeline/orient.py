@@ -14,8 +14,9 @@ route, and both are gone.)
 from __future__ import annotations
 
 from collections.abc import Callable
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, ClassVar
 
 from PIL import Image
 
@@ -23,43 +24,46 @@ from pipeline.model.config import ModelConfig
 from pipeline.model.vlm import VlmError, extract_json, transcribe_image_vlm
 
 
+@dataclass(frozen=True)
 class PageOrientation:
     """The page-orientation pass: the model asks which quarter turn makes a
     page's text upright, and the pass writes the turned pages."""
 
-    ROTATIONS = (0, 90, 180, 270)
+    ROTATIONS: ClassVar[tuple[int, ...]] = (0, 90, 180, 270)
 
-    _PROMPT = (
+    _PROMPT: ClassVar[str] = (
         "This is a scanned document page. Which CLOCKWISE rotation makes its text stand "
         'upright? Reply with JSON only: {"rotate": 0|90|180|270}. 0 means it is already '
         "upright (a photo of a page lying flat counts as upright). If the page carries "
         "text in more than one direction, answer for the dominant block."
     )
 
-    @staticmethod
-    def rotation(image: Path, *, model: str = ModelConfig.VISION_MODEL, urlopen: Any = None) -> int:
+    model: str = ModelConfig.VISION_MODEL
+    urlopen: Any = None
+
+    def rotation(self, image: Path) -> int:
         """The clockwise rotation (0/90/180/270) that makes the page's text upright."""
         answer = transcribe_image_vlm(
             image,
-            model=model,
+            model=self.model,
             system="You orient scanned document pages.",
             user_text=PageOrientation._PROMPT,
             # the answer is one number; the budget is for the model's reasoning
             # — a reasoning model spends a small budget on thinking and answers
             # nothing (VlmError: reasoning only, no content)
             max_tokens=4000,
-            urlopen=urlopen,
+            urlopen=self.urlopen,
         )
         data = extract_json(answer.answer)
         if not isinstance(data, dict) or "rotate" not in data:
             raise VlmError(f"no rotation in the model's answer: {answer.answer[:120]!r}")
         rotate = int(data["rotate"])
-        if rotate not in PageOrientation.ROTATIONS:
+        if rotate not in self.ROTATIONS:
             raise VlmError(f"unusable rotation: {answer.answer[:120]!r}")
         return rotate
 
-    @staticmethod
     def pages(
+        self,
         pages: list[Path],
         out_dir: Path,
         *,
@@ -71,7 +75,7 @@ class PageOrientation:
         ``rotation`` is the test seam (a callable page → degrees); the default asks
         the vision model. An unanswerable page is an error, never a guess: a wrong
         rotation is worse than a stopped pass."""
-        ask = rotation if rotation is not None else PageOrientation.rotation
+        ask = rotation if rotation is not None else self.rotation
         out_dir.mkdir(parents=True, exist_ok=True)
         written: list[Path] = []
         for page in pages:

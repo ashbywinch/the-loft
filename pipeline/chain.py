@@ -42,12 +42,13 @@ from pipeline.api.sync import BatchReadings, record_confirmation
 from pipeline.artefacts import BatchArtefacts
 from pipeline.batch_record import BatchRecord
 from pipeline.boundary import Boundary
-from pipeline.classify import PageKinds, run_classify
+from pipeline.classify import run_classify
 from pipeline.detect.reader import Reading, reading_for_page
 from pipeline.grouping import score_boundaries
 from pipeline.model.ai_client import AIClient, AIClientError
 from pipeline.model.config import ModelConfig
 from pipeline.orient import PageOrientation
+from pipeline.page_classification import PageClassification
 from pipeline.page_flag import PageFlag
 from pipeline.page_text import PageText
 from pipeline.registry import RegistryError as PipelineError
@@ -256,9 +257,15 @@ class BatchRun(Batch):
             run_classify(self.batch_id, registry_dir=self.registry_dir, work_dir=self.work_dir, reclassify=reclassify)
             print(f"classified {len(pages)} page(s) -> {self.artefacts.classify}")
         classify = json.loads(store.read_latest(rel_classify))
-        text_pages = [name for name, entry in classify.items() if PageKinds.category_of(entry) in PageKinds.TEXT_KINDS]
+        text_pages = [
+            name
+            for name, entry in classify.items()
+            if PageClassification.category_of(entry) in PageClassification.TEXT_KINDS
+        ]
         image_pages = [
-            name for name, entry in classify.items() if PageKinds.category_of(entry) not in PageKinds.TEXT_KINDS
+            name
+            for name, entry in classify.items()
+            if PageClassification.category_of(entry) not in PageClassification.TEXT_KINDS
         ]
         if image_pages:
             print(f"{len(image_pages)} page(s) carry no writing — no transcription")
@@ -272,7 +279,7 @@ class BatchRun(Batch):
         return [
             name
             for name in classification.text_pages
-            if PageKinds.read_route(classification.classify[name]) == "rows"
+            if PageClassification.read_route(classification.classify[name]) == "rows"
             and not (self.artefacts.guess_dir / f"{Path(name).stem}.printed.json").is_file()
             and not (self.artefacts.guess_dir / f"{Path(name).stem}.structured.json").is_file()
         ]
@@ -284,7 +291,7 @@ class BatchRun(Batch):
         if all((self.artefacts.oriented_dir / name).is_file() for name in text_pages):
             print("orientation already present — reusing")
             return
-        written = PageOrientation.pages([folder / name for name in text_pages], self.artefacts.oriented_dir)
+        written = PageOrientation().pages([folder / name for name in text_pages], self.artefacts.oriented_dir)
         print(f"oriented: {len(written)} page(s) -> {self.artefacts.oriented_dir}")
 
     def read_all(
@@ -296,9 +303,15 @@ class BatchRun(Batch):
         the direct read, forms the structured read, and the rest the row
         pipeline (auto rows, then the human check). A page already read
         directly is never re-read through the row chain."""
-        direct = [n for n in classification.text_pages if PageKinds.read_route(classification.classify[n]) == "direct"]
+        direct = [
+            n
+            for n in classification.text_pages
+            if PageClassification.read_route(classification.classify[n]) == "direct"
+        ]
         structured = [
-            n for n in classification.text_pages if PageKinds.read_route(classification.classify[n]) == "structured"
+            n
+            for n in classification.text_pages
+            if PageClassification.read_route(classification.classify[n]) == "structured"
         ]
         if direct:
             self.printed_pages(
@@ -368,7 +381,7 @@ class BatchRun(Batch):
                 dims[rel] = PageSize(im.width, im.height)
         boundaries = score_boundaries(
             sorted(record.pages),
-            {page: PageKinds.category_of(entry) for page, entry in classification.classify.items()},
+            {page: PageClassification.category_of(entry) for page, entry in classification.classify.items()},
             dims,
             texts,
             {flag.page: flag for flag in known_flags},

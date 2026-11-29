@@ -14,11 +14,13 @@ never dropped.
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass, field
 from typing import Any
 
 from tools.contradiction import Contradiction
 from tools.finding import Finding
+from tools.records import Message
 from tools.trace_step import TraceStep
 
 # The model's boolean as the wire spells it — "true"/"false" as words.
@@ -75,6 +77,26 @@ class ReviewVerdict:
             self.relevant in BOOLEAN_VALUES
             and self.contradiction.found in BOOLEAN_VALUES
             and self.confidence in CONFIDENCE_VALUES
+        )
+
+    def rendered(self) -> str:
+        """The assistant's rendered words for this turn — what the family sees,
+        verbatim. The server builds the words; the app shows them unmodified;
+        the record stores them. The model's internal note never surfaces."""
+        parts: list[str] = []
+        if self.findings:
+            parts.append("The documents show: " + " ".join(finding.text for finding in self.findings))
+        if self.question:
+            parts.append(self.question)
+        return " ".join(parts)
+
+    def to_message(self, text: str) -> Message:
+        """The assistant transcript turn for this verdict, its trace as the thinking."""
+        return Message(
+            role="assistant",
+            text=text,
+            when="",
+            thinking=json.dumps([step.to_dict() for step in self.trace], ensure_ascii=False),
         )
 
     @classmethod

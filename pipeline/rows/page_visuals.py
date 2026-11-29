@@ -142,13 +142,21 @@ class PagePainter:
     REVIEW_QUALITY = 68  # JPEG quality: ink edges stay crisp, paper noise drops out
 
     @staticmethod
+    @staticmethod
+    def fit_width(image: Image.Image, width: int) -> Image.Image:
+        """The image fitted to ``width`` px, never upscaled — a sheet's review size."""
+        if image.width <= width:
+            return image
+        return image.resize((width, int(image.height * width / image.width)), Image.Resampling.LANCZOS)
+
+    @staticmethod
     def review_image(sheet: Image.Image, width: int = REVIEW_WIDTH, quality: int = REVIEW_QUALITY) -> bytes:
         """The sheet as a review-size JPEG: downscaled to `width` (never up),
         saved at `quality`. Handwriting scans are paper-coloured noise around dark
         ink — JPEG at this quality keeps the ink and drops ~90% of the PNG bytes,
         so a six-sheet review page loads over LAN in seconds, not tens of
         seconds."""
-        sheet = fit_width(sheet, width)
+        sheet = PagePainter.fit_width(sheet, width)
         buf = io.BytesIO()
         sheet.save(buf, "JPEG", quality=quality)
         return buf.getvalue()
@@ -242,13 +250,6 @@ class PagePainter:
 
 
 # ----------------------------------------------------------------------- audit
-
-
-def fit_width(image: Image.Image, width: int) -> Image.Image:
-    """The image fitted to ``width`` px, never upscaled — a sheet's review size."""
-    if image.width <= width:
-        return image
-    return image.resize((width, int(image.height * width / image.width)), Image.Resampling.LANCZOS)
 
 
 def _line_spans(arr: np.ndarray, colour: Colour) -> dict[int, Span]:

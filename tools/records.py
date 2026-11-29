@@ -1134,7 +1134,7 @@ class Item:
 
     @property
     def date_mentions(self) -> tuple[DateMention, ...]:
-        return _date_mentions(self.raw.get("date_mentions"))
+        return DateMention.from_list(self.raw.get("date_mentions"))
 
     @property
     def assets(self) -> tuple[Asset, ...]:
@@ -1179,7 +1179,7 @@ class Item:
                 raise ValueError(f"source needs an http(s) url: {source!r}")
             if not str(source.get("accessed", "")).strip():
                 raise ValueError(f"source needs an access date: {source!r}")
-        _validate_date_mentions(raw.get("date_mentions"))
+        DateMention.from_list(raw.get("date_mentions"))
         transcription_status = raw.get("transcription_status")
         if transcription_status not in (None, "") and transcription_status not in TRANSCRIPTION_STATUSES:
             raise ValueError(f"unknown transcription_status: {transcription_status!r}")
@@ -1242,15 +1242,6 @@ def _validate_assets(assets: Any) -> None:
 def string_map(raw: Any) -> dict[str, str]:
     """A raw string map with both sides normalised — JSON keys and values as text."""
     return {str(key): str(value) for key, value in (raw or {}).items()}
-
-
-def _date_mentions(raw: Any) -> tuple[DateMention, ...]:
-    """The date mentions a raw item states, each validated by its record."""
-    return tuple(DateMention.from_dict(mention) for mention in raw or [])
-
-
-def _validate_date_mentions(mentions: Any) -> None:
-    _date_mentions(mentions)
 
 
 IdentityTable = PeopleTable | PlacesTable | OrgsTable | ThemesTable | ImportsTable

@@ -83,13 +83,6 @@ def words_for(image_path: Path, image: Image.Image) -> list[Word]:
     return list(reading.words)
 
 
-def _vlm(call: Callable[..., VlmAnswer] | None, path: Path, options: VlmOptions) -> VlmAnswer:
-    """One image's VLM read — the injected seam when there is one."""
-    if call is not None:
-        return call([path], options=options)
-    return transcribe_images_vlm([path], options=options)
-
-
 @dataclass(frozen=True)
 class Transcriber:
     """One page being read: its rows, where its artifacts go, and what reads it.
@@ -388,6 +381,19 @@ def _record_read(alone: _AlonePage, row: Row, read: list[RowReading]) -> None:
 
 
 @dataclass(frozen=True)
+class VlmSeam:
+    """The vision call seam: the injected call, or the default model call."""
+
+    call: Callable[..., VlmAnswer] | None = None
+
+    def read_image(self, path: Path, options: VlmOptions) -> VlmAnswer:
+        """One image's VLM read — the injected seam when there is one."""
+        if self.call is not None:
+            return self.call([path], options=options)
+        return transcribe_images_vlm([path], options=options)
+
+
+@dataclass(frozen=True)
 class _AlonePage:
     """The page whose rows are read one at a time: its image, where the crops
     and transcripts are kept, and what writes the transcripts."""
@@ -450,7 +456,7 @@ class _AlonePage:
             + (f". The rows immediately above it read:\n{read_above}" if read_above else ".")
         )
         options = VlmOptions(system=Transcriber.SYSTEM, user_text=prompt)
-        answer = _vlm(self.call, path, options)
+        answer = VlmSeam(self.call).read_image(path, options)
         row_transcripts = Transcript.from_answer(answer.answer, rows=[row.number]).row_transcripts
         text = row_transcripts[0].text if row_transcripts else ""
         print(f"  row {row.number}: {text!r}")
@@ -548,7 +554,7 @@ class _Bands:
     def _call(self, index: int, options: VlmOptions) -> VlmAnswer:
         """One band's call, and its answer written beside the run."""
         path = self.bands.paths[index]
-        answer = _vlm(self.call, path, options)
+        answer = VlmSeam(self.call).read_image(path, options)
         (self.out_dir / f"{self.stem}.band-{index + 1}.answer.json").write_text(json.dumps(answer.to_dict(), indent=1))
         return answer
 

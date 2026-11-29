@@ -120,6 +120,11 @@ class Mark:
         """The shape's (row, column) ink coordinates as int arrays."""
         return Pix(np.asarray(self.pix[0]).astype(int), np.asarray(self.pix[1]).astype(int))
 
+    # lucidlint: ignore record-shape by_parent's value is Mark, whose fields name each piece
+    def siblings(self, by_parent: dict[str, list[Mark]]) -> list[Mark]:
+        """The other pieces welded to this one's parent — the writing it sits on."""
+        return [other for other in by_parent[self.id.split("_")[0]] if other is not self]
+
     def rows(self) -> dict[int, list[int]]:
         """The shape's ink by row — how a straddling shape is cut between lines."""
         return _columns_by_row(*self.pix)

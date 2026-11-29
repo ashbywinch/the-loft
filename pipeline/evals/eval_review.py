@@ -19,13 +19,12 @@ household's data, and the PII guard never sees a real name.
 
 from __future__ import annotations
 
-import json as _json
 from dataclasses import dataclass
 from typing import Any, ClassVar
 
 from pipeline.model.ai_client import AIClient
 from tools.records import Message, Person, ReviewContext
-from tools.review import assistant_message, investigate
+from tools.review import investigate
 from tools.review_verdict import ReviewVerdict
 
 # The review's subject is the import's PROPOSED person: its relation field is
@@ -441,22 +440,12 @@ class ArcRun:
     t2: ReviewVerdict
 
 
-def _assistant_message(verdict: ReviewVerdict) -> Message:
-    """The assistant turn for a verdict, with its trace as the thinking."""
-    return Message(
-        role="assistant",
-        text=assistant_message(verdict, PERSON),
-        when="",
-        thinking=_json.dumps([step.to_dict() for step in verdict.trace], ensure_ascii=False),
-    )
-
-
 def run_arc(client: AIClient) -> ArcRun:
     """Run the two-turn arc ONCE; the condition tests verify the output."""
     t1 = investigate(client, text=MultiTurnArcFlow.turn1, person=PERSON, who="Alex", facts=_facts())
     history = (
         Message(role="user", text=MultiTurnArcFlow.turn1, when=""),
-        _assistant_message(t1),
+        t1.to_message(t1.rendered()),
     )
     t2 = investigate(
         client,
@@ -523,7 +512,7 @@ def run_caching(client: AIClient) -> CachingRun:
         prompts.append(result.prompt)
         history = history + (
             Message(role="user", text=text, when=""),
-            _assistant_message(result),
+            result.to_message(result.rendered()),
         )
     return CachingRun(prompts=tuple(prompts))
 

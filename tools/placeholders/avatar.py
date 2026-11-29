@@ -26,8 +26,9 @@ class PlaceholderAvatar:
 
 
 def _initials_of(name: str) -> str:
-    """The first initials of the alpha words in a name, at most two — a
-    parenthetical word ('Marta (Ida)') is not part of it."""
+    """The first initials of the alpha words in a name, at most two — a word
+    is split on whitespace only, so a hyphenated name ('Jean-Claude') counts
+    once and a parenthetical ('Marta (Ida)') is not part of it."""
     words = [word for word in name.split() if word[0].isalpha()]
     return "".join(word[0].upper() for word in words[:2]) or "?"
 

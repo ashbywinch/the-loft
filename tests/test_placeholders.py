@@ -89,7 +89,10 @@ def test_a_person_without_a_hue_gets_a_stable_palette_colour() -> None:
 
 
 def test_an_avatar_shows_the_initials_of_the_name_not_a_parenthetical() -> None:
-    """The avatar's label is the name's own initials — a parenthetical word
-    ('Marta (Ida)') is not part of the person's spoken name."""
+    """The avatar's label is the name's own initials — a name is split on
+    whitespace, so a parenthetical word ('Marta (Ida)') and the tail of a
+    hyphenated one ('Jean-Claude') are not initials of their own."""
     assert PlaceholderAvatar(Person(id="p-a", name="Meg Barlow")).initials == "MB"
     assert PlaceholderAvatar(Person(id="p-b", name="Marta (Ida)")).initials == "M"
+    assert PlaceholderAvatar(Person(id="p-c", name="Jean-Claude")).initials == "J"
+    assert PlaceholderAvatar(Person(id="p-d", name="Jean-Claude Barlow")).initials == "JB"

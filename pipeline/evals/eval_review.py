@@ -101,12 +101,11 @@ def _names_a_person(text: str) -> bool:
     """Whether the text names one of the archive's people — by full name or by
     the name the family uses ("Nora", "Walter").
 
-    A surfaced contradiction is checked for GROUNDING, never for a phrasing: two
-    attested routes are equally valid in the war-death case — the record naming
-    Walter, or the relationship showing Nora lived past the war. Pinning one
-    surname failed a correct answer (2026-11-29: "Nora Whitlock had a child in
-    1921, so she could not have died in the war"), and the document half of the
-    claim is pinned by the flow's ``findings_quote`` instead."""
+    A surfaced contradiction is checked for GROUNDING, never for a phrasing: the
+    war-death case has two attested routes — the record naming Walter, or the
+    relationship showing Nora lived past the war — and either answers the
+    question correctly. The document half of the claim is pinned by the flow's
+    ``findings_quote``, which no wording of the detail can satisfy."""
     names = [str(dict(person)["name"]) for person in ReviewFixtures.PEOPLE]
     return any(name in text or name.split()[0] in text for name in names)
 

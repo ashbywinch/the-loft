@@ -58,3 +58,42 @@ def test_a_failed_relevance_and_confidence_carry_it_too() -> None:
     assert certainty_error is not None
     assert "confidence: expected one of ('dont_know',)" in certainty_error
     assert "confidence='definitely'" in certainty_error
+
+
+# -- the contradiction's grounding: a name is not evidence -------------------
+
+
+def _contradiction(detail: str) -> ReviewVerdict:
+    return ReviewVerdict(
+        relevant="true",
+        contradiction=Contradiction(found="true", detail=detail),
+        confidence="think_so",
+        findings=(
+            Finding(
+                text="The war record says: 'Walter Whitlock died on 2 April 1917, aged 21.'", item_id="item-war-record"
+            ),
+        ),
+    )
+
+
+def test_a_contradiction_must_cite_a_fact_the_archive_holds() -> None:
+    """Both attested routes pass — the war record's death, and the relationship
+    that puts Nora's child's birth after the war — and a detail that names
+    someone without citing either is refused: a name grounds nothing."""
+    flow = WrongPersonContradictionFlow()
+    for detail in (
+        "Walter Whitlock died in the war in 1917, so Nora cannot have.",
+        "Nora Whitlock had a child in 1921, so she could not have died in the war.",
+    ):
+        assert ReviewRun(flow, _contradiction(detail)).contradiction() is None
+
+    ungrounded = ReviewRun(
+        flow, _contradiction("Pearl Whitlock was never married, so Nora's memory cannot be right.")
+    ).contradiction()
+    assert ungrounded is not None
+    assert "cites none of the archive's facts" in ungrounded
+    assert "1917, 1921" in ungrounded
+
+    anonymous = ReviewRun(flow, _contradiction("The records contradict that in 1917.")).contradiction()
+    assert anonymous is not None
+    assert "names no one the archive holds" in anonymous

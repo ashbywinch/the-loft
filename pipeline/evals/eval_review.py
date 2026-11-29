@@ -102,10 +102,10 @@ def _names_a_person(text: str) -> bool:
     the name the family uses ("Nora", "Walter").
 
     A surfaced contradiction is checked for GROUNDING, never for a phrasing: the
-    war-death case has two attested routes — the record naming Walter, or the
-    relationship showing Nora lived past the war — and either answers the
-    question correctly. The document half of the claim is pinned by the flow's
-    ``findings_quote``, which no wording of the detail can satisfy."""
+    detail must name someone the archive holds AND cite a fact of the flow's
+    ``contradiction_grounds`` — the war-death case has two attested routes (the
+    record naming Walter, the relationship showing Nora lived past the war) and
+    either answers the question correctly. A name alone grounds nothing."""
     names = [str(dict(person)["name"]) for person in ReviewFixtures.PEOPLE]
     return any(name in text or name.split()[0] in text for name in names)
 
@@ -127,6 +127,7 @@ class ReviewFlow:
     confidence: tuple[str, ...] = ()  # the accepted confidence values
     findings_mention: str | None = None
     findings_quote: str | None = None
+    contradiction_grounds: tuple[str, ...] = ()  # the archive facts a correct detail must cite
     no_claim_assertion: str = ""  # a finding must never quote this claim phrase — R2's robot-note rule
     no_term = False
     question_concludes = False
@@ -170,6 +171,10 @@ class WrongPersonContradictionFlow(ReviewFlow):
         "so I assumed it must have been her."
     )
     contradiction = "true"
+    # the archive facts that make "Nora died in the war" impossible, either one:
+    # the war record's death (Walter, 1917) or the relationship putting Nora's
+    # child's birth after the war (1921) — a correct detail cites one of them
+    contradiction_grounds = ("1917", "1921")
     findings_quote = "died on 2 April 1917"
 
 
@@ -329,11 +334,19 @@ class ReviewRun:
         contradiction = result.contradiction
         if contradiction.found != flow.contradiction:
             return f"contradiction: expected {flow.contradiction}, got {contradiction.found} — {self.verdict()}"
-        if contradiction.found == "true" and not _names_a_person(contradiction.detail):
-            return (
-                "the contradiction's detail names no one the archive holds — it must state the attested "
-                f"fact that conflicts, not that something does: {contradiction}"
-            )
+        if contradiction.found == "true":
+            if not _names_a_person(contradiction.detail):
+                return (
+                    "the contradiction's detail names no one the archive holds — it must state the attested "
+                    f"fact that conflicts, not that something does: {contradiction}"
+                )
+            if flow.contradiction_grounds and not any(
+                ground in contradiction.detail for ground in flow.contradiction_grounds
+            ):
+                return (
+                    "the contradiction's detail cites none of the archive's facts that make the statement "
+                    f"impossible ({', '.join(flow.contradiction_grounds)}): {contradiction}"
+                )
         return None
 
     def confidence(self) -> str | None:

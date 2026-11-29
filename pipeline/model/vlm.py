@@ -24,7 +24,7 @@ import urllib.request
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import Any
+from typing import Any, ClassVar
 
 from pipeline.model.ai_client import AIClient, find_api_key
 from pipeline.model.chat_message import ChatMessage
@@ -145,14 +145,12 @@ def transcribe_with_fallbacks(
 # (model/system/user_text/base_url/api_key/timeout) — a parameter object would add a type for the one required argument
 @dataclass(frozen=True)
 class VlmOptions:
-    """The vision readings' constructor config: which model, at which base
-    URL, with which key and budgets (the object model's `VlmOptions`). One
-    value travels, so a call takes two arguments however many knobs it has."""
+    """The vision readings' constructor config — which model, at which base
+    URL, with which key and budgets — and the model's instruction set: the
+    transcription rules and formats, the self-report and orientation prompts.
+    One value travels, so a call takes two arguments however many knobs it has."""
 
-    """The vision model's instruction set: the transcription rules and formats,
-    the self-report and orientation prompts."""
-
-    _READING_RULES = (
+    _READING_RULES: ClassVar[str] = (
         "You transcribe scanned family documents verbatim. Rules: the document's own "
         "words, nothing added, nothing removed — fix nothing, summarize nothing, invent "
         "nothing. Keep the line structure. For printed text and handwriting alike. "
@@ -163,7 +161,7 @@ class VlmOptions:
         "sibling of the strike convention — markdown has no standard underline). "
     )
 
-    FORMAT_JSON = (
+    FORMAT_JSON: ClassVar[str] = (
         'Return ONLY JSON: {"lines": [{"text": "the line verbatim", "box": '
         "[x0, y0, x1, y1]}]} — one entry per line IN READING ORDER, top to bottom. "
         '"box" is the line\'s bounding box in NORMALIZED coordinates 0-1000 '
@@ -177,19 +175,19 @@ class VlmOptions:
     # was eating (empty content and truncated '{"lines": ...' echoes were
     # both completion-budget failures) — and gives the model no structure
     # to fail mid-echoing.
-    FORMAT_PLAIN = (
+    FORMAT_PLAIN: ClassVar[str] = (
         "Return ONLY the transcription as plain text: one output line per line of "
         "the document, in reading order, top to bottom; skip blank lines. No "
         "coordinates, no JSON, no commentary — just the lines."
     )
 
-    SYSTEM = _READING_RULES + FORMAT_JSON
+    SYSTEM: ClassVar[str] = _READING_RULES + FORMAT_JSON
 
-    _CODE_FENCE = "```"  # the markdown fence the model sometimes wraps its JSON in
+    _CODE_FENCE: ClassVar[str] = "```"  # the markdown fence the model sometimes wraps its JSON in
 
-    _CODE_FENCE_LEN = len(_CODE_FENCE)
+    _CODE_FENCE_LEN: ClassVar[int] = len(_CODE_FENCE)
 
-    SELFREPORT_SYSTEM = (
+    SELFREPORT_SYSTEM: ClassVar[str] = (
         "You transcribed a scanned handwritten letter. Below is your transcription, "
         "one line per numbered line. Mark the words you are LEAST sure about — where "
         "the handwriting was hard to read — AND any word that does not make sense in "
@@ -202,15 +200,15 @@ class VlmOptions:
         "list is short or empty."
     )
 
-    ANGLE_PROMPT = (
+    ANGLE_PROMPT: ClassVar[str] = (
         "What is the rotation angle of the text in this image, in degrees "
         "clockwise from upright (0 = the text reads left-to-right with the "
         "image upright)? Reply with just the number."
     )
 
-    _ORIENTATION_SYSTEM = "You analyse document layouts precisely. Reply with the requested JSON only."
+    _ORIENTATION_SYSTEM: ClassVar[str] = "You analyse document layouts precisely. Reply with the requested JSON only."
 
-    _ORIENTATION_PROMPT = (
+    _ORIENTATION_PROMPT: ClassVar[str] = (
         "This is a photo of a document page. A previous transcription read the text "
         "below, ONE LINE PER ENTRY. Some lines may run in a different direction to the "
         "page. For EVERY line, give its bounding box and its orientation relative to the "
@@ -221,7 +219,7 @@ class VlmOptions:
         "image width and height.\n\nThe transcription:\n"
     )
 
-    _ORIENTATION_TRANSCRIBE_PROMPT = (
+    _ORIENTATION_TRANSCRIBE_PROMPT: ClassVar[str] = (
         "This is a photo of a document page. Its text may run in more than one direction "
         "(for example a message upright and another block rotated 90 degrees). Transcribe ALL "
         "the text verbatim, ONE LINE PER ENTRY, and for every line give its bounding box and its "
@@ -232,8 +230,9 @@ class VlmOptions:
         "image width and height."
     )
 
-    @staticmethod
+    @classmethod
     def transcription_system_with_context(
+        cls,
         *,
         people: list[str] | None = None,
         places: list[str] | None = None,
@@ -250,7 +249,7 @@ class VlmOptions:
         ``request_boxes=False`` swaps the JSON-and-coordinates format for
         plain text — for callers whose geometry comes from elsewhere (the
         ink-column batch measures from the rec's ink)."""
-        lines = [VlmOptions._READING_RULES + (VlmOptions.FORMAT_JSON if request_boxes else VlmOptions.FORMAT_PLAIN)]
+        lines = [cls._READING_RULES + (cls.FORMAT_JSON if request_boxes else cls.FORMAT_PLAIN)]
         if people or places:
             lines.append(
                 "Context to help you read — known family people: "
@@ -264,7 +263,7 @@ class VlmOptions:
             lines.append(f"The previous page of this document read:\n---\n{previous_page}\n---")
         return "\n".join(lines)
 
-    _MIME_BY_SUFFIX = {
+    _MIME_BY_SUFFIX: ClassVar[dict[str, str]] = {
         ".jpg": "image/jpeg",
         ".jpeg": "image/jpeg",
         ".png": "image/png",

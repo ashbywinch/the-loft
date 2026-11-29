@@ -31,6 +31,7 @@ from tools.search_query_args import SearchQueryArgs
 from tools.tool_error import ToolError
 from tools.tool_note import ToolNote
 from tools.trace_step import TraceStep
+from tools.transcript import render_history
 
 logger = logging.getLogger(__name__)
 
@@ -298,23 +299,6 @@ def steer_message(person: Person, note: str) -> str:
     )
 
 
-def render_history(messages: tuple[Message, ...]) -> str:
-    """The conversation so far, verbatim — the family's words and the
-    assistant's reasoning and speech, in order — so the model sees the
-    whole arc (user: the model needs its own history to do its job)."""
-    lines: list[str] = []
-    # branching append: user vs assistant, and the assistant also emits a conditional
-    # reasoning line — a comprehension would need sentinel tuples
-    for m in messages:
-        if m.role == "user":
-            lines.append(f"[family] {m.text}")
-        else:
-            if m.thinking:
-                lines.append(f"[assistant reasoning] {m.thinking}")
-            lines.append(f"[assistant] {m.text}")
-    return "\n".join(lines)
-
-
 def _deliberated(client: DeliberatingClient, prompt: str, user: str) -> str:
     """One turn that must carry its deliberation.
 
@@ -475,7 +459,7 @@ class ReviewPrompt:
     verdict: str
 
 
-def _review_prompt() -> ReviewPrompt:
+def review_prompt() -> ReviewPrompt:
     """The static investigator prompt and the verdict schema — the schema is
     in the INITIAL prompt, because revealing it only on the correction branch
     made every first call fail once and doubled every exchange."""
@@ -567,7 +551,7 @@ def investigate(
     # current prompt's prefix (the model's prompt-cache reuses it)
     conversation = render_history(history + (Message(role="user", text=text, when=""),))
     user = _review_user(who=who, claim=claim, facts=facts, conversation=conversation)
-    review_prompt = _review_prompt()
+    prompt = review_prompt()
     tool_calls = 0
     trace: list[TraceStep] = []
     # the stable prompt — the static plus the conversation before the
@@ -579,7 +563,7 @@ def investigate(
         Investigation.MAX_STEPS + Investigation.VERDICT_AND_CORRECTION_TURNS
     ):  # the digs, plus the verdict and a correction
         try:
-            raw = _deliberated(client, review_prompt.system, user)
+            raw = _deliberated(client, prompt.system, user)
             parsed = json_object(raw)
         except AIClientError as e:
             raise ElicitationError(f"investigation failed: {e}") from e
@@ -622,7 +606,7 @@ def investigate(
             "\n\n[your previous answer] "
             + raw
             + "\n\nThat was neither a tool call nor the complete verdict. Keep the reasoning "
-            "above and return the complete verdict JSON now: " + review_prompt.verdict
+            "above and return the complete verdict JSON now: " + prompt.verdict
         )
     # pragma: no cover  # defensive: the bounded loop must conclude
     raise ElicitationError("investigation did not conclude")

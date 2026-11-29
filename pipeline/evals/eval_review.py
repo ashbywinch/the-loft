@@ -23,6 +23,7 @@ from dataclasses import dataclass
 from typing import Any, ClassVar
 
 from pipeline.model.ai_client import AIClient
+from tools import review
 from tools.records import Message, Person, ReviewContext
 from tools.review import investigate
 from tools.review_verdict import ReviewVerdict
@@ -278,6 +279,12 @@ class ReviewRun:
         self.flow: ReviewFlow = flow
         self.result: ReviewVerdict = result
 
+    def transcript(self) -> str:
+        """The run's evidence — the prompt the model read and the answer it gave
+        with its reasoning, so a failed condition is readable without running
+        the flow again (the renderer is the prompt's own)."""
+        return self.result.evidence(system=review.review_prompt().system)
+
     def verdict(self) -> str:
         """The whole verdict, for a failure message.
 
@@ -438,6 +445,14 @@ class ArcRun:
     t1: ReviewVerdict
     t2: ReviewVerdict
 
+    def transcript(self) -> str:
+        """Both turns' evidence, in order — the arc's defect is the transition
+        between them, so neither turn alone can show it."""
+        system = review.review_prompt().system
+        first = self.t1.evidence(system=system)
+        second = self.t2.evidence(system=system)
+        return f"turn 1:\n{first}\n\nturn 2:\n{second}"
+
 
 def run_arc(client: AIClient) -> ArcRun:
     """Run the two-turn arc ONCE; the condition tests verify the output."""
@@ -499,6 +514,10 @@ class CachingRun:
     """The caching cross-check's one run — every turn's prompt, in order."""
 
     prompts: tuple[str, ...]
+
+    def transcript(self) -> str:
+        """Every turn's prompt, in order — the prefix property's evidence."""
+        return "\n\n".join(f"turn {index}:\n{prompt}" for index, prompt in enumerate(self.prompts, start=1))
 
 
 def run_caching(client: AIClient) -> CachingRun:

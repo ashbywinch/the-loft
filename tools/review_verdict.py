@@ -22,6 +22,7 @@ from tools.contradiction import Contradiction
 from tools.finding import Finding
 from tools.records import Message
 from tools.trace_step import TraceStep
+from tools.transcript import render_history
 
 # The model's boolean as the wire spells it — "true"/"false" as words.
 BOOLEAN_VALUES = frozenset({"true", "false"})
@@ -89,6 +90,21 @@ class ReviewVerdict:
         if self.question:
             parts.append(self.question)
         return " ".join(parts)
+
+    def evidence(self, *, system: str = "") -> str:
+        """The turn as the record of why it answered that way: the prompts it
+        read (``system`` when the caller names it, then the exact user prompt)
+        and its own answer with the reasoning and the tool calls it carried.
+
+        The answer is rendered by ``render_history`` — the same function the
+        next turn's prompt uses — so the evidence and the model's view of the
+        conversation are one text. This is what a failed eval reports
+        (docs/testing-standards.md: the failing content is never truncated, and
+        a run is never repeated to see)."""
+        parts = [f"system:\n{system}"] if system else []
+        parts.append(f"prompt:\n{self.final_prompt or self.prompt}")
+        parts.append(f"answer:\n{render_history((self.to_message(self.rendered()),))}")
+        return "\n\n".join(parts)
 
     def to_message(self, text: str) -> Message:
         """The assistant transcript turn for this verdict, its trace as the thinking."""

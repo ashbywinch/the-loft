@@ -25,6 +25,8 @@ is the vision model, not the local HTR path (user).
 
 from __future__ import annotations
 
+import json
+import os
 from pathlib import Path
 from typing import Any
 
@@ -35,6 +37,7 @@ import tools.eval_memory as memory_evals
 from pipeline.identification import Identification
 from pipeline.identify import identify
 from pipeline.model.ai_client import AIClient, AIClientError
+from tools import review
 from tools.assessment import Assessment
 from tools.memory import Assessor, Knowledge
 from tools.records import Item, Person
@@ -53,6 +56,23 @@ def client() -> AIClient:
         pytest.fail(f"no API key — the eval cannot run: {e}")
 
 
+# The eval runs' conversations — prompts, every model answer, the reasoning each
+# carried, and the tool calls' results. Written for EVERY flow (a failure's
+# cause is only visible in the run that produced it) and uploaded by CI, so a
+# red eval is diagnosed from the run, never re-run to see (testing-standards).
+EVAL_RUN_DIR = Path(os.environ.get("EVAL_RUN_DIR", "eval-runs"))
+
+
+def save_run(name: str, payload: dict[str, Any], conversation: str, directory: Path | None = None) -> None:
+    """Keep one flow's run: its wire record and its whole conversation."""
+    target = EVAL_RUN_DIR if directory is None else directory
+    target.mkdir(parents=True, exist_ok=True)
+    slug = "".join(char if char.isalnum() else "-" for char in name.lower()).strip("-")
+    (target / f"{slug}.json").write_text(
+        json.dumps({**payload, "conversation": conversation}, indent=1, ensure_ascii=False), encoding="utf-8"
+    )
+
+
 @pytest.fixture(scope="session")
 def default_knowledge() -> Knowledge:
     return memory_evals.load_projection()
@@ -64,8 +84,14 @@ def default_knowledge() -> Knowledge:
 @pytest.fixture(scope="session")
 def review_outputs(client: AIClient) -> dict[str, ReviewVerdict]:
     """Run every review flow ONCE and cache the outputs — the condition
-    tests are independent and unaware they share the runs."""
-    return {f.name: review_evals.run_flow(client, f) for f in review_evals.ReviewFixtures.FLOWS}
+    tests are independent and unaware they share the runs. Each run's
+    conversation is written for the artefact."""
+    outputs = {f.name: review_evals.run_flow(client, f) for f in review_evals.ReviewFixtures.FLOWS}
+    for flow in review_evals.ReviewFixtures.FLOWS:
+        verdict = outputs[flow.name]
+        evidence = verdict.evidence(system=review.review_prompt().system)
+        save_run(flow.name, {"flow": flow.name, "text": flow.text, "verdict": verdict.to_dict()}, evidence)
+    return outputs
 
 
 @pytest.mark.eval
@@ -80,35 +106,46 @@ def test_review_condition(
     name, check = condition
     run = review_evals.ReviewRun(flow, review_outputs[flow.name])
     error = check(run)
-    assert error is None, f"[{name}] {error}"
+    assert error is None, f"[{name}] {error}\n\n{run.transcript()}"
 
 
 @pytest.fixture(scope="session")
 def arc_outputs(client: AIClient) -> review_evals.ArcRun:
-    return review_evals.run_arc(client)
+    run = review_evals.run_arc(client)
+    save_run(
+        "multi-turn arc",
+        {"flow": "multi-turn arc", "t1": run.t1.to_dict(), "t2": run.t2.to_dict()},
+        run.transcript(),
+    )
+    return run
 
 
 @pytest.mark.eval
 @pytest.mark.eval_review
 def test_arc_lead_followed(arc_outputs: review_evals.ArcRun) -> None:
-    assert review_evals.condition_arc_lead(arc_outputs) is None
+    error = review_evals.condition_arc_lead(arc_outputs)
+    assert error is None, f"{error}\n\n{arc_outputs.transcript()}"
 
 
 @pytest.mark.eval
 @pytest.mark.eval_review
 def test_arc_no_repeat(arc_outputs: review_evals.ArcRun) -> None:
-    assert review_evals.condition_arc_no_repeat(arc_outputs) is None
+    error = review_evals.condition_arc_no_repeat(arc_outputs)
+    assert error is None, f"{error}\n\n{arc_outputs.transcript()}"
 
 
 @pytest.fixture(scope="session")
 def caching_outputs(client: AIClient) -> review_evals.CachingRun:
-    return review_evals.run_caching(client)
+    run = review_evals.run_caching(client)
+    save_run("caching", {"flow": "caching", "prompts": list(run.prompts)}, run.transcript())
+    return run
 
 
 @pytest.mark.eval
 @pytest.mark.eval_review
 def test_caching_prefix(caching_outputs: review_evals.CachingRun) -> None:
-    assert review_evals.condition_caching_prefix(caching_outputs) is None
+    error = review_evals.condition_caching_prefix(caching_outputs)
+    assert error is None, f"{error}\n\n{caching_outputs.transcript()}"
 
 
 # -- the memory flows -------------------------------------------------------

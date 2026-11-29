@@ -286,8 +286,8 @@ def audit_geometry(
     box). One coordinate space: image rows + origin y = page rows."""
     ox, oy = origin
     arr = np.asarray(image.convert("RGB")).astype(int)
-    greens = _line_spans(arr, Colour(red=0, green=255, blue=80))
-    reds = _line_spans(arr, Colour(red=255, green=60, blue=60))
+    greens = _line_spans(arr, WAISTLINE)
+    reds = _line_spans(arr, BASELINE)
 
     def owned(spans: dict[int, Span], box: Sequence[float]) -> int | None:
         """The row of the word's own drawn line: the span that CONTAINS the

@@ -300,6 +300,14 @@ def _require_signed_in[T](get: Callable[[Request], T | None], request: Request, 
     return value
 
 
+def _refusal(status_code: int, refusal: Exception | str) -> JSONResponse:
+    """A route's refusal as the client reads it: the error answer's wire
+    record under the route's status. One envelope for every failed request,
+    so the shape (`ok` false + the reason the family sees) has one home; a
+    raised error refuses with its own message."""
+    return JSONResponse(ErrorAnswer(str(refusal)).to_dict(), status_code=status_code)
+
+
 @dataclass
 class _Routes:
     """The app plus the build's bound collaborators — the store, the client
@@ -403,7 +411,7 @@ class _Routes:
             """
             session = session_user(request)
             if session is None:
-                return JSONResponse(ErrorAnswer("sign in to read the archive").to_dict(), status_code=401)
+                return _refusal(401, "sign in to read the archive")
             if not (data_dir / ProjectionFiles.INDEX).is_file():
                 # A missing projection is an operator error, not an empty archive:
                 # the home must say so instead of "0 items".
@@ -495,9 +503,9 @@ class _Routes:
             mine = narrator(request)
             # the 401 auth gate IS the absent case — a stand-in would hide the boundary
             if mine is None:
-                return JSONResponse(ErrorAnswer("sign in to tell a story").to_dict(), status_code=401)
+                return _refusal(401, "sign in to tell a story")
             if client is None:
-                return JSONResponse(ErrorAnswer("the AI isn't configured on this server").to_dict(), status_code=503)
+                return _refusal(503, "the AI isn't configured on this server")
             fields = AssessRequest.from_dict(body)
             assessment = memory.assess(
                 client,
@@ -560,7 +568,7 @@ class _Routes:
             try:
                 fields = DeleteRequest.from_dict(body)
             except ValueError as exc:
-                return JSONResponse(ErrorAnswer(str(exc)).to_dict(), status_code=400)
+                return _refusal(400, str(exc))
             archive.delete_item(fields.id, fields.reason, actor=mine.person or "review")
             _drop_from_projection(fields.id, data_dir=data_dir)
             return {"ok": True}
@@ -584,14 +592,14 @@ class _Routes:
             try:
                 fields = ReviewStartRequest.from_dict(body)
             except ValueError as exc:
-                return JSONResponse(ErrorAnswer(str(exc)).to_dict(), status_code=400)
+                return _refusal(400, str(exc))
             session_id = fields.session_id
             if live is not None:
                 sync_reviews(live, archive)  # a session the old path wrote since startup
             try:
                 archive.start_review_attempt(session_id)
             except ArchiveError as e:
-                return JSONResponse(ErrorAnswer(str(e)).to_dict(), status_code=404)
+                return _refusal(404, str(e))
             # the lines already recorded in the current attempt — the app
             # records its rendered opening/claim only when they're new, so a
             # mid-walk re-render never duplicates the transcript
@@ -610,7 +618,7 @@ class _Routes:
             try:
                 fields = ReviewMessageRequest.from_dict(body)
             except ValueError as exc:
-                return JSONResponse(ErrorAnswer(str(exc)).to_dict(), status_code=400)
+                return _refusal(400, str(exc))
             if live is not None:
                 sync_reviews(live, archive)
             try:
@@ -618,7 +626,7 @@ class _Routes:
                     fields.session_id, fields.role, fields.text, datetime.now(UTC).date().isoformat()
                 )
             except ArchiveError as e:
-                return JSONResponse(ErrorAnswer(str(e)).to_dict(), status_code=404)
+                return _refusal(404, str(e))
             return {"ok": True}
 
     def _register_review_decide_route(self) -> None:
@@ -643,7 +651,7 @@ class _Routes:
             try:
                 fields = ReviewDecideRequest.from_dict(body)
             except ValueError as exc:
-                return JSONResponse(ErrorAnswer(str(exc)).to_dict(), status_code=400)
+                return _refusal(400, str(exc))
             session_id = fields.session_id
             person_id = fields.person_id
             decision = fields.decision
@@ -653,7 +661,7 @@ class _Routes:
             # the session must exist BEFORE anything mutates — a stale session id
             # must not change the archive and then fail
             if archive.get_review_session(session_id) is None:
-                return JSONResponse(ErrorAnswer(f"no import session {session_id}").to_dict(), status_code=404)
+                return _refusal(404, f"no import session {session_id}")
             # the determination is always applied and recorded: the record's state is
             # whatever the latest one says, and the append-only chain keeps the
             # earlier ones — there is no staleness to detect (2026-10-21, user). The
@@ -673,7 +681,7 @@ class _Routes:
             try:
                 record = archive.resolve_person(person_id, decision, basis, actor=actor)
             except ValueError as e:
-                return JSONResponse(ErrorAnswer(str(e)).to_dict(), status_code=400)
+                return _refusal(400, str(e))
             if live is not None and isinstance(record, Person):
                 person_payload = legacy_person(record)
             else:
@@ -725,7 +733,7 @@ class _Routes:
             try:
                 fields = ReviewTextRequest.from_dict(body)
             except ValueError as exc:
-                return JSONResponse(ErrorAnswer(str(exc)).to_dict(), status_code=400)
+                return _refusal(400, str(exc))
             session_id = fields.session_id
             person_id = fields.person_id
             text = fields.text
@@ -734,14 +742,14 @@ class _Routes:
             # the session must exist BEFORE the costly model call — a stale id
             # must not run the investigation and then 500 in the recording
             if archive.get_review_session(session_id) is None:
-                return JSONResponse(ErrorAnswer(f"no import session {session_id}").to_dict(), status_code=404)
+                return _refusal(404, f"no import session {session_id}")
             people = archive.get_identity("people")
             all_people = people.people if people else ()
             person = next((p for p in all_people if p.id == person_id), None)
             if person is None:
-                return JSONResponse(ErrorAnswer(f"no person {person_id}").to_dict(), status_code=404)
+                return _refusal(404, f"no person {person_id}")
             if client is None:
-                return JSONResponse(ErrorAnswer("the AI isn't configured on this server").to_dict(), status_code=503)
+                return _refusal(503, "the AI isn't configured on this server")
             try:
                 # the model sees the whole conversation — its own reasoning and
                 # speech, verbatim — so a message that re-answers an earlier
@@ -771,7 +779,7 @@ class _Routes:
                     history=history,
                 )
             except ElicitationError as e:
-                return JSONResponse(ErrorAnswer(str(e)).to_dict(), status_code=422)
+                return _refusal(422, str(e))
             # the transcript is the MESSAGES — what the family saw:
             # the user's words (recorded BEFORE the call, so an outage never
             # loses them) and the assistant's rendered
@@ -865,10 +873,7 @@ class _Routes:
                     # two-tier: the phone gets the fact, the log gets the account —
                     # a mistyped allowlist entry is otherwise a 403 with no trace
                     logger.info("gate: refused %s — not on the family list", session.email)
-                    return JSONResponse(
-                        ErrorAnswer("this account is not on the archive's family list").to_dict(),
-                        status_code=403,
-                    )
+                    return _refusal(403, "this account is not on the archive's family list")
             return await call_next(request)
 
     def _register_sync_batches_route(self) -> None:
@@ -1285,13 +1290,10 @@ class _Routes:
             _require_signed_in(session_user, request, message="sign in to identify the documents")
             item = archive.get_item(item_id)
             if item is None or item.type != "document":
-                return JSONResponse(ErrorAnswer(f"no document {item_id}").to_dict(), status_code=404)
+                return _refusal(404, f"no document {item_id}")
             if not item.identified:
                 if client is None:
-                    return JSONResponse(
-                        ErrorAnswer("the identification needs the AI — no model client is configured").to_dict(),
-                        status_code=503,
-                    )
+                    return _refusal(503, "the identification needs the AI — no model client is configured")
                 try:
                     identify_document(
                         item_id,
@@ -1300,9 +1302,9 @@ class _Routes:
                         knowledge=_identification_knowledge(),
                     )
                 except IdentificationError as exc:
-                    return JSONResponse(ErrorAnswer(str(exc)).to_dict(), status_code=502)
+                    return _refusal(502, str(exc))
                 except ArchiveError as exc:
-                    return JSONResponse(ErrorAnswer(str(exc)).to_dict(), status_code=400)
+                    return _refusal(400, str(exc))
                 archive.publish(data_dir)
                 item = archive.get_item(item_id) or item
             document_records = _identification_records(item)
@@ -1327,7 +1329,7 @@ class _Routes:
             try:
                 fields = IdentifyDecideRequest.from_dict(body)
             except (TypeError, ValueError) as exc:
-                return JSONResponse(ErrorAnswer(str(exc)).to_dict(), status_code=400)
+                return _refusal(400, str(exc))
             pre: Person | Place | None = None
             if fields.kind == "person":
                 people_table = archive.get_identity("people")
@@ -1342,9 +1344,9 @@ class _Routes:
                     fields.item_id, fields.kind, fields.entity_id, fields.decision, basis, actor=mine.person or "review"
                 )
             except (KeyError, ValueError, ArchiveError) as exc:
-                return JSONResponse(ErrorAnswer(str(exc)).to_dict(), status_code=400)
+                return _refusal(400, str(exc))
             if record is None:
-                return JSONResponse(ErrorAnswer(f"no {fields.kind} {fields.entity_id}").to_dict(), status_code=404)
+                return _refusal(404, f"no {fields.kind} {fields.entity_id}")
             archive.publish(data_dir)
             item = archive.get_item(fields.item_id)
             pending = item.pending_refs() if item is not None else 0
@@ -1436,7 +1438,7 @@ def build_app(
     @app.exception_handler(_UnauthorizedError)
     async def _unauthorized(request: Request, exc: _UnauthorizedError) -> JSONResponse:
         """The auth boundary's one 401 shape — every route raises the same."""
-        return JSONResponse(ErrorAnswer(exc.message).to_dict(), status_code=401)
+        return _refusal(401, exc.message)
 
     app.add_middleware(TextGZipMiddleware, minimum_size=1024)
 

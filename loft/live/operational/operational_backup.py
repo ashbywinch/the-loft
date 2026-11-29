@@ -126,8 +126,9 @@ class OperationalBackup:
                 findings.append(f"manifest lists a missing file: {name}")
             elif _file_sha(path) != digest:
                 findings.append(f"{name} does not match its sha256")
-        for name in sorted(actual - set(listed) - {"db-manifest.json"}):
-            findings.append(f"file not in db-manifest.json: {name}")
+        findings.extend(
+            f"file not in db-manifest.json: {name}" for name in sorted(actual - set(listed) - {"db-manifest.json"})
+        )
         dump = (self.out / "db.sql").read_text(encoding="utf-8")
         restored = sqlite3.connect(":memory:")
         restored.row_factory = sqlite3.Row

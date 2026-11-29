@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from pipeline.grouping.constants import PAGE_NUMBER
+import re
+
+_PAGE_NUMBER = re.compile(r"^\s*(?:page\s*)?(\d{1,3})\s*[.)]?\s*$", re.IGNORECASE)
 
 
 def first_page_number(text: str | None) -> int | None:
@@ -12,5 +14,5 @@ def first_page_number(text: str | None) -> int | None:
     if not text:
         return None
     first = text.split("\n", 1)[0].strip()
-    m = PAGE_NUMBER.match(first)
+    m = _PAGE_NUMBER.match(first)
     return int(m.group(1)) if m else None

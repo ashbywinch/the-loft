@@ -14,7 +14,6 @@ from loft.live.item_row.item_content import ItemContent
 from loft.live.item_row.item_ref import ItemRef
 from loft.live.item_row.item_row import ItemRow
 from loft.live.item_row.item_state import ItemState
-from loft.live.item_row.json_value import json_value
 from loft.live.projection import Projection
 from tools.dated_fact import DatedFact
 from tools.records import Item
@@ -195,11 +194,11 @@ class ItemProjection(Projection[Item]):
                     ref.kind,
                     ref.ref_id,
                     ref.status,
-                    json_value(date_value(date.date, date.precision, date.date2).to_dict()) if date else None,
+                    ItemRow.json_value(date_value(date.date, date.precision, date.date2).to_dict()) if date else None,
                     date.date if date else None,
                     date.date2 if date and date.date2 else None,
                     date.precision if date else None,
-                    json_value(ref.basis),
+                    ItemRow.json_value(ref.basis),
                     event_seq,
                 ),
             )

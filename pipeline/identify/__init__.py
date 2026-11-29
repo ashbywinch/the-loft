@@ -9,10 +9,8 @@ model never asserts a relationship or a fact: the review asks the family."""
 
 from __future__ import annotations
 
-from pipeline.identify.entries_of import entries_of
 from pipeline.identify.identification_error import IdentificationError
 from pipeline.identify.identifier import Identifier
 from pipeline.identify.identify import identify
-from pipeline.identify.slug_of import slug_of
 
-__all__ = ["entries_of", "IdentificationError", "Identifier", "identify", "slug_of"]
+__all__ = ["IdentificationError", "Identifier", "identify"]

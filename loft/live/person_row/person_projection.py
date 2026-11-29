@@ -4,13 +4,13 @@ from __future__ import annotations
 
 import json
 import sqlite3
+from collections.abc import Iterator
+from contextlib import contextmanager
 from typing import Any
 
 from loft.live.errors import StaleVersion
 from loft.live.identity_map import date_value
 from loft.live.person_row.from_row import from_row
-from loft.live.person_row.one_transaction import one_transaction
-from loft.live.person_row.precision_of import precision_of
 from loft.live.person_row.row_position import RowPosition
 from loft.live.person_row.to_row import to_row
 from tools.records import Person
@@ -39,7 +39,7 @@ class PersonProjection:
         gets here, so a caller meets ``StaleVersion`` only for a version that
         changed underneath it.
         """
-        with one_transaction(self.connection):
+        with _one_transaction(self.connection):
             cursor = self.connection.execute(
                 """INSERT INTO people (person_id, name, years, relation, bio, email, pronouns, hue, status,
                                        dob_json, dod_json, aliases_json, occupations_json, basis_json,
@@ -64,7 +64,7 @@ class PersonProjection:
         """Remove the person and their residences — the delete determination,
         one unit: a refused person delete keeps the residences it would have
         orphaned."""
-        with one_transaction(self.connection):
+        with _one_transaction(self.connection):
             self.connection.execute("DELETE FROM person_residences WHERE person_id = ?", (person_id,))
             self.connection.execute("DELETE FROM people WHERE person_id = ?", (person_id,))
 
@@ -92,8 +92,8 @@ class PersonProjection:
                     json.dumps(date_value(start, "period", end or None).to_dict(), sort_keys=True),
                     start,
                     end or None,
-                    precision_of(start),
-                    precision_of(end) if end else None,
+                    _precision_of(start),
+                    _precision_of(end) if end else None,
                     status,
                     json.dumps(basis, sort_keys=True) if basis else None,
                 ),
@@ -124,3 +124,29 @@ class PersonProjection:
                 residence["basis"] = json.loads(row["basis_json"])
             residences.append(residence)
         return residences
+
+
+def _precision_of(text: str) -> str:
+    return {4: "year", 7: "month", 10: "exact"}.get(len(text.strip()), "year")
+
+
+@contextmanager
+def _one_transaction(connection: sqlite3.Connection) -> Iterator[None]:
+    """Make the statements inside land together, or not at all.
+
+    The connection is autocommit; a caller already inside a transaction is
+    joined, never nested. This guard rolls back only when it opened the
+    transaction itself.
+    """
+    owns = not connection.in_transaction
+    if owns:
+        connection.execute("BEGIN IMMEDIATE")
+    try:
+        yield
+    except BaseException:
+        if owns:
+            connection.execute("ROLLBACK")
+        raise
+    else:
+        if owns:
+            connection.execute("COMMIT")

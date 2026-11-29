@@ -43,19 +43,6 @@ from tools.memory import Assessor, Knowledge
 from tools.records import Item, Person
 from tools.review_verdict import ReviewVerdict
 
-
-@pytest.fixture(scope="session")
-def client() -> AIClient:
-    try:
-        # fresh: the gateway caches a completion by request body, so a cached
-        # eval answers the previous run's question and measures nothing
-        return AIClient(max_tokens=Assessor.ASSESS_MAX_TOKENS, fresh=True)
-    except AIClientError as e:
-        # fail loudly, never a silent skip: an eval that cannot run must say
-        # so — a skip would green a suite that never ran
-        pytest.fail(f"no API key — the eval cannot run: {e}")
-
-
 # The eval runs' conversations — prompts, every model answer, the reasoning each
 # carried, and the tool calls' results. Written for EVERY flow (a failure's
 # cause is only visible in the run that produced it) and uploaded by CI, so a
@@ -71,6 +58,18 @@ def save_run(name: str, payload: dict[str, Any], conversation: str, directory: P
     (target / f"{slug}.json").write_text(
         json.dumps({**payload, "conversation": conversation}, indent=1, ensure_ascii=False), encoding="utf-8"
     )
+
+
+@pytest.fixture(scope="session")
+def client() -> AIClient:
+    try:
+        # fresh: the gateway caches a completion by request body, so a cached
+        # eval answers the previous run's question and measures nothing
+        return AIClient(max_tokens=Assessor.ASSESS_MAX_TOKENS, fresh=True)
+    except AIClientError as e:
+        # fail loudly, never a silent skip: an eval that cannot run must say
+        # so — a skip would green a suite that never ran
+        pytest.fail(f"no API key — the eval cannot run: {e}")
 
 
 @pytest.fixture(scope="session")

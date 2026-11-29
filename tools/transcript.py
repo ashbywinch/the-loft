@@ -14,8 +14,11 @@ from tools.records import Message
 
 def render_history(messages: tuple[Message, ...]) -> str:
     """The conversation so far, verbatim — the family's words and the
-    assistant's reasoning and speech, in order — so the model sees the
-    whole arc (user: the model needs its own history to do its job)."""
+    assistant's reasoning and speech, in order.
+
+    The next turn's prompt reads it (the model needs its own history to do its
+    job), and a finished turn's evidence reads it again for the answer it gave,
+    so the prompt and a failing run's report are one text."""
     lines: list[str] = []
     # branching append: user vs assistant, and the assistant also emits a conditional
     # reasoning line — a comprehension would need sentinel tuples

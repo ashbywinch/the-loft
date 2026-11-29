@@ -142,7 +142,6 @@ class PagePainter:
     REVIEW_QUALITY = 68  # JPEG quality: ink edges stay crisp, paper noise drops out
 
     @staticmethod
-    @staticmethod
     def fit_width(image: Image.Image, width: int) -> Image.Image:
         """The image fitted to ``width`` px, never upscaled — a sheet's review size."""
         if image.width <= width:

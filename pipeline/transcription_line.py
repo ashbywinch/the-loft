@@ -22,6 +22,11 @@ class TranscriptionLine:
     text: str
     box: list[float]
 
+    @staticmethod
+    def are_measured(values: object) -> bool:
+        """Whether every value is a real number — a NaN never measures a box."""
+        return isinstance(values, list) and all(isinstance(v, (int, float)) and v == v for v in values)
+
     @classmethod
     def of(cls, raw: Any) -> TranscriptionLine | None:
         """The line one sidecar entry holds — None when it carries no
@@ -32,7 +37,7 @@ class TranscriptionLine:
         box = raw.get("box")
         if not (isinstance(box, list) and len(box) == TranscriptionLine._BOX_COORDINATE_COUNT):
             return None
-        if not all(isinstance(v, (int, float)) and v == v for v in box):
+        if not TranscriptionLine.are_measured(box):
             return None
         return cls(text=str(raw.get("text", "")), box=[float(v) for v in box])
 

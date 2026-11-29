@@ -22,6 +22,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+from collections import Counter
 from collections.abc import Callable, Collection
 from pathlib import Path
 from typing import Any
@@ -72,6 +73,14 @@ class PageKinds:
         'Judge the page\'s content, never its paper: a scanned printed letter is "printed" '
         "even though the scan is photographic. The confidence is your own."
     )
+
+    @staticmethod
+    # lucidlint: ignore record-shape the classification wire; PageClassification is the record
+    def text_pages(pages: Collection[str], classify: dict[str, Any]) -> list[str]:
+        """The pages whose category carries writing to read, in the caller's order."""
+        return [
+            name for name in pages if name in classify and PageKinds.category_of(classify[name]) in PageKinds.TEXT_KINDS
+        ]
 
     @staticmethod
     # lucidlint: ignore record-shape the classification wire; PageClassification is the record
@@ -200,9 +209,7 @@ def main(argv: list[str] | None = None) -> int:
     except RegistryError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
-    kinds: dict[str, int] = {}
-    for page in results.values():
-        kinds[str(page["kind"])] = kinds.get(str(page["kind"]), 0) + 1
+    kinds: dict[str, int] = dict(Counter(str(page["kind"]) for page in results.values()))
     print(f"classified {len(results)} page(s): {kinds}")
     print(f"-> {classify_path}")
     return 0

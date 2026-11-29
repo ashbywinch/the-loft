@@ -11,6 +11,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from itertools import groupby
+from typing import NamedTuple
 
 import numpy as np
 
@@ -47,10 +48,17 @@ class WordShape:
     empty: float
 
 
+class Pix(NamedTuple):
+    """A piece's ink coordinates, as int arrays."""
+
+    ys: np.ndarray
+    xs: np.ndarray
+
+
 def word_measures(piece: Mark) -> WordShape:
     """The piece's shape numbers — both the word test and the gap rule read
     them. The piece must hold ink; the guard is the caller's."""
-    ys, xs = np.asarray(piece.pix[0]).astype(int), np.asarray(piece.pix[1]).astype(int)
+    ys, xs = piece.pix_arrays()
     width = float(xs.max() - xs.min() + 1)
     return WordShape(
         height=float(ys.max() - ys.min() + 1),
@@ -108,6 +116,15 @@ class Mark:
         width, height = self.x1 - self.x0, self.y1 - self.y0
         return (width > Mark.STREAK_WIDE and height <= 4) or (height > Mark.STREAK_TALL and width <= 3)
 
+    def pix_arrays(self) -> Pix:
+        """The shape's (row, column) ink coordinates as int arrays."""
+        return Pix(np.asarray(self.pix[0]).astype(int), np.asarray(self.pix[1]).astype(int))
+
+    # lucidlint: ignore record-shape by_parent's value is Mark, whose fields name each piece
+    def siblings(self, by_parent: dict[str, list[Mark]]) -> list[Mark]:
+        """The other pieces welded to this one's parent — the writing it sits on."""
+        return [other for other in by_parent[self.id.split("_")[0]] if other is not self]
+
     def rows(self) -> dict[int, list[int]]:
         """The shape's ink by row — how a straddling shape is cut between lines."""
         return _columns_by_row(*self.pix)
@@ -115,9 +132,6 @@ class Mark:
     def piece(self, ink: Ink, line: int, suffix: int) -> Mark:
         """The part of this shape on the given rows, as its own shape on one line."""
         ny, nx = ink.ys, ink.xs
-        histogram: dict[int, int] = {}
-        for y in ny.astype(int):
-            histogram[int(y)] = histogram.get(int(y), 0) + 1
         return Mark(
             x0=float(nx.min()),
             y0=float(ny.min()),
@@ -136,8 +150,8 @@ class Mark:
         """Columns where two pieces' ink meets across their shared edge: how
         much of the boundary is welded. A line is detached (near zero); a
         word's chopped half shares most of its width with what it was cut from."""
-        ys, xs = np.asarray(self.pix[0]).astype(int), np.asarray(self.pix[1]).astype(int)
-        oys, oxs = np.asarray(other.pix[0]).astype(int), np.asarray(other.pix[1]).astype(int)
+        ys, xs = self.pix_arrays()
+        oys, oxs = other.pix_arrays()
         if self.y0 < other.y0:  # this piece sits above: its feet against other's crown
             mine = {x for y, x in zip(ys, xs, strict=False) if y >= ys.max() - 1}
             theirs = {x for y, x in zip(oys, oxs, strict=False) if y <= oys.min() + 1}
@@ -192,7 +206,7 @@ class Mark:
         width, height = self.x1 - self.x0, self.y1 - self.y0
         if height <= 0 or height > Mark.LINE_HEIGHT * unit or width < Word.RULE_ASPECT * height:
             return None
-        ys, xs = np.asarray(self.pix[0]).astype(int), np.asarray(self.pix[1]).astype(int)
+        ys, xs = self.pix_arrays()
         runs = list(Ink(ys, xs).longest_runs().values())
         stroke = len(runs) >= 2 and all(run >= Mark.BAND_RUN * width for run in runs) and width >= Mark.RULE_LONG
         if not stroke and sum(self._bridge_columns(other) for other in others) > Mark.RULE_TOUCH * width:
@@ -356,7 +370,7 @@ class Ink:
         peak_row = int(np.argmax(intensities))
         top, bottom = int(ys.min()), int(ys.max())
         row_runs = self.longest_runs()
-        broad = {y for y, run in row_runs.items() if run >= max(0.15 * span, Ink.UNDERLINE_RUN)}
+        broad = self._broad_rows(row_runs, span)
         bands = _consecutive_bands(broad)
         band_at_foot = bool(
             bands
@@ -369,6 +383,7 @@ class Ink:
                 return seam
         forbidden = self._thick_zone(span)
         bottoms: dict[int, int] = {}
+        # lucidlint: ignore loop-pipeline a per-column maximum is a reduction, not a comprehension
         for y, x in zip(ys.astype(int), xs.astype(int), strict=False):
             if int(y) > bottoms.get(int(x), -1):
                 bottoms[int(x)] = int(y)
@@ -376,6 +391,11 @@ class Ink:
         if not kept:
             kept = list(bottoms.values())  # an all-band word (a solid glyph): measure as-is
         return _modal_bottom(kept)
+
+    @staticmethod
+    def _broad_rows(row_runs: dict[int, int], span: float) -> set[int]:
+        """The rows whose run covers an underline's share of the span."""
+        return {y for y, run in row_runs.items() if run >= max(0.15 * span, Ink.UNDERLINE_RUN)}
 
     @staticmethod
     def _letters_on_top_of(band: RowBand, intensities: np.ndarray, peak_row: int, top: int) -> int | None:
@@ -436,7 +456,7 @@ class Ink:
         span = float(xs.max() - xs.min() + 1)
         forbidden = set()
         row_runs = self.longest_runs()
-        broad = {y for y, run in row_runs.items() if run >= max(0.15 * span, Ink.UNDERLINE_RUN)}
+        broad = self._broad_rows(row_runs, span)
         bands2 = _consecutive_bands(broad)
         top, bottom = int(ys.min()), int(ys.max())
         if bands2 and (bottom - bands2[-1].bottom) <= 0.25 * (bottom - top):

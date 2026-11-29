@@ -44,6 +44,7 @@ from pipeline.layout import (
     load_layout_store,
     rotate_detections,
 )
+from pipeline.model.orientation_report import OrientationReport
 from pipeline.model.unsure_word import UnsureWord
 from pipeline.model.vlm import orientation_report, selfreport_words
 from pipeline.registry import load_batch, record_path, set_status
@@ -232,7 +233,7 @@ class BatchReadings:
         layout recovery abandons logged and the stale layout stands (the
         caller computes the delta from it)."""
         rows_path = self.rows_path(page)
-        layout_path = self.guess_dir / Path(page).with_suffix(".layout.json")
+        layout_path = self.guess_dir / Path(page).with_suffix(Layout.SUFFIX)
         if rows_path.is_file():
             reading = RowsReading.from_dict(json.loads(rows_path.read_text(encoding="utf-8")))
             if journal_path.exists() and not _recover_crashed_rows(journal_path, reading, image_path, rows_path):
@@ -602,7 +603,7 @@ def _page_review_state(readings: BatchReadings, pages: list[str]) -> PageReviewS
             continue
         # strip-era fallback: batches read before the rows redirect
         # keep their layout.json, still validated before serving
-        layout_path = guess_dir / Path(page).with_suffix(".layout.json")
+        layout_path = guess_dir / Path(page).with_suffix(Layout.SUFFIX)
         if not layout_path.exists():
             continue
         layout = load_layout_store(PipelineStore(readings.work_dir), str(layout_path.relative_to(readings.work_dir)))
@@ -983,11 +984,7 @@ def _write_multi_sidecar(
     text's line numbers)."""
     report_fn = orientation_report_fn if orientation_report_fn is not None else orientation_report
     report = report_fn(image_path, text)
-    hints = report.get("orientation_hint", []) if isinstance(report, dict) else []
-    degrees = {int(h.get("degrees")) for h in hints if h.get("degrees") in (0, 90, 180, 270)}
-    # the v3 multi-direction evidence lives in the lines' degrees too
-    located = report.get("lines", []) if isinstance(report, dict) else []
-    degrees |= {int(ln.get("degrees")) for ln in located if ln.get("degrees") in (0, 90, 180, 270)}
+    degrees = OrientationReport.from_dict(report).right_angles() if isinstance(report, dict) else set()
     if len(degrees) >= 2:
         atomic_write(
             raw_dir / Path(page).with_suffix(".orientation.json"),

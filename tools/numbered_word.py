@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from document.colour import Colour
 from tools.numbering_box import Box
 
 
@@ -20,4 +21,4 @@ class NumberedWord:
     render_id: int  # 1-based, the number drawn on the chip
     page_index: int  # the word's position in the caller's word list
     box: Box  # page px: the word's own box
-    colour: tuple[int, int, int]  # the palette hue its box is outlined in
+    colour: Colour  # the palette hue its box is outlined in

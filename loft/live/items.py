@@ -16,7 +16,8 @@ from typing import TYPE_CHECKING, Any
 from loft.live import item_row
 from loft.live.content import ContentStore
 from loft.live.errors import Conflict, NotFound, StaleVersion
-from loft.live.item_row import AssetRecord, ItemAsset, ItemContent, ItemProjection, ItemRef, ItemState, RowPosition
+from loft.live.item_row import AssetRecord, ItemAsset, ItemContent, ItemProjection, ItemRef, ItemState
+from loft.live.person_row import RowPosition
 from tools.records import Item, split_content
 
 if TYPE_CHECKING:

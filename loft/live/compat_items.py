@@ -59,10 +59,7 @@ class ItemCompatibility:
 
     def write_all(self) -> tuple[str, ...]:
         """Catch up every item — the startup pass after a crash or a restart."""
-        written: list[str] = []
-        for item in self.store.items.all():
-            if self.write(item.id):
-                written.append(item.id)
+        written: list[str] = [item.id for item in self.store.items.all() if self.write(item.id)]
         return tuple(written)
 
     # lucidlint: ignore record-shape the old table's _write_version wire; the compatibility format is the contract
@@ -95,8 +92,9 @@ class ItemCompatibility:
             if not self.archive.store.exists(path):
                 self.archive.store.write_new(path, self.store.content.get(sha))
 
+    @staticmethod
     # lucidlint: ignore record-shape the old table's _content_files wire; the compatibility format is the contract
-    def _content_files(self, item: Item, version: int, contents: dict[str, Any]) -> list[tuple[str, str]]:
+    def _content_files(item: Item, version: int, contents: dict[str, Any]) -> list[tuple[str, str]]:
         """The content asset's filename and sha for each content kind — the
         sidecar names the file, the payload carries the sha."""
         out: list[tuple[str, str]] = []

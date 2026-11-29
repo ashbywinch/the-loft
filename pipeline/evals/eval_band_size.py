@@ -29,7 +29,9 @@ from PIL import Image
 
 from document.numbered_rows import NumberedRows
 from document.page_size import PageSize
+from document.row_adjustments import RowAdjustments
 from document.word import Word
+from document.words import Words
 from pipeline.evals.band_reading import BandReading
 from pipeline.evals.band_summary import BandSummary
 from pipeline.model.vlm import VlmOptions, transcribe_images_vlm
@@ -80,7 +82,7 @@ def run(image_path: Path, fixture: Path, heights: tuple[int, ...] = Sweep.HEIGHT
     each band's numbering the model could see."""
     page = Image.open(image_path)
     rows = Rows.from_words(_words(fixture), PageSize(page.width, page.height)).adjust(
-        drawn_lines(fixture / "user-row-adjustments.json")
+        drawn_lines(fixture / RowAdjustments.FIXTURE)
     )
     OUT.mkdir(parents=True, exist_ok=True)
     report: list[BandSummary] = []
@@ -132,7 +134,7 @@ def _numbers_named(answer: str, wanted: list[int]) -> list[int]:
 def _words(fixture: Path) -> list[Word]:
     """The fixture's words — the canonical loader in `transcripts` owns the
     shape; this is its fixture-path wrapper (kept for the eval's call sites)."""
-    return words_from(fixture / "words.json")
+    return words_from(fixture / Words.FILE)
 
 
 def main(argv: list[str] | None = None) -> int:

@@ -232,7 +232,7 @@ def _review_message(result: ReviewVerdict, person: Person) -> str:
         message = review.steer_message(person, result.note)
     else:
         # never persist an empty assistant line the family never saw
-        message = review.assistant_message(result, person).strip() or "Thank you — that's noted."
+        message = result.rendered().strip() or "Thank you — that's noted."
     return message
 
 

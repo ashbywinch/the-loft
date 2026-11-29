@@ -22,6 +22,13 @@ class LayoutWord:
     conf: float = 0.0
 
     @classmethod
+    def from_list(cls, words: Any) -> list[LayoutWord] | None:
+        """The layout words a raw list states, or None when there is no list."""
+        if not isinstance(words, list):
+            return None
+        return [cls.from_dict(word) for word in words if isinstance(word, dict)]
+
+    @classmethod
     def from_dict(cls, raw: dict[str, Any]) -> LayoutWord:
         """The word a layout line's ``words`` entry describes."""
         return cls(word=str(raw.get("word", "")), box=raw.get("box"), conf=float(raw.get("conf", 0.0)))

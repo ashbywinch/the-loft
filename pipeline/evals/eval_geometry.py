@@ -40,6 +40,25 @@ class TruthLine:
 
 
 @dataclass(frozen=True)
+class PageSize:
+    """A page's pixel dimensions — the frame the page geometry (crop
+    stitching, the normalized boxes) is anchored in. Floats: a crop's edges
+    are cut from float bounds."""
+
+    width: float
+    height: float
+
+    def normalized(self, box: list[float]) -> list[float]:
+        """A page-pixel box in the VLM's 0-1000 frame."""
+        return [
+            box[0] / self.width * 1000,
+            box[1] / self.height * 1000,
+            box[2] / self.width * 1000,
+            box[3] / self.height * 1000,
+        ]
+
+
+@dataclass(frozen=True)
 class CropLine:
     """One line the model read inside a crop: its text and its box in the
     crop's OWN normalized 0-1000 frame (the model's geometry is trustworthy
@@ -80,15 +99,6 @@ class CropReading:
             raise ValueError(f"a crop's rectangle must be finite: {(self.x, self.y, self.w, self.h)}")
         if self.w < self._MIN_SIDE or self.h < self._MIN_SIDE:
             raise ValueError(f"a crop must span at least one pixel each way: {self.w}x{self.h}")
-
-
-@dataclass(frozen=True)
-class PageSize:
-    """A page's pixel dimensions — the frame the page geometry (crop
-    stitching, the normalized boxes) is anchored in."""
-
-    width: float
-    height: float
 
 
 def stitch_crop_box(crop: CropReading, local_box: list[float]) -> list[float]:
@@ -248,10 +258,11 @@ def synthetic_letter() -> Fixture:
     # The marker boxes are the NORMALIZED 0-1000 frame (the layout's
     # vlm_boxes contract).
     misplaced = {}
+    page_size = PageSize(width, height)
     for i, (text, box) in enumerate(body + margin + address):
         if text.startswith(("P.S.", "theory", "my first", "Postmark", "Queen")):
             box = [box[0], box[1] - 200, box[2], box[3] - 200]
-        misplaced[i] = [box[0] / width * 1000, box[1] / height * 1000, box[2] / width * 1000, box[3] / height * 1000]
+        misplaced[i] = page_size.normalized(box)
     crops = _crop_readings(truth_lines)
     return Fixture("synthetic-letter", width, height, detections, misplaced, truth_lines, crops)
 
@@ -390,10 +401,8 @@ def synthetic_postcard() -> Fixture:
         TruthLine(text, list(box), orientation, position) for position, (text, box, orientation) in enumerate(all_lines)
     ]
     detections = [Detection(box=list(box), text=text, score=0.95, words=[]) for text, box, _ in all_lines]
-    marker_boxes = {
-        i: [box[0] / width * 1000, box[1] / height * 1000, box[2] / width * 1000, box[3] / height * 1000]
-        for i, (_, box, _) in enumerate(all_lines)
-    }
+    page_size = PageSize(width, height)
+    marker_boxes = {i: page_size.normalized(box) for i, (_, box, _) in enumerate(all_lines)}
     return Fixture("synthetic-postcard", width, height, detections, marker_boxes, truth)
 
 

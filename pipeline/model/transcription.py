@@ -12,6 +12,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
+from pipeline.transcription_line import TranscriptionLine
+
 
 @dataclass(frozen=True)
 class TranscribedLine:
@@ -87,7 +89,7 @@ class Transcription:
             if (
                 isinstance(box, list)
                 and len(box) == Transcription._BOX_COORDINATE_COUNT
-                and all(isinstance(v, (int, float)) and v == v for v in box)
+                and TranscriptionLine.are_measured(box)
                 # a box with no area measured nothing: it would otherwise make
                 # a width-0 line read as "taller than wide" (vertical text)
                 and box[2] > box[0]

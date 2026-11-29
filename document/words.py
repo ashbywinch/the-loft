@@ -20,6 +20,8 @@ from document.word import Word
 class Words:
     """The words a page's detector measured — the words.json artefact."""
 
+    # the artefact's name — the one spelling every reader and writer uses
+    FILE = "words.json"
     # the fields a RAW word record carries: the detector's own stage. A record
     # without them is a box (a row's inline word), never a words.json entry.
     _FIELDS: ClassVar[tuple[str, ...]] = ("x0", "y0", "x1", "y1", "line", "baseline", "waistline")

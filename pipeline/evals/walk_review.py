@@ -53,8 +53,8 @@ def main(argv: list[str] | None = None) -> int:
         if not guess_dir.is_dir():
             continue
         sheets = guess_dir / "layout-sheets"
-        for layout_path in sorted(guess_dir.glob("*.layout.json")):
-            page = layout_path.name.replace(".layout.json", "")
+        for layout_path in sorted(guess_dir.glob(f"*{Layout.SUFFIX}")):
+            page = layout_path.name.replace(Layout.SUFFIX, "")
             image_path = artefacts.oriented(f"{page}.jpg")
             if not image_path.is_file():
                 continue

@@ -260,14 +260,11 @@ def line_pieces(pieces: list[Mark], unit: float) -> list[Mark]:
         band = piece.line_band()
         if band is not None:
             band.id = f"{piece.id}_line"
-            family = [o for o in by_parent[piece.id.split("_")[0]] if o is not piece]
+            family = piece.siblings(by_parent)
             if band.classify_line(family, pieces, unit) is not None:
                 carved.append(band)  # the existing line rule says it is a line: strip it
     return carved + [
-        piece
-        for piece in pieces
-        if piece.classify_line([o for o in by_parent[piece.id.split("_")[0]] if o is not piece], pieces, unit)
-        is not None
+        piece for piece in pieces if piece.classify_line(piece.siblings(by_parent), pieces, unit) is not None
     ]
 
 
@@ -827,7 +824,7 @@ def write_outputs(trace_dir: Path, page: Image.Image, boxes: list[Box], shapes: 
     trace_dir.mkdir(parents=True, exist_ok=True)
     with open(trace_dir / "boxes.json", "w") as handle:
         json.dump(Boxes(PageSize(page.width, page.height), boxes).to_dict(), handle, indent=1)
-    with open(trace_dir / "words.json", "w") as handle:
+    with open(trace_dir / Words.FILE, "w") as handle:
         json.dump(Words([_word(shape) for shape in shapes]).to_dict(), handle)
 
 
@@ -846,7 +843,7 @@ def read_page(page_path: Path, trace_dir: Path, split: bool = True) -> list[Box]
     composed; the reading written out.
     """
     page = Image.open(page_path)
-    strokes_raw = json.loads((trace_dir / "strokes.json").read_text())["strokes"]
+    strokes_raw = json.loads((trace_dir / Stroke.FILE).read_text())["strokes"]
 
     mask = ink_mask(page)
     removed = artifacts(mask)

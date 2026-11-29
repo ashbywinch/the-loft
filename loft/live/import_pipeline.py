@@ -17,8 +17,9 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from document.words import Words
 from loft.live.backup import check_marker
-from loft.live.batch_row import BatchState, ScanState, page_id_of, scan_state
+from loft.live.batch_row import BatchState, ScanState, page_id_of
 from loft.live.document_row import DocumentPage, DocumentState
 from loft.live.errors import LiveError
 from loft.live.identity_map import date_value
@@ -28,6 +29,7 @@ from pipeline.api.sync import BatchReadings
 from pipeline.batch_record import BatchRecord
 from pipeline.registry import list_batches
 from pipeline.store import PipelineStore
+from tools.loft_paths import LoftPaths
 
 
 class PipelineImportError(LiveError):
@@ -180,7 +182,7 @@ class WorkPage:
 
     # lucidlint: ignore record-shape the words reading/classification wire the import reads
     def words(self) -> list[dict[str, Any]]:
-        raw = _latest_json(self.store, f"{self.batch_id}/ocr-guess/{Path(self.page).stem}.words.json")
+        raw = _latest_json(self.store, f"{self.batch_id}/ocr-guess/{Path(self.page).stem}.{Words.FILE}")
         return list(raw.get("words") or []) if raw else []
 
     # lucidlint: ignore record-shape the rotation reading/classification wire the import reads
@@ -226,7 +228,7 @@ class WorkPage:
                 category=str((classify.get(self.page) or {}).get("kind", "")),
                 status=readings.page_status(self.page).value,
             ),
-            scan=scan_state(batch, self.page, sha, ordinal),
+            scan=ScanState.of(batch, self.page, sha, ordinal),
             reading=blob,
             adjustment=adjustment_payload.blob,
             adjustment_at=adjustment_payload.updated_at,
@@ -399,10 +401,13 @@ def _compare_document(store: LiveStore, plan: DocumentPlan) -> list[str]:
 
 def _compare(store: LiveStore, plans: list[BatchPlan]) -> tuple[str, ...]:
     findings: list[str] = []
+    # lucidlint: ignore loop-pipeline three checks' findings are gathered per plan; no single collection is built
     for plan in plans:
         findings.extend(_compare_batch(store, plan))
+        # lucidlint: ignore loop-pipeline each page's findings are gathered from its own check; no collection is built
         for page in plan.pages:
             findings.extend(_compare_page(store, page))
+        # lucidlint: ignore loop-pipeline each document's findings are gathered from its own check
         for document in plan.documents:
             findings.extend(_compare_document(store, document))
     return tuple(findings)
@@ -417,8 +422,8 @@ def import_pipeline(
 ) -> PipelineReport:
     """Import every registry batch, its pages/readings and its boundaries."""
     check_marker(backup_marker)
-    registry_dir = workspace / "registry"
-    work_dir = workspace / "work"
+    registry_dir = workspace / LoftPaths.REGISTRY
+    work_dir = workspace / LoftPaths.WORK
     pipeline_plan = _plan(store, registry_dir, work_dir)
     plans, skipped = pipeline_plan.plans, pipeline_plan.skipped
     pipeline_counts = _counts(plans)

@@ -16,6 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from PIL import Image
 
+from document.words import Words
 from pipeline.rows.page_visuals import CaptionSheet, PagePainter
 from tools.numbering_box import Box
 from tools.word_numbering import number_words, render_numbered, unplaced
@@ -95,7 +96,7 @@ class Config:
 
 def _main() -> int:
     page = Image.open(SCAN).convert("RGB")
-    words = json.loads((DATA / "words.json").read_text())["words"]
+    words = json.loads((DATA / Words.FILE).read_text())["words"]
     boxes = [Box(w["x0"], w["y0"], w["x1"], w["y1"]) for w in words]
     for name, (window, scale, wanted, caption) in Config.CASES.items():
         x0, y0, x1, y1 = window

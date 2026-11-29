@@ -3,17 +3,12 @@
 from __future__ import annotations
 
 from dataclasses import replace
-from typing import TYPE_CHECKING
 
 from loft.live.batch_row import BatchBundle, BatchProjection, BatchState, ScanState
+from loft.live.batches.batch_payload import batch_payload
 from loft.live.errors import Conflict, NotFound, StaleVersion
 from loft.live.person_row import RowPosition
 from loft.live.repository import Repository
-
-if TYPE_CHECKING:
-    pass
-
-from loft.live.batches.batch_payload import batch_payload
 
 
 class Batches(Repository[BatchState]):

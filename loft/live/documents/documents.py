@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from dataclasses import replace
-from typing import TYPE_CHECKING
 
 from loft.live.document_row import (
     DocumentBundle,
@@ -11,14 +10,10 @@ from loft.live.document_row import (
     DocumentProjection,
     DocumentState,
 )
+from loft.live.documents.document_payload import document_payload
 from loft.live.errors import Conflict, NotFound, StaleVersion
 from loft.live.person_row import RowPosition
 from loft.live.repository import Repository
-
-if TYPE_CHECKING:
-    pass
-
-from loft.live.documents.document_payload import document_payload
 
 
 class Documents(Repository[DocumentState]):

@@ -172,3 +172,4 @@ def test_only_the_outer_code_fence_is_stripped() -> None:
     assert strip_code_fence("```\nline one\n```\nnot a fence\n```") == "line one\n```\nnot a fence"
     assert strip_code_fence('```json\n{"a": 1}') == '{"a": 1}'
     assert strip_code_fence("  \n```json\n{}\n```\n  ") == "{}"
+    assert strip_code_fence('```json\n\n{"a": 1}\n\n```') == '{"a": 1}'

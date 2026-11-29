@@ -19,6 +19,8 @@ def strip_code_fence(answer: str) -> str:
     if not lines or not lines[0].strip().startswith(fence):
         return text
     lines = lines[1:]  # the opening fence
+    while lines and not lines[0].strip():
+        lines = lines[1:]
     while lines and not lines[-1].strip():
         lines.pop()
     if lines and lines[-1].strip().startswith(fence):

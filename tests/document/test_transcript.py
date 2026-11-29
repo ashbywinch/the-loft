@@ -12,7 +12,7 @@ import json
 
 import pytest
 
-from document.transcript import Transcript, TranscriptError
+from document.transcript import Transcript, TranscriptError, strip_code_fence
 
 
 def _answer(*segments: dict) -> str:
@@ -162,3 +162,13 @@ def test_a_line_read_twice_is_refused() -> None:
         rows=2,
     )
     assert len(ok.row_transcripts) == 2
+
+
+def test_only_the_outer_code_fence_is_stripped() -> None:
+    """The fence is formatting: the opening and closing lines go, and every
+    line between them stays — including one that begins with a fence marker."""
+    assert strip_code_fence("plain") == "plain"
+    assert strip_code_fence('```json\n{"a": 1}\n```') == '{"a": 1}'
+    assert strip_code_fence("```\nline one\n```\nnot a fence\n```") == "line one\n```\nnot a fence"
+    assert strip_code_fence('```json\n{"a": 1}') == '{"a": 1}'
+    assert strip_code_fence("  \n```json\n{}\n```\n  ") == "{}"

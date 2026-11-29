@@ -4,25 +4,23 @@ from __future__ import annotations
 
 import json
 from collections.abc import Sequence
-from typing import ClassVar
 
 from document.row_transcript import RowTranscript
+from document.transcript.strip_code_fence import strip_code_fence
 from document.transcript.transcript_error import TranscriptError
 
 
 class Transcript:
     """The page's text, row by row, as the machine read it (the raw stage).
 
-    The model sometimes wraps its JSON in a markdown fence; `Transcript._FENCE` is the
-    mark `parse_segments` strips.
+    The model sometimes wraps its JSON in a markdown fence; `strip_code_fence`
+    removes the outer fence and leaves the content alone.
 
     `from_answer` is the whole contract: the model's answer and the number of
     rows that were numbered when it was asked. Every numbered row must appear
     in exactly one transcript — none missing, none twice — because a page read in
     part is a page that will be confirmed in part.
     """
-
-    _FENCE: ClassVar[str] = "```"
 
     def __init__(self, row_transcripts: tuple[RowTranscript, ...]) -> None:
         self.row_transcripts: tuple[RowTranscript, ...] = row_transcripts
@@ -36,18 +34,7 @@ class Transcript:
         segments list); each segment is read against the contract by
         ``RowTranscript.from_dict``, so a caller gets transcripts it can trust
         or a refusal naming the segment and what is wrong with it."""
-        stripped = answer.strip()
-        if stripped.startswith(cls._FENCE):
-            # strip the OUTER fence only: a valid JSON line starts with a brace,
-            # a bracket or a quote, never a fence, so nothing inside is a fence
-            lines = stripped.splitlines()
-            if lines and lines[0].strip().startswith(cls._FENCE):
-                lines = lines[1:]
-            while lines and not lines[-1].strip():
-                lines.pop()
-            if lines and lines[-1].strip().startswith(cls._FENCE):
-                lines = lines[:-1]
-            stripped = "\n".join(lines).strip()
+        stripped = strip_code_fence(answer)
         try:
             parsed = json.loads(stripped)
         except json.JSONDecodeError as exc:

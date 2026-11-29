@@ -16,7 +16,8 @@ words, and the machine's own answer is the raw stage, not the truth)."""
 
 from __future__ import annotations
 
+from document.transcript.strip_code_fence import strip_code_fence
 from document.transcript.transcript import Transcript
 from document.transcript.transcript_error import TranscriptError
 
-__all__ = ["TranscriptError", "Transcript"]
+__all__ = ["strip_code_fence", "Transcript", "TranscriptError"]

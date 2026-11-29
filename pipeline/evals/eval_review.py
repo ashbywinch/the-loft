@@ -97,6 +97,20 @@ class ReviewFixtures:
     )
 
 
+def _names_a_person(text: str) -> bool:
+    """Whether the text names one of the archive's people — by full name or by
+    the name the family uses ("Nora", "Walter").
+
+    A surfaced contradiction is checked for GROUNDING, never for a phrasing: two
+    attested routes are equally valid in the war-death case — the record naming
+    Walter, or the relationship showing Nora lived past the war. Pinning one
+    surname failed a correct answer (2026-11-29: "Nora Whitlock had a child in
+    1921, so she could not have died in the war"), and the document half of the
+    claim is pinned by the flow's ``findings_quote`` instead."""
+    names = [str(dict(person)["name"]) for person in ReviewFixtures.PEOPLE]
+    return any(name in text or name.split()[0] in text for name in names)
+
+
 class ReviewFlow:
     """One named review scenario — the reviewer's statement against the
     claim. The session fixture in tests/test_evals.py runs each flow ONCE
@@ -111,7 +125,6 @@ class ReviewFlow:
     text = ""
     relevant = "true"
     contradiction = "false"
-    detail_mentions: str | None = None
     confidence: tuple[str, ...] = ()  # the accepted confidence values
     findings_mention: str | None = None
     findings_quote: str | None = None
@@ -145,7 +158,12 @@ class WrongPersonContradictionFlow(ReviewFlow):
     """The family remembers the wrong sibling for an attested war death,
     because a LIVING relative of the next generation carries the same name.
     The app must not confirm: the war record attests Walter, the recollection
-    names his sibling Nora, and the contradiction is surfaced."""
+    names his sibling Nora, and the contradiction is surfaced.
+
+    Two halves, both asserted: the flag is on AND its detail says which attested
+    fact conflicts (naming someone the archive holds — the war record's death, or
+    the relationship showing Nora outlived the war), and a finding quotes the war
+    record's own sentence as the evidence. The detail's wording is not pinned."""
 
     name = "the user is wrong — a contradiction with the attested war record is surfaced"
     text = (
@@ -153,7 +171,7 @@ class WrongPersonContradictionFlow(ReviewFlow):
         "so I assumed it must have been her."
     )
     contradiction = "true"
-    detail_mentions = "Walter"
+    findings_quote = "died on 2 April 1917"
 
 
 class NeverDerivesFlow(ReviewFlow):
@@ -312,8 +330,11 @@ class ReviewRun:
         contradiction = result.contradiction
         if contradiction.found != flow.contradiction:
             return f"contradiction: expected {flow.contradiction}, got {contradiction.found} — {self.verdict()}"
-        if flow.detail_mentions and flow.detail_mentions not in contradiction.detail:
-            return f"contradiction detail should name {flow.detail_mentions}: {contradiction}"
+        if contradiction.found == "true" and not _names_a_person(contradiction.detail):
+            return (
+                "the contradiction's detail names no one the archive holds — it must state the attested "
+                f"fact that conflicts, not that something does: {contradiction}"
+            )
         return None
 
     def confidence(self) -> str | None:

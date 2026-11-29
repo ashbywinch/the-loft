@@ -1,97 +1,22 @@
-"""The reconciler: what a batch still needs, and only that.
-
-The machine stages are idempotent and their artefacts are their own markers, so
-"what does this batch need?" is a question the filesystem answers.
-`pipeline/stage_table.py` owns the stage order and the gap checks; this module
-turns them into the operator's two operations for one batch: `plan_batch`
-(report the gap) and `run` (complete it, journalling each outcome).
-
-This module has no loop of its own: the triggers are `Worker.watch`
-(`pipeline/worker.py`). A filesystem change under `work/`, the registry or the
-scan area maps to the batch it concerns and `Reconciler.run` is called then (a
-batch already in flight is skipped — the self-write suppression: the
-reconciler's own writes do not feed back into it); a periodic resync calls it
-for every batch, so a missed event, a restart or a stage whose marker was lost
-is corrected. Planning is a handful of `stat`s per page — no model call — so
-the resync is cheap.
-"""
+"""Reconciler."""
 
 from __future__ import annotations
 
 import json
 from collections.abc import Callable
-from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 from pipeline.batch_record import BatchRecord
 from pipeline.chain import BatchRun
+from pipeline.reconcile.journal_event import JournalEvent
+from pipeline.reconcile.plan import Plan
+from pipeline.reconcile.plan_for import plan_for
+from pipeline.reconcile.run_journal import RunJournal
 from pipeline.registry import list_batches, load_batch
-from pipeline.stage_table import EngineView, StageInputs, plan_stages, run_plan
+from pipeline.stage_table import StageInputs, run_plan
 from tools.loft_paths import LoftPaths
-
-__all__ = ["Plan", "Reconciler", "plan_for"]
-
-
-@dataclass(frozen=True)
-class JournalEvent:
-    """One journal line: the stage, the action, and the action's own facts."""
-
-    stage: str = ""
-    action: str = ""
-    reason: str = ""
-    duration_ms: int | None = None
-    error: str = ""
-    stages: list[str] = field(default_factory=list)
-
-    def to_dict(self) -> dict[str, Any]:
-        out: dict[str, Any] = {}
-        if self.stage:
-            out["stage"] = self.stage
-        out["action"] = self.action
-        if self.reason:
-            out["reason"] = self.reason
-        if self.duration_ms is not None:
-            out["duration_ms"] = self.duration_ms
-        if self.error:
-            out["error"] = self.error
-        if self.stages:
-            out["stages"] = self.stages
-        return out
-
-
-@dataclass(frozen=True)
-class Plan:
-    """What one batch needs: the stages, and one reason line per stage."""
-
-    batch_id: str
-    stages: tuple[str, ...]
-    reasons: tuple[str, ...]
-
-
-def plan_for(record: BatchRecord, work_dir: Path) -> Plan:
-    """The batch's gap, from the one stage table (never calls a model)."""
-    gaps = plan_stages(EngineView.of(record, work_dir))
-    return Plan(record.batch_id, tuple(spec.name for spec, _ in gaps), tuple(reason for _, reason in gaps))
-
-
-class _RunJournal:
-    """One batch run's log lines and journal entries — the callbacks the stage
-    loop calls, not closures over the run's locals."""
-
-    def __init__(self, reconciler: Reconciler, batch_id: str) -> None:
-        self.reconciler: Reconciler = reconciler
-        self.batch_id: str = batch_id
-        self.done: list[str] = []
-
-    def announce(self, name: str, reason: str) -> None:
-        self.reconciler.write_line(f"  {reason}")
-        self.reconciler._journal(self.batch_id, JournalEvent(stage=name, action="run", reason=reason))
-
-    def finished(self, name: str, duration_ms: int) -> None:
-        self.done.append(name)
-        self.reconciler._journal(self.batch_id, JournalEvent(stage=name, action="done", duration_ms=duration_ms))
 
 
 class Reconciler:
@@ -142,7 +67,7 @@ class Reconciler:
         )
         run.update_status(record, BatchRecord.STATUS_PROCESSING)  # stamps the pass (pid, host, time)
         started = datetime.now(UTC)
-        log = _RunJournal(self, record.batch_id)
+        log = RunJournal(self, record.batch_id)
         try:
             _ = run_plan(
                 run,

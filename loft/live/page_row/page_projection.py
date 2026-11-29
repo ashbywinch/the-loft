@@ -1,105 +1,17 @@
-"""The page projection — the registry's image, its reading and its rows.
-
-TECHSPEC/05 §18.4: `pages` is the page's state, `readings` the full reading
-blob's sha and counts, `page_rows` the queryable rows, and `row_adjustments`
-the reviewer's drawn lines. The work tree is read once; the blob is the reading
-(lines and words together), so a rebuild reads the blob, not the tree.
-"""
+"""PageProjection."""
 
 from __future__ import annotations
 
-import json
 import sqlite3
-from dataclasses import dataclass
-from typing import Any, ClassVar
+from typing import ClassVar
 
 from loft.live.errors import StaleVersion
+from loft.live.page_row.adjustment_state import AdjustmentState
+from loft.live.page_row.page_bundle import PageBundle
+from loft.live.page_row.page_row import PageRow
+from loft.live.page_row.page_state import PageState
+from loft.live.page_row.reading_state import ReadingState
 from loft.live.person_row import RowPosition
-
-
-@dataclass(frozen=True)
-class PageState:
-    """One page's current state — the image, orientation, category and stage."""
-
-    page_id: str
-    image_asset_id: str
-    sha256: str
-    revision: int
-    rotation: int
-    category: str
-    status: str
-    event_seq: int = 0
-
-    def to_dict(self) -> dict[str, Any]:
-        return {
-            "page_id": self.page_id,
-            "image_asset_id": self.image_asset_id,
-            "sha256": self.sha256,
-            "revision": self.revision,
-            "rotation": self.rotation,
-            "category": self.category,
-            "status": self.status,
-        }
-
-
-@dataclass(frozen=True)
-class ReadingState:
-    """The page's full-reading blob and its row/word counts."""
-
-    page_id: str
-    reading_sha: str
-    corrected_sha: str
-    rows: int
-    words: int
-    event_seq: int = 0
-
-    def to_dict(self) -> dict[str, Any]:
-        # Two contracts meet here: the page event's reading blob names the shas
-        # ``sha256``/``corrected`` (every stored reading and the app read those
-        # keys), while the fields mirror the ``readings`` table's columns
-        # ``reading_sha``/``corrected_sha``. Renaming either side is a schema
-        # change, so the wire-to-column alias is the record's fixed mapping.
-        # lucidlint: ignore record-shape the blob says sha256/corrected, the columns reading_sha/corrected_sha (#143)
-        return {"sha256": self.reading_sha, "corrected": self.corrected_sha, "rows": self.rows, "words": self.words}
-
-
-@dataclass(frozen=True)
-class PageRow:
-    """One queryable row — the reading line as the review renders it."""
-
-    page_id: str
-    ordinal: int
-    source: str
-    trust: str
-    text: str
-    box: str
-    kind: str
-    orientation: int
-    revision: int
-    event_seq: int = 0
-
-
-@dataclass(frozen=True)
-class AdjustmentState:
-    """The reviewer's drawn row lines for a page (the second blob)."""
-
-    page_id: str
-    sha256: str
-    updated_at: str
-    event_seq: int = 0
-
-    def to_dict(self) -> dict[str, Any]:
-        return {"sha256": self.sha256, "updated_at": self.updated_at}
-
-
-@dataclass(frozen=True)
-class PageBundle:
-    """One page's aggregate: its state, reading, rows and correction."""
-
-    page: PageState
-    reading: ReadingState | None
-    rows: tuple[PageRow, ...]
-    adjustment: AdjustmentState | None
 
 
 class PageProjection:
@@ -275,55 +187,3 @@ class PageProjection:
                  sha256 = excluded.sha256, updated_at = excluded.updated_at, event_seq = excluded.event_seq""",
             (adjustment.page_id, adjustment.sha256, adjustment.updated_at, position.event_seq),
         )
-
-
-def reading_blob(
-    page: str,
-    # lucidlint: ignore record-shape the reading blob wire the page event persists
-    raw: dict[str, Any],
-    # lucidlint: ignore record-shape the reading blob wire the page event persists
-    words: list[dict[str, Any]],
-    *,
-    rotation: int,
-    revision: int,
-    # lucidlint: ignore record-shape the reading blob wire the page event persists
-) -> dict[str, Any]:
-    """The full-reading blob: the old reading's lines plus its words, with the
-    page's applied orientation and revision named as the target's fields."""
-    blob = dict(raw)
-    blob["page"] = page
-    blob["rotation"] = rotation
-    blob["revision"] = revision
-    blob.setdefault("width", 0)
-    blob.setdefault("height", 0)
-    blob.setdefault("lines", [])
-    blob["words"] = words
-    blob.setdefault("corrected", "")
-    return blob
-
-
-def reading_rows(
-    page_id: str,
-    # lucidlint: ignore record-shape the reading blob wire the page event persists
-    blob: dict[str, Any],
-    *,
-    revision: int,
-    corrected: bool,
-) -> tuple[PageRow, ...]:
-    """The reading's lines as the queryable rows — the blob is the one source."""
-    rows: list[PageRow] = []
-    for index, line in enumerate(blob.get("lines") or []):
-        rows.append(
-            PageRow(
-                page_id=page_id,
-                ordinal=index + 1,
-                source="human" if corrected else "machine",
-                trust="guess",
-                text=str(line.get("text", "")),
-                box=json.dumps(line.get("box"), ensure_ascii=False),
-                kind=str(line.get("kind", "body")),
-                orientation=int(line.get("orientation", 0)),
-                revision=revision,
-            )
-        )
-    return tuple(rows)

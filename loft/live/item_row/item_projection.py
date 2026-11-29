@@ -1,285 +1,23 @@
-"""The item projection's row mapping — the domain type owns no SQL.
-
-TECHSPEC/05 §18.4: the item's scalar fields become columns, the small nested
-structures JSON columns, its refs/assets/content child rows, and the shared
-version/event columns carry its position in the log. The content bytes live
-in the content store; `item_content` holds the sha and the trust.
-"""
+"""ItemProjection."""
 
 from __future__ import annotations
 
-import hashlib
 import json
-import mimetypes
 import sqlite3
-from dataclasses import dataclass, replace
-from typing import Any, ClassVar
+from dataclasses import replace
+from typing import Any
 
 from loft.live.errors import Conflict, StaleVersion
-from loft.live.identity_map import Disposition, date_value, disposition_of
-from loft.live.person_row import RowPosition
-from tools.asset import Asset
+from loft.live.identity_map import date_value
+from loft.live.item_row.asset_record import AssetRecord
+from loft.live.item_row.item_asset import ItemAsset
+from loft.live.item_row.item_content import ItemContent
+from loft.live.item_row.item_ref import ItemRef
+from loft.live.item_row.item_row import ItemRow
+from loft.live.item_row.item_state import ItemState
+from loft.live.item_row.json_value import json_value
 from tools.dated_fact import DatedFact
 from tools.records import Item
-from tools.ref import Ref
-
-
-def _json(value: Any) -> str | None:
-    return None if value is None else json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
-
-
-@dataclass(frozen=True)
-class ItemRef:
-    """One item → entity link, with the disposition and basis it was held with."""
-
-    kind: str
-    ref_id: str
-    status: str
-    date: DatedFact | None = None
-    basis: dict[str, str] | None = None
-
-
-@dataclass(frozen=True)
-class ItemAsset:
-    """One item → asset edge: the kind, the file name, the caption, the order."""
-
-    asset_id: str
-    kind: str
-    file: str
-    caption: str
-    ordinal: int
-
-
-@dataclass(frozen=True)
-class AssetRecord:
-    """One file in the asset catalog — bytes stay on disk, the row names them."""
-
-    asset_id: str
-    sha256: str
-    kind: str
-    mime: str
-    size: int
-    path: str
-    derivative_of: str | None = None
-    event_seq: int = 0
-
-    def to_dict(self) -> dict[str, Any]:
-        """The catalog entry as the event payload's reference."""
-        out: dict[str, Any] = {
-            "asset_id": self.asset_id,
-            "sha256": self.sha256,
-            "kind": self.kind,
-            "mime": self.mime,
-            "size": self.size,
-            "path": self.path,
-        }
-        if self.derivative_of is not None:
-            out["derivative_of"] = self.derivative_of
-        return out
-
-    @classmethod
-    def from_dict(cls, raw: dict[str, Any]) -> AssetRecord:
-        return cls(
-            asset_id=str(raw["asset_id"]),
-            sha256=str(raw["sha256"]),
-            kind=str(raw["kind"]),
-            mime=str(raw["mime"]),
-            size=int(raw["size"]),
-            path=str(raw["path"]),
-            derivative_of=raw.get("derivative_of"),
-        )
-
-
-@dataclass(frozen=True)
-class ItemContent:
-    """One item's current content kind, its sha, and whether it is trusted."""
-
-    kind: str
-    sha256: str
-    trust: str
-
-    def to_dict(self) -> dict[str, str]:
-        return {"sha256": self.sha256, "trust": self.trust}
-
-    @classmethod
-    def from_dict(cls, kind: str, raw: dict[str, str]) -> ItemContent:
-        return cls(kind=kind, sha256=str(raw["sha256"]), trust=str(raw["trust"]))
-
-
-class ItemRow:
-    """The item rows: the item, its refs, its assets and its content."""
-
-    REF_KINDS: ClassVar[dict[str, str]] = {
-        "people": "person",
-        "places": "place",
-        "orgs": "org",
-        "themes": "theme",
-        "items": "item",
-    }
-
-    REF_ACCESSORS: ClassVar[dict[str, str]] = {
-        "people": "people_refs",
-        "places": "place_refs",
-        "orgs": "org_refs",
-        "themes": "theme_refs",
-        "items": "item_refs",
-    }
-
-    MAPPED: ClassVar[frozenset[str]] = frozenset(
-        {
-            "id",
-            "type",
-            "title",
-            "date",
-            "date2",
-            "date_precision",
-            "status",
-            "source",
-            "description",
-            "provenance",
-            "sensitive",
-            "created",
-            "identified",
-            "date_mentions",
-            "people",
-            "places",
-            "orgs",
-            "themes",
-            "items",
-            "assets",
-            "supersedes",
-        }
-    )
-
-    COLUMNS: ClassVar[tuple[str, ...]] = (
-        "item_id",
-        "type",
-        "title",
-        "date_json",
-        "date",
-        "date2",
-        "date_precision",
-        "status",
-        "source",
-        "description",
-        "provenance",
-        "sensitive",
-        "created",
-        "identified",
-        "date_mentions_json",
-        "extra_json",
-        "version",
-        "event_no",
-        "event_seq",
-        "updated_at",
-    )
-
-    @classmethod
-    def asset_id(cls, item_id: str, file: str) -> str:
-        """The asset's stable id — its item and its file name, never a sha."""
-        return f"{item_id}/{file}"
-
-    @classmethod
-    def asset_path(cls, item_id: str, file: str) -> str:
-        """Where the bytes are today: the archive-relative item folder. The
-        exporter re-homes them in A8; the import records where it read them."""
-        return f"assets/{item_id}/{file}"
-
-    @classmethod
-    def to_values(cls, item: Item, position: RowPosition) -> tuple[Any, ...]:
-        """The column values for one item row, in `items`' column order."""
-        raw = item.raw
-        date = item.date
-        precision = item.date_precision
-        date_json = _json(date_value(date, precision, raw.get("date2")).to_dict()) if date else None
-        extra = {key: value for key, value in raw.items() if key not in cls.MAPPED}
-        mentions = raw.get("date_mentions")
-        return (
-            item.id,
-            item.type,
-            item.title,
-            date_json,
-            date or None,
-            str(raw.get("date2") or "") or None,
-            precision or None,
-            item.status,
-            str(raw.get("source") or "") or None,
-            str(raw.get("description") or "") or None,
-            str(raw.get("provenance") or "") or None,
-            1 if item.sensitive else 0,
-            str(raw.get("created") or "") or None,
-            1 if item.identified else 0,
-            _json(mentions) if mentions else None,
-            _json(extra) if extra else None,
-            position.version,
-            position.event_no,
-            position.event_seq,
-            position.updated_at,
-        )
-
-    @classmethod
-    def refs(cls, item: Item) -> tuple[ItemRef, ...]:
-        """The item's links, mapped to the disposition + basis and deduped by
-        id — the projection's key is (item, kind, id), so a repeated link is
-        the same link."""
-        out: list[ItemRef] = []
-        for plural, kind in cls.REF_KINDS.items():
-            seen: set[str] = set()
-            for ref in getattr(item, cls.REF_ACCESSORS[plural]):
-                if ref.id in seen:
-                    continue
-                seen.add(ref.id)
-                disposition = _disposition(ref)
-                out.append(
-                    ItemRef(
-                        kind=kind,
-                        ref_id=ref.id,
-                        status=disposition.decision,
-                        date=ref.date,
-                        basis=disposition.basis,
-                    )
-                )
-        return tuple(out)
-
-    @classmethod
-    def assets(cls, item: Item, catalog: tuple[AssetRecord, ...]) -> tuple[ItemAsset, ...]:
-        """The item's asset edges, in sidecar order; every one has a catalog row."""
-        by_file = {record.asset_id: record for record in catalog}
-        out: list[ItemAsset] = []
-        for ordinal, asset in enumerate(item.assets):
-            asset_id = cls.asset_id(item.id, asset.file)
-            if asset_id not in by_file:
-                raise Conflict(f"item {item.id} has no asset catalog row for {asset.file}")
-            out.append(
-                ItemAsset(asset_id=asset_id, kind=asset.kind, file=asset.file, caption=asset.caption, ordinal=ordinal)
-            )
-        return tuple(out)
-
-    @classmethod
-    def catalog_entry(cls, item_id: str, asset: Asset, data: bytes, event_seq: int) -> AssetRecord:
-        """The catalog row for one sidecar asset, computed from its bytes."""
-        mime = mimetypes.guess_type(asset.file)[0] or "application/octet-stream"
-        return AssetRecord(
-            asset_id=cls.asset_id(item_id, asset.file),
-            sha256=hashlib.sha256(data).hexdigest(),
-            kind=asset.kind,
-            mime=mime,
-            size=len(data),
-            path=cls.asset_path(item_id, asset.file),
-            event_seq=event_seq,
-        )
-
-
-@dataclass(frozen=True)
-class ItemState:
-    """One item row and its child rows — the aggregate the projection writes."""
-
-    item: Item
-    position: RowPosition
-    refs: tuple[ItemRef, ...]
-    assets: tuple[ItemAsset, ...]
-    contents: tuple[ItemContent, ...]
-    catalog: tuple[AssetRecord, ...]
 
 
 class ItemProjection:
@@ -461,11 +199,11 @@ class ItemProjection:
                     ref.kind,
                     ref.ref_id,
                     ref.status,
-                    _json(date_value(date.date, date.precision, date.date2).to_dict()) if date else None,
+                    json_value(date_value(date.date, date.precision, date.date2).to_dict()) if date else None,
                     date.date if date else None,
                     date.date2 if date and date.date2 else None,
                     date.precision if date else None,
-                    _json(ref.basis),
+                    json_value(ref.basis),
                     event_seq,
                 ),
             )
@@ -486,8 +224,3 @@ class ItemProjection:
                 "INSERT INTO item_content (item_id, kind, sha256, trust) VALUES (?, ?, ?, ?)",
                 (item_id, content.kind, content.sha256, content.trust),
             )
-
-
-def _disposition(ref: Ref) -> Disposition:
-    """The ref's old status as the live disposition + basis (the A3 mapping)."""
-    return disposition_of(ref.status)

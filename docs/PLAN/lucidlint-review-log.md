@@ -850,3 +850,41 @@ against the coding standards rather than waved through:
   and a real archive tree on `tmp_path`: append-only writes, sqlite
   semantics and the versioned file chain are the subject, exactly the
   `tests/**` exception the testing standards state.
+
+## 2026-11-29 — the stand-in family owns its drawings
+
+`tools/placeholders.py` drew 9 findings — 4 `static-husk`, 4 `delegating-husk`
+and one `several-definitions` — and every one pointed at the same real
+defect: the four `Placeholder*` classes were inert (`@staticmethod svg()`
+forwarding to a module function), the drawing code and its geometry lived in
+the module functions, and `svg_paper` reached *up* into
+`PlaceholderPaper._RULED_LINE_COUNT`. The class docstrings in
+`PlaceholderPaper`, `PlaceholderPhoto` and `Projection` had drifted below a
+statement, so all three `__doc__`s were `None`. #147's remedy is the one
+applied: the state goes into the class.
+
+- **The classes own their drawings.** `PlaceholderPaper(page_no, n_pages)`,
+  `PlaceholderPhoto(label, hue)`, `PlaceholderObject(label, year)` and
+  `PlaceholderAvatar(person)` each hold what the drawing needs and render it
+  from `svg()`. `asset_svg(item, filename)` stays the publish-side seam — a
+  pure function over the item — and `_letter_page_no` stays private beside
+  it. The avatar absorbed `initials_of` (its only consumer) as
+  `_initials_of`, so the private rule stays private.
+- **The palette has one home.** `Projection.AVATAR_HUES` duplicated the six
+  hue names that `PlaceholderPhoto.FILLS` holds as colours; the projection
+  now asks the palette. `FILLS` is declared in the stable-hue order, and the
+  avatar's derived colour reads that order — a test pins the colour a known
+  id gets, so a reordering is deliberate. Rendered SVG is byte-identical to
+  the pre-split output (checked against `git show HEAD:tools/placeholders.py`
+  for all four shapes, and the derived hue for 2000 ids).
+- **The family is a package.** One file per class, named after it
+  (`paper.py`, `photo.py`, `object.py`, `avatar.py`) plus `asset_svg.py`,
+  re-exported from `__init__.py` so the family's import path is unchanged —
+  the coding-standards' package rule, the same layout `document/` uses.
+- **Judged and left: `standard` pairs `PlaceholderPhoto.svg` with
+  `PlaceholderAvatar.svg` at 100%.** Both bodies are "build the caption
+  element, return the SVG template"; the frames, coordinates, font sizes and
+  interpolated fields differ entirely. There is no shared logic to extract —
+  a shared helper would take the geometry as five parameters, and that is
+  precisely the skeleton-only pairing #150 asks the rule to stop making. No
+  suppression: the one judgment lives here.

@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING
 
 from tools.atomic import atomic_write
 from tools.item_assets import ItemAssets
-from tools.placeholders import asset_svg, initials_of, svg_avatar
+from tools.placeholders import PlaceholderAvatar, asset_svg
 from tools.projection_index import ProjectionIndex
 from tools.published_ids import PublishedIds
 from tools.records import (
@@ -165,18 +165,10 @@ def orgs_projection(archive: Archive) -> OrgsTable:
     return archive.get_identity("orgs") or OrgsTable(orgs=())
 
 
-# The avatar palette — named hues the placeholder SVGs understand
-# (tools/placeholders.py). A person without a hand-picked hue still gets a
-# stable one derived from the id: same person, same colour, every publish.
-def _hue_for(person: Person) -> str:
-    if person.hue:
-        return person.hue
-    return Projection.AVATAR_HUES[sum(ord(c) for c in person.id) % len(Projection.AVATAR_HUES)]
-
-
 def avatar_files(people: tuple[Person, ...]) -> dict[str, str]:
-    """avatar-<id>.svg -> content, derived from the people records."""
-    return {f"avatar-{person.id}.svg": svg_avatar(initials_of(person.name), _hue_for(person)) for person in people}
+    """avatar-<id>.svg -> content, derived from the people records (the
+    avatar owns its initials and its stable colour)."""
+    return {f"avatar-{person.id}.svg": PlaceholderAvatar(person).svg() for person in people}
 
 
 def asset_contents(archive: Archive, items: list[Item]) -> list[ItemAssets]:
@@ -379,8 +371,6 @@ def _remove_dir(path: Path) -> None:
 
 
 class Projection:
-    AVATAR_HUES = ("amber", "lilac", "rose", "sage", "sky", "slate")
-
     """The derived app-facing surface (app/data) — the noun behind
     ``Archive.publish()``. The projection is a cache: never hand-edited; a
     change is a change to the archive, then re-publish (TECHSPEC §3-5).

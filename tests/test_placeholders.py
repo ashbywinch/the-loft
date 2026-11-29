@@ -1,7 +1,7 @@
-"""Tests for the placeholder engine (tools/placeholders.py): the stand-in
-SVG for a missing scan is family-agnostic — the shape follows the item's
-type, the label comes from the item's own data (``demo`` for fictional
-stand-in text, else the title). Never from the item's id."""
+"""Tests for the placeholder engine (tools/placeholders/): the stand-in SVG
+for a missing scan is family-agnostic — the shape follows the item's type,
+the label comes from the item's own data (``demo`` for fictional stand-in
+text, else the title). Never from the item's id."""
 
 from __future__ import annotations
 
@@ -9,8 +9,8 @@ from typing import Any
 
 import pytest
 
-from tools.placeholders import asset_svg, svg_photo
-from tools.records import Item
+from tools.placeholders import PlaceholderAvatar, PlaceholderPhoto, asset_svg
+from tools.records import Item, Person
 
 
 def _item(**overrides: Any) -> Item:
@@ -78,4 +78,18 @@ def test_an_unknown_hue_fails_loudly_with_the_palette() -> None:
     """A hue outside the placeholder palette is a data error: the default would
     hide a bad record, and a bare KeyError names nothing."""
     with pytest.raises(ValueError, match="unknown placeholder hue: 'teal'"):
-        svg_photo("Aria", "teal")
+        PlaceholderPhoto("Aria", "teal")
+
+
+def test_a_person_without_a_hue_gets_a_stable_palette_colour() -> None:
+    """The palette's declaration order is the default-avatar rotation (its
+    comment says so), so this pins the colour a known id gets: a reordering
+    is then a deliberate change, not a silent reshuffle of every avatar."""
+    assert PlaceholderAvatar(Person(id="p-mum", name="Mum")).fill == "#e8c39a"
+
+
+def test_an_avatar_shows_the_initials_of_the_name_not_a_parenthetical() -> None:
+    """The avatar's label is the name's own initials — a parenthetical word
+    ('Marta (Ida)') is not part of the person's spoken name."""
+    assert PlaceholderAvatar(Person(id="p-a", name="Meg Barlow")).initials == "MB"
+    assert PlaceholderAvatar(Person(id="p-b", name="Marta (Ida)")).initials == "M"

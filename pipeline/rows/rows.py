@@ -260,7 +260,7 @@ class _Claims:
         under = [self._under(span) for span in self.spans]
         widths = self._line_widths()
         replacing = [
-            self._replaced(span, self._counts(cov), self._counts(reach), widths)
+            self._replaced(span, cov, reach, widths)
             for span, cov, reach in zip(self.spans, covered, under, strict=True)
         ]
         for i, word in enumerate(self.words):
@@ -320,8 +320,7 @@ class _Claims:
             extents[word.line] = (min(low, word.x0), max(high, word.x1))
         return {line: high - low for line, (low, high) in extents.items()}
 
-    @staticmethod
-    def _replaced(span: _Span, counts: dict[int, int], reach: dict[int, int], widths: dict[int, float]) -> set[int]:
+    def _replaced(self, span: _Span, covered: set[int], under: set[int], widths: dict[int, float]) -> set[int]:
         """The reading lines a stroke replaces.
 
         Two measures must agree. The stroke must RUN ACROSS the row — its x
@@ -335,6 +334,8 @@ class _Claims:
         A stroke that replaces a row never takes another row's words: that is
         what keeps one drawn line from moving its neighbour's writing."""
         across = span.x_hi - span.x_lo
+        counts = self._counts(covered)
+        reach = self._counts(under)
         return {
             line
             for line, count in counts.items()

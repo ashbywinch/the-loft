@@ -178,7 +178,7 @@ class Transcriber:
             stem=self.image_path.stem,
             out_dir=self.out_dir,
             model=self.model,
-            call=self.call,
+            seam=VlmSeam(self.call),
         ).read()
         every = sorted({number for strip in bands.numbered for number in strip.numbers.values()})
         needing = _rows_needing_a_second_look(band_transcripts.transcripts, every)
@@ -361,7 +361,7 @@ def transcribe_rows_alone(
     out_dir = out_dir or Transcriber.OUT_DIR
     out_dir.mkdir(parents=True, exist_ok=True)
     stem = image_path.stem
-    alone = _AlonePage(image=image, out_dir=out_dir, stem=stem, call=call, ordered=ordered)
+    alone = _AlonePage(image=image, out_dir=out_dir, stem=stem, seam=VlmSeam(call), ordered=ordered)
     read: list[RowReading] = []
     for row in ordered:
         if row.number in numbers and row.word_boxes:
@@ -440,7 +440,7 @@ class _AlonePage:
     image: Image.Image
     out_dir: Path
     stem: str
-    call: Callable[..., VlmAnswer] | None
+    seam: VlmSeam
     ordered: list[Row]
 
     def text_of(self, row: Row, above: list[RowReading]) -> str:
@@ -456,7 +456,7 @@ class _AlonePage:
             + (f". The rows immediately above it read:\n{read_above}" if read_above else ".")
         )
         options = VlmOptions(system=Transcriber.SYSTEM, user_text=prompt)
-        answer = VlmSeam(self.call).read_image(path, options)
+        answer = self.seam.read_image(path, options)
         row_transcripts = Transcript.from_answer(answer.answer, rows=[row.number]).row_transcripts
         text = row_transcripts[0].text if row_transcripts else ""
         print(f"  row {row.number}: {text!r}")
@@ -509,7 +509,7 @@ class _Bands:
     stem: str
     out_dir: Path
     model: str | None
-    call: Callable[..., VlmAnswer] | None
+    seam: VlmSeam
 
     def read(self) -> _BandTranscripts:
         """Every band read in its own call, with the running transcript as
@@ -554,7 +554,7 @@ class _Bands:
     def _call(self, index: int, options: VlmOptions) -> VlmAnswer:
         """One band's call, and its answer written beside the run."""
         path = self.bands.paths[index]
-        answer = VlmSeam(self.call).read_image(path, options)
+        answer = self.seam.read_image(path, options)
         (self.out_dir / f"{self.stem}.band-{index + 1}.answer.json").write_text(json.dumps(answer.to_dict(), indent=1))
         return answer
 

@@ -58,6 +58,20 @@ if TYPE_CHECKING:
     from loft.live.review_writes import ReviewWrites
 
 
+def _require_proposed(identities: Identities, record_id: str, kind: Literal["person", "place"]) -> None:
+    """The live queue's guard: a promotion or a reject needs a proposed row. A
+    crafted id never reaches the store; a missing or rejected proposal fails as
+    the old missing file did; a confirmed record is already in the table, never
+    a silent no-op."""
+    record_id = _valid_record_id(record_id)
+    record = identities.person(record_id) if kind == "person" else identities.place(record_id)
+    table = "people" if kind == "person" else "places"
+    if record is None or record.status == "rejected":
+        raise ArchiveError(f"no proposed {kind} record: {record_id}")
+    if record.status != "proposed":
+        raise ArchiveError(f"{record_id} is already in the {table} table")
+
+
 def _valid_record_id(record_id: str) -> str:
     """The record-id rule lives in tools.records (the classes own the wire
     format); this is the write-path enforcement — a crafted id must never
@@ -1023,7 +1037,7 @@ class Archive:
         the live row — a missing or rejected proposal fails loudly, and one
         already in the table is a contradiction, never a silent no-op."""
         if self.identities is not None:
-            self._require_proposed(self.identities, person_id, "person")
+            _require_proposed(self.identities, person_id, "person")
             self.identities.promote_person(person_id, actor="import")
             self._identity_changed()
             return self._identity_version("people")
@@ -1043,7 +1057,7 @@ class Archive:
         (append-only). Returns the new table version — the person seam's
         place twin (B3b)."""
         if self.identities is not None:
-            self._require_proposed(self.identities, place_id, "place")
+            _require_proposed(self.identities, place_id, "place")
             self.identities.promote_place(place_id, actor="import")
             self._identity_changed()
             return self._identity_version("places")
@@ -1094,7 +1108,7 @@ class Archive:
         refused — relink the stories first. From B3b the row ends marked
         rejected and the queue exporter removes its file."""
         if self.identities is not None:
-            self._require_proposed(self.identities, person_id, "person")
+            _require_proposed(self.identities, person_id, "person")
             self._reject_live(self.identities, person_id, "person", actor="import")
             return
         self._reject_proposed("people", person_id, "person")
@@ -1107,23 +1121,10 @@ class Archive:
         reference is refused — relink the stories first (the person seam's
         place twin, B3b)."""
         if self.identities is not None:
-            self._require_proposed(self.identities, place_id, "place")
+            _require_proposed(self.identities, place_id, "place")
             self._reject_live(self.identities, place_id, "place", actor="import")
             return
         self._reject_proposed("places", place_id, "place")
-
-    def _require_proposed(self, identities: Identities, record_id: str, kind: Literal["person", "place"]) -> None:
-        """The live queue's guard: a promotion or a reject needs a proposed
-        row. A crafted id never reaches the store; a missing or rejected
-        proposal fails as the old missing file did; a confirmed record is
-        already in the table, never a silent no-op."""
-        record_id = _valid_record_id(record_id)
-        record = identities.person(record_id) if kind == "person" else identities.place(record_id)
-        table = "people" if kind == "person" else "places"
-        if record is None or record.status == "rejected":
-            raise ArchiveError(f"no proposed {kind} record: {record_id}")
-        if record.status != "proposed":
-            raise ArchiveError(f"{record_id} is already in the {table} table")
 
     def _reject_live(
         self, identities: Identities, record_id: str, kind: Literal["person", "place"], *, actor: str

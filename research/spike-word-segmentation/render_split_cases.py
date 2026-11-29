@@ -23,6 +23,7 @@ from document.rectangle import Rectangle
 from pipeline.detect.mark import Components, find_marks
 from pipeline.detect.reader import LineFitter, artifacts, ink_mask, split_shapes
 from pipeline.detect.ruler import Ruler, writing_scale
+from pipeline.detect.stroke import Stroke
 from pipeline.rows.page_visuals import Crop, PagePainter, SplitCase, contiguous_runs, split_sheet, stack_sheets
 
 SCAN = Path("/run/media/ashby/One Touch/Loft/work/adopt-20260813-201004/oriented/page-01.jpg")
@@ -100,7 +101,7 @@ def _case_geometry(shape, per_row, pieces):
 
 def _main() -> int:
     page = Image.open(SCAN).convert("RGB")
-    strokes_raw = json.loads((Config.TRACE / "strokes.json").read_text())["strokes"]
+    strokes_raw = json.loads((Config.TRACE / Stroke.FILE).read_text())["strokes"]
     mask = ink_mask(page)
     artifacts(mask)
     shapes = find_marks(mask)

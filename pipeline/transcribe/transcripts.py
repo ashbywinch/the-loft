@@ -283,9 +283,9 @@ def transcribe(
     detector's own otherwise — the pass itself is `Transcriber.transcribe`.
     """
     image = Image.open(image_path)
-    words = words_from(fixture / "words.json") if fixture else words_for(image_path, image)
+    words = words_from(fixture / Words.FILE) if fixture else words_for(image_path, image)
     builder = Rows.from_words(words, PageSize(image.width, image.height))
-    rows = builder.adjust(drawn_lines(fixture / "user-row-adjustments.json")) if fixture else builder.rows()
+    rows = builder.adjust(drawn_lines(fixture / RowAdjustments.FIXTURE)) if fixture else builder.rows()
     return Transcriber(
         image_path=image_path,
         rows=rows,
@@ -354,9 +354,9 @@ def transcribe_rows_alone(
     """
     image = Image.open(image_path)
     if rows is None:
-        words = words_from(fixture / "words.json") if fixture else words_for(image_path, image)
+        words = words_from(fixture / Words.FILE) if fixture else words_for(image_path, image)
         builder = Rows.from_words(words, PageSize(image.width, image.height))
-        rows = builder.adjust(drawn_lines(fixture / "user-row-adjustments.json")) if fixture else builder.rows()
+        rows = builder.adjust(drawn_lines(fixture / RowAdjustments.FIXTURE)) if fixture else builder.rows()
     ordered = sorted(rows, key=lambda row: row.number)
     out_dir = out_dir or Transcriber.OUT_DIR
     out_dir.mkdir(parents=True, exist_ok=True)

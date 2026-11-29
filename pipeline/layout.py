@@ -255,6 +255,7 @@ class Layout:
     # The minimum word-set overlap (Jaccard) for a detector line to claim a VLM
     # line. The rec text is noisy on cursive — that noise IS the confidence
     # signal — so the matcher tolerates it: one word in common is not a match.
+    SUFFIX = ".layout.json"
     MATCH_THRESHOLD = 0.34
     # The VLM's box coordinate system: normalized 0-1000 (fractions of the
     # image's width/height, times 1000), rescaled to pixels when anchored.

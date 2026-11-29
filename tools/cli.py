@@ -339,7 +339,11 @@ def cmd_migrate(args: argparse.Namespace) -> int:
     if store is None:
         return 1
     try:
-        tree_before = tree_digest((archive_dir, workspace / "registry", workspace / "work")) if args.verify else ""
+        tree_before = (
+            tree_digest((archive_dir, workspace / LoftPaths.REGISTRY, workspace / LoftPaths.WORK))
+            if args.verify
+            else ""
+        )
         dry = (
             migrate(store, archive_dir=archive_dir, workspace=workspace, backup_marker=Path(args.marker), dry_run=True)
             if args.verify

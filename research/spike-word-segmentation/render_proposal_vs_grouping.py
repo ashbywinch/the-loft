@@ -21,6 +21,7 @@ from document.rectangle import Rectangle
 from document.row import Row
 from document.span import Span
 from document.word import Word
+from document.words import Words
 from pipeline.detect.reader import reading_for_page
 from pipeline.layout_line import LayoutLine
 from pipeline.rows.box_difference import BoxDifference
@@ -114,7 +115,7 @@ def _reference_rows(adjudicated: list[Row], words: list[Word]) -> list[Row]:
 def _both_proposals() -> _Comparison:
     """The two engines' rows over page-01, scored, with the user's own rows
     as the reference — the decision material, measured and captioned."""
-    words = words_from(FIXTURE / "words.json")
+    words = words_from(FIXTURE / Words.FILE)
     adjudicated = Rows.from_dict(json.loads((FIXTURE / "rows.json").read_text(encoding="utf-8")))
     word_adj = gold.adjudicated_words(words, adjudicated)
 

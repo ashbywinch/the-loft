@@ -19,6 +19,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from PIL import Image
 
 from document.rectangle import Rectangle
+from document.words import Words
 from pipeline.rows.page_visuals import CaptionSheet, PagePainter
 from tools.numbering_box import Box
 from tools.word_numbering import render_numbered, unplaced
@@ -37,7 +38,7 @@ class Config:
 
 def _words() -> list[Rectangle]:
     """Every word box the pipeline measured, in page px."""
-    words = json.loads((DATA / "words.json").read_text())["words"]
+    words = json.loads((DATA / Words.FILE).read_text())["words"]
     return [Rectangle(x0=w["x0"], y0=w["y0"], x1=w["x1"], y1=w["y1"]) for w in words]
 
 

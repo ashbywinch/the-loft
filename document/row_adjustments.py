@@ -23,6 +23,9 @@ RowLines = list[list[tuple[float, float]]]
 class RowAdjustments:
     """The reviewer's drawn row lines — the row-adjustments artefact."""
 
+    # the drawn-lines fixture the reader, the transcription and the evals share
+    FIXTURE = "user-row-adjustments.json"
+
     # lucidlint: ignore record-shape the app's drawn-lines wire; the record owns it
     def __init__(self, lines: RowLines) -> None:
         self.lines: RowLines = lines

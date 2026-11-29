@@ -17,6 +17,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from document.words import Words
 from loft.live.backup import check_marker
 from loft.live.batch_row import BatchState, ScanState, page_id_of, scan_state
 from loft.live.document_row import DocumentPage, DocumentState
@@ -28,6 +29,7 @@ from pipeline.api.sync import BatchReadings
 from pipeline.batch_record import BatchRecord
 from pipeline.registry import list_batches
 from pipeline.store import PipelineStore
+from tools.loft_paths import LoftPaths
 
 
 class PipelineImportError(LiveError):
@@ -180,7 +182,7 @@ class WorkPage:
 
     # lucidlint: ignore record-shape the words reading/classification wire the import reads
     def words(self) -> list[dict[str, Any]]:
-        raw = _latest_json(self.store, f"{self.batch_id}/ocr-guess/{Path(self.page).stem}.words.json")
+        raw = _latest_json(self.store, f"{self.batch_id}/ocr-guess/{Path(self.page).stem}.{Words.FILE}")
         return list(raw.get("words") or []) if raw else []
 
     # lucidlint: ignore record-shape the rotation reading/classification wire the import reads
@@ -418,8 +420,8 @@ def import_pipeline(
 ) -> PipelineReport:
     """Import every registry batch, its pages/readings and its boundaries."""
     check_marker(backup_marker)
-    registry_dir = workspace / "registry"
-    work_dir = workspace / "work"
+    registry_dir = workspace / LoftPaths.REGISTRY
+    work_dir = workspace / LoftPaths.WORK
     pipeline_plan = _plan(store, registry_dir, work_dir)
     plans, skipped = pipeline_plan.plans, pipeline_plan.skipped
     pipeline_counts = _counts(plans)

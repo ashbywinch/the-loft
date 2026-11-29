@@ -22,6 +22,7 @@ from document.colour import Colour
 from document.point import Point
 from pipeline.detect.mark import Components, Ink, Mark
 from pipeline.detect.reader import Writing, artifacts, ink_mask, is_waist, piece_between
+from pipeline.detect.stroke import Stroke
 from pipeline.rows.page_visuals import CaptionSheet, Crop, PagePainter, halo_text, scaled_crop
 
 SCAN = Path("/run/media/ashby/One Touch/Loft/work/adopt-20260813-201004/oriented/page-01.jpg")
@@ -69,7 +70,7 @@ def _verdict(piece, unit: float) -> str:
 
 def _main() -> int:
     page = Image.open(SCAN).convert("RGB")
-    strokes = json.loads((Config.FIXTURE / "strokes.json").read_text())["strokes"]
+    strokes = json.loads((Config.FIXTURE / Stroke.FILE).read_text())["strokes"]
     mask = ink_mask(page)
     artifacts(mask)
     traced = sorted(

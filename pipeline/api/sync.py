@@ -232,7 +232,7 @@ class BatchReadings:
         layout recovery abandons logged and the stale layout stands (the
         caller computes the delta from it)."""
         rows_path = self.rows_path(page)
-        layout_path = self.guess_dir / Path(page).with_suffix(".layout.json")
+        layout_path = self.guess_dir / Path(page).with_suffix(Layout.SUFFIX)
         if rows_path.is_file():
             reading = RowsReading.from_dict(json.loads(rows_path.read_text(encoding="utf-8")))
             if journal_path.exists() and not _recover_crashed_rows(journal_path, reading, image_path, rows_path):
@@ -602,7 +602,7 @@ def _page_review_state(readings: BatchReadings, pages: list[str]) -> PageReviewS
             continue
         # strip-era fallback: batches read before the rows redirect
         # keep their layout.json, still validated before serving
-        layout_path = guess_dir / Path(page).with_suffix(".layout.json")
+        layout_path = guess_dir / Path(page).with_suffix(Layout.SUFFIX)
         if not layout_path.exists():
             continue
         layout = load_layout_store(PipelineStore(readings.work_dir), str(layout_path.relative_to(readings.work_dir)))

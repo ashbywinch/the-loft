@@ -1,21 +1,14 @@
-"""The documents collection — a grouped boundary and its page order.
-
-TECHSPEC/08 §19.4: `store.documents` reads the grouping; the review writes it
-through `change.documents`. The registry's boundary is the source; an agreed
-document carries the item link and the confirmed text's sha.
-"""
+"""Documents."""
 
 from __future__ import annotations
 
-import json
 import sqlite3
 from dataclasses import replace
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from loft.live.document_row import (
     DocumentBundle,
     DocumentPage,
-    DocumentPayload,
     DocumentProjection,
     DocumentState,
 )
@@ -24,6 +17,8 @@ from loft.live.person_row import RowPosition
 
 if TYPE_CHECKING:
     from loft.live.change import Change
+
+from loft.live.documents.document_payload import document_payload
 
 
 class Documents:
@@ -109,41 +104,3 @@ class Documents:
             base=base,
         )
         return saved
-
-
-def document_payload(document: DocumentState, pages: tuple[str, ...]) -> str:
-    """The event payload: the document and its page order."""
-    return json.dumps(
-        DocumentPayload(document, pages).to_dict(),
-        sort_keys=True,
-        separators=(",", ":"),
-        ensure_ascii=False,
-    )
-
-
-# lucidlint: ignore record-shape the event payload wire document_from_payload decodes; the class owns the shape
-def document_from_payload(payload: dict[str, Any], version: int) -> DocumentBundle:
-    """The document and page order an event carries."""
-    raw = payload["document"]
-    document = DocumentState(
-        document_id=str(raw["document_id"]),
-        item_id=raw.get("item_id"),
-        batch_id=str(raw["batch_id"]),
-        doc_index=int(raw["doc_index"]),
-        title=raw.get("title"),
-        date_json=raw.get("date_json"),
-        date=raw.get("date"),
-        date2=raw.get("date2"),
-        date_precision=raw.get("date_precision"),
-        status=str(raw["status"]),
-        greeting=raw.get("greeting"),
-        signoff=raw.get("signoff"),
-        text_sha=raw.get("text_sha"),
-        confirmed_at=raw.get("confirmed_at"),
-        version=version,
-    )
-    pages = tuple(
-        DocumentPage(document_id=document.document_id, page_id=str(page_id), ordinal=index)
-        for index, page_id in enumerate(payload.get("pages") or [])
-    )
-    return DocumentBundle(document=document, pages=pages)

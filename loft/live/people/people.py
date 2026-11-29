@@ -1,15 +1,10 @@
-"""The people collection — the repository both the store and a change expose.
-
-TECHSPEC/08 §19.4: `store.people` reads current state; `change.people` writes
-inside the change. One class owns both halves, so the collection has one name
-and the write half cannot be used outside a transaction.
-"""
+"""People."""
 
 from __future__ import annotations
 
 import json
 import sqlite3
-from dataclasses import dataclass, replace
+from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
 from loft.live import person_row
@@ -23,30 +18,11 @@ from tools.records import Person
 if TYPE_CHECKING:
     from loft.live.change import Change
 
-
-@dataclass(frozen=True)
-class MergeNote:
-    """A merge event's facts beyond the record: the survivor and the actor."""
-
-    merged_into: str
-    by: str
-
-    def to_dict(self) -> dict[str, str]:
-        return {"merged_into": self.merged_into, "by": self.by}
+from loft.live.people.merge_note import MergeNote
+from loft.live.people.merge_payload import MergePayload
 
 
-@dataclass(frozen=True)
-class MergePayload:
-    """The merge event's payload: the loser's last state and the merge note."""
-
-    person: dict[str, Any]
-    merged_into: str
-    by: str
-
-    def to_dict(self) -> dict[str, Any]:
-        return {"person": self.person, "merged_into": self.merged_into, "by": self.by}
-
-
+# lucidlint: ignore latent-class the read/write halves are one collection; writes exist only inside a change
 class People:
     """The person collection: read through the store, write through a change."""
 

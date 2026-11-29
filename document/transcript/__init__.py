@@ -1,0 +1,22 @@
+"""The page's transcript: what each of its rows says.
+
+A page is read by showing the model the page with its rows numbered — one
+number per row — and asking for the writing of each numbered row. The answer
+is a list of segments; each names the rows it covers, says what it is (body
+writing, an injection, or marginalia), gives its transcript, and — for an
+injection — the row it injects after. That segment is `RowTranscript`
+(document/row_transcript.py), which owns the answer's wire and refuses a
+segment the contract cannot read.
+
+Nothing is guessed at: a missing row, a row claimed twice, a kind outside the
+vocabulary, or an injection point that names no row refuses the whole answer.
+A refusal is loud and visible; a half-read page is never presented as read
+(MULTI-DOC-IMPORT-PRD R7: nothing unconfirmed is treated as the document's
+words, and the machine's own answer is the raw stage, not the truth)."""
+
+from __future__ import annotations
+
+from document.transcript.transcript import Transcript
+from document.transcript.transcript_error import TranscriptError
+
+__all__ = ["TranscriptError", "Transcript"]

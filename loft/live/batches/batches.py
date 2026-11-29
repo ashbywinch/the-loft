@@ -1,23 +1,19 @@
-"""The batches collection — the registry record and its scans.
-
-TECHSPEC/08 §19.4: `store.batches` reads the adoption state; `change.batches`
-writes it inside the change. The registry record is the source; the scans are
-its pages map, in the record's order.
-"""
+"""Batches."""
 
 from __future__ import annotations
 
-import json
 import sqlite3
 from dataclasses import replace
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
-from loft.live.batch_row import BatchBundle, BatchPayload, BatchProjection, BatchState, ScanState
+from loft.live.batch_row import BatchBundle, BatchProjection, BatchState, ScanState
 from loft.live.errors import Conflict, NotFound, StaleVersion
 from loft.live.person_row import RowPosition
 
 if TYPE_CHECKING:
     from loft.live.change import Change
+
+from loft.live.batches.batch_payload import batch_payload
 
 
 class Batches:
@@ -91,45 +87,3 @@ class Batches:
             base=base,
         )
         return saved
-
-
-def batch_payload(batch: BatchState, scans: tuple[ScanState, ...]) -> str:
-    """The event payload: the registry record and its scans."""
-    return json.dumps(
-        BatchPayload(batch, scans).to_dict(),
-        sort_keys=True,
-        separators=(",", ":"),
-        ensure_ascii=False,
-    )
-
-
-# lucidlint: ignore record-shape the event payload wire batch_from_payload decodes; the class owns the shape
-def batch_from_payload(payload: dict[str, Any]) -> BatchBundle:
-    """The batch and scans an event carries."""
-    raw = payload["batch"]
-    batch = BatchState(
-        batch_id=str(raw["batch_id"]),
-        label=str(raw.get("label") or ""),
-        source=str(raw.get("source") or ""),
-        path=str(raw["path"]),
-        status=str(raw["status"]),
-        arrived_at=str(raw.get("arrived_at") or ""),
-        started_at=str(raw.get("started_at") or ""),
-        started_pid=int(raw.get("started_pid") or 0),
-        started_host=str(raw.get("started_host") or ""),
-        fingerprint=[str(value) for value in raw.get("fingerprint") or []],
-        content_changed=bool(raw.get("content_changed")),
-    )
-    scans = tuple(
-        ScanState(
-            scan_id=str(entry["scan_id"]),
-            batch_id=str(entry["batch_id"]),
-            page_id=str(entry["page_id"]),
-            sha256=str(entry["sha256"]),
-            path=str(entry["path"]),
-            ordinal=int(entry["ordinal"]),
-            created_at=str(entry.get("created_at") or ""),
-        )
-        for entry in payload.get("scans") or []
-    )
-    return BatchBundle(batch=batch, scans=scans)

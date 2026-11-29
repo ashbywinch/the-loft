@@ -1,19 +1,4 @@
-"""The page's transcript: what each of its rows says.
-
-A page is read by showing the model the page with its rows numbered — one
-number per row — and asking for the writing of each numbered row. The answer
-is a list of segments; each names the rows it covers, says what it is (body
-writing, an injection, or marginalia), gives its transcript, and — for an
-injection — the row it injects after. That segment is `RowTranscript`
-(document/row_transcript.py), which owns the answer's wire and refuses a
-segment the contract cannot read.
-
-Nothing is guessed at: a missing row, a row claimed twice, a kind outside the
-vocabulary, or an injection point that names no row refuses the whole answer.
-A refusal is loud and visible; a half-read page is never presented as read
-(MULTI-DOC-IMPORT-PRD R7: nothing unconfirmed is treated as the document's
-words, and the machine's own answer is the raw stage, not the truth).
-"""
+"""Transcript."""
 
 from __future__ import annotations
 
@@ -22,10 +7,7 @@ from collections.abc import Sequence
 from typing import ClassVar
 
 from document.row_transcript import RowTranscript
-
-
-class TranscriptError(ValueError):
-    """The model's answer violates the contract — fail loudly, never merge."""
+from document.transcript.transcript_error import TranscriptError
 
 
 class Transcript:
@@ -46,6 +28,34 @@ class Transcript:
         self.row_transcripts: tuple[RowTranscript, ...] = row_transcripts
 
     @classmethod
+    def parse_segments(cls, answer: str, *, rows: int) -> list[RowTranscript]:
+        """The model's JSON answer (fence-tolerant) as the row transcripts of
+        the page whose highest numbered row is ``rows``.
+
+        The answer's own shape is checked here (it is JSON, and it carries a
+        segments list); each segment is read against the contract by
+        ``RowTranscript.from_dict``, so a caller gets transcripts it can trust
+        or a refusal naming the segment and what is wrong with it."""
+        stripped = answer.strip()
+        if stripped.startswith(cls._FENCE):
+            lines = stripped.splitlines()
+            lines = lines[1:] if lines[0].strip().startswith(cls._FENCE) else lines
+            stripped = "\n".join(line for line in lines if not line.strip().startswith(cls._FENCE)).strip()
+        try:
+            parsed = json.loads(stripped)
+        except json.JSONDecodeError as exc:
+            raise TranscriptError(f"the answer is not JSON: {answer[:200]!r}") from exc
+        if not isinstance(parsed, dict) or not isinstance(parsed.get("segments"), list):
+            raise TranscriptError(f"the answer has no segments list: {answer[:200]!r}")
+        try:
+            return [
+                RowTranscript.from_dict(segment, index=index, rows=rows)
+                for index, segment in enumerate(parsed["segments"])
+            ]
+        except ValueError as exc:  # a segment the contract cannot read
+            raise TranscriptError(str(exc)) from exc
+
+    @classmethod
     def from_answer(cls, answer: str, rows: int | Sequence[int]) -> Transcript:
         """The model's answer for the rows that were numbered.
 
@@ -54,7 +64,7 @@ class Transcript:
         cover exactly those."""
         wanted = tuple(range(1, rows + 1)) if isinstance(rows, int) else tuple(sorted(rows))
         highest = max(wanted, default=0)
-        row_transcripts = parse_segments(answer, rows=highest)
+        row_transcripts = cls.parse_segments(answer, rows=highest)
         claimed: dict[int, int] = {}  # row number -> the transcript that claimed it
         for index, row_transcript in enumerate(row_transcripts):
             for number in row_transcript.rows:
@@ -99,30 +109,3 @@ class Transcript:
             if row in one.rows:
                 return one.kind
         raise TranscriptError(f"row {row} was never read")
-
-
-def parse_segments(answer: str, *, rows: int) -> list[RowTranscript]:
-    """The model's JSON answer (fence-tolerant) as the row transcripts of the
-    page whose highest numbered row is `rows`.
-
-    The answer's own shape is checked here (it is JSON, and it carries a
-    segments list); each segment is read against the contract by
-    `RowTranscript.from_dict`, so a caller gets transcripts it can trust or a
-    refusal naming the segment and what is wrong with it."""
-    stripped = answer.strip()
-    if stripped.startswith(Transcript._FENCE):
-        lines = stripped.splitlines()
-        lines = lines[1:] if lines[0].strip().startswith(Transcript._FENCE) else lines
-        stripped = "\n".join(line for line in lines if not line.strip().startswith(Transcript._FENCE)).strip()
-    try:
-        parsed = json.loads(stripped)
-    except json.JSONDecodeError as exc:
-        raise TranscriptError(f"the answer is not JSON: {answer[:200]!r}") from exc
-    if not isinstance(parsed, dict) or not isinstance(parsed.get("segments"), list):
-        raise TranscriptError(f"the answer has no segments list: {answer[:200]!r}")
-    try:
-        return [
-            RowTranscript.from_dict(segment, index=index, rows=rows) for index, segment in enumerate(parsed["segments"])
-        ]
-    except ValueError as exc:  # a segment the contract cannot read
-        raise TranscriptError(str(exc)) from exc

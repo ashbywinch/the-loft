@@ -251,10 +251,6 @@ def _crop_image(image_path: Path, crop: CropReading, crop_path: Path) -> None:
         im.crop(box).save(crop_path)
 
 
-def _crop_lines(reading: _Reading) -> list[CropLine]:
-    return reading.crop_lines()
-
-
 def _rotated_reading(rotated: _RotatedCrop, options: VlmOptions, upright: _Reading) -> _Reading:
     """The vertical crop's re-read: the re-read's horizontal lines when it
     lands, or the upright read carrying an ``answer`` failure when the re-read
@@ -355,7 +351,7 @@ def read_crop(
         except (OSError, VlmError) as exc:
             # the upright read stands in; the result says why the re-read did not
             reading = replace(reading, failure=_failure(exc))
-    lines = _crop_lines(reading)
+    lines = reading.crop_lines()
     print(
         f"crop {index} ({int(crop.x)},{int(crop.y)}) {crop.w:.0f}x{crop.h:.0f}: {len(lines)} lines, "
         f"{monotonic() - t0:.1f}s, {reading.tokens} tokens",

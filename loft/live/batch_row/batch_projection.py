@@ -46,6 +46,14 @@ class BatchProjection:
         )
 
     def write(self, bundle: BatchBundle, position: RowPosition, *, base: int | None) -> None:
+        """Write the batch row and replace its scans.
+
+        Runs inside the caller's transaction — `Batches.save`'s change or
+        `LiveStore.rebuild_pipeline`'s BEGIN IMMEDIATE — so a failed scan
+        insert rolls back the delete and the batch upsert with it. The
+        projection is the row-mapping half of the collection, not a public
+        write path; it is public only because the rebuild reaches it before
+        the collection base lands."""
         values = BatchRow.to_values(bundle.batch, position)
         placeholders = ", ".join("?" for _ in values)
         assignments = ", ".join(f"{column} = excluded.{column}" for column in BatchRow.COLUMNS if column != "batch_id")

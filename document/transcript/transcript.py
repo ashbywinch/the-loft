@@ -39,8 +39,13 @@ class Transcript:
         stripped = answer.strip()
         if stripped.startswith(cls._FENCE):
             lines = stripped.splitlines()
-            lines = lines[1:] if lines[0].strip().startswith(cls._FENCE) else lines
-            stripped = "\n".join(line for line in lines if not line.strip().startswith(cls._FENCE)).strip()
+            if lines and lines[0].strip().startswith(cls._FENCE):
+                lines = lines[1:]
+            while lines and not lines[-1].strip():
+                lines.pop()
+            if lines and lines[-1].strip().startswith(cls._FENCE):
+                lines = lines[:-1]
+            stripped = "\n".join(lines).strip()
         try:
             parsed = json.loads(stripped)
         except json.JSONDecodeError as exc:
@@ -52,6 +57,8 @@ class Transcript:
                 RowTranscript.from_dict(segment, index=index, rows=rows)
                 for index, segment in enumerate(parsed["segments"])
             ]
+        except TranscriptError:
+            raise
         except ValueError as exc:  # a segment the contract cannot read
             raise TranscriptError(str(exc)) from exc
 

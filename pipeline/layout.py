@@ -294,6 +294,11 @@ class Layout:
     extra: dict[str, Any] = field(default_factory=dict)
 
     # the single-path build's inputs mirror build_layout's — a parameter object would obscure the pure pass
+    @staticmethod
+    def _is_clipped(gray: Image.Image) -> bool:
+        """Whether the crop holds too little dark ink to anchor a line."""
+        return sum(gray.histogram()[:128]) < Layout._CLIP_INK_MIN * gray.width * gray.height
+
     @classmethod
     def single(
         cls,
@@ -943,7 +948,7 @@ def drop_inkless_boxes(lines: list[LayoutLine], image: Path) -> int:
                 if x1 <= x0 or y1 <= y0:
                     continue
                 gray = im.crop((x0, y0, x1, y1)).convert("L")
-                if sum(gray.histogram()[:128]) < Layout._CLIP_INK_MIN * gray.width * gray.height:
+                if Layout._is_clipped(gray):
                     line.box = None
                     dropped += 1
             return dropped

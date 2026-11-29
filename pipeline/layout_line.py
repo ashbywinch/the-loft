@@ -78,7 +78,7 @@ class LayoutLine:
             text=str(raw.get("text", "")),
             box=raw.get("box"),
             conf=float(conf) if isinstance(conf, (int, float)) else None,
-            words=[LayoutWord.from_dict(w) for w in words if isinstance(w, dict)] if isinstance(words, list) else None,
+            words=LayoutWord.from_list(words),
             box_source=raw.get("box_source"),
             orientation=orientation if isinstance(orientation, (int, float)) else None,
             rec_text=raw.get("rec_text"),

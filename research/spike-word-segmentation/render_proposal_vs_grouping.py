@@ -25,7 +25,7 @@ from document.words import Words
 from pipeline.detect.reader import reading_for_page
 from pipeline.layout_line import LayoutLine
 from pipeline.rows.box_difference import BoxDifference
-from pipeline.rows.page_visuals import CaptionSheet, stack_sheets
+from pipeline.rows.page_visuals import CaptionSheet, fit_width, stack_sheets
 from pipeline.rows.render import render_rows
 from pipeline.rows.row_set import RowSet
 from pipeline.rows.rows import Rows
@@ -67,7 +67,7 @@ def _zoom_panels(
         drawn = render_rows(page, list(rowset.rows), [])
         top, bottom = max(0, int(window.start)), min(drawn.height, int(window.end))
         crop = drawn.crop((0, top, drawn.width, bottom))
-        fitted = crop.resize((width, int(crop.height * width / crop.width)), Image.Resampling.LANCZOS)
+        fitted = fit_width(crop, width)
         sheet = CaptionSheet.captioned_sheet(fitted, [rowset.title])
         panels.append(sheet.sheet)
     return stack_sheets(panels, max_width=width)

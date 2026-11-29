@@ -76,6 +76,14 @@ class PageKinds:
 
     @staticmethod
     # lucidlint: ignore record-shape the classification wire; PageClassification is the record
+    def text_pages(pages: Collection[str], classify: dict[str, Any]) -> list[str]:
+        """The pages whose category carries writing to read, in the caller's order."""
+        return [
+            name for name in pages if name in classify and PageKinds.category_of(classify[name]) in PageKinds.TEXT_KINDS
+        ]
+
+    @staticmethod
+    # lucidlint: ignore record-shape the classification wire; PageClassification is the record
     def category_of(entry: dict[str, Any]) -> str:
         """A classify record's category, old spellings included: a record written
         before the 2026-11-02 vocabulary says "text"/"photo", and is read as the

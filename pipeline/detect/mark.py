@@ -11,6 +11,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from itertools import groupby
+from typing import NamedTuple
 
 import numpy as np
 
@@ -47,10 +48,22 @@ class WordShape:
     empty: float
 
 
+class Pix(NamedTuple):
+    """A piece's ink coordinates, as int arrays."""
+
+    ys: np.ndarray
+    xs: np.ndarray
+
+
+def _pix(piece: Mark) -> Pix:
+    """The piece's (row, column) coordinates as int arrays."""
+    return Pix(np.asarray(piece.pix[0]).astype(int), np.asarray(piece.pix[1]).astype(int))
+
+
 def word_measures(piece: Mark) -> WordShape:
     """The piece's shape numbers — both the word test and the gap rule read
     them. The piece must hold ink; the guard is the caller's."""
-    ys, xs = np.asarray(piece.pix[0]).astype(int), np.asarray(piece.pix[1]).astype(int)
+    ys, xs = _pix(piece)
     width = float(xs.max() - xs.min() + 1)
     return WordShape(
         height=float(ys.max() - ys.min() + 1),
@@ -133,8 +146,8 @@ class Mark:
         """Columns where two pieces' ink meets across their shared edge: how
         much of the boundary is welded. A line is detached (near zero); a
         word's chopped half shares most of its width with what it was cut from."""
-        ys, xs = np.asarray(self.pix[0]).astype(int), np.asarray(self.pix[1]).astype(int)
-        oys, oxs = np.asarray(other.pix[0]).astype(int), np.asarray(other.pix[1]).astype(int)
+        ys, xs = _pix(self)
+        oys, oxs = _pix(other)
         if self.y0 < other.y0:  # this piece sits above: its feet against other's crown
             mine = {x for y, x in zip(ys, xs, strict=False) if y >= ys.max() - 1}
             theirs = {x for y, x in zip(oys, oxs, strict=False) if y <= oys.min() + 1}
@@ -189,7 +202,7 @@ class Mark:
         width, height = self.x1 - self.x0, self.y1 - self.y0
         if height <= 0 or height > Mark.LINE_HEIGHT * unit or width < Word.RULE_ASPECT * height:
             return None
-        ys, xs = np.asarray(self.pix[0]).astype(int), np.asarray(self.pix[1]).astype(int)
+        ys, xs = _pix(self)
         runs = list(Ink(ys, xs).longest_runs().values())
         stroke = len(runs) >= 2 and all(run >= Mark.BAND_RUN * width for run in runs) and width >= Mark.RULE_LONG
         if not stroke and sum(self._bridge_columns(other) for other in others) > Mark.RULE_TOUCH * width:
@@ -353,7 +366,7 @@ class Ink:
         peak_row = int(np.argmax(intensities))
         top, bottom = int(ys.min()), int(ys.max())
         row_runs = self.longest_runs()
-        broad = {y for y, run in row_runs.items() if run >= max(0.15 * span, Ink.UNDERLINE_RUN)}
+        broad = self._broad_rows(row_runs, span)
         bands = _consecutive_bands(broad)
         band_at_foot = bool(
             bands
@@ -374,6 +387,11 @@ class Ink:
         if not kept:
             kept = list(bottoms.values())  # an all-band word (a solid glyph): measure as-is
         return _modal_bottom(kept)
+
+    @staticmethod
+    def _broad_rows(row_runs: dict[int, int], span: float) -> set[int]:
+        """The rows whose run covers an underline's share of the span."""
+        return {y for y, run in row_runs.items() if run >= max(0.15 * span, Ink.UNDERLINE_RUN)}
 
     @staticmethod
     def _letters_on_top_of(band: RowBand, intensities: np.ndarray, peak_row: int, top: int) -> int | None:
@@ -434,7 +452,7 @@ class Ink:
         span = float(xs.max() - xs.min() + 1)
         forbidden = set()
         row_runs = self.longest_runs()
-        broad = {y for y, run in row_runs.items() if run >= max(0.15 * span, Ink.UNDERLINE_RUN)}
+        broad = self._broad_rows(row_runs, span)
         bands2 = _consecutive_bands(broad)
         top, bottom = int(ys.min()), int(ys.max())
         if bands2 and (bottom - bands2[-1].bottom) <= 0.25 * (bottom - top):

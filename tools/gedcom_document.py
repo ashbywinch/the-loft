@@ -80,6 +80,7 @@ from tools.gedcom_place import GedcomPlace
 from tools.gedcom_residence import GedcomResidence
 from tools.gedcom_shapes import GedcomShapes
 from tools.projection import resolved_items
+from tools.records import string_map
 from tools.story_notes import StoryNotes
 
 
@@ -112,7 +113,7 @@ def _estimate_basis(archive: Archive | None, person_id: str) -> dict[str, str] |
                     if basis and basis.get("text"):
                         # the review's own words: every value the decision
                         # states is text (the note renders it verbatim)
-                        return {str(key): str(value) for key, value in basis.items()}
+                        return string_map(basis)
     return None
 
 

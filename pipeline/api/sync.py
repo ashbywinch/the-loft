@@ -969,6 +969,12 @@ def demote_stale_jobs(work_dir: Path) -> None:
                 set_page_job(batch_id, page, "failed", work_dir)
 
 
+# lucidlint: ignore record-shape the orientation report's raw JSON entries; the report owns the wire
+def _right_angles(entries: list[dict[str, Any]]) -> set[int]:
+    """The quarter-turn degrees a report's entries state — 0/90/180/270 only."""
+    return {int(entry.get("degrees")) for entry in entries if entry.get("degrees") in (0, 90, 180, 270)}
+
+
 def _write_multi_sidecar(
     page: str,
     image_path: Path,
@@ -984,10 +990,10 @@ def _write_multi_sidecar(
     report_fn = orientation_report_fn if orientation_report_fn is not None else orientation_report
     report = report_fn(image_path, text)
     hints = report.get("orientation_hint", []) if isinstance(report, dict) else []
-    degrees = {int(h.get("degrees")) for h in hints if h.get("degrees") in (0, 90, 180, 270)}
+    degrees = _right_angles(hints)
     # the v3 multi-direction evidence lives in the lines' degrees too
     located = report.get("lines", []) if isinstance(report, dict) else []
-    degrees |= {int(ln.get("degrees")) for ln in located if ln.get("degrees") in (0, 90, 180, 270)}
+    degrees |= _right_angles(located)
     if len(degrees) >= 2:
         atomic_write(
             raw_dir / Path(page).with_suffix(".orientation.json"),

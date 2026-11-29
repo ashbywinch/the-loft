@@ -17,3 +17,8 @@ class Point(NamedTuple):
 
     x: float
     y: float
+
+    @classmethod
+    def is_wire(cls, value: object) -> bool:
+        """Whether a value is one [x, y] point of a wire polygon."""
+        return isinstance(value, list) and len(value) == 2 and all(isinstance(c, (int, float)) for c in value)

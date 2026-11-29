@@ -441,17 +441,22 @@ class ArcRun:
     t2: ReviewVerdict
 
 
+def _assistant_message(verdict: ReviewVerdict) -> Message:
+    """The assistant turn for a verdict, with its trace as the thinking."""
+    return Message(
+        role="assistant",
+        text=assistant_message(verdict, PERSON),
+        when="",
+        thinking=_json.dumps([step.to_dict() for step in verdict.trace], ensure_ascii=False),
+    )
+
+
 def run_arc(client: AIClient) -> ArcRun:
     """Run the two-turn arc ONCE; the condition tests verify the output."""
     t1 = investigate(client, text=MultiTurnArcFlow.turn1, person=PERSON, who="Alex", facts=_facts())
     history = (
         Message(role="user", text=MultiTurnArcFlow.turn1, when=""),
-        Message(
-            role="assistant",
-            text=assistant_message(t1, PERSON),
-            when="",
-            thinking=_json.dumps([step.to_dict() for step in t1.trace], ensure_ascii=False),
-        ),
+        _assistant_message(t1),
     )
     t2 = investigate(
         client,
@@ -518,12 +523,7 @@ def run_caching(client: AIClient) -> CachingRun:
         prompts.append(result.prompt)
         history = history + (
             Message(role="user", text=text, when=""),
-            Message(
-                role="assistant",
-                text=assistant_message(result, PERSON),
-                when="",
-                thinking=_json.dumps([step.to_dict() for step in result.trace], ensure_ascii=False),
-            ),
+            _assistant_message(result),
         )
     return CachingRun(prompts=tuple(prompts))
 

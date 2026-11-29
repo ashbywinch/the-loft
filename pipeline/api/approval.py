@@ -169,11 +169,7 @@ class _DocumentPages:
     def text_pages(self) -> list[str]:
         if not self.classify:
             return list(self.document.pages)
-        text = [
-            name
-            for name in self.document.pages
-            if name in self.classify and PageKinds.category_of(self.classify[name]) in PageKinds.TEXT_KINDS
-        ]
+        text = PageKinds.text_pages(self.document.pages, self.classify)
         return text or list(self.document.pages)
 
     def approved(self) -> list[str]:

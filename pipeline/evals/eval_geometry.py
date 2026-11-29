@@ -251,9 +251,14 @@ def synthetic_letter() -> Fixture:
     for i, (text, box) in enumerate(body + margin + address):
         if text.startswith(("P.S.", "theory", "my first", "Postmark", "Queen")):
             box = [box[0], box[1] - 200, box[2], box[3] - 200]
-        misplaced[i] = [box[0] / width * 1000, box[1] / height * 1000, box[2] / width * 1000, box[3] / height * 1000]
+        misplaced[i] = _normalized(box, width, height)
     crops = _crop_readings(truth_lines)
     return Fixture("synthetic-letter", width, height, detections, misplaced, truth_lines, crops)
+
+
+def _normalized(box: list[float], width: int, height: int) -> list[float]:
+    """A box in the VLM's 0-1000 frame, from pixels."""
+    return [box[0] / width * 1000, box[1] / height * 1000, box[2] / width * 1000, box[3] / height * 1000]
 
 
 def grid_crops(size: PageSize, cols: int, rows: int, overlap: float = 0.08) -> list[CropReading]:
@@ -390,10 +395,7 @@ def synthetic_postcard() -> Fixture:
         TruthLine(text, list(box), orientation, position) for position, (text, box, orientation) in enumerate(all_lines)
     ]
     detections = [Detection(box=list(box), text=text, score=0.95, words=[]) for text, box, _ in all_lines]
-    marker_boxes = {
-        i: [box[0] / width * 1000, box[1] / height * 1000, box[2] / width * 1000, box[3] / height * 1000]
-        for i, (_, box, _) in enumerate(all_lines)
-    }
+    marker_boxes = {i: _normalized(box, width, height) for i, (_, box, _) in enumerate(all_lines)}
     return Fixture("synthetic-postcard", width, height, detections, marker_boxes, truth)
 
 

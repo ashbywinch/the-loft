@@ -16,6 +16,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from document.point import Point
+
 # one polyline per drawn line: normalised (0..1) points, as the app draws them
 RowLines = list[list[tuple[float, float]]]
 
@@ -40,15 +42,10 @@ class RowAdjustments:
         if not isinstance(lines, list):
             raise ValueError("not a RowAdjustments (no top-level 'lines' list)")
         for index, line in enumerate(lines):
-            if not isinstance(line, list) or not all(_is_point(point) for point in line):
+            if not isinstance(line, list) or not all(Point.is_wire(point) for point in line):
                 raise ValueError(f"lines[{index}] — expected a polyline of [x, y] pairs")
         return cls(lines)
 
     def to_dict(self) -> dict[str, Any]:
         """The drawn lines as the row-adjustments artefact — as drawn."""
         return {"lines": [[list(point) for point in line] for line in self.lines]}
-
-
-def _is_point(point: Any) -> bool:
-    """Whether a value is one [x, y] point of a drawn polyline."""
-    return isinstance(point, list) and len(point) == 2 and all(isinstance(c, (int, float)) for c in point)

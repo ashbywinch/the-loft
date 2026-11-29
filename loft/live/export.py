@@ -19,6 +19,7 @@ from typing import Any, ClassVar
 from document.date_value import DateValue
 from loft.live.errors import LiveError
 from loft.live.identity_map import date_value
+from loft.live.items import ItemContent
 from loft.live.store import LiveStore
 from tools.loft_paths import LoftPaths
 from tools.records import Item, Org, Person, Place, Relationship
@@ -163,7 +164,7 @@ class HumanArchive:
             "assets": self._asset_refs(item),
         }
         for kind, filename in self.CONTENT_KINDS.items():
-            content = next((row for row in self.store.items.contents(item.id) if row.kind == kind), None)
+            content = self._content_row(item, kind)
             if content is None:
                 continue
             if content.trust == "confirmed":
@@ -527,11 +528,7 @@ class HumanArchive:
             "assets": list(assets.values()),
         }
         self._write_json(self.out / "manifest.json", manifest)
-        files = sorted(
-            path.relative_to(self.out).as_posix()
-            for path in self.out.rglob("*")
-            if path.is_file() and path.name != "manifest.sha256"
-        )
+        files = sorted(self._files())
         lines = [f"{_sha(self.out / name)}  {name}" for name in files]
         self._write(self.out / "manifest.sha256", "\n".join(lines) + "\n")
         return len(files) + 1
@@ -551,11 +548,7 @@ class HumanArchive:
                 findings.append(f"manifest lists a missing file: {name}")
             elif _sha(path) != digest:
                 findings.append(f"{name} does not match its sha256")
-        actual = {
-            path.relative_to(self.out).as_posix()
-            for path in self.out.rglob("*")
-            if path.is_file() and path.name != "manifest.sha256"
-        }
+        actual = self._files()
         if actual - listed:
             findings.append(f"files not in manifest.sha256: {sorted(actual - listed)}")
         return findings
@@ -575,7 +568,7 @@ class HumanArchive:
                 continue
             data = json.loads((directory / "item.json").read_text(encoding="utf-8"))
             for kind, filename in self.CONTENT_KINDS.items():
-                content = next((row for row in self.store.items.contents(item.id) if row.kind == kind), None)
+                content = self._content_row(item, kind)
                 if content is None:
                     continue
                 if content.trust == "confirmed":
@@ -590,6 +583,18 @@ class HumanArchive:
         return self.out / "documents" / leaf / item.id
 
     # -- file helpers ------------------------------------------------------
+
+    def _content_row(self, item: Item, kind: str) -> ItemContent | None:
+        """The item's content row of one kind, or None when it carries none."""
+        return next((row for row in self.store.items.contents(item.id) if row.kind == kind), None)
+
+    def _files(self) -> set[str]:
+        """Every file the export has written, by its path relative to the out dir."""
+        return {
+            path.relative_to(self.out).as_posix()
+            for path in self.out.rglob("*")
+            if path.is_file() and path.name != "manifest.sha256"
+        }
 
     @staticmethod
     # lucidlint: ignore record-shape the export's _write_json wire; the human-archive format is the contract
@@ -615,6 +620,12 @@ class DateTree:
     def leaf(self, item: Item) -> str:
         return self.leaves.get(item.id, "All Time")
 
+    @staticmethod
+    def _balanced(left: list[Item], right: list[Item], total: int) -> bool:
+        """Both sides hold at least MIN_SIDE of the dated items — a split that
+        leaves a sliver side is not a tree a reader can use."""
+        return len(left) / total >= HumanArchive.MIN_SIDE and len(right) / total >= HumanArchive.MIN_SIDE
+
     def _split(self, prefix: str, items: list[Item]) -> None:
         if len(items) <= HumanArchive.SPLIT_AT:
             self._assign(prefix, items)
@@ -630,11 +641,11 @@ class DateTree:
         label = f"{median[:7]}-01" if len(median) >= 7 else median
         left = [item for item in dated if item.date < label]
         right = [item for item in dated if item.date >= label]
-        if len(left) / len(dated) < HumanArchive.MIN_SIDE or len(right) / len(dated) < HumanArchive.MIN_SIDE:
+        if not self._balanced(left, right, len(dated)):
             label = median
             left = [item for item in dated if item.date < label]
             right = [item for item in dated if item.date >= label]
-        if len(left) / len(dated) < HumanArchive.MIN_SIDE or len(right) / len(dated) < HumanArchive.MIN_SIDE:
+        if not self._balanced(left, right, len(dated)):
             self._assign(prefix, dated)
             return
         self._split(f"{prefix}/Before {label}", left)

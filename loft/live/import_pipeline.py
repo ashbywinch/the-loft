@@ -404,8 +404,10 @@ def _compare(store: LiveStore, plans: list[BatchPlan]) -> tuple[str, ...]:
     # lucidlint: ignore loop-pipeline three checks' findings are gathered per plan; no single collection is built
     for plan in plans:
         findings.extend(_compare_batch(store, plan))
+        # lucidlint: ignore loop-pipeline each page's findings are gathered from its own check; no collection is built
         for page in plan.pages:
             findings.extend(_compare_page(store, page))
+        # lucidlint: ignore loop-pipeline each document's findings are gathered from its own check
         for document in plan.documents:
             findings.extend(_compare_document(store, document))
     return tuple(findings)

@@ -360,16 +360,12 @@ class Collection:
 
     def promote(self, entity_id: str) -> Any:
         """A proposal the review confirmed: the record drops ``proposed``."""
-        current = self.require(entity_id)
-        if self.status(current) != "proposed":
-            raise Conflict(f"{self.kind.name[:-1]} {entity_id} is {self.status(current)}, not a proposal")
+        current = self._require_proposal(entity_id)
         return self.save(self._with_status(current, "confirmed", confirm_basis=True), base=current.version)
 
     def reject(self, entity_id: str) -> Any:
         """End a proposal: the row stays marked ``rejected`` (terminal)."""
-        current = self.require(entity_id)
-        if self.status(current) != "proposed":
-            raise Conflict(f"{self.kind.name[:-1]} {entity_id} is {self.status(current)}, not a proposal")
+        current = self._require_proposal(entity_id)
         return self.save(self._with_status(current, "rejected"), base=current.version)
 
     def delete(self, entity_id: str) -> None:
@@ -390,6 +386,13 @@ class Collection:
     def status(record: Any) -> str:
         """The record's disposition — a missing status is an asserted record."""
         return str(record.to_dict().get("status", "confirmed"))
+
+    def _require_proposal(self, entity_id: str) -> Any:
+        """The record, when it is still a proposal — the review verbs' shared guard."""
+        current = self.require(entity_id)
+        if self.status(current) != "proposed":
+            raise Conflict(f"{self.kind.name[:-1]} {entity_id} is {self.status(current)}, not a proposal")
+        return current
 
     def _with_status(self, record: Any, status: str, *, confirm_basis: bool = False) -> Any:
         raw = record.to_dict()

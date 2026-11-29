@@ -260,15 +260,18 @@ def line_pieces(pieces: list[Mark], unit: float) -> list[Mark]:
         band = piece.line_band()
         if band is not None:
             band.id = f"{piece.id}_line"
-            family = [o for o in by_parent[piece.id.split("_")[0]] if o is not piece]
+            family = _siblings(piece, by_parent)
             if band.classify_line(family, pieces, unit) is not None:
                 carved.append(band)  # the existing line rule says it is a line: strip it
     return carved + [
-        piece
-        for piece in pieces
-        if piece.classify_line([o for o in by_parent[piece.id.split("_")[0]] if o is not piece], pieces, unit)
-        is not None
+        piece for piece in pieces if piece.classify_line(_siblings(piece, by_parent), pieces, unit) is not None
     ]
+
+
+# lucidlint: ignore record-shape by_parent's value is Mark, whose fields name each piece
+def _siblings(piece: Mark, by_parent: dict[str, list[Mark]]) -> list[Mark]:
+    """The other pieces welded to the same parent — the writing a piece sits on."""
+    return [other for other in by_parent[piece.id.split("_")[0]] if other is not piece]
 
 
 def covered_by(stroke: list[Point], shapes: list[Mark], touch: float) -> list[Mark]:

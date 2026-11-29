@@ -33,7 +33,6 @@ from pipeline.model.transcription import TranscribedLine
 from pipeline.model.vlm import (
     VlmError,
     VlmOptions,
-    VlmPrompts,
     parse_transcription_response,
     transcribe_image_vlm,
 )
@@ -224,7 +223,7 @@ def _crop_read_options(page_options: VlmOptions) -> VlmOptions:
     callable, so ``replace`` copies the config without aliasing mutable state."""
     return replace(
         page_options,
-        system=VlmPrompts.transcription_system_with_context(),
+        system=VlmOptions.transcription_system_with_context(),
         max_tokens=CropRead._MAX_TOKENS,
     )
 

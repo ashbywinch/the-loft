@@ -8,7 +8,7 @@ from typing import Any
 from pipeline.artefacts import BatchArtefacts
 from pipeline.batch_record import BatchRecord
 from pipeline.boundary import Boundary
-from pipeline.classify import PageKinds
+from pipeline.page_classification import PageClassification
 from pipeline.stage_table import classification_of
 from tools.store import DiskStore  # noqa: F401 — the architecture test's store-layer marker
 
@@ -26,7 +26,7 @@ class DocumentPages:
     def text_pages(self) -> list[str]:
         if not self.classify:
             return list(self.document.pages)
-        text = PageKinds.text_pages(self.document.pages, self.classify)
+        text = PageClassification.text_pages(self.document.pages, self.classify)
         return text or list(self.document.pages)
 
     def approved(self) -> list[str]:

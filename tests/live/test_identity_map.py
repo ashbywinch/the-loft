@@ -25,32 +25,32 @@ def test_proposed_stays_proposed() -> None:
 
 def test_exact_date_is_a_dated_value_with_parts() -> None:
     value = date_value("1963-05-14", "exact")
-    assert value["type"] == "date"
-    assert value["from"] == {"year": 1963, "month": 5, "day": 14}
-    assert value["qualifier"] is None
+    assert value.type == "date"
+    assert value.from_ == {"year": 1963, "month": 5, "day": 14}
+    assert value.qualifier is None
 
 
 def test_month_and_year_keep_the_parts_they_have() -> None:
-    assert date_value("1963-05-01", "month")["from"] == {"year": 1963, "month": 5}
-    assert date_value("1963-01-01", "year")["from"] == {"year": 1963}
+    assert date_value("1963-05-01", "month").from_ == {"year": 1963, "month": 5}
+    assert date_value("1963-01-01", "year").from_ == {"year": 1963}
 
 
 def test_approx_is_about_and_bounds_are_ranges() -> None:
-    assert date_value("1963-05-14", "approx")["qualifier"] == "about"
+    assert date_value("1963-05-14", "approx").qualifier == "about"
     before = date_value("1963-05-14", "before")
-    assert (before["type"], before["range"], before["from"], before["to"]) == (
+    assert (before.type, before.range_, before.from_, before.to) == (
         "range",
         "before",
         None,
         {"year": 1963, "month": 5, "day": 14},
     )
     after = date_value("1963-05-14", "after")
-    assert (after["range"], after["from"], after["to"]) == ("after", {"year": 1963, "month": 5, "day": 14}, None)
+    assert (after.range_, after.from_, after.to) == ("after", {"year": 1963, "month": 5, "day": 14}, None)
     between = date_value("1963-05-14", "between", "1964-01-02")
-    assert between["range"] == "between"
-    assert between["to"] == {"year": 1964, "month": 1, "day": 2}
+    assert between.range_ == "between"
+    assert between.to == {"year": 1964, "month": 1, "day": 2}
 
 
 def test_period_and_phrase() -> None:
-    assert date_value("1963", "period")["type"] == "period"
-    assert date_value("1963", "exact", phrase="the summer of 1963")["phrase"] == "the summer of 1963"
+    assert date_value("1963", "period").type == "period"
+    assert date_value("1963", "exact", phrase="the summer of 1963").phrase == "the summer of 1963"

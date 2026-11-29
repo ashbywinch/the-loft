@@ -57,6 +57,17 @@ class DocumentState:
 
 
 @dataclass(frozen=True)
+class DocumentPayload:
+    """The document event's payload: the record and its page order."""
+
+    document: DocumentState
+    pages: tuple[str, ...]
+
+    def to_dict(self) -> dict[str, Any]:
+        return {"document": self.document.to_dict(), "pages": list(self.pages)}
+
+
+@dataclass(frozen=True)
 class DocumentPage:
     """One page in a document's reading order."""
 

@@ -152,6 +152,30 @@ def _review_item_text(archive: Archive, item: Item, person_id: str, needles: tup
 
 
 @dataclass(frozen=True)
+class BootstrapAnswer:
+    """The app's one boot read: identity and the projection files."""
+
+    me: dict[str, Any]
+    index: dict[str, Any]
+    people: dict[str, Any]
+    places: dict[str, Any]
+    themes: dict[str, Any]
+    imports: dict[str, Any]
+
+
+@dataclass(frozen=True)
+class ApprovalsAnswer:
+    """The per-page approval's answer: the page, its item and the walk's state."""
+
+    batch_id: str
+    page: str
+    item_id: str | None
+    document_complete: bool
+    pages_approved: int
+    pages_total: int
+
+
+@dataclass(frozen=True)
 class DocumentRecords:
     """The archive records a document's refs name."""
 
@@ -387,15 +411,14 @@ class _Routes:
                     {"error": "the archive projection is not published", "detail": "run loft publish"},
                     status_code=503,
                 )
-            # lucidlint: ignore record-shape the bootstrap wire envelope; its parts are records' to_dict
-            return {
-                "me": auth.me_payload(archive, session).to_dict(),
-                "index": _projection_document(ProjectionFiles.INDEX),
-                "people": _projection_document("people.json"),
-                "places": _projection_document("places.json"),
-                "themes": _projection_document("themes.json"),
-                "imports": _projection_document("imports.json"),
-            }
+            return BootstrapAnswer(
+                me=auth.me_payload(archive, session).to_dict(),
+                index=_projection_document(ProjectionFiles.INDEX),
+                people=_projection_document("people.json"),
+                places=_projection_document("places.json"),
+                themes=_projection_document("themes.json"),
+                imports=_projection_document("imports.json"),
+            )
 
         @app.post("/api/auth/logout")
         def logout() -> JSONResponse:
@@ -1183,15 +1206,14 @@ class _Routes:
             except (KeyError, TypeError, ValueError, RegistryError, ArchiveError) as exc:
                 return JSONResponse({"error": str(exc)}, status_code=400)
             archive.publish(data_dir)
-            # lucidlint: ignore record-shape the sync_approvals wire envelope; its parts are records' to_dict
-            return {
-                "batch_id": batch_id,
-                "page": approval.page,
-                "item_id": approval.item_id,
-                "document_complete": approval.document_complete,
-                "pages_approved": approval.pages_approved,
-                "pages_total": approval.pages_total,
-            }
+            return ApprovalsAnswer(
+                batch_id=batch_id,
+                page=approval.page,
+                item_id=approval.item_id,
+                document_complete=approval.document_complete,
+                pages_approved=approval.pages_approved,
+                pages_total=approval.pages_total,
+            )
 
         @app.post("/api/sync/confirmations")
         def sync_confirmations(payload: Mapping[str, Any], request: Request) -> Any:

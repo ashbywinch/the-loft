@@ -19,16 +19,12 @@ class DeviceTokenRequest:
     client_id: str
     device_code: str
     client_secret: str = ""
+    grant_type: str = _GRANT_TYPE
 
-    def to_form(self) -> dict[str, str]:
+    def to_dict(self) -> dict[str, str]:
         """The form Google's token endpoint reads — the secret only when the
         client has one."""
-        # lucidlint: ignore record-shape the to_form row wire; the keys are the table's columns
-        form = {
-            "client_id": self.client_id,
-            "device_code": self.device_code,
-            "grant_type": DeviceTokenRequest._GRANT_TYPE,
-        }
+        form = {"client_id": self.client_id, "device_code": self.device_code, "grant_type": self.grant_type}
         if self.client_secret:
             form["client_secret"] = self.client_secret
         return form

@@ -323,12 +323,22 @@ def session_payload(session: Session, thinking: dict[str, str]) -> str:
         for message in attempt["messages"]:
             message.pop("thinking", None)
     return json.dumps(
-        # lucidlint: ignore record-shape the session_payload wire envelope; its parts are records' to_dict
-        {"session": data, "thinking": thinking},
+        SessionWire(data, thinking).to_dict(),
         sort_keys=True,
         separators=(",", ":"),
         ensure_ascii=False,
     )
+
+
+@dataclass(frozen=True)
+class SessionWire:
+    """The session event's wire: the session without its thinking, plus the shas."""
+
+    session: dict[str, Any]
+    thinking: dict[str, str]
+
+    def to_dict(self) -> dict[str, Any]:
+        return {"session": self.session, "thinking": self.thinking}
 
 
 @dataclass(frozen=True)

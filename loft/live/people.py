@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any
 
 from loft.live import person_row
@@ -22,6 +22,29 @@ from tools.records import Person
 
 if TYPE_CHECKING:
     from loft.live.change import Change
+
+
+@dataclass(frozen=True)
+class MergeNote:
+    """A merge event's facts beyond the record: the survivor and the actor."""
+
+    merged_into: str
+    by: str
+
+    def to_dict(self) -> dict[str, str]:
+        return {"merged_into": self.merged_into, "by": self.by}
+
+
+@dataclass(frozen=True)
+class MergePayload:
+    """The merge event's payload: the loser's last state and the merge note."""
+
+    person: dict[str, Any]
+    merged_into: str
+    by: str
+
+    def to_dict(self) -> dict[str, Any]:
+        return {"person": self.person, "merged_into": self.merged_into, "by": self.by}
 
 
 class People:
@@ -181,12 +204,7 @@ class People:
             raise Conflict("a record cannot merge into itself")
         survivor = self.require(survivor_id)
         loser = self.require(loser_id)
-        event = self._write_event(
-            loser,
-            "merged",
-            # lucidlint: ignore record-shape the merge's extra wire keys
-            extra={"merged_into": survivor_id, "by": by},
-        )
+        event = self._write_event(loser, "merged", merge=MergeNote(merged_into=survivor_id, by=by))
         self.aliases.write(
             loser_kind="person",
             loser_id=loser_id,
@@ -213,12 +231,15 @@ class People:
             relationships.save(moved)
 
     # lucidlint: ignore record-shape the _write_event wire; the record's to_dict owns it
-    def _write_event(self, person: Person, event_type: str, extra: dict[str, Any] | None = None) -> dict[str, Any]:
+    def _write_event(self, person: Person, event_type: str, merge: MergeNote | None = None) -> dict[str, Any]:
         """One version advance of the person's own state, projected."""
         change = self._change()
         version = person.version + 1
         record = replace(person, version=version)
-        payload_record = {"person": record.to_dict(), **(extra or {})} if event_type == "merged" else record.to_dict()
+        if merge is None:
+            payload_record = record.to_dict()
+        else:
+            payload_record = MergePayload(record.to_dict(), merge.merged_into, merge.by).to_dict()
         event = change.append(
             entity_kind="person",
             entity_id=person.id,

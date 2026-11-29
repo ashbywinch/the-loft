@@ -195,11 +195,16 @@ The refactor landed across `document/`, `pipeline/`, `tools/` and `research/`
 
 On 0.10.0 the trigger is not the old "tool bug" claim: it is a constant-key
 literal whose keys are not all members of the enclosing class (§1.5, re-judged
-with the reduced repro). **The global ignore is gone (2026-11-29).** The 246
-findings were triaged site by site: 52 were genuine and are fixed in code
-(bundles, dispositions, resolutions, the plan records, the answer records'
-wire constants as fields, `Point`/`Box` geometry, `ContentFile`, `StagedLink`),
-and 192 are the record/serialization edge, each with a per-site
+with the reduced repro). **The global ignore is gone (2026-11-29).** The
+findings were triaged site by site. The records the code was owed are classes:
+the payload and event envelopes (`BatchPayload`, `DocumentPayload`,
+`ItemPayload`, `SessionWire`, `PagePayload`, `Event`, `JournalEvent`,
+`RotationNote`, `ReadingLine`), the page states' own `to_dict`, the
+`DateValue`, the merge note, the stage gap, `BootstrapAnswer`/`ApprovalsAnswer`,
+the device request forms and the assessment content, beside the bundles,
+dispositions, resolutions, plan records, the answer records' wire constants as
+fields, `Point`/`Box` geometry, `ContentFile` and `StagedLink`. The 156
+findings that remain are the record/serialization edge, each with a per-site
 `# lucidlint: ignore record-shape <why>` naming its shape.
 
 The residual is the tool's exemption scope, filed as
@@ -207,8 +212,8 @@ The residual is the tool's exemption scope, filed as
 returning `X.to_dict()`, and a `to_dict` literal whose keys are a wire alias
 or a nested envelope. When a release carries that fix the affected site whys
 come out; the data literals (fixtures, lookup tables, the legacy rows) stay
-judged. The `bulk-suppression` warning fires on the 192 — the alternative it
-suggests is the config ignore this PR removes.
+judged. The `bulk-suppression` warning fires on the 156 — the alternative it
+suggests is the config ignore #179 removed.
 
 ### 2.3 `class-module` (12 findings) — config-ignored for `tools/**`
 

@@ -19,7 +19,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 from PIL import Image, ImageOps
 
@@ -332,6 +332,13 @@ class ConfirmationPayload:
                 )
 
 
+class PendingConfirmation(NamedTuple):
+    """One confirmed output waiting for the backend: its id and its payload."""
+
+    item_id: str
+    payload: dict[str, Any]
+
+
 class Outbox:
     """The frontend's catch-up backlog: confirmed outputs awaiting the backend.
 
@@ -353,12 +360,12 @@ class Outbox:
         atomic_write(self.directory / f"{item_id}.json", json.dumps(payload, ensure_ascii=False) + "\n")
         return item_id
 
-    # lucidlint: ignore record-shape the sync pending wire
-    def pending(self) -> list[tuple[str, dict[str, Any]]]:
+    def pending(self) -> list[PendingConfirmation]:
         if not self.directory.is_dir():
             return []
         return [
-            (path.stem, json.loads(path.read_text(encoding="utf-8"))) for path in sorted(self.directory.glob("*.json"))
+            PendingConfirmation(path.stem, json.loads(path.read_text(encoding="utf-8")))
+            for path in sorted(self.directory.glob("*.json"))
         ]
 
     def mark_received(self, item_ids: list[str]) -> None:
@@ -834,6 +841,24 @@ def _rotate_rows_reading(
     return words
 
 
+@dataclass(frozen=True)
+class RotationNote:
+    """The rotate journal's note: the angle, the new rotation and whether the
+    image has been swapped yet."""
+
+    from_: int
+    rotation: int
+    swapped: bool
+
+    def to_dict(self) -> dict[str, Any]:
+        # The rotate journal's key is ``from`` (the angle the page turned from),
+        # and every reader of the journal — including crash recovery — reads that
+        # spelling. ``from`` is a Python keyword, so no field can spell it; the
+        # alias is the journal's contract, not a name the record could drop.
+        # lucidlint: ignore record-shape the journal's key "from" is a keyword — from_ is the field (#143)
+        return {"from": self.from_, "rotation": self.rotation, "swapped": self.swapped}
+
+
 def rotate_page(batch_id: str, page: str, quarters: int, work_dir: Path) -> bool:
     if not BATCH_ID.match(batch_id) or not safe_page_name(page):
         raise ValueError("invalid batch or page name")
@@ -876,14 +901,12 @@ def rotate_page(batch_id: str, page: str, quarters: int, work_dir: Path) -> bool
     # 180°).
     atomic_write(
         journal_path,
-        # lucidlint: ignore record-shape the rotate_page wire envelope; its parts are records' to_dict
-        json.dumps({"from": current, "rotation": _rotation_of(reading), "swapped": False}, ensure_ascii=False) + "\n",
+        json.dumps(RotationNote(current, _rotation_of(reading), swapped=False).to_dict(), ensure_ascii=False) + "\n",
     )
     tmp.replace(image_path)
     atomic_write(
         journal_path,
-        # lucidlint: ignore record-shape the rotate_page wire envelope; its parts are records' to_dict
-        json.dumps({"from": current, "rotation": _rotation_of(reading), "swapped": True}, ensure_ascii=False) + "\n",
+        json.dumps(RotationNote(current, _rotation_of(reading), swapped=True).to_dict(), ensure_ascii=False) + "\n",
     )
     if isinstance(reading, RowsReading):
         atomic_write(rows_path, json.dumps(reading.to_dict(), ensure_ascii=False, indent=1) + "\n")

@@ -143,6 +143,13 @@ def _real_knowledge_with_dob() -> Knowledge:
 
 
 class MemoryFlow:
+    """One named memory-capture scenario — the anchor, the narrator, the
+    account. The session fixture runs each flow ONCE (the assess stage —
+    the production call self-corrects internally, so the eval runs it
+    exactly once); the condition tests verify the single output against
+    the flow's ``assert_`` and the shared contract (user:
+    name the flows, cache the runs, independent tests)."""
+
     ALL: ClassVar[tuple[MemoryFlow, ...]] = ()
 
     # The elicitation speaks the family's language, never the process's — the
@@ -178,13 +185,6 @@ class MemoryFlow:
         "when do",
         "when were",
     )
-
-    """One named memory-capture scenario — the anchor, the narrator, the
-    account. The session fixture runs each flow ONCE (the assess stage —
-    the production call self-corrects internally, so the eval runs it
-    exactly once); the condition tests verify the single output against
-    the flow's ``assert_`` and the shared contract (user:
-    name the flows, cache the runs, independent tests)."""
 
     name = ""
     anchor: Anchor = Anchor()

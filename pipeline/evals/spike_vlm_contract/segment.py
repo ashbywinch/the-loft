@@ -10,8 +10,6 @@ from pipeline.evals.spike_vlm_contract.contract_error import ContractError
 
 @dataclass(frozen=True)
 class Segment:
-    VALID_TYPES = ("body", "injection", "marginalia", "rule")
-
     """One segment of the VLM's answer, judged against the render's numbered
     boxes: the id, the type, the word ids it read, its transcript (None for a
     rule that states none) and the word an injection lands after.
@@ -21,6 +19,8 @@ class Segment:
     reads it and is the whole per-segment contract (every rule both ways),
     ``to_dict`` writes it back.
     """
+
+    VALID_TYPES = ("body", "injection", "marginalia", "rule")
 
     id: str
     type: str

@@ -29,6 +29,10 @@ def _bounded_suggestions(raw: Any) -> tuple[str, ...]:
 
 @dataclass(frozen=True)
 class Question:
+    """One question — its text, its why, its tappable suggestions, and what
+    kind of answer it takes. ``skippable`` is the flow's guarantee, never the
+    model's discretion."""
+
     MAX_QUESTIONS = 5
     MAX_SUGGESTIONS = 3
     MAX_SUGGESTION_CHARS = 60  # a tap-sized label, never a paragraph
@@ -51,9 +55,6 @@ class Question:
         "when do",
         "when were",
     )
-    """One question — its text, its why, its tappable suggestions, and what
-    kind of answer it takes. ``skippable`` is the flow's guarantee, never the
-    model's discretion."""
 
     text: str
     why: str = ""

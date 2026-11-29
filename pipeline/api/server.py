@@ -1524,10 +1524,6 @@ def create_server(
 
 
 class Server:
-    # the first-chunk transcription read — enough to spot a mention, never the
-    # whole file
-    TRANSCRIPTION_PREFIX_BYTES = 4096
-
     """The archive's serving noun — one server, one serve().
 
     ``Server(...).serve()`` serves the app (no-cache) and the memory-capture
@@ -1535,6 +1531,10 @@ class Server:
     decoding, cookie parsing, and redirects). ``create_server``
     stays the DI factory the tests drive.
     """
+
+    # the first-chunk transcription read — enough to spot a mention, never the
+    # whole file
+    TRANSCRIPTION_PREFIX_BYTES = 4096
 
     def __init__(
         self,

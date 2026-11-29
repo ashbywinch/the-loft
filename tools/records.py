@@ -1017,16 +1017,6 @@ EVIDENCE_FLAG = ItemFlag(
 
 @dataclass(frozen=True)
 class Item:
-    # The item's primary content, held outside the sidecar (docs/TECHSPEC.md
-    # §3): a story is story.txt, a letter or document's transcription is
-    # transcription.txt. Content files version with their sidecar: v1 ->
-    # story.txt, v2 -> story-2.txt, … (append-only).
-    CONTENT_FILES: ClassVar[dict[str, str]] = {"story": "story.txt", "transcription": "transcription.txt"}
-    CONTENT_CAPTIONS: ClassVar[dict[str, str]] = {
-        "story": "The story, verbatim",
-        "transcription": "The transcription",
-    }
-
     """An archive item — the sidecar wire format (letter, document, photo,
     object, story, ...), the identity records' sibling. The whole object
     model lives in this module: validated at the write seam
@@ -1037,6 +1027,16 @@ class Item:
     Required: id, type, title, date, date_precision, status, assets,
     people, places, themes. A tombstone (``status: deleted``) carries only
     id/type/title/status/reason. Unknown fields pass through untouched."""
+
+    # The item's primary content, held outside the sidecar (docs/TECHSPEC.md
+    # §3): a story is story.txt, a letter or document's transcription is
+    # transcription.txt. Content files version with their sidecar: v1 ->
+    # story.txt, v2 -> story-2.txt, … (append-only).
+    CONTENT_FILES: ClassVar[dict[str, str]] = {"story": "story.txt", "transcription": "transcription.txt"}
+    CONTENT_CAPTIONS: ClassVar[dict[str, str]] = {
+        "story": "The story, verbatim",
+        "transcription": "The transcription",
+    }
 
     raw: dict[str, Any]
 

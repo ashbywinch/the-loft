@@ -182,9 +182,9 @@ class StageContext:
 
 @dataclass(frozen=True)
 class StageSpec:
-    ALL: ClassVar[tuple[StageSpec, ...]] = ()
-
     """One engine stage: its name, its gap check, and its runner."""
+
+    ALL: ClassVar[tuple[StageSpec, ...]] = ()
 
     name: str
     missing: Callable[[EngineView], str | None]

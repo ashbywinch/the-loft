@@ -25,7 +25,7 @@ from typing import TYPE_CHECKING, Any, ClassVar, NamedTuple
 from pipeline.artefacts import BatchArtefacts
 from pipeline.batch_record import BatchRecord
 from pipeline.boundary import Boundary
-from pipeline.classify import PageKinds
+from pipeline.page_classification import PageClassification
 from pipeline.registry import load_batch
 from pipeline.transcribe.printed import TranscriptRead
 
@@ -53,11 +53,11 @@ class EngineView:
 
     def text_pages(self) -> list[str]:
         """The pages whose category carries writing to read."""
-        return PageKinds.text_pages(self.pages, self.classify)
+        return PageClassification.text_pages(self.pages, self.classify)
 
     def row_pages(self) -> list[str]:
         """The text pages the row pipeline reads (they need an upright first)."""
-        return [name for name in self.text_pages() if PageKinds.read_route(self.classify[name]) == "rows"]
+        return [name for name in self.text_pages() if PageClassification.read_route(self.classify[name]) == "rows"]
 
     def classify_gap(self) -> str | None:
         """The classification's gap: a page with no record, or a pre-category one."""
@@ -65,7 +65,7 @@ class EngineView:
         legacy = [
             name
             for name in self.pages
-            if name in self.classify and self.classify[name].get("kind") in PageKinds.LEGACY_KINDS
+            if name in self.classify and self.classify[name].get("kind") in PageClassification.LEGACY_KINDS
         ]
         if unclassified:
             return f"classify: {len(unclassified)} page(s) have no category, e.g. {unclassified[0]!r}"
@@ -85,7 +85,7 @@ class EngineView:
         unread = [
             name
             for name in self.text_pages()
-            if not self.artefacts.is_read(name, PageKinds.read_route(self.classify[name]))
+            if not self.artefacts.is_read(name, PageClassification.read_route(self.classify[name]))
         ]
         if unread:
             return f"read: {len(unread)} page(s) have no text, e.g. {unread[0]!r}"
@@ -135,7 +135,7 @@ class EngineView:
         return [
             name
             for name in self.pages
-            if name not in self.classify or self.classify[name].get("kind") in PageKinds.LEGACY_KINDS
+            if name not in self.classify or self.classify[name].get("kind") in PageClassification.LEGACY_KINDS
         ]
 
 
@@ -182,9 +182,9 @@ class StageContext:
 
 @dataclass(frozen=True)
 class StageSpec:
-    ALL: ClassVar[tuple[StageSpec, ...]] = ()
-
     """One engine stage: its name, its gap check, and its runner."""
+
+    ALL: ClassVar[tuple[StageSpec, ...]] = ()
 
     name: str
     missing: Callable[[EngineView], str | None]

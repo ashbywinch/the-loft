@@ -2,19 +2,22 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 from datetime import UTC, datetime
+from typing import Any
 
 from document.document import Document
 from pipeline.api.approval.approval import Approval
 from pipeline.api.approval.approval_context import ApprovalContext
 from pipeline.api.approval.document_facts import DocumentFacts
-from pipeline.api.approval.document_of import document_of
-from pipeline.api.approval.document_pages import DocumentPages
 from pipeline.api.approval.page_agreement import PageAgreement
-from pipeline.api.approval.sha_of import sha_of
 from pipeline.artefacts import BatchArtefacts
+from pipeline.batch_record import BatchRecord
+from pipeline.boundary import Boundary
+from pipeline.page_classification import PageClassification
 from pipeline.registry import load_batch, record_path
+from pipeline.stage_table import classification_of
 from pipeline.store import PipelineStore
 from tools.store import DiskStore  # noqa: F401 — the architecture test's store-layer marker
 
@@ -34,7 +37,7 @@ def approve_page(
     one the document already became, or a fresh one on its first approval."""
     facts = facts or DocumentFacts()
     record = load_batch(batch_id, context.registry_dir)
-    document = document_of(record, page)
+    document = _document_of(record, page)
     if document is None:
         raise ValueError(f"page {page!r} is not in batch {batch_id!r}")
     artefacts = BatchArtefacts(context.work_dir, batch_id)
@@ -44,7 +47,7 @@ def approve_page(
         json.dumps(
             PageAgreement(
                 page=page,
-                text_sha=sha_of(text),
+                text_sha=_sha_of(text),
                 text=text,
                 at=facts.at or datetime.now(UTC).isoformat(timespec="seconds"),
                 by=facts.by,
@@ -56,7 +59,7 @@ def approve_page(
         encoding="utf-8",
     )
 
-    pages = DocumentPages(record, artefacts, document)
+    pages = _DocumentPages(record, artefacts, document)
     complete = pages.complete()
     item = context.archive.agree_document(
         title=facts.title,
@@ -83,3 +86,46 @@ def approve_page(
         pages_approved=len(pages.approved()),
         pages_total=len(pages.text_pages()),
     )
+
+
+def _document_of(record: BatchRecord, page: str) -> Boundary | None:
+    """The document a page belongs to (a page outside every boundary is its
+    own document: a page is never un-approvable)."""
+    for boundary in record.boundaries or []:
+        if page in boundary.pages:
+            return boundary
+    return Boundary(pages=[page])
+
+
+def _sha_of(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+class _DocumentPages:
+    """One document's pages as the approval sees them: which carry writing,
+    which are approved, and the text the approved ones make."""
+
+    def __init__(self, record: BatchRecord, artefacts: BatchArtefacts, document: Boundary) -> None:
+        self.artefacts: BatchArtefacts = artefacts
+        self.document: Boundary = document
+        self.classify: dict[str, Any] = classification_of(artefacts)
+        self.record: BatchRecord = record
+
+    def text_pages(self) -> list[str]:
+        if not self.classify:
+            return list(self.document.pages)
+        text = PageClassification.text_pages(self.document.pages, self.classify)
+        return text or list(self.document.pages)
+
+    def approved(self) -> list[str]:
+        return [name for name in self.text_pages() if self.artefacts.agreed(name).is_file()]
+
+    def complete(self) -> bool:
+        return len(self.approved()) == len(self.text_pages())
+
+    def approved_text(self) -> str:
+        parts: list[str] = []
+        for name in self.approved():
+            raw = json.loads(self.artefacts.agreed(name).read_text(encoding="utf-8"))
+            parts.append(str(raw["text"]).strip())
+        return "\n\n".join(part for part in parts if part)

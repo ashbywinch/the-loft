@@ -144,6 +144,8 @@ def _parse_attempt(body: Mapping[str, Any], headers: Mapping[str, str], requeste
 @final
 # lucidlint: ignore partition the step methods are _next_step's cases, not a second owner — one retry policy
 class AIClient:
+    """Chat completions against an OpenAI-compatible endpoint (JSON out)."""
+
     # The endpoint and the model aliases live in ModelConfig — the one file
     # that names the models. This is the Cloudflare AI Gateway
     # (OPENAI_BASE_URL from the operator's environment; OPENAI_API_KEY is the
@@ -153,8 +155,6 @@ class AIClient:
 
     # Providers whose api keys opencode may have stored in its auth.json.
     AUTH_JSON_PROVIDER_HINTS = ("opencode-go", "opencode")
-
-    """Chat completions against an OpenAI-compatible endpoint (JSON out)."""
 
     # — production constructs AIClient() bare or with a single max_tokens override (cli.py, pipeline.py); a config
     # object would be ceremony for one non-default construction site

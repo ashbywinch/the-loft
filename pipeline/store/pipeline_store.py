@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from pipeline.store.versioned_path import versioned_path
+from pipeline.path_suffix import PathSuffix
 from tools.store import DiskStore, FileStore, StoreError
 
 
@@ -37,7 +37,7 @@ class PipelineStore:
         # Find the next available version suffix for the archive copy.
         archive_version = 2
         while True:
-            archive_path = versioned_path(path, archive_version)
+            archive_path = _versioned_path(path, archive_version)
             if not self._store.exists(archive_path):
                 break
             archive_version += 1
@@ -66,11 +66,11 @@ class PipelineStore:
         versions = self.versions(path)
         if not versions:
             raise StoreError(f"no versions of {path} exist")
-        return self._store.read(versioned_path(path, versions[0]))
+        return self._store.read(_versioned_path(path, versions[0]))
 
     def exists(self, path: str) -> bool:
         """Does any version of ``path`` exist?"""
-        return self._store.exists(path) or self._store.exists(versioned_path(path, 2))
+        return self._store.exists(path) or self._store.exists(_versioned_path(path, 2))
 
     def versions(self, path: str) -> list[int]:
         """All existing versions of ``path``, sorted ascending. Version 1
@@ -79,7 +79,7 @@ class PipelineStore:
         if self._store.exists(path):
             result.append(1)
         for v in range(2, 100):
-            vpath = versioned_path(path, v)
+            vpath = _versioned_path(path, v)
             if self._store.exists(vpath):
                 result.append(v)
             else:
@@ -90,7 +90,7 @@ class PipelineStore:
         """The next unused version number for ``path``."""
         version = 1
         while True:
-            vpath = versioned_path(path, version)
+            vpath = _versioned_path(path, version)
             if not self._store.exists(vpath):
                 return version
             version += 1
@@ -100,3 +100,13 @@ class PipelineStore:
     @property
     def store(self) -> FileStore:
         return self._store
+
+
+def _versioned_path(path: str, version: int) -> str:
+    """One versioned path in the chain: version 1 is the bare path, version
+    2+ inserts ``-N`` before the suffix."""
+    if version < 1:
+        raise ValueError(f"version must be >= 1, got {version}")
+    if version == 1:
+        return path
+    return PathSuffix.split(path).with_version(version)

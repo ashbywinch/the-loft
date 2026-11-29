@@ -35,7 +35,6 @@ from pipeline.api.row_correction import RowCorrection
 from pipeline.artefacts import BatchArtefacts
 from pipeline.batch_record import BatchRecord
 from pipeline.boundary import Boundary
-from pipeline.classify import PageKinds
 from pipeline.identification import Identification
 from pipeline.identify import identify
 from pipeline.layout import (
@@ -47,6 +46,7 @@ from pipeline.layout import (
 from pipeline.model.orientation_report import OrientationReport
 from pipeline.model.unsure_word import UnsureWord
 from pipeline.model.vlm import orientation_report, selfreport_words
+from pipeline.page_classification import PageClassification
 from pipeline.registry import load_batch, record_path, set_status
 from pipeline.rows.render import row_tints
 from pipeline.rows.rows import Rows
@@ -1046,7 +1046,7 @@ def _reread_page(
         receipt.unlink(missing_ok=True)
     for suffix in (".selfreport.json", ".vlm.json", ".orientation.json"):
         (artefacts.guess_dir / Path(page).with_suffix(suffix)).unlink(missing_ok=True)
-    route = PageKinds.read_route(classification_of(artefacts).get(page, {}))
+    route = PageClassification.read_route(classification_of(artefacts).get(page, {}))
     if route == "direct":
         run.printed_pages([page], _transcribe=transcribe or printed_transcript, provisional_boundary=False)
     elif route == "structured":

@@ -26,6 +26,14 @@ def writing_scale(heights: list[float]) -> float:
 
 @dataclass
 class Ruler:
+    """The page's own ruler: what one length means here.
+
+    Every distance the detector compares is a multiple of the writing's height
+    (the median height of its ink shapes) or of the line spacing that height
+    implies. A page at another resolution, in another hand, or in print needs no
+    edits - the multiples are typography, the height is measured.
+    """
+
     SEED_FRACTION = 0.38  # × writing height: baselines this close start one line
     REFIT_FRACTION = 0.86  # × writing height: how far a shape may sit from a line
     JOIN_FRACTION = 1.78  # × line spacing: the x gap that ends a line-run
@@ -38,14 +46,6 @@ class Ruler:
     LINE_RATIO_BOUNDS = (1.05, 2.5)  # outside this, a measured ratio is not a line spacing
     MIN_TRACED_LINES = 3  # traced lines needed before their spacing means anything
     TRACE_GAP_BOUNDS = (15.0, 220.0)  # px: two traced lines closer/further than this are not a pair
-
-    """The page's own ruler: what one length means here.
-
-    Every distance the detector compares is a multiple of the writing's height
-    (the median height of its ink shapes) or of the line spacing that height
-    implies. A page at another resolution, in another hand, or in print needs no
-    edits - the multiples are typography, the height is measured.
-    """
 
     @staticmethod
     def traced_spacings(traced_baselines: list[float]) -> list[float]:

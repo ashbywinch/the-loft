@@ -850,3 +850,126 @@ against the coding standards rather than waved through:
   and a real archive tree on `tmp_path`: append-only writes, sqlite
   semantics and the versioned file chain are the subject, exactly the
   `tests/**` exception the testing standards state.
+
+## 2026-11-29 — the stand-in family owns its drawings
+
+`tools/placeholders.py` drew 9 findings — 4 `static-husk`, 4 `delegating-husk`
+and one `several-definitions` — and every one pointed at the same real
+defect: the four `Placeholder*` classes were inert (`@staticmethod svg()`
+forwarding to a module function), the drawing code and its geometry lived in
+the module functions, and `svg_paper` reached *up* into
+`PlaceholderPaper._RULED_LINE_COUNT`. The class docstrings in
+`PlaceholderPaper`, `PlaceholderPhoto` and `Projection` had drifted below a
+statement, so all three `__doc__`s were `None`. #147's remedy is the one
+applied: the state goes into the class.
+
+- **The classes own their drawings.** `PlaceholderPaper(page_no, n_pages)`,
+  `PlaceholderPhoto(label, hue)`, `PlaceholderObject(label, year)` and
+  `PlaceholderAvatar(person)` each hold what the drawing needs and render it
+  from `svg()`. `asset_svg(item, filename)` stays the publish-side seam — a
+  pure function over the item — and `_letter_page_no` stays private beside
+  it. The avatar absorbed `initials_of` (its only consumer) as
+  `_initials_of`, so the private rule stays private.
+- **The palette has one home.** `Projection.AVATAR_HUES` duplicated the six
+  hue names that `PlaceholderPhoto.FILLS` holds as colours; the projection
+  now asks the palette. `FILLS` is declared in the stable-hue order, and the
+  avatar's derived colour reads that order — a test pins the colour a known
+  id gets, so a reordering is deliberate. Rendered SVG is byte-identical to
+  the pre-split output (checked against `git show HEAD:tools/placeholders.py`
+  for all four shapes, and the derived hue for 2000 ids).
+- **The family is a package.** One file per class, named after it
+  (`paper.py`, `photo.py`, `object.py`, `avatar.py`) plus `asset_svg.py`,
+  re-exported from `__init__.py` so the family's import path is unchanged —
+  the coding-standards' package rule, the same layout `document/` uses.
+- **Judged and left: `standard` pairs `PlaceholderPhoto.svg` with
+  `PlaceholderAvatar.svg` at 100%.** Both bodies are "build the caption
+  element, return the SVG template"; the frames, coordinates, font sizes and
+  interpolated fields differ entirely. There is no shared logic to extract —
+  a shared helper would take the geometry as five parameters, and that is
+  precisely the skeleton-only pairing #150 asks the rule to stop making. No
+  suppression: the one judgment lives here.
+
+## 2026-11-29 — the stragglers: three duplicated envelopes, two palettes, two loops
+
+Six findings, each judged on its own merits rather than by family:
+
+- **`shared-construction` (server.py) — fixed.** `ErrorAnswer(str(exc))` was
+  built in 18 places, every one wrapped in the same
+  `JSONResponse(…to_dict(), status_code=…)`. The refusal's wire shape now has
+  one home, `_refusal(status_code, refusal)`; a route reads
+  `_refusal(404, f"no person {person_id}")`, and a raised error refuses with
+  its own message.
+- **`latent-class` (tools/records.py) — fixed.** The three `ItemFlag`
+  instances were module-level objects describing the item's own vocabulary.
+  They are `Item.CLARIFICATION` / `Item.REFLECTION` / `Item.EVIDENCE` now,
+  read by `Item.from_dict` — the same fold the stage vocabulary got
+  (`Stage` holding `StageFacts`).
+- **`latent-class` (scripts/pyrefly-lock.py) — fixed.** `error_key(reader)`
+  took only a `Diagnostic` and read its fields, but `Diagnostic` is a
+  `TypedDict` — a wire shape cannot own a method. The key's own record does:
+  `DiagnosticKey.of(diagnostic)`, where the None-safety lives beside the
+  fields it normalises.
+- **`latent-class` (pipeline/rows/page_visuals.py) — judged, partially
+  fixed.** The palette's real defect was not where the constants live but
+  that `audit_geometry` **re-typed the waistline and baseline colours as
+  literals** while `draw_word_lines` painted them from the constants: change
+  the palette and the audit silently stops finding lines. The audit now reads
+  `WAISTLINE`/`BASELINE`, so the painter and the audit agree by construction.
+  The constants stay module-level because the palette has two owners by
+  nature — `PagePainter`'s methods and the module-level audit — so moving it
+  onto either class makes the other reach across; `_MISSING` is a sentinel
+  singleton on purpose (its own type so the `WordGeometry | None` union still
+  narrows), which no class can own.
+- **`loop-pipeline` ×2 — fixed.** The backup's manifest report became an
+  `extend`, the reading's rows a `tuple(...)` comprehension.
+- **`loop-pipeline` (review_row.py `ReviewRows.build`) — judged, left.** The
+  loop builds **two** collections in one pass (a session's messages and its
+  decisions, each numbered with a running ordinal, each attempt's messages
+  before its decisions). A comprehension builds one collection; splitting
+  this into two would need an intermediate flattened list to keep the
+  ordinals contiguous, which is longer and less obvious than the loop it
+  replaces. The rule reads "builds a collection" and the loop builds two.
+
+**Deferred as its own tranche — `latent-class` on `loft/live/identity.py`
+(the four `Kind` instances).** The four are load-bearing singletons: `Kind`'s
+identity is compared (`if self.kind is THEME` in `Collection.delete`, `if kind
+is THEME` in `LiveStore.rebuild`), so a `Kinds` value with a fresh instance
+per call silently breaks the theme cascade. The right fix is the package
+split — `identity/` with one module per collection (`place.py`, `org.py`,
+`theme.py`, `relationship.py`, each owning its own row mapping) and `Kind` +
+`Collection` in `collection.py` — together with making the cascade data on
+the `Kind` (`child_rows`) instead of an identity check. That is a change to a
+persisted delete path and gets its own PR and its own test.
+
+## 2026-11-29 — the four kinds are a package, and a delete is data
+
+The deferred `latent-class` on `loft/live/identity.py` — four `Kind` objects at
+module level — was acted on, because the finding's premise was right this time:
+the four are one value, and the module was three findings at once
+(`latent-class`, `several-definitions`, and a `standard` pair between
+`promote`/`reject`).
+
+- **The package, one file per collection** (`place.py`, `org.py`, `theme.py`,
+  `relationship.py`), each holding its own row mapping's value writer and row
+  reader; `kind.py` (`Kind`), `child_rows.py` (`ChildRows`),
+  `json_column.py` (the one JSON-column wire) and `collection.py` (the read and
+  write halves) sit beside them. TECHSPEC/08 §19.4 already asked for this
+  ("each is one class in one file, named after the collection"); the split
+  makes the module say it too.
+- **The three identity checks became data.** `record_id(kind, record)`,
+  `if self.kind is THEME` (delete) and `if kind is THEME` (rebuild) were
+  comparisons against module singletons — the reason a `Kinds` value with a
+  fresh instance per call would have silently broken the theme cascade. Now
+  `Kind.record_id_of(record)` defaults to the record's own id and the
+  relationship kind supplies `relationship_id`, and `Kind.delete(connection,
+  entity_id)` removes the row plus `Kind.children` — the theme's `theme_items`
+  edges, written by `theme.py`'s own `ChildRows` and cleared by the same kind.
+  `Collection.delete` and `LiveStore.rebuild_identities` call the one method.
+- **The two ending verbs share their rule.** `promote`/`reject` were the same
+  guard-then-supersede body with a different terminal status;
+  `_end_proposal(entity_id, status)` is that path, so the proposal guard and
+  the version rule cannot drift between them.
+- **Pinned:** `tests/live/test_identity_writes.py` gains the delete path the
+  cascade lives on — a theme's rows and edges go, the log keeps the event, and
+  a rebuild leaves the deleted theme deleted. Neither branch was covered
+  before.

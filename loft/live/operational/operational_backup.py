@@ -12,8 +12,6 @@ from typing import Any, ClassVar
 from loft.live.operational.backup_error import BackupError
 from loft.live.operational.backup_report import BackupReport
 from loft.live.operational.backup_verification import BackupVerification
-from loft.live.operational.file_sha import file_sha
-from loft.live.operational.row_count import row_count
 from loft.live.schema import Schema
 from loft.live.store import LiveStore
 from loft.live.verify import Projections
@@ -126,10 +124,11 @@ class OperationalBackup:
             path = self.out / name
             if not path.is_file():
                 findings.append(f"manifest lists a missing file: {name}")
-            elif file_sha(path) != digest:
+            elif _file_sha(path) != digest:
                 findings.append(f"{name} does not match its sha256")
-        for name in sorted(actual - set(listed) - {"db-manifest.json"}):
-            findings.append(f"file not in db-manifest.json: {name}")
+        findings.extend(
+            f"file not in db-manifest.json: {name}" for name in sorted(actual - set(listed) - {"db-manifest.json"})
+        )
         dump = (self.out / "db.sql").read_text(encoding="utf-8")
         restored = sqlite3.connect(":memory:")
         restored.row_factory = sqlite3.Row
@@ -140,7 +139,7 @@ class OperationalBackup:
                 findings.append(f"restored database integrity: {integrity}")
             if Projections.digest(restored) != Projections.digest(self.store.connection):
                 findings.append("the restored projections differ from the source")
-            counts = {table: row_count(restored, table) for table in self.CONTRACT_TABLES}
+            counts = {table: _row_count(restored, table) for table in self.CONTRACT_TABLES}
             if counts != manifest.get("counts"):
                 findings.append("the restored counts differ from the manifest")
             findings.extend(self._verify_content(restored))
@@ -257,7 +256,7 @@ class OperationalBackup:
             for row in self.store.connection.execute("SELECT entity_kind, entity_id, hash FROM events ORDER BY seq")
         }
         files = {
-            path.relative_to(self.out).as_posix(): file_sha(path)
+            path.relative_to(self.out).as_posix(): _file_sha(path)
             for path in self.out.rglob("*")
             if path.is_file() and path.name != "db-manifest.json"
         }
@@ -277,7 +276,7 @@ class OperationalBackup:
     # -- helpers -----------------------------------------------------------
 
     def row_count(self, table: str) -> int:
-        return row_count(self.store.connection, table)
+        return _row_count(self.store.connection, table)
 
     def _files(self) -> list[Path]:
         return [path for path in self.out.rglob("*") if path.is_file()]
@@ -290,13 +289,13 @@ class OperationalBackup:
     def _verify_content(self, restored: sqlite3.Connection) -> list[str]:
         findings: list[str] = []
         catalog = json.loads((self.out / "content.json").read_text(encoding="utf-8"))
-        if len(catalog) != row_count(restored, "content"):
+        if len(catalog) != _row_count(restored, "content"):
             findings.append("content.json does not cover the restored content rows")
         for row in catalog:
             path = self.out / "content" / row["sha256"][:2] / row["sha256"]
             if not path.is_file():
                 findings.append(f"content file {row['sha256']} is missing")
-            elif file_sha(path) != row["sha256"]:
+            elif _file_sha(path) != row["sha256"]:
                 findings.append(f"content file {row['sha256']} does not match its sha")
             stored = restored.execute("SELECT bytes FROM content WHERE sha256 = ?", (row["sha256"],)).fetchone()
             if (
@@ -306,3 +305,11 @@ class OperationalBackup:
             ):
                 findings.append(f"restored content {row['sha256']} does not match its bytes")
         return findings
+
+
+def _file_sha(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def _row_count(connection: sqlite3.Connection, table: str) -> int:
+    return int(connection.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0])

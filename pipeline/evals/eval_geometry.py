@@ -449,13 +449,13 @@ def detection_report(fixtures: list[Fixture], label: str) -> str:
 
 @dataclass
 class LocationCost:
-    _OVERHEAD_TOKENS = 800
-    _CLIP_TOKENS = 300
-
     """The clip-location candidate's cost for one fixture: the number of
     model calls and the estimated tokens. The model's per-call overhead
     (the system prompt + the image tokens) dominates small batches — the
     cost-effectiveness question the batch-size sweep answers."""
+
+    _OVERHEAD_TOKENS = 800
+    _CLIP_TOKENS = 300
 
     calls: int
     tokens: int

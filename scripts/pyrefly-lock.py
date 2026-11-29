@@ -54,12 +54,23 @@ class DiagnosticKey(NamedTuple):
     column: int
     name: str
 
+    @classmethod
+    def of(cls, diagnostic: Diagnostic) -> DiagnosticKey:
+        """The diagnostic's key — None-safe, so an unlocated diagnostic
+        compares and sorts stably instead of crashing or collapsing."""
+        return cls(
+            diagnostic.get("path") or "",
+            diagnostic.get("line") or 0,
+            diagnostic.get("column") or 0,
+            diagnostic.get("name") or "",
+        )
+
 
 class Diagnostic(TypedDict, total=False):
     """One pyrefly error — a record, not a bare dict.
 
-    Fields may be absent for unlocated diagnostics; error_key normalizes
-    them so keys compare and sort stably."""
+    Fields may be absent for unlocated diagnostics; DiagnosticKey.of
+    normalizes them so keys compare and sort stably."""
 
     path: str
     line: int
@@ -81,12 +92,6 @@ class Config:
 
     # Extra args passed to every pyrefly invocation.
     PYREFLY_BASE_ARGS = (_pyrefly_binary(), "check", "--output-format", "json")
-
-
-def error_key(e: Diagnostic) -> DiagnosticKey:
-    """(path, line, column, name) — None-safe, so unlocated diagnostics
-    compare and sort stably instead of crashing or collapsing."""
-    return DiagnosticKey(e.get("path") or "", e.get("line") or 0, e.get("column") or 0, e.get("name") or "")
 
 
 def current_errors(extra_args: list[str]) -> list[Diagnostic]:
@@ -127,14 +132,14 @@ def main() -> int:
     extra = ["-c", str(args.pyrefly_config)] if args.pyrefly_config else []
 
     errors = current_errors(extra)
-    current = {error_key(e): e for e in errors}
-    baseline = {error_key(e): e for e in load_baseline(args.baseline)}
+    current = {DiagnosticKey.of(e): e for e in errors}
+    baseline = {DiagnosticKey.of(e): e for e in load_baseline(args.baseline)}
 
     if args.cmd == "update-baseline":
         # Sort by the same key the diff uses — (path, line, column, name)
         # with identical defaults — so the committed file is canonical
         # with respect to the comparison.
-        ordered = sorted(errors, key=error_key)
+        ordered = sorted(errors, key=DiagnosticKey.of)
         args.baseline.write_text(json.dumps({"errors": ordered}, indent=1) + "\n")
         print(f"pyrefly-lock: wrote baseline with {len(ordered)} errors to {args.baseline}")
         return 0

@@ -1004,29 +1004,8 @@ class ItemFlag:
         return value
 
 
-# The memory's three flags: a story-shaped record may be a clarification
-# fragment (it attests a person or an item) or a reflection (it mentions
-# someone or somewhere); evidence is the other side — an account, a fragment
-# or a reflection is evidence, and a story never is.
-CLARIFICATION_FLAG = ItemFlag("clarification", on_story=True, misplaced="only a story can be a clarification fragment")
-REFLECTION_FLAG = ItemFlag("reflection", on_story=True, misplaced="only a story can be a reflection")
-EVIDENCE_FLAG = ItemFlag(
-    "evidence", on_story=False, misplaced="a story is never evidence — accounts, fragments and reflections are"
-)
-
-
 @dataclass(frozen=True)
 class Item:
-    # The item's primary content, held outside the sidecar (docs/TECHSPEC.md
-    # §3): a story is story.txt, a letter or document's transcription is
-    # transcription.txt. Content files version with their sidecar: v1 ->
-    # story.txt, v2 -> story-2.txt, … (append-only).
-    CONTENT_FILES: ClassVar[dict[str, str]] = {"story": "story.txt", "transcription": "transcription.txt"}
-    CONTENT_CAPTIONS: ClassVar[dict[str, str]] = {
-        "story": "The story, verbatim",
-        "transcription": "The transcription",
-    }
-
     """An archive item — the sidecar wire format (letter, document, photo,
     object, story, ...), the identity records' sibling. The whole object
     model lives in this module: validated at the write seam
@@ -1037,6 +1016,29 @@ class Item:
     Required: id, type, title, date, date_precision, status, assets,
     people, places, themes. A tombstone (``status: deleted``) carries only
     id/type/title/status/reason. Unknown fields pass through untouched."""
+
+    # The item's primary content, held outside the sidecar (docs/TECHSPEC.md
+    # §3): a story is story.txt, a letter or document's transcription is
+    # transcription.txt. Content files version with their sidecar: v1 ->
+    # story.txt, v2 -> story-2.txt, … (append-only).
+    CONTENT_FILES: ClassVar[dict[str, str]] = {"story": "story.txt", "transcription": "transcription.txt"}
+    CONTENT_CAPTIONS: ClassVar[dict[str, str]] = {
+        "story": "The story, verbatim",
+        "transcription": "The transcription",
+    }
+
+    # The memory's three flags (docs/PRD/MEMORIES.md — "a flag, not a new
+    # type"): a story-shaped record may be a clarification fragment (it
+    # attests a person or an item) or a reflection (it mentions someone or
+    # somewhere); evidence is the other side — an account, a fragment or a
+    # reflection is evidence, and a story never is.
+    CLARIFICATION: ClassVar[ItemFlag] = ItemFlag(
+        "clarification", on_story=True, misplaced="only a story can be a clarification fragment"
+    )
+    REFLECTION: ClassVar[ItemFlag] = ItemFlag("reflection", on_story=True, misplaced="only a story can be a reflection")
+    EVIDENCE: ClassVar[ItemFlag] = ItemFlag(
+        "evidence", on_story=False, misplaced="a story is never evidence — accounts, fragments and reflections are"
+    )
 
     raw: dict[str, Any]
 
@@ -1189,16 +1191,16 @@ class Item:
         identified = raw.get("identified")
         if identified is not None and not isinstance(identified, bool):
             raise ValueError("identified must be a boolean")
-        clarification = CLARIFICATION_FLAG.read(raw, item_type)
+        clarification = cls.CLARIFICATION.read(raw, item_type)
         if clarification is not None and not (raw.get("people") or raw.get("items")):
             raise ValueError("a clarification fragment must name what it attests (people or items)")
-        reflection = REFLECTION_FLAG.read(raw, item_type)
+        reflection = cls.REFLECTION.read(raw, item_type)
         if reflection is not None:
             if clarification:
                 raise ValueError("a story is a clarification or a reflection, not both")
             if not (raw.get("people") or raw.get("places")):
                 raise ValueError("a reflection must mention someone or somewhere (people or places)")
-        evidence = EVIDENCE_FLAG.read(raw, item_type)
+        evidence = cls.EVIDENCE.read(raw, item_type)
         if evidence is not None and not (raw.get("people") or raw.get("places") or raw.get("items")):
             raise ValueError("an evidence record must attest someone or somewhere (people, places or items)")
         return item

@@ -18,6 +18,7 @@ from loft.live.content import ContentStore
 from loft.live.errors import Conflict, NotFound, StaleVersion
 from loft.live.item_row import AssetRecord, ItemAsset, ItemContent, ItemProjection, ItemRef, ItemState
 from loft.live.person_row import RowPosition
+from loft.live.repository import Repository
 from tools.records import Item, split_content
 
 if TYPE_CHECKING:
@@ -33,29 +34,21 @@ class ContentInput:
     trust: str
 
 
-class Items:
+class Items(Repository[Item]):
     """The item collection: read through the store, write through a change."""
 
+    PROJECTION = ItemProjection
+    KIND = "item"
+
     def __init__(self, connection: sqlite3.Connection, content: ContentStore, change: Change | None = None) -> None:
-        self.connection: sqlite3.Connection = connection
         self.content_store: ContentStore = content
-        self.projection: ItemProjection = ItemProjection(connection)
-        self.change: Change | None = change
+        super().__init__(connection, change)
 
     # -- reads -------------------------------------------------------------
-
-    def get(self, item_id: str) -> Item | None:
-        return self.projection.get(item_id)
 
     def all(self) -> tuple[Item, ...]:
         rows = self.projection.connection.execute("SELECT item_id FROM items ORDER BY item_id").fetchall()
         return tuple(self.require(row["item_id"]) for row in rows)
-
-    def require(self, item_id: str) -> Item:
-        item = self.get(item_id)
-        if item is None:
-            raise NotFound(f"no item {item_id}")
-        return item
 
     def refs(self, item_id: str) -> tuple[ItemRef, ...]:
         return self.projection.refs(item_id)

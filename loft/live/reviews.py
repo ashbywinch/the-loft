@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING
 from loft.live.content import ContentStore
 from loft.live.errors import Conflict, NotFound, StaleVersion
 from loft.live.person_row import RowPosition
+from loft.live.repository import Repository
 from loft.live.review_row import (
     ReviewDecisionRow,
     ReviewMessageRow,
@@ -32,25 +33,17 @@ if TYPE_CHECKING:
     from loft.live.change import Change
 
 
-class Reviews:
+class Reviews(Repository[ReviewSessionRow]):
     """The review-session collection: read through the store, write through a change."""
 
+    PROJECTION = ReviewProjection
+    KIND = "review session"
+
     def __init__(self, connection: sqlite3.Connection, content: ContentStore, change: Change | None = None) -> None:
-        self.connection: sqlite3.Connection = connection
         self.content_store: ContentStore = content
-        self.projection: ReviewProjection = ReviewProjection(connection)
-        self.change: Change | None = change
+        super().__init__(connection, change)
 
     # -- reads -------------------------------------------------------------
-
-    def get(self, session_id: str) -> ReviewSessionRow | None:
-        return self.projection.get(session_id)
-
-    def require(self, session_id: str) -> ReviewSessionRow:
-        session = self.get(session_id)
-        if session is None:
-            raise NotFound(f"no review session {session_id}")
-        return session
 
     def messages(self, session_id: str) -> tuple[ReviewMessageRow, ...]:
         return self.projection.messages(session_id)

@@ -2,25 +2,20 @@
 
 from __future__ import annotations
 
-import sqlite3
-
 from loft.live.document_row.document_bundle import DocumentBundle
 from loft.live.document_row.document_page import DocumentPage
 from loft.live.document_row.document_row import DocumentRow
 from loft.live.document_row.document_state import DocumentState
 from loft.live.errors import StaleVersion
 from loft.live.person_row import RowPosition
+from loft.live.projection import Projection
 
 
-class DocumentProjection:
+class DocumentProjection(Projection[DocumentState]):
     """One connection's document rows: the reader and the guarded writer."""
 
-    def __init__(self, connection: sqlite3.Connection) -> None:
-        self.connection: sqlite3.Connection = connection
-
-    def current_version(self, document_id: str) -> int | None:
-        row = self.connection.execute("SELECT version FROM documents WHERE document_id = ?", (document_id,)).fetchone()
-        return None if row is None else int(row["version"])
+    TABLE = "documents"
+    ID_COLUMN = "document_id"
 
     def get(self, document_id: str) -> DocumentState | None:
         row = self.connection.execute("SELECT * FROM documents WHERE document_id = ?", (document_id,)).fetchone()

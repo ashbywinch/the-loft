@@ -12,6 +12,7 @@ from loft.live.aliases import Aliases
 from loft.live.errors import Conflict, NotFound, StaleVersion
 from loft.live.identity import relationship_id
 from loft.live.identity_map import BasisKinds, basis_after, renders_estimated
+from loft.live.repository import Repository
 from tools.gone_person import GonePerson
 from tools.records import Person
 
@@ -22,18 +23,20 @@ from loft.live.people.merge_note import MergeNote
 from loft.live.people.merge_payload import MergePayload
 
 
-# lucidlint: ignore latent-class the read/write halves are one collection; writes exist only inside a change
-class People:
+# TECHSPEC/08 §19.4: one collection per family — reads through the store,
+# writes only inside a change. tests/live/test_live_store.py drives both halves
+# through one People, over the same connection and aliases; splitting would
+# duplicate the setup and make callers choose the seam.
+# lucidlint: ignore latent-class TECHSPEC/08 §19.4 one collection per family
+class People(Repository[Person]):
     """The person collection: read through the store, write through a change."""
 
-    def __init__(self, connection: sqlite3.Connection, change: Change | None = None) -> None:
-        self.connection: sqlite3.Connection = connection
-        self.change: Change | None = change
-        self.rows: person_row.PersonProjection = person_row.PersonProjection(connection)
-        self.aliases: Aliases = Aliases(connection)
+    PROJECTION = person_row.PersonProjection
+    KIND = "person"
 
-    def get(self, person_id: str) -> Person | None:
-        return self.rows.get(person_id)
+    def __init__(self, connection: sqlite3.Connection, change: Change | None = None) -> None:
+        super().__init__(connection, change)
+        self.aliases: Aliases = Aliases(connection)
 
     def all(self) -> tuple[Person, ...]:
         """Every person in the archive's own order — the create sequence, so a
@@ -47,12 +50,6 @@ class People:
                ORDER BY COALESCE(e.first_seq, 0), p.person_id"""
         ).fetchall()
         return tuple(self.require(row["person_id"]) for row in rows)
-
-    def require(self, person_id: str) -> Person:
-        person = self.get(person_id)
-        if person is None:
-            raise NotFound(f"no person {person_id}")
-        return person
 
     def save(self, person: Person, base: int | None = None) -> Person:
         """Write a create (base None) or a supersede, version-checked."""
@@ -80,7 +77,7 @@ class People:
             payload=payload,
         )
         saved = replace(person, version=version)
-        self.rows.write(
+        self.projection.write(
             saved,
             person_row.RowPosition(
                 version=version,
@@ -169,7 +166,7 @@ class People:
         ``delete``. The log keeps the record it deletes; its edges go too."""
         current = self.require(person_id)
         self._write_event(current, "deleted")
-        self.rows.delete(person_id)
+        self.projection.delete(person_id)
         self._delete_edges(person_id)
 
     def merge(self, loser_id: str, survivor_id: str, by: str) -> Person:
@@ -223,7 +220,7 @@ class People:
             entity_version=version,
             payload=json.dumps(payload_record, sort_keys=True, separators=(",", ":"), ensure_ascii=False),
         )
-        self.rows.write(
+        self.projection.write(
             record,
             person_row.RowPosition(
                 version=version,

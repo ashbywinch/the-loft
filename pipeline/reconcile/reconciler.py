@@ -13,7 +13,6 @@ from pipeline.chain import BatchRun
 from pipeline.reconcile.journal_event import JournalEvent
 from pipeline.reconcile.plan import Plan
 from pipeline.reconcile.plan_for import plan_for
-from pipeline.reconcile.run_journal import RunJournal
 from pipeline.registry import list_batches, load_batch
 from pipeline.stage_table import StageInputs, run_plan
 from tools.loft_paths import LoftPaths
@@ -67,7 +66,7 @@ class Reconciler:
         )
         run.update_status(record, BatchRecord.STATUS_PROCESSING)  # stamps the pass (pid, host, time)
         started = datetime.now(UTC)
-        log = RunJournal(self, record.batch_id)
+        log = _RunJournal(self, record.batch_id)
         try:
             _ = run_plan(
                 run,
@@ -101,3 +100,21 @@ class Reconciler:
         entry = {"ts": datetime.now(UTC).isoformat(timespec="seconds"), **event.to_dict()}
         with path.open("a", encoding="utf-8") as fh:
             fh.write(json.dumps(entry, ensure_ascii=False) + "\n")
+
+
+class _RunJournal:
+    """One batch run's log lines and journal entries — the callbacks the stage
+    loop calls, not closures over the run's locals."""
+
+    def __init__(self, reconciler: Reconciler, batch_id: str) -> None:
+        self.reconciler: Reconciler = reconciler
+        self.batch_id: str = batch_id
+        self.done: list[str] = []
+
+    def announce(self, name: str, reason: str) -> None:
+        self.reconciler.write_line(f"  {reason}")
+        self.reconciler._journal(self.batch_id, JournalEvent(stage=name, action="run", reason=reason))
+
+    def finished(self, name: str, duration_ms: int) -> None:
+        self.done.append(name)
+        self.reconciler._journal(self.batch_id, JournalEvent(stage=name, action="done", duration_ms=duration_ms))

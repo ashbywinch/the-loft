@@ -10,9 +10,10 @@ from pathlib import Path
 
 import pytest
 
-from pipeline.classify import PageKinds, classify_pages, run_classify
+from pipeline.classify import classify_pages, run_classify
 from pipeline.model.vlm import VlmError
 from pipeline.page_classification import PageClassification
+from pipeline.page_classifier import PageClassifier
 
 
 class _BytesResponse:
@@ -105,7 +106,7 @@ def test_classify_page_reads_the_models_kind(tmp_path: Path) -> None:
     def good(request: object, timeout: float | None = None) -> _BytesResponse:
         return _BytesResponse(_completion('{"kind": "photograph", "confidence": 0.93}'))
 
-    result = PageKinds.classify_page(image, urlopen=good)
+    result = PageClassifier(urlopen=good).classify(image)
     assert result.kind == "photograph"
     assert result.confidences["photograph"] == 0.93
 
@@ -113,13 +114,13 @@ def test_classify_page_reads_the_models_kind(tmp_path: Path) -> None:
         return _BytesResponse(_completion('{"kind": "postcard", "confidence": 0.5}'))
 
     with pytest.raises(VlmError):
-        PageKinds.classify_page(image, urlopen=unknown_kind)
+        PageClassifier(urlopen=unknown_kind).classify(image)
 
     def garbage(request: object, timeout: float | None = None) -> _BytesResponse:
         return _BytesResponse(_completion("I could not classify this page"))
 
     with pytest.raises(VlmError):
-        PageKinds.classify_page(image, urlopen=garbage)
+        PageClassifier(urlopen=garbage).classify(image)
 
 
 def test_the_classifier_names_the_medium_of_a_text_page(tmp_path: Path) -> None:
@@ -131,20 +132,20 @@ def test_the_classifier_names_the_medium_of_a_text_page(tmp_path: Path) -> None:
     def printed(request: object, timeout: float | None = None) -> _BytesResponse:
         return _BytesResponse(_completion('{"kind": "printed", "confidence": 0.97}'))
 
-    result = PageKinds.classify_page(image, urlopen=printed)
+    result = PageClassifier(urlopen=printed).classify(image)
     assert result.kind == "printed" and result.medium is None
     assert PageClassification.from_dict(result.to_dict()) == result
 
     def photo(request: object, timeout: float | None = None) -> _BytesResponse:
         return _BytesResponse(_completion('{"kind": "photograph", "confidence": 0.9, "medium": null}'))
 
-    assert PageKinds.classify_page(image, urlopen=photo).medium is None
+    assert PageClassifier(urlopen=photo).classify(image).medium is None
 
     def scrawl(request: object, timeout: float | None = None) -> _BytesResponse:
         return _BytesResponse(_completion('{"kind": "form", "confidence": 0.9, "medium": "scrawl"}'))
 
     with pytest.raises(VlmError):
-        PageKinds.classify_page(image, urlopen=scrawl)
+        PageClassifier(urlopen=scrawl).classify(image)
 
 
 def test_the_read_route_is_the_category_table() -> None:
@@ -152,16 +153,15 @@ def test_the_read_route_is_the_category_table() -> None:
     a photograph or a drawing is not read; printed writing is one direct read;
     handwriting and a postcard face take the row pipeline; a form is structured.
     A record written in the old vocabulary routes by what it named."""
-    from pipeline.classify import PageKinds
 
-    assert PageKinds.read_route({"kind": "photograph"}) == "none"
-    assert PageKinds.read_route({"kind": "drawing"}) == "none"
-    assert PageKinds.read_route({"kind": "printed"}) == "direct"
-    assert PageKinds.read_route({"kind": "handwriting"}) == "rows"
-    assert PageKinds.read_route({"kind": "postcard_face", "medium": "printed"}) == "direct"
-    assert PageKinds.read_route({"kind": "postcard_face", "medium": "handwritten"}) == "rows"
-    assert PageKinds.read_route({"kind": "postcard_face"}) == "rows"
-    assert PageKinds.read_route({"kind": "form", "medium": "handwritten"}) == "structured"
+    assert PageClassification.read_route({"kind": "photograph"}) == "none"
+    assert PageClassification.read_route({"kind": "drawing"}) == "none"
+    assert PageClassification.read_route({"kind": "printed"}) == "direct"
+    assert PageClassification.read_route({"kind": "handwriting"}) == "rows"
+    assert PageClassification.read_route({"kind": "postcard_face", "medium": "printed"}) == "direct"
+    assert PageClassification.read_route({"kind": "postcard_face", "medium": "handwritten"}) == "rows"
+    assert PageClassification.read_route({"kind": "postcard_face"}) == "rows"
+    assert PageClassification.read_route({"kind": "form", "medium": "handwritten"}) == "structured"
     # the pre-2026-11-02 records
-    assert PageKinds.read_route({"kind": "text"}) == "rows"
-    assert PageKinds.read_route({"kind": "photo"}) == "none"
+    assert PageClassification.read_route({"kind": "text"}) == "rows"
+    assert PageClassification.read_route({"kind": "photo"}) == "none"

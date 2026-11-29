@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import sqlite3
 from typing import ClassVar
 
 from loft.live.errors import StaleVersion
@@ -12,10 +11,15 @@ from loft.live.page_row.page_row import PageRow
 from loft.live.page_row.page_state import PageState
 from loft.live.page_row.reading_state import ReadingState
 from loft.live.person_row import RowPosition
+from loft.live.projection import Projection
 
 
-class PageProjection:
+class PageProjection(Projection[PageState]):
     """One connection's page rows: the reader and the guarded writer."""
+
+    TABLE = "pages"
+    ID_COLUMN = "page_id"
+    VERSION_COLUMN = "revision"
 
     COLUMNS: ClassVar[tuple[str, ...]] = (
         "page_id",
@@ -27,13 +31,6 @@ class PageProjection:
         "status",
         "event_seq",
     )
-
-    def __init__(self, connection: sqlite3.Connection) -> None:
-        self.connection: sqlite3.Connection = connection
-
-    def current_revision(self, page_id: str) -> int | None:
-        row = self.connection.execute("SELECT revision FROM pages WHERE page_id = ?", (page_id,)).fetchone()
-        return None if row is None else int(row["revision"])
 
     def get(self, page_id: str) -> PageState | None:
         row = self.connection.execute("SELECT * FROM pages WHERE page_id = ?", (page_id,)).fetchone()

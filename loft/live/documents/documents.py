@@ -2,9 +2,7 @@
 
 from __future__ import annotations
 
-import sqlite3
 from dataclasses import replace
-from typing import TYPE_CHECKING
 
 from loft.live.document_row import (
     DocumentBundle,
@@ -12,32 +10,19 @@ from loft.live.document_row import (
     DocumentProjection,
     DocumentState,
 )
+from loft.live.documents.document_payload import document_payload
 from loft.live.errors import Conflict, NotFound, StaleVersion
 from loft.live.person_row import RowPosition
-
-if TYPE_CHECKING:
-    from loft.live.change import Change
-
-from loft.live.documents.document_payload import document_payload
+from loft.live.repository import Repository
 
 
-class Documents:
+class Documents(Repository[DocumentState]):
     """The document collection: read through the store, write through a change."""
 
-    def __init__(self, connection: sqlite3.Connection, change: Change | None = None) -> None:
-        self.projection: DocumentProjection = DocumentProjection(connection)
-        self.change: Change | None = change
+    PROJECTION = DocumentProjection
+    KIND = "document"
 
     # -- reads -------------------------------------------------------------
-
-    def get(self, document_id: str) -> DocumentState | None:
-        return self.projection.get(document_id)
-
-    def require(self, document_id: str) -> DocumentState:
-        document = self.get(document_id)
-        if document is None:
-            raise NotFound(f"no document {document_id}")
-        return document
 
     def pages(self, document_id: str) -> tuple[DocumentPage, ...]:
         return self.projection.pages(document_id)

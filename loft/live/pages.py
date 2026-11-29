@@ -26,29 +26,23 @@ from loft.live.page_row import (
     reading_rows,
 )
 from loft.live.person_row import RowPosition
+from loft.live.repository import Repository
 
 if TYPE_CHECKING:
     from loft.live.change import Change
 
 
-class Pages:
+class Pages(Repository[PageState]):
     """The page collection: read through the store, write through a change."""
+
+    PROJECTION = PageProjection
+    KIND = "page"
 
     def __init__(self, connection: sqlite3.Connection, content: ContentStore, change: Change | None = None) -> None:
         self.content_store: ContentStore = content
-        self.projection: PageProjection = PageProjection(connection)
-        self.change: Change | None = change
+        super().__init__(connection, change)
 
     # -- reads -------------------------------------------------------------
-
-    def get(self, page_id: str) -> PageState | None:
-        return self.projection.get(page_id)
-
-    def require(self, page_id: str) -> PageState:
-        page = self.get(page_id)
-        if page is None:
-            raise NotFound(f"no page {page_id}")
-        return page
 
     def reading(self, page_id: str) -> ReadingState | None:
         return self.projection.reading(page_id)

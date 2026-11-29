@@ -70,15 +70,14 @@ class Collection:
                 raise StaleVersion(current=current, base=base)
             event_type = "superseded"
             version = base + 1
-        payload = json.dumps(record.to_dict(), sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+        saved = replace(record, version=version)
         event = self.change.append(
             entity_kind=self.kind.entity_kind,
             entity_id=entity_id,
             event_type=event_type,
             entity_version=version,
-            payload=payload,
+            payload=json.dumps(saved.to_dict(), sort_keys=True, separators=(",", ":"), ensure_ascii=False),
         )
-        saved = replace(record, version=version)
         self._write(saved, RowPosition(version, event["event_no"], event["seq"], event["recorded_at"]), base)
         return saved
 

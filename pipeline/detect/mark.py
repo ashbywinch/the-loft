@@ -55,15 +55,10 @@ class Pix(NamedTuple):
     xs: np.ndarray
 
 
-def _pix(piece: Mark) -> Pix:
-    """The piece's (row, column) coordinates as int arrays."""
-    return Pix(np.asarray(piece.pix[0]).astype(int), np.asarray(piece.pix[1]).astype(int))
-
-
 def word_measures(piece: Mark) -> WordShape:
     """The piece's shape numbers — both the word test and the gap rule read
     them. The piece must hold ink; the guard is the caller's."""
-    ys, xs = _pix(piece)
+    ys, xs = piece.pix_arrays()
     width = float(xs.max() - xs.min() + 1)
     return WordShape(
         height=float(ys.max() - ys.min() + 1),
@@ -121,6 +116,10 @@ class Mark:
         width, height = self.x1 - self.x0, self.y1 - self.y0
         return (width > Mark.STREAK_WIDE and height <= 4) or (height > Mark.STREAK_TALL and width <= 3)
 
+    def pix_arrays(self) -> Pix:
+        """The shape's (row, column) ink coordinates as int arrays."""
+        return Pix(np.asarray(self.pix[0]).astype(int), np.asarray(self.pix[1]).astype(int))
+
     def rows(self) -> dict[int, list[int]]:
         """The shape's ink by row — how a straddling shape is cut between lines."""
         return _columns_by_row(*self.pix)
@@ -146,8 +145,8 @@ class Mark:
         """Columns where two pieces' ink meets across their shared edge: how
         much of the boundary is welded. A line is detached (near zero); a
         word's chopped half shares most of its width with what it was cut from."""
-        ys, xs = _pix(self)
-        oys, oxs = _pix(other)
+        ys, xs = self.pix_arrays()
+        oys, oxs = other.pix_arrays()
         if self.y0 < other.y0:  # this piece sits above: its feet against other's crown
             mine = {x for y, x in zip(ys, xs, strict=False) if y >= ys.max() - 1}
             theirs = {x for y, x in zip(oys, oxs, strict=False) if y <= oys.min() + 1}
@@ -202,7 +201,7 @@ class Mark:
         width, height = self.x1 - self.x0, self.y1 - self.y0
         if height <= 0 or height > Mark.LINE_HEIGHT * unit or width < Word.RULE_ASPECT * height:
             return None
-        ys, xs = _pix(self)
+        ys, xs = self.pix_arrays()
         runs = list(Ink(ys, xs).longest_runs().values())
         stroke = len(runs) >= 2 and all(run >= Mark.BAND_RUN * width for run in runs) and width >= Mark.RULE_LONG
         if not stroke and sum(self._bridge_columns(other) for other in others) > Mark.RULE_TOUCH * width:

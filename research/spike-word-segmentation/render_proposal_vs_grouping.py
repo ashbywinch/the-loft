@@ -116,7 +116,7 @@ def _both_proposals() -> _Comparison:
     """The two engines' rows over page-01, scored, with the user's own rows
     as the reference — the decision material, measured and captioned."""
     words = words_from(FIXTURE / Words.FILE)
-    adjudicated = Rows.from_dict(json.loads((FIXTURE / "rows.json").read_text(encoding="utf-8")))
+    adjudicated = Rows.from_dict(json.loads((FIXTURE / Rows.FIXTURE).read_text(encoding="utf-8")))
     word_adj = gold.adjudicated_words(words, adjudicated)
 
     # A — the reader's fitted writing lines, words assigned by their centres

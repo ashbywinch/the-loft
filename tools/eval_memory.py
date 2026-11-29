@@ -37,7 +37,7 @@ AssertFn = Callable[[Assessment], list[str]]
 def load_projection() -> Knowledge:
     """The published projection as the standing knowledge the real flows
     assess against — the same records the server loads."""
-    data = Repo.ROOT / "app" / "data"
+    data = Repo.APP / "data"
     return Knowledge.from_projection(
         people=json.loads((data / "people.json").read_text(encoding="utf-8"))["people"],
         places=json.loads((data / "places.json").read_text(encoding="utf-8"))["places"],

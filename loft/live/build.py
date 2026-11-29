@@ -12,6 +12,7 @@ class Repo:
     """The checkout this package lives in — the root every path is built from."""
 
     ROOT = Path(__file__).resolve().parents[2]
+    APP = ROOT / "app"
 
 
 def app_version(env: Mapping[str, str] | None = None) -> str:

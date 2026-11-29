@@ -79,6 +79,9 @@ class Rows:
     a proposed row are the same Row.
     """
 
+    # the reference rows fixture the gold render and the tests read
+    FIXTURE = "rows.json"
+
     def __init__(self, words: list[Word], page_size: PageSize) -> None:
         self.words: list[Word] = list(words)
         self.page_size: PageSize = page_size

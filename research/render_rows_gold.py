@@ -161,7 +161,7 @@ def main() -> None:
     words = words_from(FIXTURE / Words.FILE)
     adjustments = drawn_lines(FIXTURE / RowAdjustments.FIXTURE)
     lines = adjustments.lines
-    gold = Rows.from_dict(json.loads((FIXTURE / "rows.json").read_text(encoding="utf-8")))
+    gold = Rows.from_dict(json.loads((FIXTURE / Rows.FIXTURE).read_text(encoding="utf-8")))
     page_size = PageSize.from_dict(json.loads(BOXES.read_text(encoding="utf-8"))["page"])
     word_adj = adjudicated_words(words, gold)
     proposal = [LayoutLine.from_dict(line) for line in reading_for_page(Image.open(SCAN)).lines]

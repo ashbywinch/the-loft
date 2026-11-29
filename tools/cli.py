@@ -550,7 +550,7 @@ def _serve_command(sub: Any) -> None:
     p.add_argument("--port", type=int, default=8124)
     p.add_argument("--archive", default=str(LoftPaths.ARCHIVE_DIR))
     p.add_argument("--data", default="app/data")
-    p.add_argument("--app", default=str(Repo.ROOT / "app"))
+    p.add_argument("--app", default=str(Repo.APP))
     p.add_argument(
         "--db",
         default=str(default_database_path()),

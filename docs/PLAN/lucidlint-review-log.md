@@ -940,3 +940,36 @@ split — `identity/` with one module per collection (`place.py`, `org.py`,
 `Collection` in `collection.py` — together with making the cascade data on
 the `Kind` (`child_rows`) instead of an identity check. That is a change to a
 persisted delete path and gets its own PR and its own test.
+
+## 2026-11-29 — the four kinds are a package, and a delete is data
+
+The deferred `latent-class` on `loft/live/identity.py` — four `Kind` objects at
+module level — was acted on, because the finding's premise was right this time:
+the four are one value, and the module was three findings at once
+(`latent-class`, `several-definitions`, and a `standard` pair between
+`promote`/`reject`).
+
+- **The package, one file per collection** (`place.py`, `org.py`, `theme.py`,
+  `relationship.py`), each holding its own row mapping's value writer and row
+  reader; `kind.py` (`Kind`), `child_rows.py` (`ChildRows`),
+  `json_column.py` (the one JSON-column wire) and `collection.py` (the read and
+  write halves) sit beside them. TECHSPEC/08 §19.4 already asked for this
+  ("each is one class in one file, named after the collection"); the split
+  makes the module say it too.
+- **The three identity checks became data.** `record_id(kind, record)`,
+  `if self.kind is THEME` (delete) and `if kind is THEME` (rebuild) were
+  comparisons against module singletons — the reason a `Kinds` value with a
+  fresh instance per call would have silently broken the theme cascade. Now
+  `Kind.record_id_of(record)` defaults to the record's own id and the
+  relationship kind supplies `relationship_id`, and `Kind.delete(connection,
+  entity_id)` removes the row plus `Kind.children` — the theme's `theme_items`
+  edges, written by `theme.py`'s own `ChildRows` and cleared by the same kind.
+  `Collection.delete` and `LiveStore.rebuild_identities` call the one method.
+- **The two ending verbs share their rule.** `promote`/`reject` were the same
+  guard-then-supersede body with a different terminal status;
+  `_end_proposal(entity_id, status)` is that path, so the proposal guard and
+  the version rule cannot drift between them.
+- **Pinned:** `tests/live/test_identity_writes.py` gains the delete path the
+  cascade lives on — a theme's rows and edges go, the log keeps the event, and
+  a rebuild leaves the deleted theme deleted. Neither branch was covered
+  before.

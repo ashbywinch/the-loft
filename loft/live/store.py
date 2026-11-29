@@ -268,9 +268,7 @@ class LiveStore:
             kind = kinds[event["entity_kind"]]
             collection = getattr(self, kind.name)
             if event["event_type"] == "deleted":
-                self.connection.execute(f"DELETE FROM {kind.table} WHERE {kind.id_column} = ?", (event["entity_id"],))
-                if kind is THEME:
-                    self.connection.execute("DELETE FROM theme_items WHERE theme_id = ?", (event["entity_id"],))
+                kind.delete(self.connection, event["entity_id"])
                 continue
             record = kind.from_payload(json.loads(event["payload"]))
             collection.project(

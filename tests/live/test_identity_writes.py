@@ -418,3 +418,39 @@ def test_concurrent_determinations_serialize_and_lose_nothing(store: Any) -> Non
     assert store.people.require("p-alex").basis is not None
     assert store.people.require("p-other").basis == {"basis": "knowledge", "confidence": "certain"}
     assert store.verify_chain() == ()
+
+
+def _theme_edges(store: Any, theme_id: str) -> list[str]:
+    rows = store.connection.execute(
+        "SELECT item_id FROM theme_items WHERE theme_id = ? ORDER BY ordinal", (theme_id,)
+    ).fetchall()
+    return [row[0] for row in rows]
+
+
+# -- a theme owns its curated edges -----------------------------------------
+
+
+def test_deleting_a_theme_removes_its_rows_and_its_edges(store: Any) -> None:
+    """The theme's `items` live twice: in the record and as the child table's
+    ordinal edges. Deleting the theme must take both — and the log must keep
+    the event (the projection is a projection)."""
+    theme = Theme.from_dict({"id": "t-boats", "title": "The boats", "items": [{"id": "object-1"}, {"id": "letter-2"}]})
+    _seed(store, theme)
+    assert _theme_edges(store, "t-boats") == ["object-1", "letter-2"]
+    with store.change(actor="p-editor") as change:
+        change.themes.delete("t-boats")
+    assert store.themes.get("t-boats") is None
+    assert _theme_edges(store, "t-boats") == []
+    assert [event["event_type"] for event in store.events_for("t-boats", entity_kind="theme")] == ["created", "deleted"]
+    assert store.verify_chain() == ()
+
+
+def test_a_deleted_theme_stays_gone_through_a_rebuild(store: Any) -> None:
+    """The rebuild replays the delete too: a theme deleted in the log never
+    comes back and its edges stay removed."""
+    _seed(store, Theme.from_dict({"id": "t-boats", "title": "The boats", "items": [{"id": "object-1"}]}))
+    with store.change(actor="p-editor") as change:
+        change.themes.delete("t-boats")
+    store.rebuild_identities()
+    assert store.themes.get("t-boats") is None
+    assert _theme_edges(store, "t-boats") == []

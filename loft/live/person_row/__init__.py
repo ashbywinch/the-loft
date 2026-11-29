@@ -14,4 +14,4 @@ from loft.live.person_row.precision_of import precision_of
 from loft.live.person_row.row_position import RowPosition
 from loft.live.person_row.to_row import to_row
 
-__all__ = ["RowPosition", "json_value", "to_row", "precision_of", "one_transaction", "PersonProjection", "from_row"]
+__all__ = ["from_row", "json_value", "one_transaction", "PersonProjection", "precision_of", "RowPosition", "to_row"]

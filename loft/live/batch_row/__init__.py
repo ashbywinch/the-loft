@@ -14,4 +14,4 @@ from loft.live.batch_row.batch_state import BatchState
 from loft.live.batch_row.page_id_of import page_id_of
 from loft.live.batch_row.scan_state import ScanState
 
-__all__ = ["BatchState", "ScanState", "BatchPayload", "BatchBundle", "BatchRow", "BatchProjection", "page_id_of"]
+__all__ = ["BatchBundle", "BatchPayload", "BatchProjection", "BatchRow", "BatchState", "page_id_of", "ScanState"]

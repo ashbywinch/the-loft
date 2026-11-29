@@ -13,4 +13,4 @@ from loft.live.document_row.document_projection import DocumentProjection
 from loft.live.document_row.document_row import DocumentRow
 from loft.live.document_row.document_state import DocumentState
 
-__all__ = ["DocumentState", "DocumentPayload", "DocumentPage", "DocumentBundle", "DocumentRow", "DocumentProjection"]
+__all__ = ["DocumentBundle", "DocumentPage", "DocumentPayload", "DocumentProjection", "DocumentRow", "DocumentState"]

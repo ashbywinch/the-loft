@@ -19,7 +19,7 @@ from typing import Any
 
 from document.words import Words
 from loft.live.backup import check_marker
-from loft.live.batch_row import BatchState, ScanState, page_id_of, scan_state
+from loft.live.batch_row import BatchState, ScanState, page_id_of
 from loft.live.document_row import DocumentPage, DocumentState
 from loft.live.errors import LiveError
 from loft.live.identity_map import date_value
@@ -228,7 +228,7 @@ class WorkPage:
                 category=str((classify.get(self.page) or {}).get("kind", "")),
                 status=readings.page_status(self.page).value,
             ),
-            scan=scan_state(batch, self.page, sha, ordinal),
+            scan=ScanState.of(batch, self.page, sha, ordinal),
             reading=blob,
             adjustment=adjustment_payload.blob,
             adjustment_at=adjustment_payload.updated_at,

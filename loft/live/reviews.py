@@ -22,8 +22,8 @@ from loft.live.review_row import (
     ReviewProjection,
     ReviewRow,
     ReviewSessionRow,
+    SessionPayload,
     session_from_payload,
-    session_payload,
     session_with_thinking,
 )
 from tools.records import Session
@@ -115,7 +115,7 @@ class Reviews:
                     thinking[ReviewRow.thinking_key(attempt_index, message_index)] = change.content.put(
                         message.thinking.encode("utf-8"), mime="text/plain"
                     )
-        payload = session_payload(session, thinking)
+        payload = SessionPayload(session, thinking).to_json()
         event = change.append(
             entity_kind="review_session",
             entity_id=session.id,

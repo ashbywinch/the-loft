@@ -19,6 +19,7 @@ source to final (user). The rules:
 
 from __future__ import annotations
 
+import pathlib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -27,10 +28,19 @@ TOOLS = ROOT / "tools"
 
 
 def _source(name: str) -> str:
-    """A pipeline module by its basename, wherever it lives under pipeline/."""
+    """A pipeline module by its basename, wherever it lives under pipeline/.
+
+    A module split into a package (the one-class-per-file rule) is read as the
+    package's modules, so the same layer checks apply to the whole family."""
     for package in (PIPELINE, TOOLS):
         for path in package.rglob(f"{name}"):
-            return path.read_text(encoding="utf-8") if path.is_file() else ""
+            if path.is_file():
+                return path.read_text(encoding="utf-8")
+            if path.is_dir():
+                return "\n".join(child.read_text(encoding="utf-8") for child in path.rglob("*.py"))
+        for path in package.rglob(pathlib.Path(name).stem):
+            if path.is_dir():
+                return "\n".join(child.read_text(encoding="utf-8") for child in path.rglob("*.py"))
         for path in package.rglob("*.py"):
             if path.name == name:
                 return path.read_text(encoding="utf-8")

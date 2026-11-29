@@ -1,0 +1,47 @@
+"""MigrationRun."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+from loft.live.import_identity import IdentityReport
+from loft.live.import_items import ItemReport
+from loft.live.import_pipeline import PipelineReport
+from loft.live.import_reviews import ReviewReport
+
+
+@dataclass(frozen=True)
+class MigrationRun:
+    """What one migration pass did — the four reports and their operations."""
+
+    identities: IdentityReport
+    items: ItemReport
+    reviews: ReviewReport
+    pipeline: PipelineReport
+    dry_run: bool = False
+
+    @property
+    def operations(self) -> tuple[str, ...]:
+        return tuple(
+            [f"identity {operation}" for operation in self.identities.operations]
+            + list(self.items.operations)
+            + list(self.reviews.operations)
+            + list(self.pipeline.operations)
+        )
+
+    @property
+    def mismatches(self) -> tuple[str, ...]:
+        return self.identities.mismatches + self.items.mismatches + self.reviews.mismatches + self.pipeline.mismatches
+
+    @property
+    def counts(self) -> dict[str, int]:
+        return {
+            f"{prefix}.{key}": value
+            for prefix, report in (
+                ("identities", self.identities.counts),
+                ("items", self.items.counts),
+                ("reviews", self.reviews.counts),
+                ("pipeline", self.pipeline.counts),
+            )
+            for key, value in report.items()
+        }

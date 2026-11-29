@@ -1,0 +1,156 @@
+"""Identifier."""
+
+from __future__ import annotations
+
+from pipeline.identification import Identification
+from pipeline.identify.entries_of import entries_of
+from pipeline.identify.identification_error import IdentificationError
+from pipeline.identify.slug_of import slug_of
+from pipeline.mention import Mention
+from pipeline.model.ai_client import AIClientError, json_object
+from tools.decision_basis import DecisionBasis
+from tools.memory import ChatClient, Knowledge
+from tools.records import Item, Person, Place
+
+
+class Identifier:
+    """The pass over one agreed document: the model's mentions, resolved
+    against the standing knowledge, as the records the review will agree.
+
+    One class, because the model call and the resolution are one reading with
+    one standing knowledge and one id space (docs/coding-standards.md: groups
+    that travel together are a type).
+    """
+
+    max_people = 40
+    max_places = 25
+    system = """\
+You read one document's transcription for a private family archive and list \
+the people and places it names.
+
+Return ONLY this JSON: {"people": [{"name": string, "match": string|null, \
+"quote": string}], "places": [{"name": string, "match": string|null, \
+"quote": string}]}
+
+- "name" is the name as the document uses it.
+- "match" is the id of the standing record the name refers to, or null.
+- "quote" is the document's own words that name the entity — never a
+  paraphrase.
+- Do not list a name the document does not contain.
+- Do not match a bare kinship term ("Mum", "Dad", "Gran", "Auntie") to a
+  record: the family's own word does not identify the person.
+- Do not match on the name alone when the match is uncertain — an unmatched
+  name becomes a proposal to create a record, which the family reviews.
+- Do not infer a relationship between two people, and do not add a fact the
+  document does not state.
+- Do not list the same entity twice.
+"""
+
+    def __init__(self, *, item: Item, text: str, knowledge: Knowledge) -> None:
+        self._item: Item = item
+        self._text: str = text
+        self._knowledge: Knowledge = knowledge
+        self._used: set[str] = {person.id for person in knowledge.people} | {place.id for place in knowledge.places}
+
+    def read(self, client: ChatClient) -> Identification:
+        """The document's people and places, or a loud IdentificationError —
+        a malformed answer never reaches the archive."""
+        try:
+            parsed = json_object(client.chat(self.system, self._context()))
+        except AIClientError as e:
+            raise IdentificationError(f"identification failed: {e}") from e
+        if not isinstance(parsed, dict):
+            raise IdentificationError(f"identification is not an object: {parsed!r}")
+        mentions = Mention.from_list(entries_of(parsed, "people")) + Mention.from_list(entries_of(parsed, "places"))
+        people: dict[str, Person] = {}
+        places: dict[str, Place] = {}
+        for mention in mentions:
+            if mention.kind == "person":
+                person = self._person(mention)
+                people.setdefault(person.id, person)
+            else:
+                place = self._place(mention)
+                places.setdefault(place.id, place)
+        return Identification(
+            item_id=self._item.id,
+            people=tuple(people.values())[: self.max_people],
+            places=tuple(places.values())[: self.max_places],
+        )
+
+    def _context(self) -> str:
+        return "\n\n".join(
+            [
+                f"The document: {self._item.title or self._item.id} ({self._item.date}).",
+                "Standing knowledge:\n" + self._knowledge.render(),
+                "The document's text, verbatim:\n" + self._text,
+            ]
+        )
+
+    def _person(self, mention: Mention) -> Person:
+        """The record a person mention names: the model's match, a standing
+        record named the same, or a proposed record minted for the review.
+        A kinship term is never resolved to a standing record — the alias
+        could be the wrong relative — but two documents mentioning the same
+        "Gran" share ONE proposed record."""
+        matched = self._matched(mention)
+        if isinstance(matched, Person):
+            return matched
+        return Person(
+            id=self._unique_id("p", slug_of(mention.name)),
+            name=mention.name,
+            relation=f"Mentioned in {self._item.title or self._item.id}",
+            status="proposed",
+            basis=self._basis(mention),
+        )
+
+    def _place(self, mention: Mention) -> Place:
+        """The record a place mention names: the model's match, a standing
+        place named the same, or a proposed record minted for the review."""
+        matched = self._matched(mention)
+        if isinstance(matched, Place):
+            return matched
+        return Place(
+            id=self._unique_id("pl", slug_of(mention.name)),
+            name=mention.name,
+            note=f"Mentioned in {self._item.title or self._item.id} — location unknown.",
+            status="proposed",
+            basis=self._basis(mention),
+        )
+
+    def _matched(self, mention: Mention) -> Person | Place | None:
+        """The standing record a mention already names — the model's match
+        when it holds, else the record named the same. A bare kinship term
+        resolves to nothing, and neither does a name the archive lacks."""
+        if mention.kind == "person" and mention.is_kinship_term():
+            return None
+        if mention.match:
+            matched = (
+                self._knowledge.person(mention.match)
+                if mention.kind == "person"
+                else self._knowledge.place(mention.match)
+            )
+            if matched is not None:
+                return matched
+        if mention.kind == "person":
+            return self._knowledge.person_named(mention.name)
+        return self._knowledge.place_named(mention.name)
+
+    def _basis(self, mention: Mention) -> dict[str, str]:
+        """The proposal's evidence — the document's words, its name and its
+        date. A mention the model did not quote still carries the name it
+        read; the review reads the text beside it."""
+        return DecisionBasis(text=mention.quote or mention.name, by="the document", when=self._item.date).to_dict()
+
+    def _unique_id(self, prefix: str, slug: str) -> str:
+        """The next free id for the slug — the id is minted once and never
+        changes."""
+        candidate = f"{prefix}-{slug}"
+        if candidate not in self._used:
+            self._used.add(candidate)
+            return candidate
+        n = 2
+        while f"{candidate}-{n}" in self._used:
+            n += 1
+        unique = f"{candidate}-{n}"
+        self._used.add(unique)
+        return unique

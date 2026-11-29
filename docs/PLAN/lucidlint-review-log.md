@@ -888,3 +888,55 @@ applied: the state goes into the class.
   a shared helper would take the geometry as five parameters, and that is
   precisely the skeleton-only pairing #150 asks the rule to stop making. No
   suppression: the one judgment lives here.
+
+## 2026-11-29 — the stragglers: three duplicated envelopes, two palettes, two loops
+
+Six findings, each judged on its own merits rather than by family:
+
+- **`shared-construction` (server.py) — fixed.** `ErrorAnswer(str(exc))` was
+  built in 18 places, every one wrapped in the same
+  `JSONResponse(…to_dict(), status_code=…)`. The refusal's wire shape now has
+  one home, `_refusal(status_code, refusal)`; a route reads
+  `_refusal(404, f"no person {person_id}")`, and a raised error refuses with
+  its own message.
+- **`latent-class` (tools/records.py) — fixed.** The three `ItemFlag`
+  instances were module-level objects describing the item's own vocabulary.
+  They are `Item.CLARIFICATION` / `Item.REFLECTION` / `Item.EVIDENCE` now,
+  read by `Item.from_dict` — the same fold the stage vocabulary got
+  (`Stage` holding `StageFacts`).
+- **`latent-class` (scripts/pyrefly-lock.py) — fixed.** `error_key(reader)`
+  took only a `Diagnostic` and read its fields, but `Diagnostic` is a
+  `TypedDict` — a wire shape cannot own a method. The key's own record does:
+  `DiagnosticKey.of(diagnostic)`, where the None-safety lives beside the
+  fields it normalises.
+- **`latent-class` (pipeline/rows/page_visuals.py) — judged, partially
+  fixed.** The palette's real defect was not where the constants live but
+  that `audit_geometry` **re-typed the waistline and baseline colours as
+  literals** while `draw_word_lines` painted them from the constants: change
+  the palette and the audit silently stops finding lines. The audit now reads
+  `WAISTLINE`/`BASELINE`, so the painter and the audit agree by construction.
+  The constants stay module-level because the palette has two owners by
+  nature — `PagePainter`'s methods and the module-level audit — so moving it
+  onto either class makes the other reach across; `_MISSING` is a sentinel
+  singleton on purpose (its own type so the `WordGeometry | None` union still
+  narrows), which no class can own.
+- **`loop-pipeline` ×2 — fixed.** The backup's manifest report became an
+  `extend`, the reading's rows a `tuple(...)` comprehension.
+- **`loop-pipeline` (review_row.py `ReviewRows.build`) — judged, left.** The
+  loop builds **two** collections in one pass (a session's messages and its
+  decisions, each numbered with a running ordinal, each attempt's messages
+  before its decisions). A comprehension builds one collection; splitting
+  this into two would need an intermediate flattened list to keep the
+  ordinals contiguous, which is longer and less obvious than the loop it
+  replaces. The rule reads "builds a collection" and the loop builds two.
+
+**Deferred as its own tranche — `latent-class` on `loft/live/identity.py`
+(the four `Kind` instances).** The four are load-bearing singletons: `Kind`'s
+identity is compared (`if self.kind is THEME` in `Collection.delete`, `if kind
+is THEME` in `LiveStore.rebuild`), so a `Kinds` value with a fresh instance
+per call silently breaks the theme cascade. The right fix is the package
+split — `identity/` with one module per collection (`place.py`, `org.py`,
+`theme.py`, `relationship.py`, each owning its own row mapping) and `Kind` +
+`Collection` in `collection.py` — together with making the cascade data on
+the `Kind` (`child_rows`) instead of an identity check. That is a change to a
+persisted delete path and gets its own PR and its own test.

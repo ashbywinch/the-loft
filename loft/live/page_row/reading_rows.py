@@ -17,19 +17,17 @@ def reading_rows(
     corrected: bool,
 ) -> tuple[PageRow, ...]:
     """The reading's lines as the queryable rows — the blob is the one source."""
-    rows: list[PageRow] = []
-    for index, line in enumerate(blob.get("lines") or []):
-        rows.append(
-            PageRow(
-                page_id=page_id,
-                ordinal=index + 1,
-                source="human" if corrected else "machine",
-                trust="guess",
-                text=str(line.get("text", "")),
-                box=json.dumps(line.get("box"), ensure_ascii=False),
-                kind=str(line.get("kind", "body")),
-                orientation=int(line.get("orientation", 0)),
-                revision=revision,
-            )
+    return tuple(
+        PageRow(
+            page_id=page_id,
+            ordinal=index + 1,
+            source="human" if corrected else "machine",
+            trust="guess",
+            text=str(line.get("text", "")),
+            box=json.dumps(line.get("box"), ensure_ascii=False),
+            kind=str(line.get("kind", "body")),
+            orientation=int(line.get("orientation", 0)),
+            revision=revision,
         )
-    return tuple(rows)
+        for index, line in enumerate(blob.get("lines") or [])
+    )

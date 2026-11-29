@@ -44,6 +44,7 @@ from typing import Any
 
 from PIL import Image, ImageDraw, ImageFont
 
+from document.colour import Colour
 from document.page_size import PageSize
 from document.point import Point
 from document.rectangle import Rectangle, point_segment_distance
@@ -52,7 +53,7 @@ from document.row_adjustments import RowAdjustments
 from document.traces import Traces
 from document.word import Word
 from pipeline.rows.page_visuals import CaptionSheet, Crop, PagePainter, halo_text, scaled_crop
-from pipeline.rows.render import Colour, tint_row
+from pipeline.rows.render import tint_row
 
 
 class Rows:

@@ -11,6 +11,5 @@ from __future__ import annotations
 from loft.live.review_map.decision_bases import DecisionBases
 from loft.live.review_map.decision_disposition import decision_disposition
 from loft.live.review_map.mapped_decision import MappedDecision
-from loft.live.review_map.with_basis import with_basis
 
-__all__ = ["DecisionBases", "decision_disposition", "MappedDecision", "with_basis"]
+__all__ = ["DecisionBases", "decision_disposition", "MappedDecision"]

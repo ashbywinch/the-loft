@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
+import json
 from typing import Any
 
-from loft.live.person_row.json_value import json_value
 from loft.live.person_row.row_position import RowPosition
 from tools.records import Person
 
@@ -21,13 +21,18 @@ def to_row(person: Person, position: RowPosition) -> tuple[Any, ...]:
         person.pronouns,
         person.hue,
         person.status,
-        json_value(person.dob.to_dict() if person.dob is not None else None),
-        json_value(person.dod.to_dict() if person.dod is not None else None),
-        json_value(list(person.aliases)),
-        json_value(list(person.occupations)),
-        json_value(person.basis),
+        _json(person.dob.to_dict() if person.dob is not None else None),
+        _json(person.dod.to_dict() if person.dod is not None else None),
+        _json(list(person.aliases)),
+        _json(list(person.occupations)),
+        _json(person.basis),
         position.version,
         position.event_no,
         position.event_seq,
         position.updated_at,
     )
+
+
+def _json(value: Any) -> str | None:
+    """The JSON column text for a value, or None when it has no value."""
+    return None if value is None else json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False)

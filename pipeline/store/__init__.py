@@ -21,6 +21,5 @@ from pipeline.store.constants import VERSION_SUFFIX
 from pipeline.store.file_sha256 import file_sha256
 from pipeline.store.pipeline_store import PipelineStore
 from pipeline.store.text_sha256 import text_sha256
-from pipeline.store.versioned_path import versioned_path
 
-__all__ = ["file_sha256", "PipelineStore", "text_sha256", "versioned_path", "VERSION_SUFFIX"]
+__all__ = ["file_sha256", "PipelineStore", "text_sha256", "VERSION_SUFFIX"]

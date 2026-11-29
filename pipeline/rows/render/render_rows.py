@@ -4,12 +4,11 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageFont
 
 from document.row import Row
 from pipeline.rows.render.constants import DEFAULT_STYLE
 from pipeline.rows.render.render_style import RenderStyle
-from pipeline.rows.render.stroke_font import stroke_font
 from pipeline.rows.render.tint_row import tint_row
 
 
@@ -35,7 +34,7 @@ def render_rows(
     canvas = Image.alpha_composite(page_rgba, overlay)
     if strokes is not None:
         draw = ImageDraw.Draw(canvas)
-        font = stroke_font()
+        font = _stroke_font()
         for number, stroke in enumerate(strokes):
             points = [(x, y) for x, y in stroke]
             draw.line(points, fill=(250, 210, 30), width=7)
@@ -49,3 +48,11 @@ def render_rows(
                 draw.ellipse([left - 96, mid - 36, left - 10, mid + 36], fill=(255, 255, 255))
                 draw.text((left - 88, mid - 27), f"{number:02d}", fill=(0, 0, 0), font=font)
     return canvas.convert("RGB")
+
+
+def _stroke_font() -> ImageFont.ImageFont | ImageFont.FreeTypeFont:
+    """The stroke numbers' font: the size-capable default when the Pillow
+    in use has one (9.2+), else the plain unscaled default."""
+    if RenderStyle.PILLOW_HAS_SIZEABLE_DEFAULT_FONT:
+        return ImageFont.load_default(size=52)
+    return ImageFont.load_default()

@@ -21,6 +21,5 @@ from pipeline.reconcile.journal_event import JournalEvent
 from pipeline.reconcile.plan import Plan
 from pipeline.reconcile.plan_for import plan_for
 from pipeline.reconcile.reconciler import Reconciler
-from pipeline.reconcile.run_journal import RunJournal
 
-__all__ = ["RunJournal", "JournalEvent", "Plan", "plan_for", "Reconciler"]
+__all__ = ["JournalEvent", "Plan", "plan_for", "Reconciler"]

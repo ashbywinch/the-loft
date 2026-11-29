@@ -16,19 +16,6 @@ from pipeline.api.approval.approval import Approval
 from pipeline.api.approval.approval_context import ApprovalContext
 from pipeline.api.approval.approve_page import approve_page
 from pipeline.api.approval.document_facts import DocumentFacts
-from pipeline.api.approval.document_of import document_of
-from pipeline.api.approval.document_pages import DocumentPages
 from pipeline.api.approval.page_agreement import PageAgreement
-from pipeline.api.approval.sha_of import sha_of
 
-__all__ = [
-    "DocumentPages",
-    "agreement_for",
-    "Approval",
-    "ApprovalContext",
-    "approve_page",
-    "DocumentFacts",
-    "document_of",
-    "PageAgreement",
-    "sha_of",
-]
+__all__ = ["agreement_for", "Approval", "ApprovalContext", "approve_page", "DocumentFacts", "PageAgreement"]

@@ -205,13 +205,13 @@ def _validate_refs(items: list[Item], ids: PublishedIds, themes: ThemesTable) ->
 
 
 class _RefChecker:
-    _EXTRACTION_TABLES = {"person": "people", "place": "places", "theme": "themes", "item": "items", "org": "orgs"}
-
     """The dangling-link checks for the published projection — owns the
     resolution maps (the published id sets and by_id) the three per-item
     checks all read, with one check per catalogued item as its entry point.
     The (by_id, item) clump the checks used to thread is this object's
     state."""
+
+    _EXTRACTION_TABLES = {"person": "people", "place": "places", "theme": "themes", "item": "items", "org": "orgs"}
 
     def __init__(self, ids: PublishedIds, items: Mapping[str, Item]) -> None:
         self._ids: PublishedIds = ids

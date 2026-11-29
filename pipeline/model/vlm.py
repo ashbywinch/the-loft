@@ -263,6 +263,7 @@ class VlmOptions:
             lines.append(f"The previous page of this document read:\n---\n{previous_page}\n---")
         return "\n".join(lines)
 
+    # the image suffixes the vision call accepts, and the MIME type each sends
     _MIME_BY_SUFFIX: ClassVar[dict[str, str]] = {
         ".jpg": "image/jpeg",
         ".jpeg": "image/jpeg",

@@ -57,7 +57,7 @@ def test_period_and_phrase() -> None:
 
 
 def test_a_date_the_standard_library_refuses_yields_no_parts() -> None:
-    """The parts are parsed, never sliced (``GedcomDate.parts``): an impossible
+    """The parts are parsed, never sliced (``DateValue.parts``): an impossible
     month or day, or a string outside the vocabulary's forms, has no parts at
     all — a guessed number would put the family's date on a date the calendar
     does not have."""

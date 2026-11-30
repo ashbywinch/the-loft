@@ -993,7 +993,7 @@ parse slices or max-selections. Fixed:
   hand-sliced in three places (`GedcomDate.payload`, `GedcomDate._iso`, and the
   identity projection's `_parts`), so "1963-13" parsed as month 13 and "17" as
   the year 17. `datetime.strptime` now parses the three forms the vocabulary
-  states, in one place — `GedcomDate.parts` — and both the GEDCOM payload this
+  states, in one place — `DateValue.parts` — and both the GEDCOM payload this
   repo exports and the `DateValue` the rows store read it. An impossible date
   has no parts, never a guessed number. The date *concept* (precision,
   qualifier, range) is GEDCOM's and the repo already owns it (`tools/gedcom_date.py`);

@@ -1072,3 +1072,28 @@ keeps the row) — behaviour review, not a mechanical merge.
 - **`_mapped_person`/`_mapped_place`, `_slug` ×2, `assessment.from_dict` ×2,
   photo/avatar `svg`** — the adapters and renderers already judged in earlier
   entries (§ "the stand-in family", § "the stragglers").
+
+### 2026-11-30 — the archive's person/place verbs: eight pairs merged, `bind_*` left
+
+The eleven twins in `tools/archive.py`, reviewed one at a time for behaviour,
+not shape:
+
+- **`propose_person`/`propose_place`** — the live half differs only in the
+  keyword (`people=` / `places=`); the queue half writes
+  `proposed/<table>/<id>.json`. The table is **not** the kind's plural:
+  `person` queues in `people`. A first merge derived it as `f"{kind}s"` and the
+  suite caught it at once (`proposed_ids` returned only the place), which is
+  why `_table_of(kind)` now states the rule in one place.
+- **`promote_*`, `reject_*`, `dismiss`, `resolve`** — identical modulo the kind
+  and the record class; the error text ("already in the people table") is
+  preserved. The two table closures in `_dismiss_proposal` and the two
+  `_resolve_*_proposal` halves are one; the resolution records expose `record`
+  so the caller no longer picks `resolution.person` / `resolution.place`.
+- **`_with_people`/`_with_places`** — one generic over both tables: append the
+  pass's proposed records.
+- **`bind_identity_service`/`bind_item_service`/`bind_review_service`/
+  `bind_page_service` (left)** — wiring methods, not twins: each docstring
+  states which write path flips to the live store and which compatibility
+  exporter follows the write (B1/B2/B3/B4a). A generic `_bind(kind, service,
+  after_write)` moves three different rollback boundaries behind one name and
+  loses that; this is #152's wiring class.

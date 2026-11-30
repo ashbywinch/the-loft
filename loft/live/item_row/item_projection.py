@@ -35,13 +35,9 @@ class ItemProjection(Projection[Item]):
         raw["type"] = row["type"]
         raw["title"] = row["title"]
         raw["status"] = row["status"]
-        if row["date"] is not None:
-            raw["date"] = row["date"]
-        if row["date2"] is not None:
-            raw["date2"] = row["date2"]
-        if row["date_precision"] is not None:
-            raw["date_precision"] = row["date_precision"]
-        for field_name in ("source", "description", "provenance", "created"):
+        # the columns that are present only when the record states them
+        stated = ("date", "date2", "date_precision", "source", "description", "provenance", "created")
+        for field_name in stated:
             if row[field_name] is not None:
                 raw[field_name] = row[field_name]
         if row["sensitive"]:

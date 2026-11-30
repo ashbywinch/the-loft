@@ -127,6 +127,16 @@ class RecordField:
             raise ValueError(f"unknown {label}: {value!r}")
         return value
 
+    def boolean(self) -> bool | None:
+        """The field as a boolean — absent, or true/false, never a string that
+        looks like one (a wire that says "yes" is a data error)."""
+        value = self.raw.get(self.key)
+        if value is None:
+            return None
+        if not isinstance(value, bool):
+            raise ValueError(f"{self.key} must be a boolean")
+        return value
+
     def basis(self) -> dict[str, str] | None:
         """The evidence the field states — a person's or place's ``basis``
         {text, by, when, note?}: for an estimate, the reviewer's own words;
@@ -988,6 +998,14 @@ def split_content(item: Item) -> SplitItem:
     return SplitItem(sidecar=Item(sidecar), content=content)
 
 
+def names_something(raw: Mapping[str, Any], *, groups: tuple[str, ...]) -> bool:
+    """Whether the wire names a record of any of *groups* — the one question a
+    memory's flag asks about the item it is set on (a clarification attests a
+    person or an item, a reflection mentions someone or somewhere, evidence
+    attests one of the three)."""
+    return any(raw.get(group) for group in groups)
+
+
 @dataclass(frozen=True)
 class ItemFlag:
     """One flag a memory's sidecar may state (docs/PRD/MEMORIES.md — "a flag,
@@ -1195,23 +1213,19 @@ class Item:
         transcription_status = raw.get("transcription_status")
         if transcription_status not in (None, "") and transcription_status not in TRANSCRIPTION_STATUSES:
             raise ValueError(f"unknown transcription_status: {transcription_status!r}")
-        sensitive = raw.get("sensitive")
-        if sensitive is not None and not isinstance(sensitive, bool):
-            raise ValueError("sensitive must be a boolean")
-        identified = raw.get("identified")
-        if identified is not None and not isinstance(identified, bool):
-            raise ValueError("identified must be a boolean")
+        RecordField(raw, "sensitive").boolean()
+        RecordField(raw, "identified").boolean()
         clarification = cls.CLARIFICATION.read(raw, item_type)
-        if clarification is not None and not (raw.get("people") or raw.get("items")):
+        if clarification is not None and not names_something(raw, groups=("people", "items")):
             raise ValueError("a clarification fragment must name what it attests (people or items)")
         reflection = cls.REFLECTION.read(raw, item_type)
         if reflection is not None:
             if clarification:
                 raise ValueError("a story is a clarification or a reflection, not both")
-            if not (raw.get("people") or raw.get("places")):
+            if not names_something(raw, groups=("people", "places")):
                 raise ValueError("a reflection must mention someone or somewhere (people or places)")
         evidence = cls.EVIDENCE.read(raw, item_type)
-        if evidence is not None and not (raw.get("people") or raw.get("places") or raw.get("items")):
+        if evidence is not None and not names_something(raw, groups=("people", "places", "items")):
             raise ValueError("an evidence record must attest someone or somewhere (people, places or items)")
         return item
 

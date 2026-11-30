@@ -377,6 +377,27 @@ def test_the_model_sees_the_whole_conversation_including_its_own_reasoning() -> 
     assert "re-answering an EARLIER question" in prompt  # the arc is flagged
 
 
+def test_the_prompt_names_the_reviewer_once_and_marks_the_answer_under_review() -> None:
+    """One vocabulary for the speaker: the prompt calls them the reviewer and says
+    their lines are the [family] ones, so the model never has to ask who spoke.
+    And the answer under review is named — the LAST [family] line — so a turn
+    after history answers the new line, not the first one."""
+    client = FakeClient(
+        [
+            '{"relevant": true, "contradiction": {"found": false, "detail": ""}, '
+            '"confidence": "dont_know", "note": "fine", "findings": [], "question": ""}'
+        ]
+    )
+    investigate(client, text="they were cousins, I think", person=_person(), who="Alex", facts=make_facts())
+    prompt = client.calls[0][1]
+    assert (
+        "Reviewer: Alex — the family member answering; every line of theirs in the conversation is labelled [family]."
+        in prompt
+    )
+    assert "The answer under review is the LAST [family] line" in prompt
+    assert "[family] they were cousins, I think" in prompt
+
+
 def test_the_history_goes_back_verbatim_byte_for_byte() -> None:
     """(user: 'does the exact same text really go back to the model? —
     makes it cheaper if so, because of caching'): the rendered history is

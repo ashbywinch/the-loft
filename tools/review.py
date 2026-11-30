@@ -389,7 +389,8 @@ def _review_user(*, who: str, claim: str, facts: ReviewContext, conversation: st
     prompt-cache prefix is the previous prompt's exact text)."""
     return "\n\n".join(
         [
-            f"Reviewer: {who or 'unknown'}",
+            f"Reviewer: {who or 'unknown'} — the family member answering; every line of "
+            "theirs in the conversation is labelled [family].",
             # the conversation's frame: the family uploaded a document, the app
             # read it, and it is the app that is checking
             "The family have uploaded a document to the archive; the app has read "
@@ -446,7 +447,8 @@ def _review_user(*, who: str, claim: str, facts: ReviewContext, conversation: st
             "The conversation (verbatim — the family's words and your own previous "
             "reasoning and replies; the family's latest line may be re-answering an "
             "EARLIER question of yours that misunderstood them, so consider the whole "
-            f"arc):\n{conversation}",
+            "arc). The answer under review is the LAST [family] line:\n"
+            f"{conversation}",
         ]
     )
 

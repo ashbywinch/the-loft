@@ -19,6 +19,7 @@ source to final (user). The rules:
 
 from __future__ import annotations
 
+import ast
 import pathlib
 from pathlib import Path
 
@@ -27,24 +28,45 @@ PIPELINE = ROOT / "pipeline"
 TOOLS = ROOT / "tools"
 
 
-def _source(name: str) -> str:
-    """A pipeline module by its basename, wherever it lives under pipeline/.
+def _paths(name: str) -> list[Path]:
+    """The file(s) a pipeline/tool module name resolves to, wherever they live.
 
-    A module split into a package (the one-class-per-file rule) is read as the
-    package's modules, so the same layer checks apply to the whole family."""
+    A module split into a package (the one-class-per-file rule) is its package's
+    modules, so the same layer checks apply to the whole family."""
     for package in (PIPELINE, TOOLS):
         for path in package.rglob(f"{name}"):
             if path.is_file():
-                return path.read_text(encoding="utf-8")
+                return [path]
             if path.is_dir():
-                return "\n".join(child.read_text(encoding="utf-8") for child in path.rglob("*.py"))
+                return sorted(child for child in path.rglob("*.py") if child.is_file())
         for path in package.rglob(pathlib.Path(name).stem):
             if path.is_dir():
-                return "\n".join(child.read_text(encoding="utf-8") for child in path.rglob("*.py"))
+                return sorted(child for child in path.rglob("*.py") if child.is_file())
         for path in package.rglob("*.py"):
             if path.name == name:
-                return path.read_text(encoding="utf-8")
-    return ""
+                return [path]
+    return []
+
+
+def _source(name: str) -> str:
+    """A module's text — every file of it, for a package."""
+    return "\n".join(path.read_text(encoding="utf-8") for path in _paths(name))
+
+
+def _imports(name: str) -> set[str]:
+    """The dotted modules a module imports, read from its AST.
+
+    A layer rule is about the import, not the text that spells it: an aliased
+    `from`, a package split into files, or a rename must not change the answer,
+    and a module name mentioned in prose is not an import."""
+    modules: set[str] = set()
+    for path in _paths(name):
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if isinstance(node, ast.Import):
+                modules.update(alias.name for alias in node.names)
+            elif isinstance(node, ast.ImportFrom) and node.module:
+                modules.add(node.module)
+    return modules
 
 
 def test_the_http_layer_routes_data_through_the_archive_api() -> None:
@@ -78,10 +100,10 @@ def test_the_read_only_derived_layers_never_write_the_identity_tables() -> None:
 def test_the_archive_is_the_domain_api_over_the_store() -> None:
     archive = _source("archive.py")
     # the domain owns the store and the identity-table write seam
-    assert "from tools.store import" in archive
+    assert "tools.store" in _imports("archive.py")
     assert "save_identity" in archive
-    # and it never reaches up into the HTTP layer
-    assert "fastapi" not in archive.lower()
+    # and it never reaches up into the HTTP layer (an import, not a mention)
+    assert not any(module == "fastapi" or module.startswith("fastapi.") for module in _imports("archive.py"))
 
 
 def test_the_pipeline_layer_routes_data_through_the_store() -> None:
@@ -111,12 +133,7 @@ def test_the_pipeline_layer_routes_data_through_the_store() -> None:
         "classify.py",
     )
     for name in pipeline_tools:
-        source = _source(name)
-        assert (
-            "from tools.store import" in source
-            or "from pipeline.store import" in source
-            or "from tools.archive import" in source
-        ), (
+        assert _imports(name) & {"tools.store", "pipeline.store", "tools.archive"}, (
             f"{name} must import from the store layer (tools.store or tools.archive) "
             f"to route data persistence through the append-only archive API"
         )
@@ -124,8 +141,9 @@ def test_the_pipeline_layer_routes_data_through_the_store() -> None:
     # registry.py is the registry's own read-seam — it reads registry records
     # that adopt.py wrote directly (a known violation). Once adopt.py uses
     # the store, registry.py reads through the store too.
-    registry = _source("registry.py")
-    assert "from pipeline.store import" in registry, "registry.py must read through the store, not via Path.read_text"
+    assert "pipeline.store" in _imports("registry.py"), (
+        "registry.py must read through the store, not via Path.read_text"
+    )
 
 
 def test_the_stage_layout_is_spelled_in_one_module() -> None:

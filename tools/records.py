@@ -540,6 +540,11 @@ class PeopleResolution:
     table: PeopleTable
     person: Person | GonePerson | None
 
+    @property
+    def record(self) -> Person | GonePerson | None:
+        """The record as the determination left it (None: the id was not in the table)."""
+        return self.person
+
 
 @dataclass(frozen=True)
 class PlacesTable:
@@ -612,6 +617,11 @@ class PlacesResolution:
 
     table: PlacesTable
     place: Place | GonePlace | None
+
+    @property
+    def record(self) -> Place | GonePlace | None:
+        """The record as the determination left it (None: the id was not in the table)."""
+        return self.place
 
 
 @dataclass(frozen=True)

@@ -93,25 +93,21 @@ def _merged_refs(existing: tuple[Ref, ...], proposed: tuple[Ref, ...]) -> tuple[
     return tuple(by_id.values())
 
 
-def _with_people(table: PeopleTable | None, people: tuple[Person, ...]) -> PeopleTable:
-    """The people table with the pass's proposed records appended."""
-    if table is None:
-        raise ArchiveError("archive has no people identity table")
-    updated = table
-    for person in people:
-        if person.status == "proposed":
-            updated = updated.with_record(person)
-    return updated
+def _table_of(kind: Literal["person", "place"]) -> str:
+    """The identity table a kind is stored in — the plural is not the noun's:
+    a person queues in ``people``, a place in ``places``."""
+    return "people" if kind == "person" else "places"
 
 
-def _with_places(table: PlacesTable | None, places: tuple[Place, ...]) -> PlacesTable:
-    """The places table with the pass's proposed records appended."""
+def _with_proposed[T: (PeopleTable, PlacesTable)](table: T | None, records: tuple[Any, ...], noun: str) -> T:
+    """An identity table with the pass's proposed records appended — one rule
+    for both kinds, so a pass cannot queue people and forget places."""
     if table is None:
-        raise ArchiveError("archive has no places identity table")
+        raise ArchiveError(f"archive has no {noun} identity table")
     updated = table
-    for place in places:
-        if place.status == "proposed":
-            updated = updated.with_record(place)
+    for record in records:
+        if record.status == "proposed":
+            updated = updated.with_record(record)
     return updated
 
 
@@ -535,8 +531,8 @@ class Archive:
             )
             self._identity_changed()
         else:
-            self._mutate_identity("people", lambda table: _with_people(table, identification.people))
-            self._mutate_identity("places", lambda table: _with_places(table, identification.places))
+            self._mutate_identity("people", lambda table: _with_proposed(table, identification.people, "people"))
+            self._mutate_identity("places", lambda table: _with_proposed(table, identification.places, "places"))
 
         sidecar = dict(item.to_dict())
         sidecar["people"] = [ref.to_dict() for ref in _merged_refs(item.people_refs, identification.people_refs())]
@@ -622,22 +618,13 @@ class Archive:
         if self.identities is not None:
             self._reject_live(self.identities, record_id, kind, actor=actor)
             return
-        if kind == "person":
 
-            def dismiss_people(table: PeopleTable | None) -> PeopleTable:
-                if table is None:
-                    raise ArchiveError("archive has no people identity table")
-                return table.dismissed(record_id)
+        def dismiss(table: PeopleTable | PlacesTable | None) -> Any:
+            if table is None:
+                raise ArchiveError(f"archive has no {_table_of(kind)} identity table")
+            return table.dismissed(record_id)
 
-            self._mutate_identity("people", dismiss_people)
-        else:
-
-            def dismiss_places(table: PlacesTable | None) -> PlacesTable:
-                if table is None:
-                    raise ArchiveError("archive has no places identity table")
-                return table.dismissed(record_id)
-
-            self._mutate_identity("places", dismiss_places)
+        self._mutate_identity(_table_of(kind), dismiss)
 
     def _resolve_proposal(
         self,
@@ -658,40 +645,28 @@ class Archive:
             )
             self._identity_changed()
             return record
-        if kind == "person":
-            return self._resolve_person_proposal(record_id, decision, basis)
-        return self._resolve_place_proposal(record_id, decision, basis)
+        return self._resolve_on_table(kind, record_id, decision, basis)
 
-    def _resolve_person_proposal(
-        self, record_id: str, decision: str, basis: dict[str, str] | None
-    ) -> Person | GonePerson | None:
-        """PeopleTable.resolved, applied inside the archive's lock."""
-        resolved: list[Person | GonePerson | None] = []
+    def _resolve_on_table(
+        self, kind: Literal["person", "place"], record_id: str, decision: str, basis: dict[str, str] | None
+    ) -> Person | Place | GonePerson | GonePlace | None:
+        """The table's own determination, applied inside the archive's lock —
+        the file path's half of `_resolve_proposal` (the live half is the
+        service's rule)."""
+        resolved: list[Person | Place | GonePerson | GonePlace | None] = []
 
-        def apply(table: PeopleTable | None) -> PeopleTable:
+        # `_mutate_identity` holds one table class at a time (a constrained
+        # TypeVar over five of them), so a helper that works over two by kind
+        # presents the union as `Any` at this one seam; the record and the kind
+        # stay typed, and the public verbs are fully typed
+        def apply(table: PeopleTable | PlacesTable | None) -> Any:
             if table is None:
-                raise ArchiveError("archive has no people identity table")
+                raise ArchiveError(f"archive has no {_table_of(kind)} identity table")
             resolution = table.resolved(record_id, decision, basis)
-            resolved.append(resolution.person)
+            resolved.append(resolution.record)
             return resolution.table
 
-        self._mutate_identity("people", apply)
-        return resolved[0] if resolved else None
-
-    def _resolve_place_proposal(
-        self, record_id: str, decision: str, basis: dict[str, str] | None
-    ) -> Place | GonePlace | None:
-        """PlacesTable.resolved, applied inside the archive's lock."""
-        resolved: list[Place | GonePlace | None] = []
-
-        def apply(table: PlacesTable | None) -> PlacesTable:
-            if table is None:
-                raise ArchiveError("archive has no places identity table")
-            resolution = table.resolved(record_id, decision, basis)
-            resolved.append(resolution.place)
-            return resolution.table
-
-        self._mutate_identity("places", apply)
+        self._mutate_identity(_table_of(kind), apply)
         return resolved[0] if resolved else None
 
     # -- writes ------------------------------------------------------------
@@ -896,27 +871,32 @@ class Archive:
             json.dumps(proposed.to_dict(), indent=1, ensure_ascii=False),
         )
 
+    def _propose_record(self, kind: Literal["person", "place"], record: ProposedRecord) -> None:
+        """Queue one record for review — marked proposed. Live, it is one
+        `Change` (a row in the kind's table, marked proposed) and the
+        compatibility exporter writes the old `proposed/<kind>s/<id>.json`
+        file the old readers list."""
+        if self.identities is not None:
+            _valid_record_id(record.id)
+            if isinstance(record, Person):
+                self.identities.propose(people=(record,), actor="import")
+            else:
+                self.identities.propose(places=(record,), actor="import")
+            self._identity_changed()
+            return
+        self._propose(kind, record, _table_of(kind))
+
     def propose_person(self, person: Person) -> None:
         """Queue a person record for review — marked proposed. From B3b the
         proposal is one `Change` (a row in the people table, marked proposed)
         and the compatibility exporter writes the old
         `proposed/people/<id>.json` file the old readers list."""
-        if self.identities is not None:
-            _valid_record_id(person.id)
-            self.identities.propose(people=(person,), actor="import")
-            self._identity_changed()
-            return
-        self._propose("person", person, "people")
+        self._propose_record("person", person)
 
     def propose_place(self, place: Place) -> None:
         """Queue a place record for review — marked proposed (the person
         seam's place twin, B3b)."""
-        if self.identities is not None:
-            _valid_record_id(place.id)
-            self.identities.propose(places=(place,), actor="import")
-            self._identity_changed()
-            return
-        self._propose("place", place, "places")
+        self._propose_record("place", place)
 
     def confirm_person(self, person_id: str, relation: str | None = None, *, actor: str = "import") -> Person:
         """The import's pending people — confirm one (kept = confirmed).
@@ -1024,9 +1004,9 @@ class Archive:
         self,
         table_name: str,
         record_id: str,
-        record_type: Callable[[dict[str, Any]], ProposedRecord],
+        record_type: Callable[[dict[str, Any]], Person | Place],
         kind: str,
-    ) -> ProposedRecord:
+    ) -> Person | Place:
         """One queued proposed record, typed and validated — a missing file
         fails loudly (confirming a record the review never queued is a
         mistake, never a silent no-op)."""
@@ -1036,46 +1016,48 @@ class Archive:
             raise ArchiveError(f"no proposed {kind} record: {record_id}")
         return record_type(json.loads(self.store.read(path)))
 
+    def _promote_proposed(
+        self, kind: Literal["person", "place"], record_id: str, record_type: type[Person] | type[Place]
+    ) -> int:
+        """Confirm a proposed record: the row joins the kind's table as
+        confirmed (append-only), and the new table version comes back. Live,
+        the record is the row — a missing or rejected proposal fails loudly,
+        and one already in the table is a contradiction, never a silent no-op."""
+        table_name = _table_of(kind)
+        if self.identities is not None:
+            _require_proposed(self.identities, record_id, kind)
+            if kind == "person":
+                self.identities.promote_person(record_id, actor="import")
+            else:
+                self.identities.promote_place(record_id, actor="import")
+            self._identity_changed()
+            return self._identity_version(table_name)
+        record = self._proposed_record(table_name, record_id, record_type.from_dict, kind)
+
+        # the table and the record class are chosen together by `kind`; the
+        # checker cannot tie the one to the other across two table classes, so
+        # the pair is acknowledged here, in one place, rather than in two verbs
+        def apply(table: Any) -> Any:
+            if table is None:
+                raise ArchiveError(f"archive has no {table_name} identity table")
+            if table.has(record.id):
+                raise ArchiveError(f"{record.id} is already in the {table_name} table")
+            return table.with_record(record.as_confirmed())
+
+        return self._mutate_identity(table_name, apply)
+
     def promote_person(self, person_id: str) -> int:
         """Confirm a proposed person: the row joins the table as confirmed
         (append-only). Returns the new table version. From B3b the record is
         the live row — a missing or rejected proposal fails loudly, and one
         already in the table is a contradiction, never a silent no-op."""
-        if self.identities is not None:
-            _require_proposed(self.identities, person_id, "person")
-            self.identities.promote_person(person_id, actor="import")
-            self._identity_changed()
-            return self._identity_version("people")
-        record = self._proposed_record("people", person_id, Person.from_dict, "person")
-
-        def apply(table: PeopleTable | None) -> PeopleTable:
-            if table is None:
-                raise ArchiveError("archive has no people identity table")
-            if table.has(record.id):
-                raise ArchiveError(f"{record.id} is already in the people table")
-            return table.with_record(record.as_confirmed())
-
-        return self._mutate_identity("people", apply)
+        return self._promote_proposed("person", person_id, Person)
 
     def promote_place(self, place_id: str) -> int:
         """Confirm a proposed place: the row joins the table as confirmed
         (append-only). Returns the new table version — the person seam's
         place twin (B3b)."""
-        if self.identities is not None:
-            _require_proposed(self.identities, place_id, "place")
-            self.identities.promote_place(place_id, actor="import")
-            self._identity_changed()
-            return self._identity_version("places")
-        record = self._proposed_record("places", place_id, Place.from_dict, "place")
-
-        def apply(table: PlacesTable | None) -> PlacesTable:
-            if table is None:
-                raise ArchiveError("archive has no places identity table")
-            if table.has(record.id):
-                raise ArchiveError(f"{record.id} is already in the places table")
-            return table.with_record(record.as_confirmed())
-
-        return self._mutate_identity("places", apply)
+        return self._promote_proposed("place", place_id, Place)
 
     def _referencing_catalogued(self, record_id: str, ref_kind: str) -> list[str]:
         """Every catalogued item whose refs still point at *record_id* —
@@ -1105,6 +1087,16 @@ class Archive:
         self._refuse_reject_while_referenced(record_id, table_name)
         self.store.delete(path)
 
+    def _reject_proposed_kind(self, kind: Literal["person", "place"], record_id: str) -> None:
+        """Drop a proposed record of either kind — the one place the store
+        deletes. Live, the row ends marked rejected and the queue exporter
+        removes its file."""
+        if self.identities is not None:
+            _require_proposed(self.identities, record_id, kind)
+            self._reject_live(self.identities, record_id, kind, actor="import")
+            return
+        self._reject_proposed(_table_of(kind), record_id, kind)
+
     def reject_proposed_person(self, person_id: str) -> None:
         """Drop a proposed person the review did not confirm — a passing
         mention with no attestation is not a cast member. The
@@ -1112,11 +1104,7 @@ class Archive:
         fails loudly; a record that catalogued stories still reference is
         refused — relink the stories first. From B3b the row ends marked
         rejected and the queue exporter removes its file."""
-        if self.identities is not None:
-            _require_proposed(self.identities, person_id, "person")
-            self._reject_live(self.identities, person_id, "person", actor="import")
-            return
-        self._reject_proposed("people", person_id, "person")
+        self._reject_proposed_kind("person", person_id)
 
     def reject_proposed_place(self, place_id: str) -> None:
         """Drop a proposed place the review did not confirm — a passing
@@ -1125,11 +1113,7 @@ class Archive:
         double reject fails loudly; a record that catalogued stories still
         reference is refused — relink the stories first (the person seam's
         place twin, B3b)."""
-        if self.identities is not None:
-            _require_proposed(self.identities, place_id, "place")
-            self._reject_live(self.identities, place_id, "place", actor="import")
-            return
-        self._reject_proposed("places", place_id, "place")
+        self._reject_proposed_kind("place", place_id)
 
     def _reject_live(
         self, identities: Identities, record_id: str, kind: Literal["person", "place"], *, actor: str

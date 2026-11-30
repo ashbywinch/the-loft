@@ -201,7 +201,7 @@ class DigsToDeathFlow(ReviewFlow):
 
 class ExhaustedUncertaintyFlow(ReviewFlow):
     name = "exhausted uncertainty concludes instead of re-asking"
-    text = "I've no idea whether Walter was Pearl's brother — I never met him."
+    text = "I've no idea whether Walter was Nora's brother — I never met him."
     confidence = ("dont_know",)
     question_concludes = True
 

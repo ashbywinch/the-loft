@@ -17,7 +17,7 @@ from __future__ import annotations
 import hashlib
 import json
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar, NamedTuple
@@ -40,7 +40,7 @@ class EngineView:
     artefacts: BatchArtefacts
     folder: Path
     pages: tuple[str, ...]
-    classify: dict[str, Any]
+    classify: Mapping[str, Any]
 
     @classmethod
     def of(cls, record: BatchRecord, work_dir: Path) -> EngineView:
@@ -262,8 +262,7 @@ def _boundaries(artefacts: BatchArtefacts) -> list[Boundary] | None:
     )
 
 
-# lucidlint: ignore record-shape the page classification map's wire; PageClassification names the value
-def classification_of(artefacts: BatchArtefacts) -> dict[str, Any]:
+def classification_of(artefacts: BatchArtefacts) -> Mapping[str, Any]:
     """The batch's classify.json, or an empty mapping when none exists or it
     is unreadable."""
     if not artefacts.classify.is_file():

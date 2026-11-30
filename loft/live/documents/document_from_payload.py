@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
 from loft.live.document_row import (
@@ -14,8 +15,7 @@ if TYPE_CHECKING:
     pass
 
 
-# lucidlint: ignore record-shape the event payload wire document_from_payload decodes; the class owns the shape
-def document_from_payload(payload: dict[str, Any], version: int) -> DocumentBundle:
+def document_from_payload(payload: Mapping[str, Any], version: int) -> DocumentBundle:
     """The document and page order an event carries."""
     raw = payload["document"]
     document = DocumentState(

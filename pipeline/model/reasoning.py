@@ -15,6 +15,7 @@ call that quietly ran without a cap.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from typing import Any
 
@@ -47,8 +48,7 @@ class Reasoning:
         """The same request state with the reply's deliberation text."""
         return replace(self, text=text)
 
-    # lucidlint: ignore record-shape the reasoning request wire the model API requires
-    def wire(self) -> dict[str, Any]:
+    def wire(self) -> Mapping[str, Any]:
         """The reasoning object for the request body: the switch, plus the
         cap only when the request enables reasoning and sets one."""
         out: dict[str, Any] = {"enabled": self.enabled}

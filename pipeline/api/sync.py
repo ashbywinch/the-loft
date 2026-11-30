@@ -15,7 +15,7 @@ from __future__ import annotations
 import json
 import logging
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -82,7 +82,7 @@ class Readiness:
     partly: list[int]
 
 
-# lucidlint: ignore record-shape the sync document_readiness wire
+# lucidlint: ignore record-shape Readiness is the named record; the two lists are its fields
 def document_readiness(pages_by_document: list[list[str]], readings: BatchReadings) -> Readiness:
     """The documents past the row check: ``(fully ready, partly ready)``.
 
@@ -292,8 +292,7 @@ class ConfirmationPayload:
     FIELDS = ("batch_id", "doc_index", "pages", "text", "status", "confirmed_at")
 
     @classmethod
-    # lucidlint: ignore record-shape the validated sync payload wire the receiver stores
-    def validate(cls, payload: dict[str, Any]) -> dict[str, Any]:
+    def validate(cls, payload: Mapping[str, Any]) -> Mapping[str, Any]:
         """The confirmation's required shape; raises ValueError with the reason."""
         missing = [field for field in cls.FIELDS if field not in payload]
         if missing:
@@ -313,8 +312,7 @@ class ConfirmationPayload:
         return payload
 
     @staticmethod
-    # lucidlint: ignore record-shape the agreement payload wire
-    def _check_agreement(payload: dict[str, Any]) -> None:
+    def _check_agreement(payload: Mapping[str, Any]) -> None:
         """What an AGREED document needs beyond the shape: its text and its own
         facts (a title and a date — an item cannot exist without them). A
         rejection carries none of them."""
@@ -353,8 +351,7 @@ class Outbox:
     def __init__(self, directory: Path) -> None:
         self.directory: Path = directory
 
-    # lucidlint: ignore record-shape the sync add wire
-    def add(self, payload: dict[str, Any]) -> str:
+    def add(self, payload: Mapping[str, Any]) -> str:
         ConfirmationPayload.validate(payload)
         self.directory.mkdir(parents=True, exist_ok=True)
         item_id = f"{datetime.now(UTC).strftime('%Y%m%d-%H%M%S-%f')}"
@@ -473,10 +470,11 @@ def identify_document(
     return identification
 
 
-# the review seam's functions all take (batch_id, page, work_dir) — they are the
-# module's one vocabulary, each a thin file operation over the same batch tree; a
-# carrier class would be the object-model Phase 6 package restructure, not this change
-# lucidlint: ignore latent-class the batch-path vocabulary is this module's shape; the restructure is Phase 6
+# the review seam's functions all take the page's two path segments
+# (batch_id, page) plus work_dir; the pair is one value in the domain and a
+# PageRef would name it, but the server route and ~40 test call sites pin the
+# two parameters — that value-object refactor is its own PR (2026-11-30 audit)
+# lucidlint: ignore latent-class the (batch_id, page) pair is the page functions' signature; PageRef is its own PR
 def apply_row_adjustments(
     batch_id: str,
     page: str,
@@ -621,8 +619,8 @@ def _page_review_state(readings: BatchReadings, pages: list[str]) -> PageReviewS
     )
 
 
-# lucidlint: ignore record-shape the sync _page_tints wire
-def _page_tints(words_path: Path, reading: RowsReading, corrected: dict[str, Any] | None) -> list[dict[str, Any]]:
+# lucidlint: ignore record-shape the tint wire; RowTint names each record
+def _page_tints(words_path: Path, reading: RowsReading, corrected: Mapping[str, Any] | None) -> list[dict[str, Any]]:
     """The tints the row screen paints for one page: the correction's rows
     when one was drawn, else the machine's rows built from the page's own
     words. A page with no persisted words has no tints — its note says why."""

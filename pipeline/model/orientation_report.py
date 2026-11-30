@@ -8,6 +8,7 @@ shape on both sides.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -31,17 +32,17 @@ class OrientationReport:
         return cls._of(raw, keep_text=True)
 
     @classmethod
-    # lucidlint: ignore record-shape the model's answer wire the class validates
-    def from_answer(cls, data: dict[str, Any]) -> OrientationReport:
+    def from_answer(cls, data: Mapping[str, Any]) -> OrientationReport:
         """The report a fresh model answer holds: the same record, except
         that a line's own text is left behind (see ``OrientationLine.of``)."""
         return cls._of(data, keep_text=False)
 
     @classmethod
-    # lucidlint: ignore record-shape the model's answer wire the class validates
-    def _of(cls, raw: dict[str, Any], *, keep_text: bool) -> OrientationReport:
-        raw_hints = raw.get("orientation_hint") if isinstance(raw.get("orientation_hint"), list) else []
-        raw_lines = raw.get("lines") if isinstance(raw.get("lines"), list) else []
+    def _of(cls, raw: Mapping[str, Any], *, keep_text: bool) -> OrientationReport:
+        hints_raw = raw.get("orientation_hint")
+        lines_raw = raw.get("lines")
+        raw_hints: list[Any] = hints_raw if isinstance(hints_raw, list) else []
+        raw_lines: list[Any] = lines_raw if isinstance(lines_raw, list) else []
         return cls(
             hints=[hint for hint in (OrientationHint.of(entry) for entry in raw_hints) if hint is not None],
             lines=[

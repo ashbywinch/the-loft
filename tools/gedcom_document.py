@@ -64,6 +64,7 @@ identical on the confirmed subset, both directions).
 from __future__ import annotations
 
 import re
+from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from typing import Any, final
 
@@ -261,8 +262,7 @@ class _FamilyUnits:
         return tuple(families)
 
 
-# lucidlint: ignore record-shape by_id is person id -> GedcomPerson; the value type names each entry
-def _family_lines(fam: GedcomFamily, by_id: dict[str, GedcomPerson], xref: dict[str, str]) -> list[str]:
+def _family_lines(fam: GedcomFamily, by_id: Mapping[str, GedcomPerson], xref: Mapping[str, str]) -> list[str]:
     """The GEDCOM lines for one FAM record."""
     lines = [f"0 @{fam.id}@ FAM"]
     if fam.a is not None:

@@ -11,6 +11,7 @@ import json
 import sqlite3
 import threading
 import uuid
+from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from typing import Any, Self
@@ -121,8 +122,7 @@ class Change:
         event_type: str,
         entity_version: int | None,
         payload: str,
-        # lucidlint: ignore record-shape the event wire the store inserts; the events table is the contract
-    ) -> dict[str, Any]:
+    ) -> Mapping[str, Any]:
         """Write one event for the entity, hash-chained to its predecessor."""
         head = self.connection.execute(
             """SELECT event_no, hash FROM events

@@ -11,7 +11,8 @@ the append-only chain. A version already on disk writes nothing.
 from __future__ import annotations
 
 import json
-from typing import Any
+from collections.abc import Mapping
+from typing import Any, NamedTuple
 
 from loft.live.errors import LiveError
 from loft.live.protocols import ItemStore
@@ -27,6 +28,12 @@ class ItemCompatibility:
     """Replay an item's events into the old sidecar/content tree."""
 
     CONTENT_KINDS: tuple[str, ...] = ("story", "transcription")
+
+    class ContentVersion(NamedTuple):
+        """One content file a sidecar version names: its filename and content sha."""
+
+        filename: str
+        sha: str
 
     def __init__(self, store: ItemStore, archive: Archive) -> None:
         self.store: ItemStore = store
@@ -62,8 +69,7 @@ class ItemCompatibility:
         written: list[str] = [item.id for item in self.store.items.all() if self.write(item.id)]
         return tuple(written)
 
-    # lucidlint: ignore record-shape the old table's _write_version wire; the compatibility format is the contract
-    def _write_version(self, item_id: str, version: int, payload: dict[str, Any]) -> None:
+    def _write_version(self, item_id: str, version: int, payload: Mapping[str, Any]) -> None:
         sidecar = dict(payload["item"])
         if version > 1:
             sidecar.setdefault("supersedes", self.archive.item_sidecar_path(item_id, version - 1))
@@ -78,26 +84,23 @@ class ItemCompatibility:
             )
         self._write_content(item_id, version, item, payload.get("content") or {})
 
-    # lucidlint: ignore record-shape the old table's _repair_content wire; the compatibility format is the contract
-    def _repair_content(self, item_id: str, version: int, payload: dict[str, Any]) -> None:
+    def _repair_content(self, item_id: str, version: int, payload: Mapping[str, Any]) -> None:
         """A missing content file for a version already on disk."""
         item = Item.from_dict(payload["item"])
         self._write_content(item_id, version, item, payload.get("content") or {})
 
-    # lucidlint: ignore record-shape the old table's _write_content wire; the compatibility format is the contract
-    def _write_content(self, item_id: str, version: int, item: Item, contents: dict[str, Any]) -> None:
+    def _write_content(self, item_id: str, version: int, item: Item, contents: Mapping[str, Any]) -> None:
         """Write the content files a version names, skipping any that exist."""
-        for filename, sha in self._content_files(item, version, contents):
-            path = self.archive.content_path(item_id, filename)
+        for content in self._content_files(item, version, contents):
+            path = self.archive.content_path(item_id, content.filename)
             if not self.archive.store.exists(path):
-                self.archive.store.write_new(path, self.store.content.get(sha))
+                self.archive.store.write_new(path, self.store.content.get(content.sha))
 
     @staticmethod
-    # lucidlint: ignore record-shape the old table's _content_files wire; the compatibility format is the contract
-    def _content_files(item: Item, version: int, contents: dict[str, Any]) -> list[tuple[str, str]]:
+    def _content_files(item: Item, version: int, contents: Mapping[str, Any]) -> list[ItemCompatibility.ContentVersion]:
         """The content asset's filename and sha for each content kind — the
         sidecar names the file, the payload carries the sha."""
-        out: list[tuple[str, str]] = []
+        out: list[ItemCompatibility.ContentVersion] = []
         for kind, entry in contents.items():
             asset = next((record for record in item.assets if record.kind == kind), None)
             if asset is None:
@@ -107,5 +110,5 @@ class ItemCompatibility:
                 filename = bare if version == 1 else f"{bare[:-4]}-{version}.txt"
             else:
                 filename = asset.file
-            out.append((filename, str(entry["sha256"])))
+            out.append(ItemCompatibility.ContentVersion(filename, str(entry["sha256"])))
         return out

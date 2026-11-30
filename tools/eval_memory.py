@@ -121,7 +121,7 @@ def _real_knowledge_with_dob() -> Knowledge:
     special-cased in code)."""
     return Knowledge.from_projection(
         people=[
-            # lucidlint: ignore record-shape the _real_knowledge_with_dob row wire; the keys are the table's columns
+            # lucidlint: ignore record-shape the projection person fixture; Person.from_dict validates it
             {
                 "id": "p-marek",
                 "name": "Marek Kowalski",

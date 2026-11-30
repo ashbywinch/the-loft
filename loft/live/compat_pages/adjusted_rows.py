@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Mapping
 from typing import Any
 
 from document.page_size import PageSize
@@ -14,8 +15,7 @@ from pipeline.rows.rows import Row, Rows
 from pipeline.rows_reading import RowsReading
 
 
-# lucidlint: ignore record-shape the old table's adjusted_rows wire; the compatibility format is the contract
-def adjusted_rows(blob: dict[str, Any], drawn: str) -> list[Row]:
+def adjusted_rows(blob: Mapping[str, Any], drawn: str) -> list[Row]:
     """The correction's rows: the reading's lines regrouped by the drawn
     lines, exactly as `Rows.adjust` builds them for the response. A reading
     with no words cannot produce them — the correction would silently drop

@@ -10,6 +10,7 @@ grouping's own entry, which no push has confirmed.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
@@ -28,7 +29,7 @@ class Confirmation:
     confirmed_at: str
 
     @classmethod
-    def from_dict(cls, raw: dict[str, Any]) -> Confirmation | None:
+    def from_dict(cls, raw: Mapping[str, Any]) -> Confirmation | None:
         """The confirmation a boundary entry carries, or None when the entry
         is the grouping's own (no push has recorded a decision)."""
         if not all(key in raw for key in Confirmation._KEYS):

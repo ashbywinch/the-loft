@@ -13,6 +13,7 @@ and a rotate reads either.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -39,7 +40,7 @@ class RowsReading:
     lines: LineRecords = field(default_factory=list)
 
     @classmethod
-    def from_dict(cls, raw: dict[str, Any]) -> RowsReading:
+    def from_dict(cls, raw: Mapping[str, Any]) -> RowsReading:
         """The reading a rows.json holds."""
         return cls(
             page=str(raw["page"]),

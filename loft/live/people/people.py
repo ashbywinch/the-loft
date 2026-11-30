@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+from collections.abc import Mapping
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
@@ -23,11 +24,12 @@ from loft.live.people.merge_note import MergeNote
 from loft.live.people.merge_payload import MergePayload
 
 
-# TECHSPEC/08 §19.4: one collection per family — reads through the store,
-# writes only inside a change. tests/live/test_live_store.py drives both halves
-# through one People, over the same connection and aliases; splitting would
-# duplicate the setup and make callers choose the seam.
-# lucidlint: ignore latent-class TECHSPEC/08 §19.4 one collection per family
+# TECHSPEC/08 §19.6: a new entity kind is a repository on Change — this one
+# reads through the store and writes only inside the change (§19.4). The two
+# halves are one collection by design; splitting them would move the
+# repository's read and write paths between two objects and make callers
+# choose the seam.
+# lucidlint: ignore latent-class TECHSPEC §19.6 one repository per entity family
 class People(Repository[Person]):
     """The person collection: read through the store, write through a change."""
 
@@ -203,8 +205,7 @@ class People(Repository[Person]):
             relationships.delete(relationship_id(edge))
             relationships.save(moved)
 
-    # lucidlint: ignore record-shape the _write_event wire; the record's to_dict owns it
-    def _write_event(self, person: Person, event_type: str, merge: MergeNote | None = None) -> dict[str, Any]:
+    def _write_event(self, person: Person, event_type: str, merge: MergeNote | None = None) -> Mapping[str, Any]:
         """One version advance of the person's own state, projected."""
         change = self._change()
         version = person.version + 1

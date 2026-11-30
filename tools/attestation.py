@@ -3,8 +3,9 @@
 The family tree can only place people who have family edges — a person
 whose *text* attests a family link ("married X", "X's son") but whose
 relationships lack the edge is stranded in "Also in the archive". This
-module finds those gaps in any people table; the archive eval and the
-letter-import eval both refuse the build when it returns offenders.
+module finds those gaps in any people table; the archive eval
+(`tests/test_attested_edges.py`) refuses the build when it returns
+offenders.
 
 Same-name people are resolved leniently: the edge exists if ANY person
 with that name is linked. Unresolvable names (no cast match) are skipped —

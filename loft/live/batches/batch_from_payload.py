@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
 from loft.live.batch_row import BatchBundle, BatchState, ScanState
@@ -10,8 +11,7 @@ if TYPE_CHECKING:
     pass
 
 
-# lucidlint: ignore record-shape the event payload wire batch_from_payload decodes; the class owns the shape
-def batch_from_payload(payload: dict[str, Any]) -> BatchBundle:
+def batch_from_payload(payload: Mapping[str, Any]) -> BatchBundle:
     """The batch and scans an event carries."""
     raw = payload["batch"]
     batch = BatchState(

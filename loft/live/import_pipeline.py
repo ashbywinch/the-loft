@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from pathlib import Path
@@ -66,7 +67,7 @@ class PagePlan:
 
     page: PageState
     scan: ScanState
-    reading: dict[str, Any] | None
+    reading: Mapping[str, Any] | None
     adjustment: bytes | None
     adjustment_at: str
 
@@ -91,7 +92,7 @@ class BatchPlan:
 
     @property
     def counts(self) -> dict[str, int]:
-        # lucidlint: ignore record-shape the counts row wire; the keys are the table's columns
+        # lucidlint: ignore record-shape the plan's counts report; the run summary's keys
         return {
             "scans": len(self.scans),
             "pages": len(self.pages),
@@ -157,8 +158,7 @@ def _latest_json(store: PipelineStore, relative: str) -> Any | None:
         raise PipelineImportError(f"{relative} is unreadable: {error}") from error
 
 
-# lucidlint: ignore record-shape the _revision reading/classification wire the import reads
-def _revision(reading: dict[str, Any] | None) -> int:
+def _revision(reading: Mapping[str, Any] | None) -> int:
     return int((reading or {}).get("revision", 1))
 
 
@@ -171,8 +171,7 @@ class WorkPage:
         self.page: str = page
         self.store: PipelineStore = PipelineStore(work_dir)
 
-    # lucidlint: ignore record-shape the reading blob wire the page event persists
-    def reading(self) -> dict[str, Any] | None:
+    def reading(self) -> Mapping[str, Any] | None:
         stem = Path(self.page).stem
         for kind in (PipelineImport.ROW_READING, PipelineImport.LAYOUT_READING):
             raw = _latest_json(self.store, f"{self.batch_id}/ocr-guess/{stem}.{kind}.json")
@@ -185,8 +184,7 @@ class WorkPage:
         raw = _latest_json(self.store, f"{self.batch_id}/ocr-guess/{Path(self.page).stem}.{Words.FILE}")
         return list(raw.get("words") or []) if raw else []
 
-    # lucidlint: ignore record-shape the rotation reading/classification wire the import reads
-    def rotation(self, reading: dict[str, Any] | None) -> int:
+    def rotation(self, reading: Mapping[str, Any] | None) -> int:
         path = self.work_dir / self.batch_id / "oriented" / "rotations.json"
         if not path.is_file():
             return int((reading or {}).get("rotation") or 0)

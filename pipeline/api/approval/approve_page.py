@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+from collections.abc import Mapping
 from datetime import UTC, datetime
 from typing import Any
 
@@ -108,7 +109,7 @@ class _DocumentPages:
     def __init__(self, record: BatchRecord, artefacts: BatchArtefacts, document: Boundary) -> None:
         self.artefacts: BatchArtefacts = artefacts
         self.document: Boundary = document
-        self.classify: dict[str, Any] = classification_of(artefacts)
+        self.classify: Mapping[str, Any] = classification_of(artefacts)
         self.record: BatchRecord = record
 
     def text_pages(self) -> list[str]:

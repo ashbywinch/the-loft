@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Mapping
 from typing import Any
 
 from pipeline.identification import Identification
@@ -156,8 +157,8 @@ Return ONLY this JSON: {"people": [{"name": string, "match": string|null, \
         return unique
 
 
-# lucidlint: ignore record-shape the model's parsed JSON entries
-def _entries(parsed: dict[str, Any], key: str) -> list[dict[str, Any]]:
+# lucidlint: ignore record-shape the model's answer entries; the caller names each as a Mention
+def _entries(parsed: Mapping[str, Any], key: str) -> list[dict[str, Any]]:
     """One list of the model's answer, each entry carrying its kind — the
     list's key is what makes an entry a person or a place."""
     raw = parsed.get(key)

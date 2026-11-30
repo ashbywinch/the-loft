@@ -69,8 +69,7 @@ from tools.loft_paths import LoftPaths
 from tools.store import DiskStore, StoreError  # noqa: F401 — the architecture test's store-layer marker
 
 
-# lucidlint: ignore record-shape the projection's standing-name list
-def _standing_names(records: list[dict[str, Any]], with_aliases: bool = False) -> list[str]:
+def _standing_names(records: Sequence[Mapping[str, Any]], with_aliases: bool = False) -> list[str]:
     """The names the standing-knowledge records carry — people's aliases too."""
     out: list[str] = []
     for record in records:
@@ -719,7 +718,7 @@ def _file_sha(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-# lucidlint: ignore record-shape the caller returns ReadingLine's wire; the class names the shape
+# lucidlint: ignore record-shape the caller returns ReadingLine's wire; the class names the shape (#143)
 def _row_line(index: int, row: Row) -> dict[str, Any]:
     """A corrected row as the reading's line record — the reader's own fields
     (index, text, box, orientation, box_source, words), so the review surface
@@ -741,8 +740,10 @@ def _transcribe_rows(image_path: Path, rows: list[Row], out_dir: Path) -> dict[i
     return {int(number): text for number, text in report.transcripts.items()}
 
 
-# a single call site — the stage paths and DI seams are the caller's locals
-# lucidlint: ignore long-param-list a parameter object would be ceremony for one entry point
+# the test suite's seam into the read stage (six calls in
+# tests/pipeline/test_chain.py); the production stage lives on
+# BatchRun.read_pages, and the paths/injected readers are the caller's locals
+# lucidlint: ignore long-param-list the test-seam wrapper's caller-local paths and injected reads
 def _read_pages(
     text_pages: list[str],
     guess_dir: Path,

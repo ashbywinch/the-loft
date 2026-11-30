@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+from collections.abc import Mapping, MutableMapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -101,7 +102,7 @@ class HumanArchive:
         findings: list[str] = []
         self._items = tuple(item for item in self.store.items.all() if item.status == "catalogued")
         self._tree = DateTree(self._items)
-        # lucidlint: ignore record-shape the verify row wire; the keys are the table's columns
+        # lucidlint: ignore record-shape the verify counts report; the manifest compares this same key set
         counts = {
             "items": len(self._items),
             "people": sum(1 for person in self.store.people.all() if person.status == "confirmed"),
@@ -141,8 +142,7 @@ class HumanArchive:
             counts["items"] += 1
         return counts
 
-    # lucidlint: ignore record-shape the human archive's _item_json row wire; the export format is the contract
-    def _item_json(self, item: Item, directory: Path) -> dict[str, Any]:
+    def _item_json(self, item: Item, directory: Path) -> Mapping[str, Any]:
         raw = item.raw
         value = date_value(item.date, item.date_precision, raw.get("date2")) if item.date else None
         # lucidlint: ignore record-shape the _item_json row wire; the keys are the table's columns
@@ -179,8 +179,8 @@ class HumanArchive:
         return data
 
     # lucidlint: ignore record-shape the export's _refs wire; the human-archive format is the contract
-    def _refs(self, item_id: str, kind: str) -> list[dict[str, Any]]:
-        refs: list[dict[str, Any]] = []
+    def _refs(self, item_id: str, kind: str) -> list[Mapping[str, Any]]:
+        refs: list[Mapping[str, Any]] = []
         for ref in self.store.items.refs(item_id):
             if ref.kind != kind or ref.status != "confirmed":
                 continue
@@ -213,8 +213,8 @@ class HumanArchive:
         return {"title": item.title if item else ref_id}
 
     # lucidlint: ignore record-shape the export's _asset_refs wire; the human-archive format is the contract
-    def _asset_refs(self, item: Item) -> list[dict[str, Any]]:
-        refs: list[dict[str, Any]] = []
+    def _asset_refs(self, item: Item) -> list[Mapping[str, Any]]:
+        refs: list[Mapping[str, Any]] = []
         seen: set[str] = set()
         for asset in self.store.items.assets(item.id):
             record = self.store.items.asset(asset.asset_id)
@@ -270,7 +270,7 @@ class HumanArchive:
             self.out / "relationships.json",
             {"relationships": [self._relationship(edge) for edge in relationships]},
         )
-        # lucidlint: ignore record-shape the _write_identities row wire; the keys are the table's columns
+        # lucidlint: ignore record-shape the identity tables' counts report
         return {
             "people": len(people),
             "places": len(places),
@@ -287,28 +287,24 @@ class HumanArchive:
         return [edge for edge in self.store.relationships.all() if edge.status in (None, "", "confirmed", "estimated")]
 
     @staticmethod
-    # lucidlint: ignore record-shape the human archive's _with_display row wire; the export format is the contract
-    def _with_display(record: dict[str, Any], basis: dict[str, Any] | None) -> dict[str, Any]:
+    def _with_display(record: MutableMapping[str, Any], basis: Mapping[str, Any] | None) -> Mapping[str, Any]:
         if basis and basis.get("basis") in ("recollection", "inference") and basis.get("confidence") != "certain":
             record["estimated"] = True
         return record
 
-    # lucidlint: ignore record-shape the human archive's _person row wire; the export format is the contract
-    def _person(self, person: Person) -> dict[str, Any]:
+    def _person(self, person: Person) -> Mapping[str, Any]:
         record = person.to_dict()
         record.pop("email", None)
         record["status"] = "confirmed"
         return self._with_display(record, person.basis)
 
-    # lucidlint: ignore record-shape the human archive's _place row wire; the export format is the contract
-    def _place(self, place: Place) -> dict[str, Any]:
+    def _place(self, place: Place) -> Mapping[str, Any]:
         record = place.to_dict()
         record["status"] = "confirmed"
         return self._with_display(record, place.basis)
 
     @staticmethod
-    # lucidlint: ignore record-shape the human archive's _org row wire; the export format is the contract
-    def _org(org: Org) -> dict[str, Any]:
+    def _org(org: Org) -> Mapping[str, Any]:
         record = org.to_dict()
         record["status"] = "confirmed"
         return record
@@ -318,15 +314,13 @@ class HumanArchive:
         return str(theme.to_dict().get("status", "confirmed")) == "confirmed"
 
     @staticmethod
-    # lucidlint: ignore record-shape the human archive's _theme row wire; the export format is the contract
-    def _theme(theme: Theme) -> dict[str, Any]:
+    def _theme(theme: Theme) -> Mapping[str, Any]:
         record = theme.to_dict()
         record["status"] = "confirmed"
         return record
 
     @staticmethod
-    # lucidlint: ignore record-shape the human archive's _relationship row wire; the export format is the contract
-    def _relationship(edge: Relationship) -> dict[str, Any]:
+    def _relationship(edge: Relationship) -> Mapping[str, Any]:
         record = edge.to_dict()
         record["status"] = "confirmed"
         if edge.status == "estimated":
@@ -507,14 +501,14 @@ class HumanArchive:
                 if record is not None and record.kind not in self.CONTENT_KINDS:
                     # lucidlint: ignore record-shape the _write_manifest row wire; the keys are the table's columns
                     assets[record.path] = {"path": record.path, "sha256": record.sha256, "kind": record.kind}
-        # lucidlint: ignore record-shape the _write_manifest row wire; the keys are the table's columns
+        # lucidlint: ignore record-shape the published manifest wire; its JSON is the export contract
         manifest = {
             "schema": self.SCHEMA,
             "exported_through": int(
                 self.store.connection.execute("SELECT COALESCE(MAX(seq), 0) FROM events").fetchone()[0]
             ),
             "exported_at": datetime.now(UTC).isoformat(),
-            # lucidlint: ignore record-shape the _write_manifest row wire; the keys are the table's columns
+            # lucidlint: ignore record-shape the manifest's counts report
             "counts": {
                 "items": len(self._items),
                 "people": sum(1 for person in self.store.people.all() if person.status == "confirmed"),
@@ -598,8 +592,7 @@ class HumanArchive:
         }
 
     @staticmethod
-    # lucidlint: ignore record-shape the export's _write_json wire; the human-archive format is the contract
-    def _write_json(path: Path, data: dict[str, Any]) -> None:
+    def _write_json(path: Path, data: Mapping[str, Any]) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(
             json.dumps(data, sort_keys=True, indent=1, ensure_ascii=False) + "\n",

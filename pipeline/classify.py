@@ -39,7 +39,7 @@ def classify_pages(
     pages: list[Path],
     classifier: Callable[[Path], PageClassification],
     root: Path,
-    # lucidlint: ignore record-shape classify_pages' map is the registry key space -> PageClassification; the value typ
+    # lucidlint: ignore record-shape the classify map is path -> PageClassification; the value names each entry (#163)
 ) -> dict[str, PageClassification]:
     """One classification per page keyed by its path RELATIVE to the pile root
     (the registry's key space — basenames collide for piles with subfolders)."""

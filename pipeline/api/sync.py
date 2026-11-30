@@ -294,7 +294,7 @@ class ConfirmationPayload:
     FIELDS = ("batch_id", "doc_index", "pages", "text", "status", "confirmed_at")
 
     @classmethod
-    # lucidlint: ignore record-shape the validated sync payload wire the receiver stores
+    # lucidlint: ignore record-shape the frontend's confirmation JSON is validated then stored verbatim (#163)
     def validate(cls, payload: dict[str, Any]) -> dict[str, Any]:
         """The confirmation's required shape; raises ValueError with the reason."""
         missing = [field for field in cls.FIELDS if field not in payload]
@@ -315,7 +315,7 @@ class ConfirmationPayload:
         return payload
 
     @staticmethod
-    # lucidlint: ignore record-shape the agreement payload wire
+    # lucidlint: ignore record-shape the same confirmation JSON, checked for an agreed document (#163)
     def _check_agreement(payload: dict[str, Any]) -> None:
         """What an AGREED document needs beyond the shape: its text and its own
         facts (a title and a date — an item cannot exist without them). A
@@ -355,7 +355,7 @@ class Outbox:
     def __init__(self, directory: Path) -> None:
         self.directory: Path = directory
 
-    # lucidlint: ignore record-shape the sync add wire
+    # lucidlint: ignore record-shape the confirmation JSON stored verbatim in the outbox (#163)
     def add(self, payload: dict[str, Any]) -> str:
         ConfirmationPayload.validate(payload)
         self.directory.mkdir(parents=True, exist_ok=True)

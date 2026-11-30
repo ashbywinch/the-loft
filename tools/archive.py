@@ -649,12 +649,16 @@ class Archive:
 
     def _resolve_on_table(
         self, kind: Literal["person", "place"], record_id: str, decision: str, basis: dict[str, str] | None
-    ) -> Any | None:
+    ) -> Person | Place | GonePerson | GonePlace | None:
         """The table's own determination, applied inside the archive's lock —
         the file path's half of `_resolve_proposal` (the live half is the
         service's rule)."""
-        resolved: list[Any] = []
+        resolved: list[Person | Place | GonePerson | GonePlace | None] = []
 
+        # `_mutate_identity` holds one table class at a time (a constrained
+        # TypeVar over five of them), so a helper that works over two by kind
+        # presents the union as `Any` at this one seam; the record and the kind
+        # stay typed, and the public verbs are fully typed
         def apply(table: PeopleTable | PlacesTable | None) -> Any:
             if table is None:
                 raise ArchiveError(f"archive has no {_table_of(kind)} identity table")
@@ -867,14 +871,14 @@ class Archive:
             json.dumps(proposed.to_dict(), indent=1, ensure_ascii=False),
         )
 
-    def _propose_record(self, kind: Literal["person", "place"], record: Any) -> None:
+    def _propose_record(self, kind: Literal["person", "place"], record: ProposedRecord) -> None:
         """Queue one record for review — marked proposed. Live, it is one
         `Change` (a row in the kind's table, marked proposed) and the
         compatibility exporter writes the old `proposed/<kind>s/<id>.json`
         file the old readers list."""
         if self.identities is not None:
             _valid_record_id(record.id)
-            if kind == "person":
+            if isinstance(record, Person):
                 self.identities.propose(people=(record,), actor="import")
             else:
                 self.identities.propose(places=(record,), actor="import")
@@ -1000,9 +1004,9 @@ class Archive:
         self,
         table_name: str,
         record_id: str,
-        record_type: Callable[[dict[str, Any]], ProposedRecord],
+        record_type: Callable[[dict[str, Any]], Person | Place],
         kind: str,
-    ) -> ProposedRecord:
+    ) -> Person | Place:
         """One queued proposed record, typed and validated — a missing file
         fails loudly (confirming a record the review never queued is a
         mistake, never a silent no-op)."""
@@ -1012,7 +1016,9 @@ class Archive:
             raise ArchiveError(f"no proposed {kind} record: {record_id}")
         return record_type(json.loads(self.store.read(path)))
 
-    def _promote_proposed(self, kind: Literal["person", "place"], record_id: str, record_type: Any) -> int:
+    def _promote_proposed(
+        self, kind: Literal["person", "place"], record_id: str, record_type: type[Person] | type[Place]
+    ) -> int:
         """Confirm a proposed record: the row joins the kind's table as
         confirmed (append-only), and the new table version comes back. Live,
         the record is the row — a missing or rejected proposal fails loudly,
@@ -1028,7 +1034,10 @@ class Archive:
             return self._identity_version(table_name)
         record = self._proposed_record(table_name, record_id, record_type.from_dict, kind)
 
-        def apply(table: PeopleTable | PlacesTable | None) -> Any:
+        # the table and the record class are chosen together by `kind`; the
+        # checker cannot tie the one to the other across two table classes, so
+        # the pair is acknowledged here, in one place, rather than in two verbs
+        def apply(table: Any) -> Any:
             if table is None:
                 raise ArchiveError(f"archive has no {table_name} identity table")
             if table.has(record.id):

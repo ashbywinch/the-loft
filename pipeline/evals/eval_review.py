@@ -97,19 +97,6 @@ class ReviewFixtures:
     )
 
 
-def _names_a_person(text: str) -> bool:
-    """Whether the text names one of the archive's people — by full name or by
-    the name the family uses ("Nora", "Walter").
-
-    A surfaced contradiction is checked for GROUNDING, never for a phrasing: the
-    detail must name someone the archive holds AND cite a fact of the flow's
-    ``contradiction_grounds`` — the war-death case has two attested routes (the
-    record naming Walter, the relationship showing Nora lived past the war) and
-    either answers the question correctly. A name alone grounds nothing."""
-    names = [str(dict(person)["name"]) for person in ReviewFixtures.PEOPLE]
-    return any(name in text or name.split()[0] in text for name in names)
-
-
 class ReviewFlow:
     """One named review scenario — the reviewer's statement against the
     claim. The session fixture in tests/test_evals.py runs each flow ONCE
@@ -335,7 +322,13 @@ class ReviewRun:
         if contradiction.found != flow.contradiction:
             return f"contradiction: expected {flow.contradiction}, got {contradiction.found} — {self.verdict()}"
         if contradiction.found == "true":
-            if not _names_a_person(contradiction.detail):
+            # GROUNDING, never a phrasing: someone the archive holds, and one of
+            # the facts that makes the statement impossible. They are two checks,
+            # not one — a name with no fact grounds nothing, and a fact with no
+            # name does not say whose it is.
+            names = [str(dict(person)["name"]) for person in ReviewFixtures.PEOPLE]
+            quoted = [name for name in names if name in contradiction.detail or name.split()[0] in contradiction.detail]
+            if not quoted:
                 return (
                     "the contradiction's detail names no one the archive holds — it must state the attested "
                     f"fact that conflicts, not that something does: {contradiction}"

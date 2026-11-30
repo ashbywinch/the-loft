@@ -17,6 +17,11 @@ from document.point import Point
 from document.trace import Box
 
 
+def _is_polygon(box: object) -> bool:
+    """A wire polygon: a non-empty list of [x, y] points."""
+    return isinstance(box, list) and bool(box) and all(Point.is_wire(point) for point in box)
+
+
 class Boxes:
     """The page's boxes and the page size they are measured in — boxes.json."""
 
@@ -36,7 +41,7 @@ class Boxes:
             raise ValueError("no page size — not a Boxes")
         boxes: list[Box] = []
         for index, box in enumerate(records):
-            if not isinstance(box, list) or not box or not all(Point.is_wire(point) for point in box):
+            if not _is_polygon(box):
                 raise ValueError(f"boxes[{index}] — expected a polygon of [x, y] points")
             boxes.append(box)
         return cls(PageSize.from_dict(page), boxes)

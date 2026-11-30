@@ -973,3 +973,28 @@ the four are one value, and the module was three findings at once
   cascade lives on — a theme's rows and edges go, the log keeps the event, and
   a rebuild leaves the deleted theme deleted. Neither branch was covered
   before.
+
+## 2026-11-30 — the unnamed conditions: six real decisions, the rest idiomatic
+
+`unnamed-condition` (53 sites) was the largest untouched family. Read site by
+site, six were genuinely unnamed decisions and the rest were ordinary guards,
+parse slices or max-selections. Fixed:
+
+- **`loft/live/path_overlap.py` (`paths_overlap`)** — the same three-term check
+  stood in `Export._check_out` and `OperationalBackup._check_out`: is the
+  destination the live tree, inside it, or around it? One function, both callers.
+- **`pipeline/adopt.py` (`_beats`)** — the max-selection tie-break, twice in the
+  same method.
+- **`document/boxes.py` (`_is_polygon`)** — "a non-empty list of [x, y] points",
+  which the error message already spelled out.
+- **`tools/archive.py` (`_escapes`)** — a bare filename that could leave its
+  directory (the content-path guard).
+
+**Judged and left, with the reasoning filed upstream as
+[lucidlint Issue#158](https://github.com/ashbywinch/lucidlint/issues/158):** the
+remaining 47 are idiomatic booleans — an ISO slice's validity
+(`date_value.py:40`), a two-value equality with non-empty guards
+(`eval_review.py:480`), a variable reported as three facts
+(`operational_backup.py:303`, `stored is not None`). Naming those predicates
+would move the same expression behind a name that says nothing more; the rule's
+premise (a multi-term boolean is an unnamed decision) does not hold for guards.

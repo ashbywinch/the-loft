@@ -20,6 +20,7 @@ from document.date_value import DateValue
 from loft.live.errors import LiveError
 from loft.live.identity_map import date_value
 from loft.live.items import ItemContent
+from loft.live.path_overlap import paths_overlap
 from loft.live.store import LiveStore
 from tools.loft_paths import LoftPaths
 from tools.records import Item, Org, Person, Place, Relationship
@@ -125,7 +126,7 @@ class HumanArchive:
         out = self.out.resolve()
         for root in self.LIVE_ROOTS:
             live = root.resolve()
-            if out == live or out.is_relative_to(live) or live.is_relative_to(out):
+            if paths_overlap(out, live):
                 raise ExportError(f"refusing to write the human archive inside the live tree: {out}")
         if out.exists() and any(out.iterdir()):
             raise ExportError(f"{out} is not an empty scratch directory")

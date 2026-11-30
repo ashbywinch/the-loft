@@ -41,14 +41,14 @@ def test_the_real_human_archive_and_backup(tmp_path: Path) -> None:
 
         human = tmp_path / "human"
         report = HumanArchive(store, human).write()
-        assert report.counts["items"] == sum(1 for item in store.items.all() if item.status == "catalogued")
+        assert report.counts.items == sum(1 for item in store.items.all() if item.status == "catalogued")
         verification = HumanArchive(store, human).verify()
         assert verification.findings == ()
         assert "sha256sum -c" in (human / "README.md").read_text(encoding="utf-8")
         assert (human / "INDEX.md").is_file() and (human / "manifest.json").is_file()
         subprocess.run(["sha256sum", "-c", "manifest.sha256"], cwd=human, check=True, capture_output=True)
         manifest = json.loads((human / "manifest.json").read_text(encoding="utf-8"))
-        assert manifest["counts"]["items"] == report.counts["items"]
+        assert manifest["counts"]["items"] == report.counts.items
         assert len(manifest["pages"]) == sum(len(store.batches.scans(batch.batch_id)) for batch in store.batches.all())
 
         # the walkthrough: a catalogued item's leaf, its confirmed text and its index line

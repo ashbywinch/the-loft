@@ -62,8 +62,7 @@ class Pages(Repository[PageState]):
 
     # -- writes ------------------------------------------------------------
 
-    # lucidlint: ignore feature-envy the save IS the page transaction's step;
-    # the change is the write seam it commits through, not a second owner
+    # lucidlint: ignore feature-envy the save is the page transaction's step (the change is its write seam)
     def save(
         self,
         page: PageState,

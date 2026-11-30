@@ -741,8 +741,10 @@ def _transcribe_rows(image_path: Path, rows: list[Row], out_dir: Path) -> dict[i
     return {int(number): text for number, text in report.transcripts.items()}
 
 
-# a single call site — the stage paths and DI seams are the caller's locals
-# lucidlint: ignore long-param-list a parameter object would be ceremony for one entry point
+# the test suite's seam into the read stage (six calls in
+# tests/pipeline/test_chain.py); the production stage lives on
+# BatchRun.read_pages, and the paths/injected readers are the caller's locals
+# lucidlint: ignore long-param-list the test-seam wrapper's caller-local paths and injected reads
 def _read_pages(
     text_pages: list[str],
     guess_dir: Path,

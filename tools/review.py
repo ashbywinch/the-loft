@@ -322,8 +322,6 @@ def _deliberated(client: DeliberatingClient, prompt: str, user: str) -> str:
     return raw
 
 
-# the reviewer identity, the facts context, the history — a parameter object would add ceremony at the DI boundary
-# lucidlint: ignore long-param-list the investigation's inputs — the client seam, the answer, the person under review,
 class Investigation:
     """The tool-using review's budget and its read-only tools' description."""
 

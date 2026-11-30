@@ -23,11 +23,12 @@ from loft.live.people.merge_note import MergeNote
 from loft.live.people.merge_payload import MergePayload
 
 
-# TECHSPEC/08 §19.4: one collection per family — reads through the store,
-# writes only inside a change. tests/live/test_live_store.py drives both halves
-# through one People, over the same connection and aliases; splitting would
-# duplicate the setup and make callers choose the seam.
-# lucidlint: ignore latent-class TECHSPEC/08 §19.4 one collection per family
+# TECHSPEC/08 §19.6: a new entity kind is a repository on Change — this one
+# reads through the store and writes only inside the change (§19.4). The two
+# halves are one collection by design; splitting them would move the
+# repository's read and write paths between two objects and make callers
+# choose the seam.
+# lucidlint: ignore latent-class TECHSPEC §19.6 one repository per entity family
 class People(Repository[Person]):
     """The person collection: read through the store, write through a change."""
 

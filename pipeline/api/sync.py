@@ -82,7 +82,7 @@ class Readiness:
     partly: list[int]
 
 
-# lucidlint: ignore record-shape the sync document_readiness wire
+# lucidlint: ignore record-shape the boundary's page order: one page-name list per document
 def document_readiness(pages_by_document: list[list[str]], readings: BatchReadings) -> Readiness:
     """The documents past the row check: ``(fully ready, partly ready)``.
 
@@ -473,10 +473,11 @@ def identify_document(
     return identification
 
 
-# the review seam's functions all take (batch_id, page, work_dir) — they are the
-# module's one vocabulary, each a thin file operation over the same batch tree; a
-# carrier class would be the object-model Phase 6 package restructure, not this change
-# lucidlint: ignore latent-class the batch-path vocabulary is this module's shape; the restructure is Phase 6
+# the review seam's functions all take the page's two path segments
+# (batch_id, page) plus work_dir; the pair is one value in the domain and a
+# PageRef would name it, but the server route and ~40 test call sites pin the
+# two parameters — that value-object refactor is its own PR
+# lucidlint: ignore latent-class the (batch_id, page) pair is the page functions' signature; PageRef is its own PR
 def apply_row_adjustments(
     batch_id: str,
     page: str,

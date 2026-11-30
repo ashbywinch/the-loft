@@ -11,13 +11,25 @@ from __future__ import annotations
 
 import hashlib
 import json
-from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, ClassVar
+from typing import ClassVar
 
-from document.date_value import DateValue
-from loft.live.errors import LiveError
+from loft.live.export.asset_json import AssetJson
+from loft.live.export.counts import Counts
+from loft.live.export.date_tree import DateTree, date_text
+from loft.live.export.error import ExportError
+from loft.live.export.export_report import ExportReport
+from loft.live.export.export_verification import ExportVerification
+from loft.live.export.identity_export import IdentityExport
+from loft.live.export.item_json import ContentEntry, ItemJson, ViewerExtra
+from loft.live.export.json_document import JsonDocument
+from loft.live.export.manifest import Manifest
+from loft.live.export.manifest_asset import ManifestAsset
+from loft.live.export.manifest_page import ManifestPage
+from loft.live.export.ref_json import RefBasis, RefJson
+from loft.live.export.ref_kind import RefKind
+from loft.live.export.table_json import TableJson
 from loft.live.identity_map import date_value
 from loft.live.items import ItemContent
 from loft.live.path_overlap import paths_overlap
@@ -27,37 +39,10 @@ from tools.records import Item, Org, Person, Place, Relationship
 from tools.theme import Theme
 
 
-class ExportError(LiveError):
-    """The human archive cannot be written to this path or is incomplete."""
-
-
-@dataclass(frozen=True)
-class ExportReport:
-    """What the export wrote and the counts a reader sees."""
-
-    out: Path
-    counts: dict[str, int]
-    files: int
-
-
-@dataclass(frozen=True)
-class ExportVerification:
-    """The export's self-check: findings, and the counts it compared."""
-
-    findings: tuple[str, ...]
-    counts: dict[str, int]
-
-    @property
-    def ok(self) -> bool:
-        return not self.findings
-
-
 class HumanArchive:
     """The human archive: the document leg, the views and the manifest."""
 
     SCHEMA: ClassVar[int] = 2
-    SPLIT_AT: ClassVar[int] = 200
-    MIN_SIDE: ClassVar[float] = 0.4
     LIVE_ROOTS: ClassVar[tuple[Path, ...]] = (
         LoftPaths.ARCHIVE_DIR,
         LoftPaths.WORKSPACE / "archive",
@@ -76,6 +61,13 @@ class HumanArchive:
         "facts",
     )
     CONTENT_KINDS: ClassVar[dict[str, str]] = {"story": "story.txt", "transcription": "transcription.txt"}
+    REF_KINDS: ClassVar[tuple[RefKind, ...]] = (
+        RefKind(kind="person", collection="people", label="name"),
+        RefKind(kind="place", collection="places", label="name"),
+        RefKind(kind="org", collection="orgs", label="name"),
+        RefKind(kind="theme", collection="themes", label="title"),
+        RefKind(kind="item", collection="items", label="title"),
+    )
 
     def __init__(self, store: LiveStore, out: Path) -> None:
         self.store: LiveStore = store
@@ -89,35 +81,31 @@ class HumanArchive:
         self._items = tuple(item for item in self.store.items.all() if item.status == "catalogued")
         self._tree = DateTree(self._items)
         self.out.mkdir(parents=True, exist_ok=True)
-        counts = self._write_items()
-        counts.update(self._write_identities())
+        self._write_items()
+        self._write_identities()
+        manifest = self._manifest()
         self._write_views()
         self._write_readme()
-        counts["files"] = self._write_manifest()
-        return ExportReport(out=self.out, counts=counts, files=counts["files"])
+        files = self._write_manifest(manifest)
+        return ExportReport(out=self.out, counts=manifest.counts, files=files)
 
     def verify(self) -> ExportVerification:
         """Verify every file, the counts, and that no draft text was exported."""
         findings: list[str] = []
         self._items = tuple(item for item in self.store.items.all() if item.status == "catalogued")
         self._tree = DateTree(self._items)
-        # lucidlint: ignore record-shape the verify row wire; the keys are the table's columns
-        counts = {
-            "items": len(self._items),
-            "people": sum(1 for person in self.store.people.all() if person.status == "confirmed"),
-            "places": sum(1 for place in self.store.places.all() if place.status == "confirmed"),
-            "orgs": sum(1 for org in self.store.orgs.all() if org.status == "confirmed"),
-            "themes": sum(1 for theme in self.store.themes.all() if self._theme_confirmed(theme)),
-            "relationships": len(self._confirmed_relationships()),
-        }
+        counts = self._counts()
         if not (self.out / "manifest.sha256").is_file():
             return ExportVerification(findings=("manifest.sha256 is missing",), counts=counts)
         findings.extend(self._verify_manifest())
         findings.extend(self._verify_items())
         manifest = json.loads((self.out / "manifest.json").read_text(encoding="utf-8"))
-        for key, value in counts.items():
-            if manifest.get("counts", {}).get(key) != value:
-                findings.append(f"manifest {key} count does not match the store")
+        manifest_counts = manifest.get("counts", {})
+        findings.extend(
+            f"manifest {key} count does not match the store"
+            for key, value in counts.to_dict().items()
+            if manifest_counts.get(key) != value
+        )
         return ExportVerification(findings=tuple(findings), counts=counts)
 
     # -- the document leg --------------------------------------------------
@@ -131,90 +119,70 @@ class HumanArchive:
         if out.exists() and any(out.iterdir()):
             raise ExportError(f"{out} is not an empty scratch directory")
 
-    def _write_items(self) -> dict[str, int]:
-        counts = {"items": 0}
+    def _write_items(self) -> None:
         for item in self._items:
             leaf = self._tree.leaf(item) if self._tree is not None else "All Time"
             directory = self.out / "documents" / leaf / item.id
             directory.mkdir(parents=True, exist_ok=True)
             self._write_json(directory / "item.json", self._item_json(item, directory))
-            counts["items"] += 1
-        return counts
 
-    # lucidlint: ignore record-shape the human archive's _item_json row wire; the export format is the contract
-    def _item_json(self, item: Item, directory: Path) -> dict[str, Any]:
+    def _item_json(self, item: Item, directory: Path) -> ItemJson:
         raw = item.raw
         value = date_value(item.date, item.date_precision, raw.get("date2")) if item.date else None
-        # lucidlint: ignore record-shape the _item_json row wire; the keys are the table's columns
-        data: dict[str, Any] = {
-            "schema": self.SCHEMA,
-            "id": item.id,
-            "type": item.type,
-            "title": item.title,
-            "date": value.to_dict() if value else None,
-            "date_text": date_text(value),
-            "description": item.description,
-            "source": item.source,
-            "provenance": item.provenance,
-            "sensitive": item.sensitive,
-            "people": self._refs(item.id, "person"),
-            "places": self._refs(item.id, "place"),
-            "orgs": self._refs(item.id, "org"),
-            "themes": self._refs(item.id, "theme"),
-            "items": self._refs(item.id, "item"),
-            "assets": self._asset_refs(item),
-        }
+        content: list[ContentEntry] = []
         for kind, filename in self.CONTENT_KINDS.items():
-            content = self._content_row(item, kind)
-            if content is None:
+            row = self._content_row(item, kind)
+            if row is None:
                 continue
-            if content.trust == "confirmed":
-                data[kind] = filename
+            if row.trust == "confirmed":
+                content.append(ContentEntry(kind, filename))
                 (directory / filename).write_bytes(self.store.items.content(item.id, kind) or b"")
             else:
-                data[kind] = "pending"
-        for key in self.VIEWER_EXTRA:
-            if key in raw:
-                data[key] = raw[key]
-        return data
+                content.append(ContentEntry(kind, "pending"))
+        viewer_extra = tuple(ViewerExtra(key, raw[key]) for key in self.VIEWER_EXTRA if key in raw)
+        return ItemJson(
+            schema=self.SCHEMA,
+            id=item.id,
+            type=item.type,
+            title=item.title,
+            date=value,
+            date_text=date_text(value),
+            description=item.description,
+            source=item.source,
+            provenance=item.provenance,
+            sensitive=item.sensitive,
+            people=self._refs(item.id, "person"),
+            places=self._refs(item.id, "place"),
+            orgs=self._refs(item.id, "org"),
+            themes=self._refs(item.id, "theme"),
+            items=self._refs(item.id, "item"),
+            assets=self._asset_refs(item),
+            content=tuple(content),
+            viewer_extra=viewer_extra,
+        )
 
-    # lucidlint: ignore record-shape the export's _refs wire; the human-archive format is the contract
-    def _refs(self, item_id: str, kind: str) -> list[dict[str, Any]]:
-        refs: list[dict[str, Any]] = []
+    def _refs(self, item_id: str, kind: str) -> tuple[RefJson, ...]:
+        refs: list[RefJson] = []
         for ref in self.store.items.refs(item_id):
             if ref.kind != kind or ref.status != "confirmed":
                 continue
-            # lucidlint: ignore record-shape the _refs row wire; the keys are the table's columns
-            entry: dict[str, Any] = {"id": ref.ref_id, "status": "confirmed"}
-            entry.update(self._ref_name(kind, ref.ref_id))
+            basis = None
             if ref.basis:
-                entry["basis"] = ref.basis.get("basis")
-                entry["confidence"] = ref.basis.get("confidence")
-                for field_name in ("text", "by", "when"):
-                    if ref.basis.get(field_name):
-                        entry[f"basis_{field_name}"] = ref.basis[field_name]
-            refs.append(entry)
-        return refs
+                basis = RefBasis(
+                    basis=str(ref.basis.get("basis") or ""),
+                    confidence=str(ref.basis.get("confidence") or ""),
+                    text=str(ref.basis.get("text") or ""),
+                    by=str(ref.basis.get("by") or ""),
+                    when=str(ref.basis.get("when") or ""),
+                )
+            info = next(entry for entry in self.REF_KINDS if entry.kind == kind)
+            record = getattr(self.store, info.collection).get(ref.ref_id)
+            label = getattr(record, info.label) if record is not None else ref.ref_id
+            refs.append(RefJson(ref.ref_id, "confirmed", label=label, label_key=info.label, basis=basis))
+        return tuple(refs)
 
-    def _ref_name(self, kind: str, ref_id: str) -> dict[str, str]:
-        if kind == "person":
-            person = self.store.people.get(ref_id)
-            return {"name": person.name if person else ref_id}
-        if kind == "place":
-            place = self.store.places.get(ref_id)
-            return {"name": place.name if place else ref_id}
-        if kind == "org":
-            org = self.store.orgs.get(ref_id)
-            return {"name": org.name if org else ref_id}
-        if kind == "theme":
-            theme = self.store.themes.get(ref_id)
-            return {"title": theme.title if theme else ref_id}
-        item = self.store.items.get(ref_id)
-        return {"title": item.title if item else ref_id}
-
-    # lucidlint: ignore record-shape the export's _asset_refs wire; the human-archive format is the contract
-    def _asset_refs(self, item: Item) -> list[dict[str, Any]]:
-        refs: list[dict[str, Any]] = []
+    def _asset_refs(self, item: Item) -> tuple[AssetJson, ...]:
+        refs: list[AssetJson] = []
         seen: set[str] = set()
         for asset in self.store.items.assets(item.id):
             record = self.store.items.asset(asset.asset_id)
@@ -224,14 +192,13 @@ class HumanArchive:
                 continue
             seen.add(record.sha256)
             refs.append(
-                # lucidlint: ignore record-shape the _asset_refs row wire; the keys are the table's columns
-                {
-                    "kind": record.kind,
-                    "file": asset.file,
-                    "sha256": record.sha256,
-                    "caption": asset.caption,
-                    "path": record.path,
-                }
+                AssetJson(
+                    kind=record.kind,
+                    file=asset.file,
+                    sha256=record.sha256,
+                    caption=asset.caption,
+                    path=record.path,
+                )
             )
         for document in self.store.documents.all():
             if document.item_id != item.id:
@@ -243,41 +210,44 @@ class HumanArchive:
                 seen.add(page_state.sha256)
                 batch_id, _, page_file = page.page_id.partition("/")
                 refs.append(
-                    # lucidlint: ignore record-shape the _asset_refs row wire; the keys are the table's columns
-                    {
-                        "kind": "page",
-                        "file": page_file,
-                        "batch": batch_id,
-                        "sha256": page_state.sha256,
-                        "caption": "",
-                    }
+                    AssetJson(
+                        kind="page",
+                        file=page_file,
+                        sha256=page_state.sha256,
+                        caption="",
+                        batch=batch_id,
+                    )
                 )
-        return refs
+        return tuple(refs)
 
     # -- the identity tables and views -------------------------------------
 
-    def _write_identities(self) -> dict[str, int]:
-        people = [person for person in self.store.people.all() if person.status == "confirmed"]
-        places = [place for place in self.store.places.all() if place.status == "confirmed"]
-        orgs = [org for org in self.store.orgs.all() if org.status == "confirmed"]
-        themes = [theme for theme in self.store.themes.all() if self._theme_confirmed(theme)]
+    def _write_identities(self) -> None:
+        people = self._confirmed_people()
+        places = self._confirmed_places()
+        orgs = self._confirmed_orgs()
+        themes = self._confirmed_themes()
         relationships = self._confirmed_relationships()
-        self._write_json(self.out / "people.json", {"people": [self._person(p) for p in people]})
-        self._write_json(self.out / "places.json", {"places": [self._place(p) for p in places]})
-        self._write_json(self.out / "orgs.json", {"orgs": [self._org(o) for o in orgs]})
-        self._write_json(self.out / "themes.json", {"themes": [self._theme(t) for t in themes]})
+        self._write_json(self.out / "people.json", TableJson("people", tuple(self._person(p) for p in people)))
+        self._write_json(self.out / "places.json", TableJson("places", tuple(self._place(p) for p in places)))
+        self._write_json(self.out / "orgs.json", TableJson("orgs", tuple(self._org(o) for o in orgs)))
+        self._write_json(self.out / "themes.json", TableJson("themes", tuple(self._theme(t) for t in themes)))
         self._write_json(
             self.out / "relationships.json",
-            {"relationships": [self._relationship(edge) for edge in relationships]},
+            TableJson("relationships", tuple(self._relationship(edge) for edge in relationships)),
         )
-        # lucidlint: ignore record-shape the _write_identities row wire; the keys are the table's columns
-        return {
-            "people": len(people),
-            "places": len(places),
-            "orgs": len(orgs),
-            "themes": len(themes),
-            "relationships": len(relationships),
-        }
+
+    def _confirmed_people(self) -> list[Person]:
+        return [person for person in self.store.people.all() if person.status == "confirmed"]
+
+    def _confirmed_places(self) -> list[Place]:
+        return [place for place in self.store.places.all() if place.status == "confirmed"]
+
+    def _confirmed_orgs(self) -> list[Org]:
+        return [org for org in self.store.orgs.all() if org.status == "confirmed"]
+
+    def _confirmed_themes(self) -> list[Theme]:
+        return [theme for theme in self.store.themes.all() if self._theme_confirmed(theme)]
 
     def _confirmed_relationships(self) -> list[Relationship]:
         """The viewer-facing edges: an asserted edge has no status (the class's
@@ -287,57 +257,34 @@ class HumanArchive:
         return [edge for edge in self.store.relationships.all() if edge.status in (None, "", "confirmed", "estimated")]
 
     @staticmethod
-    # lucidlint: ignore record-shape the human archive's _with_display row wire; the export format is the contract
-    def _with_display(record: dict[str, Any], basis: dict[str, Any] | None) -> dict[str, Any]:
-        if basis and basis.get("basis") in ("recollection", "inference") and basis.get("confidence") != "certain":
-            record["estimated"] = True
-        return record
-
-    # lucidlint: ignore record-shape the human archive's _person row wire; the export format is the contract
-    def _person(self, person: Person) -> dict[str, Any]:
-        record = person.to_dict()
-        record.pop("email", None)
-        record["status"] = "confirmed"
-        return self._with_display(record, person.basis)
-
-    # lucidlint: ignore record-shape the human archive's _place row wire; the export format is the contract
-    def _place(self, place: Place) -> dict[str, Any]:
-        record = place.to_dict()
-        record["status"] = "confirmed"
-        return self._with_display(record, place.basis)
+    def _person(person: Person) -> IdentityExport:
+        return IdentityExport(person, omit=("email",))
 
     @staticmethod
-    # lucidlint: ignore record-shape the human archive's _org row wire; the export format is the contract
-    def _org(org: Org) -> dict[str, Any]:
-        record = org.to_dict()
-        record["status"] = "confirmed"
-        return record
+    def _place(place: Place) -> IdentityExport:
+        return IdentityExport(place)
+
+    @staticmethod
+    def _org(org: Org) -> IdentityExport:
+        return IdentityExport(org, estimated=False)
 
     @staticmethod
     def _theme_confirmed(theme: Theme) -> bool:
         return str(theme.to_dict().get("status", "confirmed")) == "confirmed"
 
     @staticmethod
-    # lucidlint: ignore record-shape the human archive's _theme row wire; the export format is the contract
-    def _theme(theme: Theme) -> dict[str, Any]:
-        record = theme.to_dict()
-        record["status"] = "confirmed"
-        return record
+    def _theme(theme: Theme) -> IdentityExport:
+        return IdentityExport(theme, estimated=False)
 
     @staticmethod
-    # lucidlint: ignore record-shape the human archive's _relationship row wire; the export format is the contract
-    def _relationship(edge: Relationship) -> dict[str, Any]:
-        record = edge.to_dict()
-        record["status"] = "confirmed"
-        if edge.status == "estimated":
-            record["estimated"] = True
-        return record
+    def _relationship(edge: Relationship) -> IdentityExport:
+        return IdentityExport(edge)
 
     def _write_views(self) -> None:
-        people = [person for person in self.store.people.all() if person.status == "confirmed"]
-        places = [place for place in self.store.places.all() if place.status == "confirmed"]
-        orgs = [org for org in self.store.orgs.all() if org.status == "confirmed"]
-        themes = [theme for theme in self.store.themes.all() if self._theme_confirmed(theme)]
+        people = self._confirmed_people()
+        places = self._confirmed_places()
+        orgs = self._confirmed_orgs()
+        themes = self._confirmed_themes()
         self._write(self.out / "PEOPLE.md", self._people_view(people))
         self._write(self.out / "PLACES.md", self._places_view(places))
         self._write(self.out / "THEMES.md", self._themes_view(themes))
@@ -488,53 +435,67 @@ class HumanArchive:
             ),
         )
 
-    def _write_manifest(self) -> int:
-        pages: list[dict[str, Any]] = [
-            # lucidlint: ignore record-shape the _write_manifest row wire; the keys are the table's columns
-            {
-                "batch": batch.batch_id,
-                "page": scan.page_id.partition("/")[2],
-                "path": scan.path,
-                "sha256": scan.sha256,
-            }
+    # -- the manifest and the README ---------------------------------------
+
+    def _counts(
+        self,
+        pages: tuple[ManifestPage, ...] | None = None,
+        assets: tuple[ManifestAsset, ...] | None = None,
+    ) -> Counts:
+        page_rows = self._manifest_pages() if pages is None else pages
+        asset_rows = self._manifest_assets() if assets is None else assets
+        return Counts(
+            items=len(self._items),
+            people=len(self._confirmed_people()),
+            places=len(self._confirmed_places()),
+            orgs=len(self._confirmed_orgs()),
+            themes=len(self._confirmed_themes()),
+            relationships=len(self._confirmed_relationships()),
+            pages=len(page_rows),
+            assets=len(asset_rows),
+        )
+
+    def _manifest_pages(self) -> tuple[ManifestPage, ...]:
+        return tuple(
+            ManifestPage(
+                batch=batch.batch_id,
+                page=scan.page_id.partition("/")[2],
+                path=scan.path,
+                sha256=scan.sha256,
+            )
             for batch in self.store.batches.all()
             for scan in self.store.batches.scans(batch.batch_id)
-        ]
-        assets: dict[str, dict[str, Any]] = {}
+        )
+
+    def _manifest_assets(self) -> tuple[ManifestAsset, ...]:
+        assets: dict[str, ManifestAsset] = {}
         for item in self._items:
             for asset in self.store.items.assets(item.id):
                 record = self.store.items.asset(asset.asset_id)
                 if record is not None and record.kind not in self.CONTENT_KINDS:
-                    # lucidlint: ignore record-shape the _write_manifest row wire; the keys are the table's columns
-                    assets[record.path] = {"path": record.path, "sha256": record.sha256, "kind": record.kind}
-        # lucidlint: ignore record-shape the _write_manifest row wire; the keys are the table's columns
-        manifest = {
-            "schema": self.SCHEMA,
-            "exported_through": int(
-                self.store.connection.execute("SELECT COALESCE(MAX(seq), 0) FROM events").fetchone()[0]
-            ),
-            "exported_at": datetime.now(UTC).isoformat(),
-            # lucidlint: ignore record-shape the _write_manifest row wire; the keys are the table's columns
-            "counts": {
-                "items": len(self._items),
-                "people": sum(1 for person in self.store.people.all() if person.status == "confirmed"),
-                "places": sum(1 for place in self.store.places.all() if place.status == "confirmed"),
-                "orgs": sum(1 for org in self.store.orgs.all() if org.status == "confirmed"),
-                "themes": sum(1 for theme in self.store.themes.all() if self._theme_confirmed(theme)),
-                "relationships": len(self._confirmed_relationships()),
-                "pages": len(pages),
-                "assets": len(assets),
-            },
-            "pages": pages,
-            "assets": list(assets.values()),
-        }
+                    assets[record.path] = ManifestAsset(path=record.path, sha256=record.sha256, kind=record.kind)
+        return tuple(assets.values())
+
+    def _manifest(self) -> Manifest:
+        pages = self._manifest_pages()
+        assets = self._manifest_assets()
+        counts = self._counts(pages, assets)
+        exported_through = int(self.store.connection.execute("SELECT COALESCE(MAX(seq), 0) FROM events").fetchone()[0])
+        return Manifest(
+            schema=self.SCHEMA,
+            exported_through=exported_through,
+            exported_at=datetime.now(UTC).isoformat(),
+            counts=counts,
+            pages=pages,
+            assets=assets,
+        )
+
+    def _write_manifest(self, manifest: Manifest) -> int:
         self._write_json(self.out / "manifest.json", manifest)
         files = sorted(self._files())
         lines = [f"{_sha(self.out / name)}  {name}" for name in files]
         self._write(self.out / "manifest.sha256", "\n".join(lines) + "\n")
         return len(files) + 1
-
-    # -- checks ------------------------------------------------------------
 
     def _verify_manifest(self) -> list[str]:
         findings: list[str] = []
@@ -598,11 +559,10 @@ class HumanArchive:
         }
 
     @staticmethod
-    # lucidlint: ignore record-shape the export's _write_json wire; the human-archive format is the contract
-    def _write_json(path: Path, data: dict[str, Any]) -> None:
+    def _write_json(path: Path, data: JsonDocument) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(
-            json.dumps(data, sort_keys=True, indent=1, ensure_ascii=False) + "\n",
+            json.dumps(data.to_dict(), sort_keys=True, indent=1, ensure_ascii=False) + "\n",
             encoding="utf-8",
         )
 
@@ -611,100 +571,5 @@ class HumanArchive:
         path.write_text(text, encoding="utf-8")
 
 
-class DateTree:
-    """The date partitioner: `All Time` split at 200 items, never recomputed."""
-
-    def __init__(self, items: tuple[Item, ...]) -> None:
-        self.leaves: dict[str, str] = {}
-        self._split("All Time", list(items))
-
-    def leaf(self, item: Item) -> str:
-        return self.leaves.get(item.id, "All Time")
-
-    @staticmethod
-    def _balanced(left: list[Item], right: list[Item], total: int) -> bool:
-        """Both sides hold at least MIN_SIDE of the dated items — a split that
-        leaves a sliver side is not a tree a reader can use."""
-        return len(left) / total >= HumanArchive.MIN_SIDE and len(right) / total >= HumanArchive.MIN_SIDE
-
-    def _split(self, prefix: str, items: list[Item]) -> None:
-        if len(items) <= HumanArchive.SPLIT_AT:
-            self._assign(prefix, items)
-            return
-        dated = [item for item in items if item.date]
-        undated = [item for item in items if not item.date]
-        self._assign(prefix, undated)
-        if len(dated) <= 1:
-            self._assign(prefix, dated)
-            return
-        dates = sorted(item.date for item in dated)
-        median = dates[len(dates) // 2]
-        label = f"{median[:7]}-01" if len(median) >= 7 else median
-        left = [item for item in dated if item.date < label]
-        right = [item for item in dated if item.date >= label]
-        if not self._balanced(left, right, len(dated)):
-            label = median
-            left = [item for item in dated if item.date < label]
-            right = [item for item in dated if item.date >= label]
-        if not self._balanced(left, right, len(dated)):
-            self._assign(prefix, dated)
-            return
-        self._split(f"{prefix}/Before {label}", left)
-        self._split(f"{prefix}/On or after {label}", right)
-
-    def _assign(self, prefix: str, items: list[Item]) -> None:
-        for item in items:
-            self.leaves[item.id] = prefix
-
-
 def _sha(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
-
-
-def date_text(value: DateValue | None) -> str:
-    """The display form of a DateValue — a person reads '14 May 1963'."""
-    if value is None:
-        return ""
-    if value.phrase:
-        return value.phrase
-    qualifier = value.qualifier
-    range_kind = value.range_
-    if range_kind == "before":
-        return f"before {_parts_text(value.to)}"
-    if range_kind == "after":
-        return f"after {_parts_text(value.from_)}"
-    if range_kind == "between":
-        return f"between {_parts_text(value.from_)} and {_parts_text(value.to)}"
-    text = _parts_text(value.from_)
-    if qualifier == "about":
-        return f"about {text}"
-    if qualifier in ("estimated", "calculated"):
-        return f"{text} ({qualifier})"
-    return text
-
-
-def _parts_text(parts: dict[str, int] | None) -> str:
-    if not parts:
-        return ""
-    year = parts.get("year", "")
-    month = parts.get("month")
-    day = parts.get("day")
-    months = (
-        "January",
-        "February",
-        "March",
-        "April",
-        "May",
-        "June",
-        "July",
-        "August",
-        "September",
-        "October",
-        "November",
-        "December",
-    )
-    if day and month:
-        return f"{day} {months[month - 1]} {year}"
-    if month:
-        return f"{months[month - 1]} {year}"
-    return str(year)

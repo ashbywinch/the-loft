@@ -541,6 +541,10 @@ class Archive:
         self.save_item(Item(sidecar), actor="import")
         return Item(sidecar)
 
+    # the params ARE the determination's identity — which item, which kind of
+    # entity, which record, the decision and its basis, and who made it; a
+    # carrier would add a second shape at every route and test call
+    # lucidlint: ignore long-param-list the determination's fields are its arguments
     def decide_identification(
         self,
         item_id: str,

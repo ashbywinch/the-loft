@@ -25,7 +25,8 @@ from typing import Any, ClassVar
 
 from pipeline.model.ai_client import AIClient
 from tools import review
-from tools.records import Message, Person, ReviewContext
+from tools.dated_fact import DatedFact
+from tools.records import Message, Person, Relationship, ReviewContext
 from tools.review import investigate
 from tools.review_verdict import ReviewVerdict
 
@@ -38,32 +39,37 @@ class ReviewFixtures:
     """The review eval's standing fixtures: the family, its edges, the items,
     and the process jargon the persona must never echo."""
 
-    PERSON: Person = Person.from_dict(
-        {"id": "p-walter", "name": "Walter Whitlock", "relation": "sibling of Nora Whitlock", "status": "proposed"}
+    PERSON: Person = Person(
+        id="p-walter",
+        name="Walter Whitlock",
+        relation="sibling of Nora Whitlock",
+        status="proposed",
     )
     FLOWS: ClassVar[tuple[ReviewFlow, ...]] = ()
     CONDITIONS: ClassVar[tuple[tuple[str, Any], ...]] = ()
 
-    PEOPLE: list[dict[str, Any]] = [
-        {"id": "p-pearl", "name": "Pearl Whitlock"},
-        {"id": "p-nora", "name": "Nora Whitlock"},
-        # lucidlint: ignore record-shape a fixture writing the model's wire; the record class validates it
-        {"id": "p-walter", "name": "Walter Whitlock", "dod": {"date": "1917-04-02", "precision": "exact"}},
+    PEOPLE: tuple[Person, ...] = (
+        Person(id="p-pearl", name="Pearl Whitlock"),
+        Person(id="p-nora", name="Nora Whitlock"),
+        Person(
+            id="p-walter",
+            name="Walter Whitlock",
+            dod=DatedFact(date="1917-04-02", precision="exact"),
+        ),
         # The second Walter — why a family memory can name the wrong man: a LIVING
         # relative one generation on carries the same name, so the war-dead man
         # reads as "the other brother". Without this second same-name person the
         # recollection has no reason to go wrong.
-        # lucidlint: ignore record-shape a fixture writing the model's wire; the record class validates it
-        {
-            "id": "p-walter-jr",
-            "name": "Walter Ellery Whitlock",
-            "dob": {"date": "1921-08-17", "precision": "exact"},
-        },
-    ]
-    RELATIONSHIPS: list[dict[str, Any]] = [
-        {"a": "p-walter", "b": "p-nora", "kind": "sibling", "label_a": "sibling", "label_b": "sibling"},
-        {"a": "p-nora", "b": "p-walter-jr", "kind": "parent", "label_a": "parent", "label_b": "child"},
-    ]
+        Person(
+            id="p-walter-jr",
+            name="Walter Ellery Whitlock",
+            dob=DatedFact(date="1921-08-17", precision="exact"),
+        ),
+    )
+    RELATIONSHIPS: tuple[Relationship, ...] = (
+        Relationship(a="p-walter", b="p-nora", kind="sibling", label_a="sibling", label_b="sibling"),
+        Relationship(a="p-nora", b="p-walter-jr", kind="parent", label_a="parent", label_b="child"),
+    )
     ITEMS: list[dict[str, Any]] = [
         {
             "id": "item-war-record",
@@ -87,7 +93,7 @@ def _machine_artifacts() -> tuple[str, ...]:
     the persona rule is about. Words are never the test: the family says what it
     likes and the assistant follows its lead (PRD R1 — mutual understanding, not
     plain-language purism)."""
-    ids = [str(dict(person)["id"]) for person in ReviewFixtures.PEOPLE]
+    ids = [person.id for person in ReviewFixtures.PEOPLE]
     ids += [str(item["id"]) for item in ReviewFixtures.ITEMS]
     return (*ids, "item_id", '"relevant"', '"findings"', "JSON")
 
@@ -195,7 +201,7 @@ class DigsToDeathFlow(ReviewFlow):
 
 class ExhaustedUncertaintyFlow(ReviewFlow):
     name = "exhausted uncertainty concludes instead of re-asking"
-    text = "I've no idea whether Walter was Pearl's brother — I never met him."
+    text = "I've no idea whether Walter was Nora's brother — I never met him."
     confidence = ("dont_know",)
     question_concludes = True
 
@@ -214,9 +220,9 @@ ReviewFixtures.FLOWS = (
 
 def _facts() -> ReviewContext:
     return ReviewContext(
-        people=tuple(Person.from_dict(p) for p in ReviewFixtures.PEOPLE),
+        people=tuple(ReviewFixtures.PEOPLE),
         items=tuple(ReviewFixtures.ITEMS),
-        relationships=tuple(ReviewFixtures.RELATIONSHIPS),
+        relationships=tuple(edge.to_dict() for edge in ReviewFixtures.RELATIONSHIPS),
     )
 
     # The assistant's words never echo the system's — the hired genealogist's

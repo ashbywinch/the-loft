@@ -33,25 +33,27 @@ def test_the_house_fiction_contains_no_family_markers() -> None:
 
 
 def test_the_cast_is_coherent() -> None:
-    ids = [person["id"] for person in HouseFiction.PEOPLE]
+    ids = [person.id for person in HouseFiction.PEOPLE]
     assert len(ids) == len(set(ids))
     for person in HouseFiction.PEOPLE:
-        assert is_valid_record_id(person["id"])
-        assert person["name"].strip()
-        assert isinstance(person.get("aliases", []), list)
-        if "pronouns" in person:
-            assert person["pronouns"].strip()
+        assert is_valid_record_id(person.id)
+        assert person.name.strip()
+        assert isinstance(person.aliases, tuple)
+        if person.pronouns is not None:
+            assert person.pronouns.strip()
     known = set(ids)
     for edge in HouseFiction.RELATIONSHIPS:
-        assert edge["a"] in known and edge["b"] in known, f"{edge} references an unknown person"
-        assert edge["kind"] in RELATIONSHIP_KINDS
-        assert edge["label_a"] and edge["label_b"]
-    place_ids = [place["id"] for place in HouseFiction.PLACES]
+        assert edge.a in known and edge.b in known, f"{edge} references an unknown person"
+        assert edge.kind in RELATIONSHIP_KINDS
+        assert edge.label_a and edge.label_b
+    place_ids = [place.id for place in HouseFiction.PLACES]
     assert len(place_ids) == len(set(place_ids))
     for place in HouseFiction.PLACES:
-        assert is_valid_record_id(place["id"])
-        assert -90 <= place["lat"] <= 90 and -180 <= place["lng"] <= 180
-        assert 0 <= place["x"] <= 100 and 0 <= place["y"] <= 100
+        assert is_valid_record_id(place.id)
+        assert place.lat is not None and place.lng is not None
+        assert -90 <= place.lat <= 90 and -180 <= place.lng <= 180
+        assert place.x is not None and place.y is not None
+        assert 0 <= place.x <= 100 and 0 <= place.y <= 100
 
 
 def test_the_standards_name_the_fiction_source() -> None:

@@ -1146,3 +1146,172 @@ structure), leave" — and against #152's list.
 The `duplicate-expression` family is the same judgement at expression scale:
 `mine`/`theirs` at mark.py:156–157, the mirrored crop windows in the research
 renderers, and the same comprehension shape over different data.
+
+## 2026-11-30 — the suppression audit: every marker read against its code
+
+229 suppression sites (210 per-site markers, 19 `ignore-file`) and the config's
+four global ignores and 37 path sections, read against the code. The judgement
+is recorded here; `.lucidlint.toml` carries the one-line reasons.
+
+### Counts
+
+| | before | after |
+|---|---|---|
+| per-site markers | 210 | 209 |
+| `ignore-file` | 19 | 19 |
+| record-shape markers | 158 | 158 |
+| gate warnings (warn) | 192 | 191 |
+| failing actions | 0 | 0 |
+
+Two dead per-site markers were removed and one archive long-param-list marker
+was added for `decide_identification`'s signature, so the marker count moves
+210 → 209. The one net warning is the dead `CacheFile` module. Record-shape stays at 158: a wire stays a `dict` and the record class names
+it, or the marker stays with a why that names the wire. The one container that
+became a record is `ContentVersion` (below).
+
+### Dead markers — removed (they suppressed nothing)
+
+- **`pipeline/api/server.py` closures** at the old `_drop_from_projection`
+  line. It sat at module level, above an unrelated function, and the module's
+  `closures` config entry carries the policy. Removing it produced no finding.
+- **`tools/review.py` long-param-list** above `class Investigation`. The class
+  has no constructor; the live marker is the one above `investigate`.
+  Removing it produced no finding.
+
+Both are invisible to `stale-suppression` because the marker is not attached to
+a line the rule reports. The audit found them by removing each marker and
+re-scanning.
+
+### Whys corrected to name the current code
+
+- **The counts reports** in `export.py` (`verify`, `_write_identities`, the
+  manifest and its counts), `import_pipeline.py` (`BatchPlan.counts`),
+  `import_reviews.py` (`PlannedReview.counts`), `import_items.py` (`_counts`)
+  and `verification.py` (`_expected_counts`) now name the report and what
+  compares it, not a table's columns.
+- **`loft/live/people/people.py`** now cites TECHSPEC/08 §19.6 (a repository on
+  `Change`), the statement the two halves implement.
+- **`pipeline/api/sync.py`** names the `(batch_id, page)` pair the five page
+  functions pass together, the 40-call-site seam, and `PageRef` as its own
+  refactor; `document_readiness` names the boundary's page order.
+- **`pipeline/chain.py`** names the test-seam wrapper and its six test callers.
+- **`pipeline/model/vlm.py`** says the variant ladder records each failure and
+  re-raises the last when every rung fails.
+- **The broad-except class** is `auth.py` ×3, `walk_review.py` and `vlm.py` ×2.
+
+### Fixed in code (marker removed or narrowed)
+
+- **`loft/live/compat_items.py` `_content_files`** returned
+  `list[tuple[str, str]]`; it now returns the exporter's own
+  `ContentVersion(filename, sha)` NamedTuple. The marker that covered the
+  return is gone; the `contents` map stays a dict with a marker, because it is
+  the item event's content map, not a record.
+- **Dead code the config ignores hid:** `pipeline/model/cache_file.py`
+  (`CacheFile`) — no reference anywhere; `pipeline/model/vlm.py`
+  `line_orientation_degrees`, `ANGLE_PROMPT` and the now-unused `re` import;
+  `tools/box.py` `orientation_from_aspect` — dead after the layout refactor.
+- **The attested-edge eval** carried a second copy of the production patterns
+  and resolver, with fewer patterns, and its skip condition looked for
+  `people.json` while the archive stores `people-N.json`, so it never ran. It
+  now calls `tools.attestation.attested_edge_gaps` over `Person`/`Relationship`
+  records and globs `people*.json`; `make verify` runs it against the live
+  archive. The config's `unused` entry for `tools/attestation.py` states why
+  the production-only reference count cannot see that caller.
+- **Config entries removed:** `tools/eval_review.py` (moved to
+  `pipeline/evals/eval_review.py`), `pipeline/detect/box.py` and
+  `pipeline/model/vlm_cache.py` (deleted modules),
+  `pipeline/evals/spike_vlm_contract.py` (now a package), `loft/live/people.py`
+  (now a package), and entries that hid zero findings: `loft/live/store.py`
+  `partition`, `pipeline/evals/eval_band_size.py` `god-class`,
+  `pipeline/evals/walk_review.py` `unused`, `pipeline/detect/mark.py` /
+  `pipeline/rows/rows.py` / `pipeline/transcribe/transcripts.py` /
+  `pipeline/chain.py` / `tools/memory.py` / `tools/records.py` `unused`,
+  `tools/archive.py` `unused`/`god-class`/`long-param-list`,
+  `tools/gedcom_document.py` `god-class`/`long-param-list`,
+  `pipeline/detect/reader.py` `unused`/`god-class`, and `loft/live/pages.py`
+  `feature-envy`. The one-off archive/page cases keep their per-site why.
+  `[tools/archive.py]` and `[tools/gedcom_document.py]` now ignore only
+  `partition`; `[pipeline/detect/reader.py]` only `partition`.
+- **The `class-module` global ignore** stays: its message displays as
+  `standard` (#160), so the census is the only place its 20 findings are
+  visible; the domain-noun file names are the standards' stated exception.
+
+### Kept, each why checked (the class verdicts)
+
+- **broad-except (6)**: `auth.py` ×3 (the callback's no-500 boundary, the
+  device grant's re-raise, the token verification's honest `None`),
+  `walk_review.py` (a CLI per-page boundary that reports and skips),
+  `vlm.py` ×2 (the variant ladder; the module's `VlmError` contract).
+- **monkeypatch (15)**: the auth env seams (the test's subject is the missing
+  or configured client), `LOFT_LOCALE` (the locale-aware parser's env),
+  `Schema.TRUTH` (the schema path under test), and `conftest`'s socket guard.
+- **loop-pipeline (5)**: `_compare`'s three gathers build no collection;
+  `chain.py` calls a model per iteration; `mark.py` is a per-column maximum.
+- **latent-class (3)**: `People` (the §19.6 repository); `sync.py`'s
+  `(batch_id, page)` pair (`PageRef` its own PR); the research report (one flat
+  body, one fixture).
+- **long-param-list (11)**: the archive's document identity and determination,
+  the GEDCOM per-person call, the VLM call's one required argument + defaults,
+  the DI-seam constructors/helpers, and the investigation.
+- **inline-import (3)**, **unused (2 test seams)**, **swallow (2 terminal
+  boundaries)**, **partition (1 retry policy)**, **magic-number (1 regex
+  group)**, **feature-envy (1 page transaction)**, **closures (1 config
+  entry)**, **fakefs (19 `ignore-file` + 1)**: unchanged, each naming the
+  current seam.
+
+### Policy
+
+- **record-shape: per-site, no config ignore.** A new violation in new code
+  has no marker and fires. The residual is the tool's #143 gap (a boundary
+  caller returning `X.to_dict()`, the wire-alias literal, the publication
+  literal, the list-of-wire return, the collection around a wire map); #143
+  carries the shapes and counts. `bulk-suppression` is the tool counting the
+  per-site judgements.
+- **A container type is not a substitute for a class.** A wire stays a `dict`
+  and the record class names it, or the marker stays with a why. The one
+  container change in this tranche is `ContentVersion`, a class.
+- **magic-number** retained (179 production literals: measurement/protocol
+  values); **vague-name**, **duplicate-module** and **class-module** retained
+  with the counts above.
+
+## 2026-11-30 — the record shapes: the human archive's publication
+
+The archive publication was the largest `record-shape` concentration (20
+markers) and the one the `bulk-suppression` warning named. The schemas were
+rebuilt in `_item_json`, `_refs`, `_asset_refs`, the identity tables, the
+manifest and the counts. They are now records, one per concept, in
+`loft/live/export/`:
+
+- `ItemJson` (`ItemJson.to_dict`) — the item's identity, references, assets and
+  content, with `ContentEntry`/`ViewerExtra` for the two dynamic parts.
+- `RefJson`/`RefBasis` — one reference and its basis; `RefKind` is the
+  kind → collection/label table.
+- `AssetJson` — one item asset; `ManifestAsset` — the manifest's asset row.
+- `Manifest`/`ManifestPage` — the published manifest.
+- `Counts` — the eight counts the export writes and verifies; `verify` compares
+  the same record the manifest publishes.
+- `IdentityExport`/`TableJson` — the identity tables' records and their
+  top-level wire; `JsonDocument` is the serializer's protocol.
+- `DateTree`/`date_text` moved beside the publication.
+
+The package also follows the repo's one-class-per-file rule. `HumanArchive`
+now composes the records; `_write_json` takes a `JsonDocument`, so the
+serializer has no bare-dict parameter. The export's `record-shape` findings are
+zero, and the tests read `report.counts.items` instead of
+`report.counts["items"]`. Across this tranche: record-shape markers
+158 → 119, per-site markers 209 → 170, gate warnings 192 → 187. The
+fixtures are typed too: `HouseFiction` holds `Person`/`Place`/`Relationship`
+records, and the eval fixtures build the projection wire with
+`Person(...).to_dict()` — the test still parses the wire, and the data is
+checked by the record's constructor.
+
+The remaining 119 markers split. The next tranches are the API answer returns
+(`server.py` has the answer classes but returns bare dicts), the event payload
+decoders (the `BatchPayload`/`DocumentPayload`/`SessionWire`/`PagePayload`
+classes exist but the decoders rebuild the envelope), and the reading/tint/
+basis seams (`ReadingState`/`RowTint`/`DecisionBasis` exist but their dicts
+cross internal functions). The rest are the cases where a type is the wrong
+tool: a wire literal that is already the argument to a record's `from_dict`
+(the row decoders), a vocabulary table, and an external API/alias wire. Filed upstream as #163 with
+those repros. The message for a `to_dict()` boundary caller ("the shape has no
+name") is false when the call site names the record; filed as #164.

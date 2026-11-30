@@ -11,7 +11,7 @@ the append-only chain. A version already on disk writes nothing.
 from __future__ import annotations
 
 import json
-from typing import Any
+from typing import Any, NamedTuple
 
 from loft.live.errors import LiveError
 from loft.live.protocols import ItemStore
@@ -27,6 +27,12 @@ class ItemCompatibility:
     """Replay an item's events into the old sidecar/content tree."""
 
     CONTENT_KINDS: tuple[str, ...] = ("story", "transcription")
+
+    class ContentVersion(NamedTuple):
+        """One content file a sidecar version names: its filename and content sha."""
+
+        filename: str
+        sha: str
 
     def __init__(self, store: ItemStore, archive: Archive) -> None:
         self.store: ItemStore = store
@@ -87,17 +93,17 @@ class ItemCompatibility:
     # lucidlint: ignore record-shape the old table's _write_content wire; the compatibility format is the contract
     def _write_content(self, item_id: str, version: int, item: Item, contents: dict[str, Any]) -> None:
         """Write the content files a version names, skipping any that exist."""
-        for filename, sha in self._content_files(item, version, contents):
-            path = self.archive.content_path(item_id, filename)
+        for content in self._content_files(item, version, contents):
+            path = self.archive.content_path(item_id, content.filename)
             if not self.archive.store.exists(path):
-                self.archive.store.write_new(path, self.store.content.get(sha))
+                self.archive.store.write_new(path, self.store.content.get(content.sha))
 
     @staticmethod
-    # lucidlint: ignore record-shape the old table's _content_files wire; the compatibility format is the contract
-    def _content_files(item: Item, version: int, contents: dict[str, Any]) -> list[tuple[str, str]]:
+    # lucidlint: ignore record-shape the item event's content map; each entry is the content shard the payload owns
+    def _content_files(item: Item, version: int, contents: dict[str, Any]) -> list[ItemCompatibility.ContentVersion]:
         """The content asset's filename and sha for each content kind — the
         sidecar names the file, the payload carries the sha."""
-        out: list[tuple[str, str]] = []
+        out: list[ItemCompatibility.ContentVersion] = []
         for kind, entry in contents.items():
             asset = next((record for record in item.assets if record.kind == kind), None)
             if asset is None:
@@ -107,5 +113,5 @@ class ItemCompatibility:
                 filename = bare if version == 1 else f"{bare[:-4]}-{version}.txt"
             else:
                 filename = asset.file
-            out.append((filename, str(entry["sha256"])))
+            out.append(ItemCompatibility.ContentVersion(filename, str(entry["sha256"])))
         return out

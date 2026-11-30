@@ -242,7 +242,7 @@ def _counts(plans: list[PlannedVersion]) -> dict[str, int]:
             refs += 1
         for asset in plan.item.assets:
             asset_ids.add(item_row.ItemRow.asset_id(plan.item.id, asset.file))
-    # lucidlint: ignore record-shape the _counts row wire; the keys are the table's columns
+    # lucidlint: ignore record-shape the import's counts report; the plan totals
     return {
         "items": len(item_ids),
         "versions": len(plans),

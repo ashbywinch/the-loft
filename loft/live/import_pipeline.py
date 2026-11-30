@@ -91,7 +91,7 @@ class BatchPlan:
 
     @property
     def counts(self) -> dict[str, int]:
-        # lucidlint: ignore record-shape the counts row wire; the keys are the table's columns
+        # lucidlint: ignore record-shape the plan's counts report; the run summary's keys
         return {
             "scans": len(self.scans),
             "pages": len(self.pages),

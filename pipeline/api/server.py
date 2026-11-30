@@ -237,7 +237,8 @@ def _review_message(result: ReviewVerdict, person: Person) -> str:
 
 
 # The route closures ARE the FastAPI registration idiom — DI'd deps are
-# lucidlint: ignore closures explicit params, not hidden state
+# explicit parameters, not hidden state. The module's `closures` ignore in
+# .lucidlint.toml is the one policy entry; no per-site marker here.
 
 
 def _drop_from_projection(item_id: str, *, data_dir: Path) -> None:

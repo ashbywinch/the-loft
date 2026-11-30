@@ -21,6 +21,13 @@ from pipeline.model.vlm import VlmOptions, transcribe_image_vlm
 from pipeline.model.vlm_answer import VlmAnswer
 
 
+def _prompt(note: str) -> str:
+    """A printed read's instruction: the page kind's own note, then the plain
+    text every printed read asks for (a correspondence loses its pairing, a
+    form's labels lose their values)."""
+    return f"{note}\n\n{VlmOptions.FORMAT_PLAIN}"
+
+
 def printed_prompt() -> str:
     """The user message's instruction for a printed page: the house reading
     rules and the plain-text format, aimed at print."""
@@ -29,7 +36,7 @@ def printed_prompt() -> str:
         "Read it column by column in the page's reading order; keep every printed line on "
         "its own line, and keep the page's headings, labels and marginal notes."
     )
-    return f"{note}\n\n{VlmOptions.FORMAT_PLAIN}"
+    return _prompt(note)
 
 
 def _as_lines(answer: str) -> str:
@@ -55,8 +62,7 @@ class TranscriptRead:
 
 def printed_transcript(image: Path, *, model: str = ModelConfig.VISION_MODEL) -> TranscriptRead:
     """One printed page transcribed: the page's text and the call's cost."""
-    answer = transcribe_image_vlm(image, model=model, system=VlmOptions.SYSTEM, user_text=printed_prompt())
-    return TranscriptRead(_as_lines(answer.answer), answer)
+    return _read(image, printed_prompt(), model)
 
 
 def structured_prompt() -> str:
@@ -72,10 +78,16 @@ def structured_prompt() -> str:
         "Keep rows, columns and any marginal note as separate rows of the table. "
         "Fix nothing, summarise nothing, invent nothing."
     )
-    return f"{note}\n\n{VlmOptions.FORMAT_PLAIN}"
+    return _prompt(note)
+
+
+def _read(image: Path, prompt: str, model: str) -> TranscriptRead:
+    """One printed page through the vision model: the answer's text and the
+    call's cost, whichever kind of page the prompt describes."""
+    answer = transcribe_image_vlm(image, model=model, system=VlmOptions.SYSTEM, user_text=prompt)
+    return TranscriptRead(_as_lines(answer.answer), answer)
 
 
 def structured_transcript(image: Path, *, model: str = ModelConfig.VISION_MODEL) -> TranscriptRead:
     """One form page read as structure: the table text and the call's cost."""
-    answer = transcribe_image_vlm(image, model=model, system=VlmOptions.SYSTEM, user_text=structured_prompt())
-    return TranscriptRead(_as_lines(answer.answer), answer)
+    return _read(image, structured_prompt(), model)

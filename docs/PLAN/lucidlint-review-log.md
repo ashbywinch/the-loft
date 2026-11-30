@@ -1009,3 +1009,66 @@ would move the same expression behind a name that says nothing more; the rule's
 premise (a multi-term boolean is an unnamed decision) does not hold for guards.
 The date case first read as another guard and was not: it was hand-rolled
 parsing, fixed by delegation (above).
+
+## 2026-11-30 — the standard pairs: three fixed, the rest classified
+
+`standard` (60 findings) pairs functions by body skeleton with identifiers
+erased, so it reports two shapes: real same-type twins, and different records
+that happen to be written the same way. Every pair was read; the classification
+is what this tranche contributes.
+
+**Fixed (3):**
+
+- **`pipeline/transcribe/printed.py`** — the printed and the form read were the
+  same two functions twice (the prompt note, then the vision call); `_prompt(note)`
+  and `_read(image, prompt, model)` are the shape, and the two page kinds keep
+  their own public entry points and their own instructions.
+- **`pipeline/identify/identifier.py`** — `_person`/`_place` were "the model's
+  match, a standing record, or a minted proposal", twice;
+  `_matched_or_minted(mention, record, prefix, **stated)` is that rule, and each
+  kind still states its own field (`relation` / `note`).
+
+**Attempted and reverted, with the evidence:** merging `HumanArchive._org` and
+`_theme` (and folding `_person`/`_place` through one `_confirmed`) tripped two
+fail-severity rules: `record-shape` on the export's row dicts — the export
+format *is* the contract there, which is why eleven call sites carry that why —
+and `latent-class` re-partitioned `HumanArchive` into two field-disjoint groups.
+The file's row builders are one line each over the wire dict; the class needs
+the collaborator split that finding implies (write vs verify), and that is its
+own PR, not a merge of two static methods.
+
+**Next tranche — `tools/archive.py`, 11 pairs.** `propose_/promote_/reject_/
+dismiss_` × person/place, the two `_resolve_*_proposal` with their nested
+`apply`, and `_with_people`/`_with_places` are 100% twins over two record types.
+One private implementation per verb with the record type as the parameter; the
+care is the semantics that differ (a confirmation reads the basis, a rejection
+keeps the row) — behaviour review, not a mechanical merge.
+
+**Judged and left:**
+
+- **`to_dict` pairs (~10)** — each record owns its own wire (`Person`, `Place`,
+  `GedcomDate`, `DecisionBasis`, …); the shared shape is three lines of dict
+  building over *different* fields. This is #150's skeleton pairing.
+- **the row mappings (~10)** — `write`/`get`/`all`/`contents`/`pages`/`messages`/
+  `decisions`/`_write_assets` per table: one SQL shape per table, different
+  tables and record types (also #150).
+- **`from_list` (4)** — each record validates its own list; the shared part is
+  the loop over a list of wire dicts.
+- **`with_record`/`with_session`, `resolved` ×2 (`tools/records.py`)** — the same
+  "keep this record, carry its version" rule over two table families; the
+  parameter would be the record class plus a field name.
+- **`cmd_export`/`cmd_backup`, `_migrate_command`/`_serve_command` (`tools/cli.py`)**
+  — parallel verbs over different operations (#152's wiring class); the shared
+  part is the store-open/verify scaffolding whose summary line and error class
+  differ.
+- **`broad except` (3: `worker.py` ×2, `cli.py`)** — the broad-except family,
+  already judged per site in §2.7; these are its display rows.
+- **the dead/test seams (3)** — `CacheFile` (unreferenced), `HouseFiction` and
+  `sync_identities` (test seams), each with its own reason.
+- **`printed_prompt`/`structured_prompt` (100% after the extraction)** — the two
+  page kinds' instructions are different text by design; the bodies are "build
+  the note, pass it to `_prompt`". Merging them would put two audiences behind
+  one flag.
+- **`_mapped_person`/`_mapped_place`, `_slug` ×2, `assessment.from_dict` ×2,
+  photo/avatar `svg`** — the adapters and renderers already judged in earlier
+  entries (§ "the stand-in family", § "the stragglers").

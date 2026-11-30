@@ -989,12 +989,20 @@ parse slices or max-selections. Fixed:
   which the error message already spelled out.
 - **`tools/archive.py` (`_escapes`)** — a bare filename that could leave its
   directory (the content-path guard).
+- **`loft/live/identity_map/date_value.py` — delegated, not named.** The ISO
+  parts were hand-sliced (`len(text) >= 7 and text[5:7].isdigit() and
+  text[4] == "-"`), so "1963-13" parsed as month 13 and "17" as the year 17.
+  The parts are parsed now by `datetime.strptime` over the three forms the
+  vocabulary states, each carrying the parts it states; a date the library
+  refuses has no parts, never a guessed number. The defect was the hand-rolled
+  parse, not the missing name — the library is the name.
 
 **Judged and left, with the reasoning filed upstream as
 [lucidlint Issue#158](https://github.com/ashbywinch/lucidlint/issues/158):** the
-remaining 47 are idiomatic booleans — an ISO slice's validity
-(`date_value.py:40`), a two-value equality with non-empty guards
+rest are idiomatic booleans — a two-value equality with non-empty guards
 (`eval_review.py:480`), a variable reported as three facts
 (`operational_backup.py:303`, `stored is not None`). Naming those predicates
 would move the same expression behind a name that says nothing more; the rule's
 premise (a multi-term boolean is an unnamed decision) does not hold for guards.
+The date case first read as another guard and was not: it was hand-rolled
+parsing, fixed by delegation (above).

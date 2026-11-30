@@ -54,3 +54,17 @@ def test_approx_is_about_and_bounds_are_ranges() -> None:
 def test_period_and_phrase() -> None:
     assert date_value("1963", "period").type == "period"
     assert date_value("1963", "exact", phrase="the summer of 1963").phrase == "the summer of 1963"
+
+
+def test_a_date_the_standard_library_refuses_yields_no_parts() -> None:
+    """The parts are parsed, never sliced: an impossible month or day, or a
+    string that is not one of the vocabulary's forms, has no parts at all — a
+    guessed number would put the family's date on a date the calendar does not
+    have."""
+    assert date_value("1963-13", "exact").from_ == {}
+    assert date_value("1963-02-30", "exact").from_ == {}
+    assert date_value("about 1963", "exact").from_ == {}
+
+
+def test_an_unpadded_iso_month_is_still_its_month() -> None:
+    assert date_value("1963-5", "month").from_ == {"year": 1963, "month": 5}

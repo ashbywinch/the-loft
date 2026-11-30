@@ -87,35 +87,34 @@ Return ONLY this JSON: {"people": [{"name": string, "match": string|null, \
             ]
         )
 
-    def _person(self, mention: Mention) -> Person:
-        """The record a person mention names: the model's match, a standing
-        record named the same, or a proposed record minted for the review.
-        A kinship term is never resolved to a standing record — the alias
-        could be the wrong relative — but two documents mentioning the same
-        "Gran" share ONE proposed record."""
+    def _matched_or_minted(self, mention: Mention, record: type[Any], prefix: str, **stated: str) -> Any:
+        """The record a mention names: the model's match, a standing record of
+        that type named the same, or a proposed record minted for the review —
+        carrying the one field its kind states about the mention."""
         matched = self._matched(mention)
-        if isinstance(matched, Person):
+        if isinstance(matched, record):
             return matched
-        return Person(
-            id=self._unique_id("p", _slug(mention.name)),
+        return record(
+            id=self._unique_id(prefix, _slug(mention.name)),
             name=mention.name,
-            relation=f"Mentioned in {self._item.title or self._item.id}",
             status="proposed",
             basis=self._basis(mention),
+            **stated,
+        )
+
+    def _person(self, mention: Mention) -> Person:
+        """The record a person mention names. A kinship term is never resolved
+        to a standing record — the alias could be the wrong relative — but two
+        documents mentioning the same "Gran" share ONE proposed record."""
+        return self._matched_or_minted(
+            mention, Person, "p", relation=f"Mentioned in {self._item.title or self._item.id}"
         )
 
     def _place(self, mention: Mention) -> Place:
         """The record a place mention names: the model's match, a standing
         place named the same, or a proposed record minted for the review."""
-        matched = self._matched(mention)
-        if isinstance(matched, Place):
-            return matched
-        return Place(
-            id=self._unique_id("pl", _slug(mention.name)),
-            name=mention.name,
-            note=f"Mentioned in {self._item.title or self._item.id} — location unknown.",
-            status="proposed",
-            basis=self._basis(mention),
+        return self._matched_or_minted(
+            mention, Place, "pl", note=f"Mentioned in {self._item.title or self._item.id} — location unknown."
         )
 
     def _matched(self, mention: Mention) -> Person | Place | None:

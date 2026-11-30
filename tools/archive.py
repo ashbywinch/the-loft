@@ -165,6 +165,11 @@ ProposedRecord = TypeVar("ProposedRecord", Person, Place)
 TTable = TypeVar("TTable", PeopleTable, PlacesTable, OrgsTable, ThemesTable, ImportsTable)
 
 
+def _escapes(filename: str) -> bool:
+    """Whether a bare filename could leave its directory: a separator or '..'."""
+    return "/" in filename or "\\" in filename or ".." in filename
+
+
 class ArchiveError(RuntimeError):
     """Raised when the archive invariant is broken."""
 
@@ -399,7 +404,7 @@ class Archive:
         other write path, and a filename is a bare name: no separators, no
         '..', so a crafted id or filename cannot escape assets/<id>/."""
         item_id = _valid_record_id(item_id)
-        if "/" in filename or "\\" in filename or ".." in filename:
+        if _escapes(filename):
             raise ArchiveError(f"invalid content filename: {filename!r}")
         return f"assets/{item_id}/{filename}"
 

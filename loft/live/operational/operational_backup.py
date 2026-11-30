@@ -12,6 +12,7 @@ from typing import Any, ClassVar
 from loft.live.operational.backup_error import BackupError
 from loft.live.operational.backup_report import BackupReport
 from loft.live.operational.backup_verification import BackupVerification
+from loft.live.path_overlap import paths_overlap
 from loft.live.schema import Schema
 from loft.live.store import LiveStore
 from loft.live.verify import Projections
@@ -153,7 +154,7 @@ class OperationalBackup:
         out = self.out.resolve()
         for root in self.LIVE_ROOTS:
             live = root.resolve()
-            if out == live or out.is_relative_to(live) or live.is_relative_to(out):
+            if paths_overlap(out, live):
                 raise BackupError(f"refusing to write the backup inside the live tree: {out}")
         if out.exists() and any(out.iterdir()):
             raise BackupError(f"{out} is not an empty scratch directory")

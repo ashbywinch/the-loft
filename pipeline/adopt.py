@@ -146,12 +146,16 @@ class _Adoption:
         def _overlap(record: BatchRecord) -> int:
             return len(set(record.fingerprint) & fp_set)
 
+        def _beats(overlap: int, best: PileCandidate | None) -> bool:
+            """Whether this overlap is the strongest candidate so far."""
+            return best is None or overlap > best.overlap
+
         best: PileCandidate | None = None
         for entry in self._existing_records():
             if str(entry.record.path.resolve()) != resolved_folder:
                 continue
             overlap = _overlap(entry.record)
-            if overlap and (best is None or overlap > best.overlap):
+            if overlap and _beats(overlap, best):
                 best = PileCandidate(overlap, entry.path, entry.record)
         if best is None:  # moved AND changed — only a large overlap is the same pile
             for entry in self._existing_records():
@@ -159,7 +163,7 @@ class _Adoption:
                 overlap = _overlap(record)
                 record_fp = set(record.fingerprint)
                 same_pile = overlap >= max(1, len(fp_set) // 2) and overlap >= max(1, len(record_fp) // 2)
-                if same_pile and (best is None or overlap > best.overlap):
+                if same_pile and _beats(overlap, best):
                     best = PileCandidate(overlap, entry.path, record)
         return best
 

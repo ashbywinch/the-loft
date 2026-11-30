@@ -10,6 +10,7 @@ from typing import Any
 
 import gedcom7
 
+from document.date_value import DateValue
 from loft.live.compat import CompatibilityExport
 from loft.live.import_identity import sync_from_archive
 from loft.live.store import LiveStore
@@ -764,3 +765,19 @@ def test_existing_folder_target_any_content_is_refused(tmp_path) -> None:
     empty = tmp_path / "empty-target"
     empty.mkdir()
     assert main(["gedcom", "import", str(MAXIMAL70), str(empty)]) == 0
+
+
+def test_the_iso_forms_render_as_their_gedcom_payload() -> None:
+    """The payload renders from the parsed parts, so the GEDCOM we export and the
+    DateValue the rows store read one parse of the date (`GedcomDate.parts`)."""
+    assert GedcomDate("1888-06-20").payload() == "20 JUN 1888"
+    assert GedcomDate("1938-06").payload() == "JUN 1938"
+    assert GedcomDate("1881").payload() == "1881"
+    assert GedcomDate("1938-6").payload() == "JUN 1938"  # the library accepts an unpadded month
+    assert GedcomDate("(about the war)").payload() == "(about the war)"  # a date the forms do not state
+
+
+def test_an_impossible_date_states_no_parts() -> None:
+    assert DateValue.parts("1938-13") == {}
+    assert DateValue.parts("1938-02-30") == {}
+    assert DateValue.parts("20 JUN 1888") == {}  # a payload form: from_payload converts it first

@@ -1097,3 +1097,52 @@ not shape:
   exporter follows the write (B1/B2/B3/B4a). A generic `_bind(kind, service,
   after_write)` moves three different rollback boundaries behind one name and
   loses that; this is #152's wiring class.
+
+## 2026-11-30 — duplicate-block and duplicate-expression: four real copies, the rest named classes
+
+The 37 findings (23 `duplicate-block`, 14 `duplicate-expression`) were read
+against the rule's own permission — "if these are intentional twins (parallel
+structure), leave" — and against #152's list.
+
+**Fixed (4 findings, 3 shapes):**
+
+- **`tools/records.py` — the flag checks ask one question.** A clarification, a
+  reflection and evidence each had to name what they attest (`people or items`,
+  `people or places`, the three), spelled out as `raw.get(a) or raw.get(b)`.
+  `names_something(raw, *, groups=(...))` is that question, and the item's three
+  checks call it (the groups are keywords: a swapped pair of group names would
+  be a silent bug the rule then caught).
+- **`tools/records.py` — `sensitive`/`identified`.** Two identical
+  "absent-or-boolean" blocks became `RecordField(raw, key).boolean()`, the field
+  reader extended by the check both fields need.
+- **`loft/live/item_row/item_projection.py`** — three optional columns were
+  copied one by one before a loop that did the same for four more; all seven are
+  the loop's list.
+- **`tools/archive.py`** — the record-under-review read branched person/place to
+  fetch a table and call `record()`; `refs_key` was already computed, so one
+  branch does it (the `isinstance` says which tables have the lookup, and `None`
+  is the missing table).
+
+**Judged and left (the classes #152 names):**
+
+- **kind dispatch** — `_ref_name` (export.py:203) and the two bounds checks in
+  the pages route (server.py:993): four and two branches over different
+  collections/messages; each branch is the *thing* it names.
+- **parallel loops over different record types** — the identity loops
+  (identities.py:116, import_identity.py:141) and the mention loops
+  (server.py:1269): people and places have their own refs and record types.
+- **constructor wiring** — store.py:54, archive.py:202.
+- **registration tables** — cli.py:263, cli.py:714.
+- **the symmetric missing/unexpected pair** — import_pipeline.py:380.
+- **optional-field and guard pairs** — dated_fact.py:71/91, journal_event.py:28,
+  layout_line.py:104, http_headers.py:39, memory.py:730, schema.py:84,
+  operational_backup.py:101, check_review_posted.py:555, sync.py:172: each is
+  the same shape over a *different* field or table, and the rule's own message
+  says to leave intentional twins.
+- **records.py:1215** — the three flag checks are now one question but keep
+  three different messages and groups; a table over them would add three fields
+  to `ItemFlag` to remove three lines.
+
+The `duplicate-expression` family is the same judgement at expression scale:
+`mine`/`theirs` at mark.py:156–157, the mirrored crop windows in the research
+renderers, and the same comprehension shape over different data.

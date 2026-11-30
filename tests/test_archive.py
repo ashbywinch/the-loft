@@ -1278,3 +1278,15 @@ def test_the_live_proposed_operations_reject_path_traversal_ids() -> None:
             archive.propose_place(Place(id=bad, name="Evil"))
     assert store.exists("people.json")
     assert not store.exists("people-2.json")  # no proposal reached a write
+
+
+def test_deciding_a_mention_without_its_identity_table_fails_for_both_kinds() -> None:
+    """The record-under-review read names the kind's own table, so the failure
+    says which table is missing — person and place alike (an archive with no
+    identity tables at all)."""
+    archive, _store = make_archive()
+    _ = archive.save_item(_record(id="letter-1", title="One", people=[{"id": "p-a", "status": "proposed"}]))
+    with pytest.raises(ArchiveError, match="archive has no people identity table"):
+        archive.decide_identification("letter-1", "person", "p-a", "pending")
+    with pytest.raises(ArchiveError, match="archive has no places identity table"):
+        archive.decide_identification("letter-1", "place", "pl-a", "pending")

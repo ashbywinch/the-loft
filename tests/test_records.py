@@ -652,3 +652,28 @@ def test_person_email_is_validated_and_normalised() -> None:
         with pytest.raises(ValueError, match="invalid email"):
             Person.from_dict({"id": "p-x", "name": "X", "email": bad})
     assert Person.from_dict({"id": "p-x", "name": "X"}).email is None
+
+
+def test_the_boolean_field_reader_refuses_a_lookalike() -> None:
+    """A flag field is absent, true or false — never a string that looks like
+    one, and never 1/0 (a wire that says "yes" or 1 is a data error, and a
+    guessed conversion would hide it)."""
+    from tools.records import RecordField
+
+    assert RecordField({"flagged": True}, "flagged").boolean() is True
+    assert RecordField({"flagged": False}, "flagged").boolean() is False
+    assert RecordField({}, "flagged").boolean() is None
+    for lookalike in ("yes", 1, 0, "true"):
+        with pytest.raises(ValueError, match="flagged must be a boolean"):
+            RecordField({"flagged": lookalike}, "flagged").boolean()
+
+
+def test_the_attestation_question_is_any_of_the_named_groups() -> None:
+    """`names_something` answers one question — does the wire name a record of
+    any of the groups the flag attests? — and an empty mention names nothing."""
+    from tools.records import names_something
+
+    wire = {"people": [{"id": "p-a"}], "places": [], "items": []}
+    assert names_something(wire, groups=("people", "items")) is True
+    assert names_something(wire, groups=("places", "items")) is False
+    assert names_something({}, groups=("people", "places", "items")) is False

@@ -572,16 +572,12 @@ class Archive:
             raise ArchiveError(f"no item {item_id}")
         refs_key = "people" if kind == "person" else "places"
 
-        if kind == "person":
-            people_table = self.get_identity("people")
-            if people_table is None:
-                raise ArchiveError("archive has no people identity table")
-            record: Person | Place | None = people_table.record(record_id)
-        else:
-            places_table = self.get_identity("places")
-            if places_table is None:
-                raise ArchiveError("archive has no places identity table")
-            record = places_table.record(record_id)
+        table = self.get_identity(refs_key)
+        # `refs_key` names one of these two; the other identity tables have no
+        # record lookup, and None is the missing table
+        if not isinstance(table, (PeopleTable, PlacesTable)):
+            raise ArchiveError(f"archive has no {refs_key} identity table")
+        record: Person | Place | None = table.record(record_id)
         if record is None:
             return None
         if decision == "pending":

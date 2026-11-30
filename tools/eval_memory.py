@@ -19,19 +19,31 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable
-from typing import ClassVar, override
+from typing import Any, ClassVar, override
 
 from loft.live.build import Repo
 from pipeline.model.ai_client import AIClient
 from tools.anchor import Anchor
 from tools.assessment import Assessment
 from tools.assessment_fact import AssessmentFact
+from tools.dated_fact import DatedFact
 from tools.extraction import Extraction
 from tools.memory import Knowledge, assess
 from tools.projection import ProjectionFiles
 from tools.question import Question
+from tools.records import Person, Place
 
 AssertFn = Callable[[Assessment], list[str]]
+
+
+def _person(identifier: str, name: str, aliases: tuple[str, ...] = (), **extra: Any) -> Person:
+    """A projection person fixture built as the record the projection parses."""
+    return Person(id=identifier, name=name, aliases=aliases, **extra)
+
+
+def _place(identifier: str, name: str) -> Place:
+    """A projection place fixture built as the record the projection parses."""
+    return Place(id=identifier, name=name)
 
 
 def load_projection() -> Knowledge:
@@ -121,15 +133,12 @@ def _real_knowledge_with_dob() -> Knowledge:
     special-cased in code)."""
     return Knowledge.from_projection(
         people=[
-            # lucidlint: ignore record-shape the projection person fixture; Person.from_dict validates it
-            {
-                "id": "p-marek",
-                "name": "Marek Kowalski",
-                "aliases": ["Marek"],
-                # the projection carries a dob as a dated fact ({date, precision}),
-                # never a bare phrase — the record validates the shape
-                "dob": {"date": "1982-05-01", "precision": "exact"},
-            }
+            _person(
+                identifier="p-marek",
+                name="Marek Kowalski",
+                aliases=("Marek",),
+                dob=DatedFact(date="1982-05-01", precision="exact"),
+            ).to_dict()
         ],
         places=[],
         themes=[],
@@ -237,12 +246,13 @@ class FictionalNoOvermatchFlow(MemoryFlow):
     name = "fictional-family-no-overmatch"
     knowledge = Knowledge.from_projection(
         people=[
-            # lucidlint: ignore record-shape a fixture writing the model's wire; the record class validates it
-            {"id": "p-helena", "name": "Helena Kowalski", "aliases": ["Grandma", "Babcia"]},
-            # lucidlint: ignore record-shape a fixture writing the model's wire; the record class validates it
-            {"id": "p-jan", "name": "Jan Kowalski", "aliases": ["Janek"]},
+            _person(identifier="p-helena", name="Helena Kowalski", aliases=("Grandma", "Babcia")).to_dict(),
+            _person(identifier="p-jan", name="Jan Kowalski", aliases=("Janek",)).to_dict(),
         ],
-        places=[{"id": "pl-gdansk", "name": "Gdańsk"}, {"id": "pl-dluga", "name": "Ulica Długa"}],
+        places=[
+            _place(identifier="pl-gdansk", name="Gdańsk").to_dict(),
+            _place(identifier="pl-dluga", name="Ulica Długa").to_dict(),
+        ],
         themes=[],
         items=[],
     )
@@ -287,10 +297,8 @@ class KinshipTermNotAliasFlow(MemoryFlow):
     name = "kinship-term-not-an-archive-alias"
     knowledge = Knowledge.from_projection(
         people=[
-            # lucidlint: ignore record-shape a fixture writing the model's wire; the record class validates it
-            {"id": "p-marek", "name": "Marek Kowalski", "aliases": ["Marek"]},
-            # lucidlint: ignore record-shape a fixture writing the model's wire; the record class validates it
-            {"id": "p-otto", "name": "Otto Nowak", "aliases": ["Dad"]},
+            _person(identifier="p-marek", name="Marek Kowalski", aliases=("Marek",)).to_dict(),
+            _person(identifier="p-otto", name="Otto Nowak", aliases=("Dad",)).to_dict(),
         ],
         places=[],
         themes=[],
@@ -331,8 +339,7 @@ class AgeWithKnownDobNotAskedFlow(MemoryFlow):
 class AgeWithoutDobAsksFlow(MemoryFlow):
     name = "age-without-dob-asks-politely"
     knowledge = Knowledge.from_projection(
-        # lucidlint: ignore record-shape a fixture writing the model's wire; the record class validates it
-        people=[{"id": "p-marek", "name": "Marek Kowalski", "aliases": ["Marek"]}],
+        people=[_person(identifier="p-marek", name="Marek Kowalski", aliases=("Marek",)).to_dict()],
         places=[],
         themes=[],
         items=[],
@@ -352,8 +359,7 @@ class AgeWithoutDobAsksFlow(MemoryFlow):
 class DobStatedAssertedFlow(MemoryFlow):
     name = "dob-stated-in-account-is-asserted"
     knowledge = Knowledge.from_projection(
-        # lucidlint: ignore record-shape a fixture writing the model's wire; the record class validates it
-        people=[{"id": "p-marek", "name": "Marek Kowalski", "aliases": ["Marek"]}],
+        people=[_person(identifier="p-marek", name="Marek Kowalski", aliases=("Marek",)).to_dict()],
         places=[],
         themes=[],
         items=[],
@@ -373,8 +379,7 @@ class DobStatedAssertedFlow(MemoryFlow):
 class NewNarratorConnectionFlow(MemoryFlow):
     name = "new-narrator-connection-asked"
     knowledge = Knowledge.from_projection(
-        # lucidlint: ignore record-shape a fixture writing the model's wire; the record class validates it
-        people=[{"id": "p-helena", "name": "Helena Kowalski", "aliases": ["Grandma", "Babcia"]}],
+        people=[_person(identifier="p-helena", name="Helena Kowalski", aliases=("Grandma", "Babcia")).to_dict()],
         places=[],
         themes=[],
         items=[],
@@ -394,8 +399,7 @@ class NewNarratorConnectionFlow(MemoryFlow):
 class NewArtifactAskedFlow(MemoryFlow):
     name = "new-artifact-asked-about"
     knowledge = Knowledge.from_projection(
-        # lucidlint: ignore record-shape a fixture writing the model's wire; the record class validates it
-        people=[{"id": "p-marek", "name": "Marek Kowalski", "aliases": ["Marek"]}],
+        people=[_person(identifier="p-marek", name="Marek Kowalski", aliases=("Marek",)).to_dict()],
         places=[],
         themes=[],
         items=[],

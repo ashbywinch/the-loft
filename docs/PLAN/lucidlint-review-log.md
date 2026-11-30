@@ -1299,16 +1299,19 @@ now composes the records; `_write_json` takes a `JsonDocument`, so the
 serializer has no bare-dict parameter. The export's `record-shape` findings are
 zero, and the tests read `report.counts.items` instead of
 `report.counts["items"]`. Across this tranche: record-shape markers
-158 → 138, per-site markers 209 → 189, gate warnings 192 → 187.
+158 → 119, per-site markers 209 → 170, gate warnings 192 → 187. The
+fixtures are typed too: `HouseFiction` holds `Person`/`Place`/`Relationship`
+records, and the eval fixtures build the projection wire with
+`Person(...).to_dict()` — the test still parses the wire, and the data is
+checked by the record's constructor.
 
-The remaining 138 markers split. The next tranches are the API answer returns
+The remaining 119 markers split. The next tranches are the API answer returns
 (`server.py` has the answer classes but returns bare dicts), the event payload
 decoders (the `BatchPayload`/`DocumentPayload`/`SessionWire`/`PagePayload`
 classes exist but the decoders rebuild the envelope), and the reading/tint/
 basis seams (`ReadingState`/`RowTint`/`DecisionBasis` exist but their dicts
 cross internal functions). The rest are the cases where a type is the wrong
 tool: a wire literal that is already the argument to a record's `from_dict`
-(the row decoders), a fixture whose purpose is to exercise the parser, a
-vocabulary table, and an external API/alias wire. Filed upstream as #163 with
+(the row decoders), a vocabulary table, and an external API/alias wire. Filed upstream as #163 with
 those repros. The message for a `to_dict()` boundary caller ("the shape has no
 name") is false when the call site names the record; filed as #164.

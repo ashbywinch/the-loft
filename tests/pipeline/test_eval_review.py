@@ -60,7 +60,7 @@ def test_a_failed_relevance_and_confidence_carry_it_too() -> None:
     assert "confidence='definitely'" in certainty_error
 
 
-# -- the contradiction's grounding: a name is not evidence -------------------
+# -- the contradiction's grounding: it is about the statement's people --------
 
 
 def _contradiction(detail: str) -> ReviewVerdict:
@@ -76,24 +76,33 @@ def _contradiction(detail: str) -> ReviewVerdict:
     )
 
 
-def test_a_contradiction_must_cite_a_fact_the_archive_holds() -> None:
-    """Both attested routes pass — the war record's death, and the relationship
-    that puts Nora's child's birth after the war — and a detail that names
-    someone without citing either is refused: a name grounds nothing."""
+def test_a_contradiction_is_about_someone_the_statement_names() -> None:
+    """Both attested routes pass, in any wording that names the person; a detail
+    about a third person fails (the contradiction is the statement's, not
+    anyone's), and so does one that names nobody."""
     flow = WrongPersonContradictionFlow()
     for detail in (
-        "Walter Whitlock died in the war in 1917, so Nora cannot have.",
+        "Walter Whitlock died on 2 April 1917, so Nora cannot have.",
+        "Walter Whitlock died in the war, so Nora cannot have.",
         "Nora Whitlock had a child in 1921, so she could not have died in the war.",
     ):
         assert ReviewRun(flow, _contradiction(detail)).contradiction() is None
 
-    ungrounded = ReviewRun(
-        flow, _contradiction("Pearl Whitlock was never married, so Nora's memory cannot be right.")
+    third_person = ReviewRun(
+        flow, _contradiction("Pearl Whitlock was never married, so that memory cannot be right.")
     ).contradiction()
-    assert ungrounded is not None
-    assert "cites none of the archive's facts" in ungrounded
-    assert "1917, 1921" in ungrounded
+    assert third_person is not None
+    assert "about no one the statement names (Nora, Walter)" in third_person
 
     anonymous = ReviewRun(flow, _contradiction("The records contradict that in 1917.")).contradiction()
     assert anonymous is not None
-    assert "names no one the archive holds" in anonymous
+    assert "about no one the statement names" in anonymous
+
+
+def test_a_lookalike_name_is_not_the_name() -> None:
+    """The check is a word, not a substring: 'Honora' is not 'Nora'."""
+    error = ReviewRun(
+        WrongPersonContradictionFlow(), _contradiction("Honora was never married, so that memory cannot be right.")
+    ).contradiction()
+    assert error is not None
+    assert "about no one the statement names" in error

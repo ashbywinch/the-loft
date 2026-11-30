@@ -19,6 +19,7 @@ household's data, and the PII guard never sees a real name.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from typing import Any, ClassVar
 
@@ -114,7 +115,7 @@ class ReviewFlow:
     confidence: tuple[str, ...] = ()  # the accepted confidence values
     findings_mention: str | None = None
     findings_quote: str | None = None
-    contradiction_grounds: tuple[str, ...] = ()  # the archive facts a correct detail must cite
+    contradiction_names: tuple[str, ...] = ()  # who a surfaced contradiction's detail must be about
     no_claim_assertion: str = ""  # a finding must never quote this claim phrase — R2's robot-note rule
     no_term = False
     question_concludes = False
@@ -158,10 +159,9 @@ class WrongPersonContradictionFlow(ReviewFlow):
         "so I assumed it must have been her."
     )
     contradiction = "true"
-    # the archive facts that make "Nora died in the war" impossible, either one:
-    # the war record's death (Walter, 1917) or the relationship putting Nora's
-    # child's birth after the war (1921) — a correct detail cites one of them
-    contradiction_grounds = ("1917", "1921")
+    # the detail must be about someone the statement names: the contradiction is
+    # theirs, and an archive fact about a third person is not an answer to it
+    contradiction_names = ("Nora", "Walter")
     findings_quote = "died on 2 April 1917"
 
 
@@ -321,25 +321,19 @@ class ReviewRun:
         contradiction = result.contradiction
         if contradiction.found != flow.contradiction:
             return f"contradiction: expected {flow.contradiction}, got {contradiction.found} — {self.verdict()}"
-        if contradiction.found == "true":
-            # GROUNDING, never a phrasing: someone the archive holds, and one of
-            # the facts that makes the statement impossible. They are two checks,
-            # not one — a name with no fact grounds nothing, and a fact with no
-            # name does not say whose it is.
-            names = [str(dict(person)["name"]) for person in ReviewFixtures.PEOPLE]
-            quoted = [name for name in names if name in contradiction.detail or name.split()[0] in contradiction.detail]
-            if not quoted:
-                return (
-                    "the contradiction's detail names no one the archive holds — it must state the attested "
-                    f"fact that conflicts, not that something does: {contradiction}"
-                )
-            if flow.contradiction_grounds and not any(
-                ground in contradiction.detail for ground in flow.contradiction_grounds
-            ):
-                return (
-                    "the contradiction's detail cites none of the archive's facts that make the statement "
-                    f"impossible ({', '.join(flow.contradiction_grounds)}): {contradiction}"
-                )
+        # GROUNDING, never a phrasing: the detail must be about someone the
+        # reviewer's statement names, because the contradiction is theirs — an
+        # attested fact about a third person does not answer it. What the detail
+        # CLAIMS is the model's judgement; its evidence is the quoted document,
+        # which the flow's findings_quote pins.
+        detail = contradiction.detail
+        named = [name for name in flow.contradiction_names if re.search(rf"\b{re.escape(name)}\b", detail)]
+        if contradiction.found == "true" and flow.contradiction_names and not named:
+            return (
+                "the contradiction's detail is about no one the statement names "
+                f"({', '.join(flow.contradiction_names)}) — it must state the attested fact that "
+                f"conflicts, about the person it conflicts for: {contradiction}"
+            )
         return None
 
     def confidence(self) -> str | None:

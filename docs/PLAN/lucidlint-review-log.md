@@ -1410,3 +1410,64 @@ not a payload envelope.
 | record-shape markers | 111 | 105 |
 | gate warnings (warn) | 187 | 187 |
 | failing actions | 0 | 0 |
+
+## 2026-11-30 — the tint, basis and reading seams
+
+The internal seams that passed records as dicts, read against their callers.
+
+- **The tints.** `row_tints` returns `list[RowTint]`; `RowCorrection.tints`,
+  `RowAdjustmentsAnswer.tints` and `PageReviewState.tints` hold the records.
+  `draft_payloads` and `RowAdjustmentsAnswer.to_dict` serialise them at their
+  own wires — the drafts JSON and the row-adjustments answer are unchanged.
+- **The basis.** `DecisionBasis` is decoded at the two boundaries that hold
+  it (the review row's old decision and the identify-decide route), so
+  `decision_disposition`, `_with_basis` and `receipt` take the record.
+  `MappedBasis` is the live review row's basis record: the assigned
+  basis/confidence beside the reviewer's words, with `to_dict` omitting a
+  field the decision did not state (the row's basis column keeps its wire).
+  `DecisionBases` now holds two `MappedBasis` values, not dicts.
+- **The import reading.** `WorkPage.reading` returns `RowsReading` and
+  `rotation`/`_revision` read it; `words` returns `tuple[Word, ...]`. The
+  persisted full-reading blob stays the boundary: `reading_blob` composes
+  the record and the detector's words into the content JSON, and
+  `reading_rows` reads that blob back. `RowsReading` has no `words` field —
+  the blob is the reading plus the detector's list — so a `ReadingBlob`
+  class would duplicate the record to add one field; the two functions name
+  the blob wire instead.
+
+### Judged, left (each why names the current wire)
+
+- **The counts reports** (`import_items._counts`, `BatchPlan.counts`,
+  `PlannedReview.counts`, `verification._expected_counts`, and the reports'
+  `counts` fields) are CLI output, not persisted: `tools/cli.py` sorts and
+  prints them, and the import reports have different key sets. The standard's
+  "don't let output format drive the domain model" applies. The export's
+  `Counts` is a record because it is persisted in the manifest and verified
+  against it — the contrast, not an inconsistency.
+- **`classify.json`'s map** is the wire. Decoding it to
+  `PageClassification` at the import boundary was tried and rejected 22
+  tests: archived entries predate `confidences`, so the record's invariant
+  would refuse batches the import must still read. The `plan` marker names
+  that compatibility; `classify_pages` still returns the records on the write
+  side, and the map's value type names each entry (#163).
+- **The item import's normalised sidecar** (`_dedupe`, `_normal`) is the
+  item wire immediately handed to `Item.from_dict` (or compared as the
+  projection's own wire); the record validates the result, and a third
+  representation would be the row class again (#163).
+- **The row decode tables** (`_row`, `from_row`, the identity readers, the
+  legacy compat tables) build a record's `from_dict` argument; the record
+  names the result (#163).
+- **The vocabulary tables** (`ItemImport.CONTENT_KINDS`, `RowTint.FIELDS`,
+  the page-kind tables, the PII markers) are key→value vocabularies, not
+  fields; a class would be the table with a new name.
+- **The external wires**: the model request/answer envelopes
+  (`orientation_report`, `reasoning`, `image_content`, `identifier`), the
+  Google client config, the event-row columns and the projection documents.
+  The class that owns each wire either exists at the boundary or the wire is
+  the external contract (#143/#163).
+
+| | before | after |
+|---|---|---|
+| record-shape markers | 105 | 96 |
+| gate warnings (warn) | 187 | 187 |
+| failing actions | 0 | 0 |

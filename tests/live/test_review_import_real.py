@@ -19,6 +19,7 @@ from loft.live.import_reviews import import_reviews
 from loft.live.review_map import decision_disposition
 from loft.live.store import LiveStore
 from tools.archive import Archive
+from tools.decision_basis import DecisionBasis
 from tools.loft_paths import LoftPaths
 from tools.records import ImportsTable, Session
 from tools.store import DiskStore
@@ -40,8 +41,12 @@ def _decisions(session: Session) -> list[tuple[str, str, dict | None]]:
     out: list[tuple[str, str, dict | None]] = []
     for attempt in session.attempts:
         for decision in attempt.decisions:
-            mapped = decision_disposition(decision.decision, decision.basis)
-            out.append((decision.person_id, mapped.decision, mapped.basis))
+            mapped = decision_disposition(
+                decision.decision,
+                DecisionBasis.from_dict(decision.basis) if decision.basis else None,
+            )
+            basis = mapped.basis.to_dict() if mapped.basis else None
+            out.append((decision.person_id, mapped.decision, basis))
     return out
 
 

@@ -10,9 +10,10 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Literal
 
+from tools.decision_basis import DecisionBasis
 
-# lucidlint: ignore record-shape the basis wire the review records
-def receipt(name: str, decision: str, basis: dict[str, Any] | None, confirmed: bool = False) -> str:
+
+def receipt(name: str, decision: str, basis: DecisionBasis | None, confirmed: bool = False) -> str:
     """The confirmation's rendered words — the receipt the family sees, in
     the genealogist's voice, naming the consequence (fact / guess / later /
     gone), never the statuses. ``confirmed`` is the record's own standing: a
@@ -22,7 +23,7 @@ def receipt(name: str, decision: str, basis: dict[str, Any] | None, confirmed: b
     if decision == "attested":
         return f"Done — {name} is recorded as a fact."
     if decision == "estimated":
-        text = str((basis or {}).get("text", "")) or "a guess"
+        text = (basis.text if basis is not None else "") or "a guess"
         return f"Done — I've recorded {name} as a guess: '{text}'."
     if decision == "delete":
         return f"Done — {name} is not recorded after all."

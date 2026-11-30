@@ -1338,10 +1338,15 @@ class _Routes:
                 places_table = archive.get_identity("places")
                 pre = places_table.record(fields.entity_id) if places_table is not None else None
             name = pre.name if pre is not None else fields.entity_id
-            basis = DecisionBasis.from_dict(fields.basis).to_dict() if fields.basis else None
+            basis = DecisionBasis.from_dict(fields.basis) if fields.basis else None
             try:
                 record = archive.decide_identification(
-                    fields.item_id, fields.kind, fields.entity_id, fields.decision, basis, actor=mine.person or "review"
+                    fields.item_id,
+                    fields.kind,
+                    fields.entity_id,
+                    fields.decision,
+                    basis.to_dict() if basis else None,
+                    actor=mine.person or "review",
                 )
             except (KeyError, ValueError, ArchiveError) as exc:
                 return _refusal(400, str(exc))

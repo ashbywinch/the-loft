@@ -9,6 +9,7 @@ from loft.live.review_row.review_decision_row import ReviewDecisionRow
 from loft.live.review_row.review_message_row import ReviewMessageRow
 from loft.live.review_row.review_rows import ReviewRows
 from loft.live.review_row.review_session_row import ReviewSessionRow
+from tools.decision_basis import DecisionBasis
 from tools.records import Session
 
 
@@ -43,7 +44,10 @@ class ReviewRow:
                     )
                 )
             for decision in attempt.decisions:
-                mapped_decision = decision_disposition(decision.decision, decision.basis)
+                mapped_decision = decision_disposition(
+                    decision.decision,
+                    DecisionBasis.from_dict(decision.basis) if decision.basis else None,
+                )
                 decisions.append(
                     ReviewDecisionRow(
                         session_id=session.id,
@@ -51,7 +55,7 @@ class ReviewRow:
                         subject_kind=cls.DECISION_SUBJECT,
                         subject_id=decision.person_id,
                         decision=mapped_decision.decision,
-                        basis=mapped_decision.basis,
+                        basis=mapped_decision.basis.to_dict() if mapped_decision.basis else None,
                         actor_person_id=cls.SYSTEM_ACTOR,
                         at=decision.when,
                     )

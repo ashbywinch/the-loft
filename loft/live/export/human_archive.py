@@ -223,10 +223,10 @@ class HumanArchive:
     # -- the identity tables and views -------------------------------------
 
     def _write_identities(self) -> None:
-        people = [person for person in self.store.people.all() if person.status == "confirmed"]
-        places = [place for place in self.store.places.all() if place.status == "confirmed"]
-        orgs = [org for org in self.store.orgs.all() if org.status == "confirmed"]
-        themes = [theme for theme in self.store.themes.all() if self._theme_confirmed(theme)]
+        people = self._confirmed_people()
+        places = self._confirmed_places()
+        orgs = self._confirmed_orgs()
+        themes = self._confirmed_themes()
         relationships = self._confirmed_relationships()
         self._write_json(self.out / "people.json", TableJson("people", tuple(self._person(p) for p in people)))
         self._write_json(self.out / "places.json", TableJson("places", tuple(self._place(p) for p in places)))
@@ -236,6 +236,18 @@ class HumanArchive:
             self.out / "relationships.json",
             TableJson("relationships", tuple(self._relationship(edge) for edge in relationships)),
         )
+
+    def _confirmed_people(self) -> list[Person]:
+        return [person for person in self.store.people.all() if person.status == "confirmed"]
+
+    def _confirmed_places(self) -> list[Place]:
+        return [place for place in self.store.places.all() if place.status == "confirmed"]
+
+    def _confirmed_orgs(self) -> list[Org]:
+        return [org for org in self.store.orgs.all() if org.status == "confirmed"]
+
+    def _confirmed_themes(self) -> list[Theme]:
+        return [theme for theme in self.store.themes.all() if self._theme_confirmed(theme)]
 
     def _confirmed_relationships(self) -> list[Relationship]:
         """The viewer-facing edges: an asserted edge has no status (the class's
@@ -269,10 +281,10 @@ class HumanArchive:
         return IdentityExport(edge)
 
     def _write_views(self) -> None:
-        people = [person for person in self.store.people.all() if person.status == "confirmed"]
-        places = [place for place in self.store.places.all() if place.status == "confirmed"]
-        orgs = [org for org in self.store.orgs.all() if org.status == "confirmed"]
-        themes = [theme for theme in self.store.themes.all() if self._theme_confirmed(theme)]
+        people = self._confirmed_people()
+        places = self._confirmed_places()
+        orgs = self._confirmed_orgs()
+        themes = self._confirmed_themes()
         self._write(self.out / "PEOPLE.md", self._people_view(people))
         self._write(self.out / "PLACES.md", self._places_view(places))
         self._write(self.out / "THEMES.md", self._themes_view(themes))
@@ -434,10 +446,10 @@ class HumanArchive:
         asset_rows = self._manifest_assets() if assets is None else assets
         return Counts(
             items=len(self._items),
-            people=sum(1 for person in self.store.people.all() if person.status == "confirmed"),
-            places=sum(1 for place in self.store.places.all() if place.status == "confirmed"),
-            orgs=sum(1 for org in self.store.orgs.all() if org.status == "confirmed"),
-            themes=sum(1 for theme in self.store.themes.all() if self._theme_confirmed(theme)),
+            people=len(self._confirmed_people()),
+            places=len(self._confirmed_places()),
+            orgs=len(self._confirmed_orgs()),
+            themes=len(self._confirmed_themes()),
             relationships=len(self._confirmed_relationships()),
             pages=len(page_rows),
             assets=len(asset_rows),

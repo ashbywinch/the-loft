@@ -425,9 +425,13 @@ class HumanArchive:
 
     # -- the manifest and the README ---------------------------------------
 
-    def _counts(self) -> Counts:
-        pages = self._manifest_pages()
-        assets = self._manifest_assets()
+    def _counts(
+        self,
+        pages: tuple[ManifestPage, ...] | None = None,
+        assets: tuple[ManifestAsset, ...] | None = None,
+    ) -> Counts:
+        page_rows = self._manifest_pages() if pages is None else pages
+        asset_rows = self._manifest_assets() if assets is None else assets
         return Counts(
             items=len(self._items),
             people=sum(1 for person in self.store.people.all() if person.status == "confirmed"),
@@ -435,8 +439,8 @@ class HumanArchive:
             orgs=sum(1 for org in self.store.orgs.all() if org.status == "confirmed"),
             themes=sum(1 for theme in self.store.themes.all() if self._theme_confirmed(theme)),
             relationships=len(self._confirmed_relationships()),
-            pages=len(pages),
-            assets=len(assets),
+            pages=len(page_rows),
+            assets=len(asset_rows),
         )
 
     def _manifest_pages(self) -> tuple[ManifestPage, ...]:
@@ -463,7 +467,7 @@ class HumanArchive:
     def _manifest(self) -> Manifest:
         pages = self._manifest_pages()
         assets = self._manifest_assets()
-        counts = self._counts()
+        counts = self._counts(pages, assets)
         exported_through = int(self.store.connection.execute("SELECT COALESCE(MAX(seq), 0) FROM events").fetchone()[0])
         return Manifest(
             schema=self.SCHEMA,

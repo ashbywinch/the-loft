@@ -16,9 +16,9 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from datetime import datetime
 from typing import Any
 
+from document.date_value import DateValue
 from tools.dated_fact import DatedFact
 
 _QUALIFIER = re.compile(r"^(ABT|EST|CAL|BEF|AFT)\s+(.+)$")
@@ -68,28 +68,6 @@ class GedcomDate:
     date2: str | None = None
 
     @classmethod
-    def parts(cls, date: str) -> dict[str, int]:
-        """The year/month/day an ISO date states, as far as it goes — parsed by
-        the standard library over the three forms the date vocabulary states, a
-        form carrying the fields it states. An impossible date ("1963-13") has
-        no parts, never a guessed number, and an unpadded month ("1963-5") is
-        still its month. The GEDCOM payload and the stored DateValue both read
-        this one parse."""
-        forms = (
-            ("%Y-%m-%d", ("year", "month", "day")),
-            ("%Y-%m", ("year", "month")),
-            ("%Y", ("year",)),
-        )
-        for form, keys in forms:
-            try:
-                parsed = datetime.strptime(str(date).strip(), form)
-            except ValueError:
-                continue
-            # the form's keys are the datetime's own attribute names
-            return {key: getattr(parsed, key) for key in keys}
-        return {}
-
-    @classmethod
     def from_dict(cls, raw: dict[str, Any]) -> GedcomDate:
         """The date a wire record states."""
         return cls(
@@ -130,7 +108,7 @@ class GedcomDate:
         year -> YYYY; approx -> ABT; before -> BEF; after -> AFT;
         between -> BET <date> AND <date2>. Granularity is the date's form,
         never uncertainty; never a fake exact date."""
-        parts = GedcomDate.parts(self.date)
+        parts = DateValue.parts(self.date)
         if "day" in parts:
             out = f"{parts['day']} {GedcomDate.MONTHS[parts['month'] - 1]} {parts['year']}"
         elif "month" in parts:

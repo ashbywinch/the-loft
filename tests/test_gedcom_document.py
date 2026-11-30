@@ -10,6 +10,7 @@ from typing import Any
 
 import gedcom7
 
+from document.date_value import DateValue
 from loft.live.compat import CompatibilityExport
 from loft.live.import_identity import sync_from_archive
 from loft.live.store import LiveStore
@@ -777,6 +778,6 @@ def test_the_iso_forms_render_as_their_gedcom_payload() -> None:
 
 
 def test_an_impossible_date_states_no_parts() -> None:
-    assert GedcomDate.parts("1938-13") == {}
-    assert GedcomDate.parts("1938-02-30") == {}
-    assert GedcomDate.parts("20 JUN 1888") == {}  # a payload form: from_payload converts it first
+    assert DateValue.parts("1938-13") == {}
+    assert DateValue.parts("1938-02-30") == {}
+    assert DateValue.parts("20 JUN 1888") == {}  # a payload form: from_payload converts it first

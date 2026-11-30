@@ -10,12 +10,37 @@ row writers and the export all read one shape.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any
 
 
 @dataclass(frozen=True)
 class DateValue:
     """One date as the archive stores it: its kind, its parts and its phrase."""
+
+    @staticmethod
+    def parts(date: str) -> dict[str, int]:
+        """The year/month/day an ISO date states, as far as it goes — parsed by
+        the standard library over the three forms the date vocabulary states, a
+        form carrying the fields it states.
+
+        These dicts ARE the record's ``from``/``to``, so the record reads them:
+        the GEDCOM payload this repo exports and the identity projection both
+        call this, and an impossible date ("1963-13") has no parts, never a
+        guessed number."""
+        forms = (
+            ("%Y-%m-%d", ("year", "month", "day")),
+            ("%Y-%m", ("year", "month")),
+            ("%Y", ("year",)),
+        )
+        for form, keys in forms:
+            try:
+                parsed = datetime.strptime(str(date).strip(), form)
+            except ValueError:
+                continue
+            # the form's keys are the datetime's own attribute names
+            return {key: getattr(parsed, key) for key in keys}
+        return {}
 
     calendar: str
     type: str

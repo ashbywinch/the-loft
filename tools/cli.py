@@ -420,7 +420,7 @@ def cmd_export(args: argparse.Namespace) -> int:
         except (ExportError, OSError) as error:
             print(f"export: {error}")
             return 1
-        for key, value in sorted(report.counts.items()):
+        for key, value in sorted(report.counts.to_dict().items()):
             print(f"{key}: {value}")
         print(f"export: {report.files} file(s) written to {report.out}")
         if not args.verify:

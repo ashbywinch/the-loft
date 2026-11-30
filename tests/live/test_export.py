@@ -84,7 +84,7 @@ def test_the_human_archive_writes_the_document_leg_and_its_views(tmp_path: Path)
         tree = tree_digest((archive, workspace / "registry", workspace / "work"))
         out = tmp_path / "human"
         report = HumanArchive(store, out).write()
-        assert report.counts["items"] == 2  # item-1 and item-2; the draft item-3 is not browsable
+        assert report.counts.items == 2  # item-1 and item-2; the draft item-3 is not browsable
         leaf = out / "documents" / "All Time" / "item-1"
         data = json.loads((leaf / "item.json").read_text(encoding="utf-8"))
         assert data["schema"] == 2

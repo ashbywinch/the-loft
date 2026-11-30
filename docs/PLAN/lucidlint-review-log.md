@@ -1273,3 +1273,37 @@ re-scanning.
 - **magic-number** retained (179 production literals: measurement/protocol
   values); **vague-name**, **duplicate-module** and **class-module** retained
   with the counts above.
+
+## 2026-11-30 — the record shapes: the human archive's publication
+
+The archive publication was the largest `record-shape` concentration (20
+markers) and the one the `bulk-suppression` warning named. The schemas were
+rebuilt in `_item_json`, `_refs`, `_asset_refs`, the identity tables, the
+manifest and the counts. They are now records, one per concept, in
+`loft/live/export/`:
+
+- `ItemJson` (`ItemJson.to_dict`) — the item's identity, references, assets and
+  content, with `ContentEntry`/`ViewerExtra` for the two dynamic parts.
+- `RefJson`/`RefBasis` — one reference and its basis; `RefKind` is the
+  kind → collection/label table.
+- `AssetJson` — one item asset; `ManifestAsset` — the manifest's asset row.
+- `Manifest`/`ManifestPage` — the published manifest.
+- `Counts` — the eight counts the export writes and verifies; `verify` compares
+  the same record the manifest publishes.
+- `IdentityExport`/`TableJson` — the identity tables' records and their
+  top-level wire; `JsonDocument` is the serializer's protocol.
+- `DateTree`/`date_text` moved beside the publication.
+
+The package also follows the repo's one-class-per-file rule. `HumanArchive`
+now composes the records; `_write_json` takes a `JsonDocument`, so the
+serializer has no bare-dict parameter. The export's `record-shape` findings are
+zero, and the tests read `report.counts.items` instead of
+`report.counts["items"]`. Across this tranche: record-shape markers
+158 → 138, per-site markers 209 → 189, gate warnings 192 → 187.
+
+The remaining `record-shape` markers are the cases where a type is the wrong
+tool: a wire literal that is already the argument to a record's `from_dict`
+(the row decoders), a fixture whose purpose is to exercise the parser, a
+vocabulary table, and an external API/alias wire. Filed upstream as #163 with
+those repros. The message for a `to_dict()` boundary caller ("the shape has no
+name") is false when the call site names the record; filed as #164.

@@ -205,7 +205,7 @@ class WorkPage:
         batch: BatchState,
         sha: str,
         ordinal: int,
-        # lucidlint: ignore record-shape classify.json's wire; old entries lack confidences for PageClassification
+        # lucidlint: ignore record-shape classify.json's wire; test_pipeline_import.py:64 has no confidences
         classify: dict[str, Any],
         readings: BatchReadings,
     ) -> PagePlan:

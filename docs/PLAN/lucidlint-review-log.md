@@ -1465,6 +1465,36 @@ The internal seams that passed records as dicts, read against their callers.
   Google client config, the event-row columns and the projection documents.
   The class that owns each wire either exists at the boundary or the wire is
   the external contract (#143/#163).
+- **The page→value maps** (`score_boundaries`/`GroupingScorer` dims and
+  flags, `Mark.by_parent`, the GEDCOM `by_id`, `classify_pages`) name their
+  value type in the annotation. A collection class would be the same
+  dictionary with a new name; the standards' "a group that travels together"
+  starts when the map itself has a role (these are per-page lookups, not a
+  record) (§2.2, #163).
+- **The document wires and aliases**: the polygon's corner wire (`trace`),
+  the drawn-lines fixture (`RowAdjustments`), the transcript's kind→type /
+  text→transcript renames, the `date_json`/`from` keyword, the tint's stated-
+  fields check, and `DevicePollAnswer`'s `id_info`. The record owns the wire
+  and the alias is the contract; a field cannot spell a Python keyword, and
+  renaming the stored key is a schema change (#143).
+- **The sync contract wires**: `ConfirmationPayload.validate`/
+  `_check_agreement`/`Outbox.add` receive the frontend's confirmation JSON
+  (validated before it is recorded), `draft_payloads` returns the composed
+  drafts the review surface reads, and the rotate journal's `from` is the
+  keyword alias (#143).
+- **The archive's sidecar/identity wires**: `tools/archive.py`'s item
+  sidecars and `tools/records.py`'s identity basis/tombstone literals are
+  passed to `Item.from_dict`/the identity validators, which name the result;
+  the item event's content map is keyed by content kind (#163).
+- **The operational backup's row wires** (`vocabulary.json`,
+  `db-manifest.json`) are the backup's external document shape, read back by
+  a restore; a class would be a second copy of the table's columns.
+- **The research spikes' fixture literals** are data for a rendered
+  experiment, not a record the code reads back.
+- **The remaining row/legacy tables** (`identity/*._row`, `from_row`,
+  `item_row`, `compat/*`, `compat_items`, `compat_pages`) are the table's
+  column wire handed to a record's `from_dict`, or the frozen compatibility
+  format; a third representation would be the row class again (#163).
 
 | | before | after |
 |---|---|---|

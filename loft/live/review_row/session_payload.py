@@ -4,9 +4,10 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass
+from typing import Any
 
 from loft.live.review_row.session_wire import SessionWire
-from tools.records import Session
+from tools.records import Session, string_map
 
 
 @dataclass(frozen=True)
@@ -15,6 +16,11 @@ class SessionPayload:
 
     session: Session
     thinking: dict[str, str]
+
+    @classmethod
+    def from_dict(cls, raw: dict[str, Any]) -> SessionPayload:
+        """The session and its thinking-sha map an event carries."""
+        return cls(Session.from_dict(raw["session"]), string_map(raw.get("thinking")))
 
     def to_json(self) -> str:
         """The event payload: the session without its thinking text, plus the shas."""

@@ -16,24 +16,24 @@ from typing import Self
 
 from loft.live import item_row, person_row
 from loft.live.aliases import Aliases
-from loft.live.batch_row import BatchProjection
-from loft.live.batches import Batches, batch_from_payload
+from loft.live.batch_row import BatchPayload, BatchProjection
+from loft.live.batches import Batches
 from loft.live.change import Change, ChangeContext
 from loft.live.content import ContentStore
 from loft.live.database import LiveDatabase
-from loft.live.document_row import DocumentProjection
-from loft.live.documents import Documents, document_from_payload
+from loft.live.document_row import DocumentPayload, DocumentProjection
+from loft.live.documents import Documents
 from loft.live.event import event_hash
 from loft.live.identities import Identities
 from loft.live.identity import ORG, PLACE, RELATIONSHIP, THEME, Collection, Kind
-from loft.live.items import Items, payload_assets, payload_contents
+from loft.live.items import ItemPayload, Items
 from loft.live.page_row import PageProjection
-from loft.live.pages import Pages, page_from_payload
+from loft.live.pages import PagePayload, Pages
 from loft.live.people import People
 from loft.live.person_row import RowPosition
-from loft.live.review_row import ReviewProjection, ReviewRow, session_from_payload
+from loft.live.review_row import ReviewProjection, ReviewRow, SessionPayload
 from loft.live.reviews import Reviews
-from tools.records import Item, Person
+from tools.records import Person
 
 
 class LiveStore:
@@ -160,9 +160,9 @@ class LiveStore:
             event = dict(row)
             if event["entity_version"] is None:
                 continue
-            payload = json.loads(event["payload"])
-            item = Item.from_dict(payload["item"])
-            catalog = tuple(replace(record, event_seq=event["seq"]) for record in payload_assets(payload))
+            payload = ItemPayload.from_dict(json.loads(event["payload"]))
+            item = payload.item
+            catalog = tuple(replace(record, event_seq=event["seq"]) for record in payload.assets)
             projection.write(
                 item_row.ItemState(
                     item=replace(item, version=int(event["entity_version"])),
@@ -174,7 +174,7 @@ class LiveStore:
                     ),
                     refs=item_row.ItemRow.refs(item),
                     assets=item_row.ItemRow.assets(item, catalog),
-                    contents=payload_contents(payload),
+                    contents=tuple(payload.content.values()),
                     catalog=catalog,
                 ),
                 base=projection.current_version(item.id),
@@ -191,8 +191,7 @@ class LiveStore:
             event = dict(row)
             if event["entity_version"] is None:
                 continue
-            payload = json.loads(event["payload"])
-            session_payload = session_from_payload(payload)
+            session_payload = SessionPayload.from_dict(json.loads(event["payload"]))
             session, thinking = session_payload.session, session_payload.thinking
             projection.write(
                 ReviewRow.build(session, thinking),
@@ -236,17 +235,17 @@ class LiveStore:
                 updated_at=event["recorded_at"],
             )
             if event["entity_kind"] == "batch":
-                batch_bundle = batch_from_payload(payload)
-                batches.write(batch_bundle, position, base=batches.current_version(batch_bundle.batch.batch_id))
+                batch_payload = BatchPayload.from_dict(payload)
+                batches.write(batch_payload, position, base=batches.current_version(batch_payload.batch.batch_id))
             elif event["entity_kind"] == "page":
-                bundle = page_from_payload(payload, self.content, int(event["entity_version"]))
+                bundle = PagePayload.from_dict(payload).bundle(self.content, int(event["entity_version"]))
                 pages.write(
                     bundle,
                     position,
                     base=pages.current_version(bundle.page.page_id),
                 )
             else:
-                document_bundle = document_from_payload(payload, int(event["entity_version"]))
+                document_bundle = DocumentPayload.from_dict(payload).bundle(int(event["entity_version"]))
                 documents.write(
                     document_bundle,
                     position,

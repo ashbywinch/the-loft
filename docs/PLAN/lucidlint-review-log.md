@@ -1371,3 +1371,42 @@ existing `review/text` and `delete` tests assert their key sets unchanged.
 false-positive classes stay in **#163** (the `_row`/`from_row` wire that is
 immediately a record's `from_dict` argument, vocabulary tables, the external
 API/alias wire).
+
+## 2026-11-30 — the event payloads decode themselves
+
+The six decoder markers in the live store's replay path: the payload classes
+(`BatchPayload`, `DocumentPayload`, `SessionPayload`, `PagePayload`,
+`ItemPayload`) owned the *encode* (`to_dict`) while a free function rebuilt the
+same envelope from a raw dict on the *decode* side. The trigger here is the
+decoder's `payload: dict[str, Any]` parameter, whose value is a fixed-shape
+event payload (a probe on 0.10.0: the free function fires; a classmethod
+`X.from_dict` returning `X` does not — the class names the result).
+
+Each payload now owns both directions:
+
+- `BatchPayload.from_dict` decodes the batch and its scans. `BatchBundle` held
+  the identical pair and is gone: the projection's write takes `BatchPayload`,
+  and `Batches.save` builds it (`ContentVersion`'s consolidation, § the
+  suppression audit).
+- `DocumentPayload.from_dict` decodes the document and page order;
+  `DocumentPayload.bundle(version)` makes the projection's `DocumentBundle`
+  (the pages gain their ordinals there).
+- `SessionPayload.from_dict` decodes the session wire and its thinking map.
+- `PagePayload.from_dict` decodes the page, reading and correction;
+  `PagePayload.bundle(content, version)` re-derives the rows from the reading
+  blob — the one source — and builds `PageBundle`.
+- `ItemPayload.from_dict` decodes the sidecar, its content by kind and its
+  asset catalog; the two `payload_*` helpers are gone (the fields are typed on
+  the record).
+
+`LiveStore.rebuild_*` now calls `Payload.from_dict(json.loads(event["payload"]))`,
+so the event table's JSON text is the only raw wire left at that seam. The
+reading-blob/save/`_bytes` markers in `pages.py` stay for the reading tranche:
+those are the reading artefact's body and the event's encrypted-at-rest body,
+not a payload envelope.
+
+| | before | after |
+|---|---|---|
+| record-shape markers | 111 | 105 |
+| gate warnings (warn) | 187 | 187 |
+| failing actions | 0 | 0 |

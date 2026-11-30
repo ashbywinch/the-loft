@@ -12,7 +12,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from pathlib import Path
@@ -67,7 +66,7 @@ class PagePlan:
 
     page: PageState
     scan: ScanState
-    reading: Mapping[str, Any] | None
+    reading: dict[str, Any] | None
     adjustment: bytes | None
     adjustment_at: str
 
@@ -158,7 +157,8 @@ def _latest_json(store: PipelineStore, relative: str) -> Any | None:
         raise PipelineImportError(f"{relative} is unreadable: {error}") from error
 
 
-def _revision(reading: Mapping[str, Any] | None) -> int:
+# lucidlint: ignore record-shape the _revision reading/classification wire the import reads
+def _revision(reading: dict[str, Any] | None) -> int:
     return int((reading or {}).get("revision", 1))
 
 
@@ -171,7 +171,8 @@ class WorkPage:
         self.page: str = page
         self.store: PipelineStore = PipelineStore(work_dir)
 
-    def reading(self) -> Mapping[str, Any] | None:
+    # lucidlint: ignore record-shape the reading blob wire the page event persists
+    def reading(self) -> dict[str, Any] | None:
         stem = Path(self.page).stem
         for kind in (PipelineImport.ROW_READING, PipelineImport.LAYOUT_READING):
             raw = _latest_json(self.store, f"{self.batch_id}/ocr-guess/{stem}.{kind}.json")
@@ -184,7 +185,8 @@ class WorkPage:
         raw = _latest_json(self.store, f"{self.batch_id}/ocr-guess/{Path(self.page).stem}.{Words.FILE}")
         return list(raw.get("words") or []) if raw else []
 
-    def rotation(self, reading: Mapping[str, Any] | None) -> int:
+    # lucidlint: ignore record-shape the rotation reading/classification wire the import reads
+    def rotation(self, reading: dict[str, Any] | None) -> int:
         path = self.work_dir / self.batch_id / "oriented" / "rotations.json"
         if not path.is_file():
             return int((reading or {}).get("rotation") or 0)

@@ -9,7 +9,6 @@ holds; a dry run writes nothing; the verified backup marker is required.
 from __future__ import annotations
 
 import hashlib
-from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -130,8 +129,8 @@ class SidecarVersion:
         return files
 
     @staticmethod
-    # lucidlint: ignore record-shape the map is kind -> ContentInput; the value type names each entry
-    def _read_content(item: Item, split: Mapping[str, str], files: Mapping[str, bytes]) -> dict[str, ContentInput]:
+    # lucidlint: ignore record-shape _read_content's map is kind -> ContentInput; the value type names it
+    def _read_content(item: Item, split: dict[str, str], files: dict[str, bytes]) -> dict[str, ContentInput]:
         """Primary content: the versioned file when listed, else the inline text."""
         content: dict[str, ContentInput] = {}
         for kind in _content_kinds(item):

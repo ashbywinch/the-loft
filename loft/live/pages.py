@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any
 
@@ -54,7 +53,8 @@ class Pages(Repository[PageState]):
     def adjustment(self, page_id: str) -> AdjustmentState | None:
         return self.projection.adjustment(page_id)
 
-    def reading_blob(self, page_id: str) -> Mapping[str, Any] | None:
+    # lucidlint: ignore record-shape the reading blob wire the page event persists
+    def reading_blob(self, page_id: str) -> dict[str, Any] | None:
         reading = self.reading(page_id)
         if reading is None:
             return None
@@ -68,7 +68,8 @@ class Pages(Repository[PageState]):
         page: PageState,
         *,
         base: int | None = None,
-        reading: Mapping[str, Any] | None = None,
+        # lucidlint: ignore record-shape the page event's save wire
+        reading: dict[str, Any] | None = None,
         adjustment: bytes | None = None,
         adjustment_at: str = "",
     ) -> PageState:
@@ -175,7 +176,8 @@ class Pages(Repository[PageState]):
         return saved
 
 
-def _bytes(value: Mapping[str, Any]) -> bytes:
+# lucidlint: ignore record-shape the page event's _bytes wire
+def _bytes(value: dict[str, Any]) -> bytes:
     return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
 
 
@@ -205,7 +207,8 @@ def page_payload(page: PageState, reading: ReadingState | None, adjustment: Adju
     )
 
 
-def page_from_payload(payload: Mapping[str, Any], content: Any, version: int) -> PageBundle:
+# lucidlint: ignore record-shape the event payload wire page_from_payload decodes; the class owns the shape
+def page_from_payload(payload: dict[str, Any], content: Any, version: int) -> PageBundle:
     """The page, reading, rows and adjustment an event carries; the rows are
     re-derived from the reading blob (the one source)."""
     raw = payload["page"]

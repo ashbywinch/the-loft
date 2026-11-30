@@ -10,7 +10,6 @@ confirmation that recorded it — see `Confirmation`.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
@@ -72,7 +71,7 @@ class Boundary:
         self.status = status
 
     @classmethod
-    def from_dict(cls, raw: Mapping[str, Any]) -> Boundary:
+    def from_dict(cls, raw: dict[str, Any]) -> Boundary:
         """The boundary a ``boundaries.json`` entry or a batch record's
         ``boundaries`` entry describes."""
         status = raw.get("status")

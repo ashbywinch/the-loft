@@ -4,14 +4,14 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from typing import Any
 
 from tools.records import Person
 
 
-def from_row(row: sqlite3.Row, residences: Sequence[Mapping[str, Any]] | None = None) -> Person:
+# lucidlint: ignore record-shape the from_row row wire; the keys are the table's columns
+def from_row(row: sqlite3.Row, residences: list[dict[str, Any]] | None = None) -> Person:
     def decoded(value: str | None) -> Any:
         return None if value is None else json.loads(value)
 

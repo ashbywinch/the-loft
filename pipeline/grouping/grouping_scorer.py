@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
-
 from document.page_size import PageSize
 from pipeline.boundary import Boundary
 from pipeline.grouping.first_page_number import first_page_number
@@ -50,14 +48,16 @@ class GroupingScorer:
     def __init__(
         self,
         kinds: dict[str, str],
-        dims: Mapping[str, PageSize],
+        # lucidlint: ignore record-shape dims is page -> PageSize; the value type names each entry, no collection c
+        dims: dict[str, PageSize],
         texts: dict[str, str | None],
-        flags: Mapping[str, PageFlag],
+        # lucidlint: ignore record-shape flags is page -> PageFlag; the value type names each entry, no collection
+        flags: dict[str, PageFlag],
     ) -> None:
         self._kinds: dict[str, str] = kinds
-        self._dims: Mapping[str, PageSize] = dims
+        self._dims: dict[str, PageSize] = dims
         self._texts: dict[str, str | None] = texts
-        self._flags: Mapping[str, PageFlag] = flags
+        self._flags: dict[str, PageFlag] = flags
 
     def _flag(self, page: str) -> PageFlag | None:
         """The model's boundary report for ``page``, None for a page the

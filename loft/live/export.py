@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-from collections.abc import Mapping, MutableMapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -142,7 +141,8 @@ class HumanArchive:
             counts["items"] += 1
         return counts
 
-    def _item_json(self, item: Item, directory: Path) -> Mapping[str, Any]:
+    # lucidlint: ignore record-shape the human archive's _item_json row wire; the export format is the contract
+    def _item_json(self, item: Item, directory: Path) -> dict[str, Any]:
         raw = item.raw
         value = date_value(item.date, item.date_precision, raw.get("date2")) if item.date else None
         # lucidlint: ignore record-shape the _item_json row wire; the keys are the table's columns
@@ -179,8 +179,8 @@ class HumanArchive:
         return data
 
     # lucidlint: ignore record-shape the export's _refs wire; the human-archive format is the contract
-    def _refs(self, item_id: str, kind: str) -> list[Mapping[str, Any]]:
-        refs: list[Mapping[str, Any]] = []
+    def _refs(self, item_id: str, kind: str) -> list[dict[str, Any]]:
+        refs: list[dict[str, Any]] = []
         for ref in self.store.items.refs(item_id):
             if ref.kind != kind or ref.status != "confirmed":
                 continue
@@ -213,8 +213,8 @@ class HumanArchive:
         return {"title": item.title if item else ref_id}
 
     # lucidlint: ignore record-shape the export's _asset_refs wire; the human-archive format is the contract
-    def _asset_refs(self, item: Item) -> list[Mapping[str, Any]]:
-        refs: list[Mapping[str, Any]] = []
+    def _asset_refs(self, item: Item) -> list[dict[str, Any]]:
+        refs: list[dict[str, Any]] = []
         seen: set[str] = set()
         for asset in self.store.items.assets(item.id):
             record = self.store.items.asset(asset.asset_id)
@@ -287,24 +287,28 @@ class HumanArchive:
         return [edge for edge in self.store.relationships.all() if edge.status in (None, "", "confirmed", "estimated")]
 
     @staticmethod
-    def _with_display(record: MutableMapping[str, Any], basis: Mapping[str, Any] | None) -> Mapping[str, Any]:
+    # lucidlint: ignore record-shape the human archive's _with_display row wire; the export format is the contract
+    def _with_display(record: dict[str, Any], basis: dict[str, Any] | None) -> dict[str, Any]:
         if basis and basis.get("basis") in ("recollection", "inference") and basis.get("confidence") != "certain":
             record["estimated"] = True
         return record
 
-    def _person(self, person: Person) -> Mapping[str, Any]:
+    # lucidlint: ignore record-shape the human archive's _person row wire; the export format is the contract
+    def _person(self, person: Person) -> dict[str, Any]:
         record = person.to_dict()
         record.pop("email", None)
         record["status"] = "confirmed"
         return self._with_display(record, person.basis)
 
-    def _place(self, place: Place) -> Mapping[str, Any]:
+    # lucidlint: ignore record-shape the human archive's _place row wire; the export format is the contract
+    def _place(self, place: Place) -> dict[str, Any]:
         record = place.to_dict()
         record["status"] = "confirmed"
         return self._with_display(record, place.basis)
 
     @staticmethod
-    def _org(org: Org) -> Mapping[str, Any]:
+    # lucidlint: ignore record-shape the human archive's _org row wire; the export format is the contract
+    def _org(org: Org) -> dict[str, Any]:
         record = org.to_dict()
         record["status"] = "confirmed"
         return record
@@ -314,13 +318,15 @@ class HumanArchive:
         return str(theme.to_dict().get("status", "confirmed")) == "confirmed"
 
     @staticmethod
-    def _theme(theme: Theme) -> Mapping[str, Any]:
+    # lucidlint: ignore record-shape the human archive's _theme row wire; the export format is the contract
+    def _theme(theme: Theme) -> dict[str, Any]:
         record = theme.to_dict()
         record["status"] = "confirmed"
         return record
 
     @staticmethod
-    def _relationship(edge: Relationship) -> Mapping[str, Any]:
+    # lucidlint: ignore record-shape the human archive's _relationship row wire; the export format is the contract
+    def _relationship(edge: Relationship) -> dict[str, Any]:
         record = edge.to_dict()
         record["status"] = "confirmed"
         if edge.status == "estimated":
@@ -592,7 +598,8 @@ class HumanArchive:
         }
 
     @staticmethod
-    def _write_json(path: Path, data: Mapping[str, Any]) -> None:
+    # lucidlint: ignore record-shape the export's _write_json wire; the human-archive format is the contract
+    def _write_json(path: Path, data: dict[str, Any]) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(
             json.dumps(data, sort_keys=True, indent=1, ensure_ascii=False) + "\n",

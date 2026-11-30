@@ -7,12 +7,12 @@ wait — the accurate remaining count from the server's post-decision truth.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any, Literal
 
 
-def receipt(name: str, decision: str, basis: Mapping[str, Any] | None, confirmed: bool = False) -> str:
+# lucidlint: ignore record-shape the basis wire the review records
+def receipt(name: str, decision: str, basis: dict[str, Any] | None, confirmed: bool = False) -> str:
     """The confirmation's rendered words — the receipt the family sees, in
     the genealogist's voice, naming the consequence (fact / guess / later /
     gone), never the statuses. ``confirmed`` is the record's own standing: a

@@ -11,7 +11,7 @@ the page is read (one direct VLM transcription vs the row pipeline).
 
 from __future__ import annotations
 
-from collections.abc import Collection, Mapping
+from collections.abc import Collection
 from dataclasses import dataclass
 from typing import Any
 
@@ -46,7 +46,8 @@ class PageClassification:
             raise ValueError(f"only a postcard face or a form carries a medium: {self.kind!r}")
 
     @staticmethod
-    def text_pages(pages: Collection[str], classify: Mapping[str, Any]) -> list[str]:
+    # lucidlint: ignore record-shape the classification wire; PageClassification is the record
+    def text_pages(pages: Collection[str], classify: dict[str, Any]) -> list[str]:
         """The pages whose category carries writing to read, in the caller's order."""
         return [
             name
@@ -55,13 +56,15 @@ class PageClassification:
         ]
 
     @staticmethod
-    def category_of(entry: Mapping[str, Any]) -> str:
+    # lucidlint: ignore record-shape the classification wire; PageClassification is the record
+    def category_of(entry: dict[str, Any]) -> str:
         """A classify record's category, old spellings included."""
         kind = str(entry.get("kind", "")).strip().lower()
         return PageClassification.LEGACY_KINDS.get(kind, kind)
 
     @staticmethod
-    def read_route(entry: Mapping[str, Any]) -> str:
+    # lucidlint: ignore record-shape the classification wire; PageClassification is the record
+    def read_route(entry: dict[str, Any]) -> str:
         """How a page is read, by its category — the one routing rule."""
         kind = PageClassification.category_of(entry)
         if kind == "printed":

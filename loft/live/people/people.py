@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from collections.abc import Mapping
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
@@ -205,7 +204,8 @@ class People(Repository[Person]):
             relationships.delete(relationship_id(edge))
             relationships.save(moved)
 
-    def _write_event(self, person: Person, event_type: str, merge: MergeNote | None = None) -> Mapping[str, Any]:
+    # lucidlint: ignore record-shape the _write_event wire; the record's to_dict owns it
+    def _write_event(self, person: Person, event_type: str, merge: MergeNote | None = None) -> dict[str, Any]:
         """One version advance of the person's own state, projected."""
         change = self._change()
         version = person.version + 1

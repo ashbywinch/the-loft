@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Mapping
 from typing import Any
 
 from loft.live.page_row.page_row import PageRow
@@ -11,7 +10,8 @@ from loft.live.page_row.page_row import PageRow
 
 def reading_rows(
     page_id: str,
-    blob: Mapping[str, Any],
+    # lucidlint: ignore record-shape the reading blob wire the page event persists
+    blob: dict[str, Any],
     *,
     revision: int,
     corrected: bool,

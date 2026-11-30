@@ -1,56 +1,51 @@
 # lucidlint configuration — see docs/PLAN/lucidlint-review-log.md for the
-# full reasoning behind every scoped ignore. Each entry is acknowledged debt
-# where the tool's rule collides with the repo's coding standards (recorded
-# 2026-08-16, first full-repo run; audited entry by entry 2026-11-30).
+# reasoning behind every scoped ignore. Each entry is acknowledged debt where
+# the tool's rule collides with the repo's coding standards.
 
 [lucidlint]
-# record-shape: there is no global ignore (removed 2026-11-29). The residual
-# findings are the record/serialization edge and each carries a per-site
+# record-shape: there is no global ignore. The residual findings are the
+# record/serialization edge and each carries a per-site
 # `# lucidlint: ignore record-shape <why>` where it occurs; the trigger and
-# the reduced repro are docs/PLAN/lucidlint-review-log.md §1.5. The delegation
-# cases are fixed in code (Word, the bundles, the event and payload envelopes,
-# the page states, the DateValue, the plans, the answer records), and the
-# tool's #143 gap (a boundary caller returning X.to_dict(), the wire-alias
-# literal) is the residual the site whys name. Read-only JSON seams take a
-# `Mapping` rather than a `dict` (2026-11-30): the serializer/decoder only
-# reads, and the record class names the shape (the 2026-11-30 audit).
+# the reduced repro are docs/PLAN/lucidlint-review-log.md §1.5. The record
+# classes own their domain shape; the residual is the tool's #143 gap (a
+# boundary caller returning X.to_dict(), the wire-alias literal, the
+# publication literal, the list-of-wire return). A container type is not a
+# substitute for a class: the wire stays a dict and the record class names it.
 #
 # magic-number: the residual are measurement and protocol literals — RGB
 # channels, pixel ratios, HTTP statuses, timeouts — where the number IS the
-# value and a name would restate it. The domain constants are class attributes
-# (the 2026-08 constants sweep); a magic number in domain logic is still a
-# review finding, and the rule stays visible in review. Measured 179 in the
-# production tree on 0.10.0 (224 with tests, 2026-11-30).
+# value and a name would restate it. Domain constants are class attributes;
+# a magic number in domain logic is a review finding, and the rule stays
+# visible in review. The production tree measures 179 on 0.10.0.
 #
 # duplicate-module: the rule compares structural skeletons with identifiers
 # erased, so distinct records that share a shape — `{"error"}` vs `{"note"}`,
-# `x, y` vs `start, end` — read as forks (5 findings on 2026-11-30). The repo's
-# record doctrine deliberately produces such small records; the one
-# byte-identical family (five tool-argument records) was deduplicated into
+# `x, y` vs `start, end` — read as forks (5 findings on 0.10.0). The repo's
+# record doctrine deliberately produces such small records; the
+# byte-identical family (five tool-argument records) is deduplicated into
 # PersonIdArgs and SearchQueryArgs. The reasoning:
 # docs/PLAN/lucidlint-review-log.md §1.7. A real fork is still a review finding.
 #
 # vague-name: "Store" is a sanctioned domain noun in coding-standards.md
 # ("plus Store, Records, Projection, AiClient") — the tool's vague-name
-# list collides with the house vocabulary. Measured 5 findings (the four
-# Stores and LiveStore) on 2026-11-30.
+# list collides with the house vocabulary (5 findings: the four Stores and
+# LiveStore).
 #
 # class-module: every flagged module is named after its domain noun and
 # holds the noun's exception or helper class (store.py/LiveStore, database.py/
 # LiveDatabase, compat_items.py/ItemCompatibility) — one reason to change, the
-# standards' stated exception to "each class in its own module". Measured 20 findings on
-# 0.10.0 (2026-11-30); the message displays as `standard`, so the census is
-# the only place the count is visible (#160).
+# standards' stated exception to "each class in its own module". The message
+# displays as `standard`, so the census is the only place the count is
+# visible (#160); 20 findings on 0.10.0.
 #
-# noqa: no longer ignored (2026-10-17) — every `# noqa` site now carries its
-# why in the tool's format (`# noqa: F401 — the architecture test's
-# store-layer marker`), and the six stale `# noqa: E501` markers are deleted.
-# The rule stays on so a new bare marker fails the gate.
+# noqa: every `# noqa` site carries its why in the tool's format
+# (`# noqa: F401 — the architecture test's store-layer marker`); the rule stays
+# on so a new bare marker fails the gate.
 #
-# global-state: not ignored either. The rule's message permits a constant the
-# module's functions read; every module-level value moved onto the class that
-# owns the work (the 348-finding constants sweep, §1.6), so the rule measures 0
-# and stays ON. The remaining comment is the history, not an exemption.
+# global-state: not ignored. The rule's message permits a constant the
+# module's functions read; every module-level value lives on the class that
+# owns the work, so the rule measures 0 and stays ON. The rule's note is
+# §1.6.
 ignore = [
     "class-module",
     "vague-name",
@@ -61,23 +56,21 @@ ignore = [
 # fakefs: the repo's testing standards permit deterministic real-FS tests
 # where the filesystem is the subject (tmp_path, sqlite3, os.replace,
 # subprocess interop) — docs/testing-standards.md, "A real filesystem is the
-# subject where the standard says so." Measured on 0.10.0: 302 fail-severity
-# findings, all under tests/, whose DISPLAY KIND is `standard` (count by
-# severity and message, never by kind — that is how this was once reported as
-# zero). `tests/**` matches only direct children, so the nested scopes below
-# are required, not redundant.
+# subject where the standard says so." The selection measures 302
+# fail-severity findings, all under tests/, whose DISPLAY KIND is `standard`
+# (count by severity and message, never by kind). `tests/**` matches only
+# direct children, so the nested scopes below are required, not redundant.
 
 # unused in the eval modules: their entry points (run_flow, condition_*,
 # load_projection) exist to be driven by tests/test_evals.py — the module
 # IS the eval harness, so cross-file-reference counting is structurally
-# inapplicable. (Tool bug: a per-function `ignore unused` comment counts as
-# a reference, so the finding stops firing AND the suppression is reported
-# stale — see docs/PLAN/lucidlint-review-log.md §1.5.)
+# inapplicable. (A per-function `ignore unused` comment counts as a
+# reference, so it stops firing AND reports stale — §1.5.)
 [lucidlint."tools/eval_memory.py"]
 ignore = ["unused", "duplicate"]
 
 # the acknowledged-debt file is data the gate reads, not source: a JSON list
-# of action keys, not code (2026-08-29).
+# of action keys, not code.
 [lucidlint."**/lucidlint.json"]
 ignore = ["standard"]  # the acknowledged-debt list is data the gate feeds on, not source
 
@@ -96,12 +89,12 @@ ignore = ["fakefs"]
 # the detector helpers) — a PRODUCTION-only reference count cannot see the
 # test suite, so the family misfires on every deliberate seam. The coding
 # standards name the convention; the eval-module exclusion extends to the
-# modules whose public faces exist for the tests to drive (2026-10-08).
+# modules whose public faces exist for the tests to drive.
 #
 # partition on reader.py: the word-estimate helpers and the line-majority
 # helpers are two phases of one read pass; they share the Reader's per-page
 # `cut`/`settled` state through the reading itself, so a split would move half
-# a pass into a second owner (judged 2026-11-30).
+# a pass into a second owner.
 [lucidlint."pipeline/detect/reader.py"]
 ignore = ["partition"]
 [lucidlint."pipeline/detect/ink.py"]
@@ -117,8 +110,7 @@ ignore = ["unused"]
 [lucidlint."pipeline/evals/eval_geometry.py"]
 # unused: the eval IS the experiment harness. synthetic_letter/postcard are
 # the tests' seams; duplicate_region/loose_box and the sweep's reporters are
-# the recorded experiments' entry points (run by hand, not by production). The
-# 2026-11-30 audit read them and kept the harness whole.
+# the recorded experiments' entry points (run by hand, not by production).
 ignore = ["unused"]
 [lucidlint."pipeline/evals/eval_review.py"]
 ignore = ["unused"]
@@ -133,27 +125,24 @@ ignore = ["unused"]
 ignore = ["unused"]
 # partition: the identity-table write seam (the `_save_lock` boundary) and the
 # store-only methods are one Archive — the noun the archive is; the lock is an
-# implementation detail, not a second domain (judged 2026-10-08, re-confirmed
-# 2026-11-30).
+# implementation detail, not a second domain.
 [lucidlint."tools/archive.py"]
 ignore = ["partition"]
 # partition: the GEDCOM serializer: one concern, one state; its methods are the
-# export's steps, no field-disjoint partition (recorded 2026-10-08, held not
-# split).
+# export's steps, no field-disjoint partition.
 [lucidlint."tools/gedcom_document.py"]
 ignore = ["partition"]
 
 # long-param-list: the sync seams are signature-bound (the server route and
 # test_sync pin them); the (batch_id, page) pair is the PageRef value object
-# still owed (the per-site latent-class on apply_row_adjustments says the same;
-# 2026-11-30 audit).
+# still owed (the per-site latent-class on apply_row_adjustments says the same).
 [lucidlint."pipeline/api/sync.py"]
 ignore = ["long-param-list"]
 
 # closures: the route closures ARE the FastAPI registration idiom — the DI'd
 # deps are explicit parameters, not hidden state, and a class would fight the
 # decorator model for no structural gain (docs/PLAN/lucidlint-review-log.md
-# §2.5 extended to the surface's registration methods, 2026-11-28).
+# §2.5 extended to the surface's registration methods).
 [lucidlint."pipeline/api/server.py"]
 ignore = ["closures"]
 

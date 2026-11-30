@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any
 
@@ -206,11 +205,13 @@ def default_trust(item: Item, kind: str) -> str:
     return "confirmed"
 
 
-def payload_assets(payload: Mapping[str, Any]) -> tuple[AssetRecord, ...]:
+# lucidlint: ignore record-shape the item event payload wire
+def payload_assets(payload: dict[str, Any]) -> tuple[AssetRecord, ...]:
     """The catalog entries an item event carries."""
     return tuple(AssetRecord.from_dict(entry) for entry in payload.get("assets") or [])
 
 
-def payload_contents(payload: Mapping[str, Any]) -> tuple[ItemContent, ...]:
+# lucidlint: ignore record-shape the item event payload wire
+def payload_contents(payload: dict[str, Any]) -> tuple[ItemContent, ...]:
     """The content rows an item event carries."""
     return tuple(ItemContent.from_dict(kind, entry) for kind, entry in (payload.get("content") or {}).items())

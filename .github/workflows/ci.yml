@@ -88,6 +88,17 @@ jobs:
           OPENAI_BASE_URL: https://gateway.ai.cloudflare.com/v1/e21a5be58ac1e8f7d5619539feb2dc3d/default/compat
           CLOUDFLARE_AIGATEWAY_TOKEN: ${{ secrets.OPENAI_API_KEY }}
         run: make evals
+      - name: Keep the eval runs (the conversations a red eval is diagnosed from)
+        # Every flow's prompt, the model's own answers, the reasoning each carried
+        # and the tool calls' results (tests/test_evals.py writes eval-runs/). A
+        # failed eval is fixed from this run; re-running it to see is prohibited
+        # (docs/testing-standards.md).
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: eval-runs
+          path: eval-runs/
+          if-no-files-found: warn
       - name: Coverage summary (Python tools)
         uses: irongut/CodeCoverageSummary@51cc3a756ddcd398d447c044c02cb6aa83fdae95 # v1.3.0
         with:

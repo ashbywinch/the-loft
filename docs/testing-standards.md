@@ -255,6 +255,15 @@ The marker's name is `eval`, not `e2e`, so "e2e" keeps its definition: most eval
   re-run. If a case proves genuinely stochastic despite a fair scenario,
   the fix is to make the scenario unambiguous (anchor the pronouns, name
   the claim), not to give the case another chance.
+- **A failing eval reports the whole conversation.** The model's output alone
+  does not say why it answered that way, and re-running to look is the
+  re-run this document forbids. So each run keeps its prompt, every turn's own
+  answer, the reasoning that turn carried, and every tool call with its
+  result: the failure message carries it (the job log alone must answer "why"),
+  and the run is written to `eval-runs/` and uploaded as a CI artefact
+  (`tests/test_evals.py` writes it, `.github/workflows/ci.yml` keeps it on
+  failure). A failing condition whose cause is not readable from its own
+  report is a defect in the report, fixed before the case is touched.
 - **Eval economy — no duplicate coverage, one run many conditions.**
   No two evals cover the same thing: every eval pins a
   distinct contract facet, and a new eval that re-exercises ground an

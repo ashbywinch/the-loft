@@ -82,3 +82,7 @@ work/
 
 # the lucidlint bundle unpacked by `make install-lucidlint`; worktrees symlink it
 .tools
+
+# The eval runs' conversations (tests/test_evals.py) — written for every
+# flow and uploaded by CI on failure, so a red eval is diagnosed from the run.
+eval-runs/

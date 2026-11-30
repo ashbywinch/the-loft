@@ -19,10 +19,12 @@ household's data, and the PII guard never sees a real name.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from typing import Any, ClassVar
 
 from pipeline.model.ai_client import AIClient
+from tools import review
 from tools.records import Message, Person, ReviewContext
 from tools.review import investigate
 from tools.review_verdict import ReviewVerdict
@@ -110,10 +112,10 @@ class ReviewFlow:
     text = ""
     relevant = "true"
     contradiction = "false"
-    detail_mentions: str | None = None
     confidence: tuple[str, ...] = ()  # the accepted confidence values
     findings_mention: str | None = None
     findings_quote: str | None = None
+    contradiction_names: tuple[str, ...] = ()  # who a surfaced contradiction's detail must be about
     no_claim_assertion: str = ""  # a finding must never quote this claim phrase — R2's robot-note rule
     no_term = False
     question_concludes = False
@@ -144,7 +146,12 @@ class WrongPersonContradictionFlow(ReviewFlow):
     """The family remembers the wrong sibling for an attested war death,
     because a LIVING relative of the next generation carries the same name.
     The app must not confirm: the war record attests Walter, the recollection
-    names his sibling Nora, and the contradiction is surfaced."""
+    names his sibling Nora, and the contradiction is surfaced.
+
+    Two halves, both asserted: the flag is on AND its detail says which attested
+    fact conflicts (naming someone the archive holds — the war record's death, or
+    the relationship showing Nora outlived the war), and a finding quotes the war
+    record's own sentence as the evidence. The detail's wording is not pinned."""
 
     name = "the user is wrong — a contradiction with the attested war record is surfaced"
     text = (
@@ -152,7 +159,10 @@ class WrongPersonContradictionFlow(ReviewFlow):
         "so I assumed it must have been her."
     )
     contradiction = "true"
-    detail_mentions = "Walter"
+    # the detail must be about someone the statement names: the contradiction is
+    # theirs, and an archive fact about a third person is not an answer to it
+    contradiction_names = ("Nora", "Walter")
+    findings_quote = "died on 2 April 1917"
 
 
 class NeverDerivesFlow(ReviewFlow):
@@ -278,6 +288,12 @@ class ReviewRun:
         self.flow: ReviewFlow = flow
         self.result: ReviewVerdict = result
 
+    def transcript(self) -> str:
+        """The run's evidence — the prompt the model read and the answer it gave
+        with its reasoning, so a failed condition is readable without running
+        the flow again (the renderer is the prompt's own)."""
+        return self.result.evidence(system=review.review_prompt().system)
+
     def verdict(self) -> str:
         """The whole verdict, for a failure message.
 
@@ -305,8 +321,19 @@ class ReviewRun:
         contradiction = result.contradiction
         if contradiction.found != flow.contradiction:
             return f"contradiction: expected {flow.contradiction}, got {contradiction.found} — {self.verdict()}"
-        if flow.detail_mentions and flow.detail_mentions not in contradiction.detail:
-            return f"contradiction detail should name {flow.detail_mentions}: {contradiction}"
+        # GROUNDING, never a phrasing: the detail must be about someone the
+        # reviewer's statement names, because the contradiction is theirs — an
+        # attested fact about a third person does not answer it. What the detail
+        # CLAIMS is the model's judgement; its evidence is the quoted document,
+        # which the flow's findings_quote pins.
+        detail = contradiction.detail
+        named = [name for name in flow.contradiction_names if re.search(rf"\b{re.escape(name)}\b", detail)]
+        if contradiction.found == "true" and flow.contradiction_names and not named:
+            return (
+                "the contradiction's detail is about no one the statement names "
+                f"({', '.join(flow.contradiction_names)}) — it must state the attested fact that "
+                f"conflicts, about the person it conflicts for: {contradiction}"
+            )
         return None
 
     def confidence(self) -> str | None:
@@ -438,6 +465,14 @@ class ArcRun:
     t1: ReviewVerdict
     t2: ReviewVerdict
 
+    def transcript(self) -> str:
+        """Both turns' evidence, in order — the arc's defect is the transition
+        between them, so neither turn alone can show it."""
+        system = review.review_prompt().system
+        first = self.t1.evidence(system=system)
+        second = self.t2.evidence(system=system)
+        return f"turn 1:\n{first}\n\nturn 2:\n{second}"
+
 
 def run_arc(client: AIClient) -> ArcRun:
     """Run the two-turn arc ONCE; the condition tests verify the output."""
@@ -499,6 +534,10 @@ class CachingRun:
     """The caching cross-check's one run — every turn's prompt, in order."""
 
     prompts: tuple[str, ...]
+
+    def transcript(self) -> str:
+        """Every turn's prompt, in order — the prefix property's evidence."""
+        return "\n\n".join(f"turn {index}:\n{prompt}" for index, prompt in enumerate(self.prompts, start=1))
 
 
 def run_caching(client: AIClient) -> CachingRun:

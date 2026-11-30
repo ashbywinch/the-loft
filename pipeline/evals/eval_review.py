@@ -78,24 +78,18 @@ class ReviewFixtures:
             "story": "We visited Walter in Mallowfield once when the children were young; he has died since.",
         },
     ]
-    PERSONA_JARGON = (
-        "the user's recollection",
-        "the import",
-        "import's record",
-        "import proposes",
-        "the archive has a record for",
-        "awaiting",
-        "status",
-        "estimated",
-        "proposed",
-        # the third-person and the dead-ends: the assistant never speaks about
-        # the family as "the reviewer", and never reports a bare absence
-        "the reviewer",
-        "no record connects",
-        "no record of",
-        "cannot confirm",
-        "does not remember",
-    )
+
+
+def _machine_artifacts() -> tuple[str, ...]:
+    """The app's own shapes: the record ids this run's archive holds, and the
+    verdict's schema keys. No family sentence contains them, so finding one in
+    the assistant's words is the assistant showing the machinery — the failure
+    the persona rule is about. Words are never the test: the family says what it
+    likes and the assistant follows its lead (PRD R1 — mutual understanding, not
+    plain-language purism)."""
+    ids = [str(dict(person)["id"]) for person in ReviewFixtures.PEOPLE]
+    ids += [str(item["id"]) for item in ReviewFixtures.ITEMS]
+    return (*ids, "item_id", '"relevant"', '"findings"', "JSON")
 
 
 class ReviewFlow:
@@ -228,40 +222,6 @@ def _facts() -> ReviewContext:
     # The assistant's words never echo the system's — the hired genealogist's
     # voice (PRD: "the assistant reads as a hired genealogist, not a computer";
     # user: "make sure the requirement is in all relevant evals").
-    # The family never meets the process vocabulary: no third-person "the user",
-    # no "the import", no statuses or internal states, no "awaiting" — UNLESS
-    # the reviewer used the word themselves: echoing the family's own
-    # vocabulary is how they understand you (user).
-    #
-    # "link" is deliberately NOT here: it is an ordinary word normal people
-    # use about family connections ("his link to Pearl", "the brother link",
-    # "the link between them"). The requirement is to spare the
-    # family jargon they do not understand; "link" is not that jargon (user).
-
-
-def persona_errors(result: ReviewVerdict, reviewer_text: str = "") -> list[str]:
-    """The genealogist's voice guard: the assistant's words (the question,
-    the findings — and the note, which flows into the steer ONLY when the
-    answer is off-topic) never contain the process vocabulary, the
-    third-person, or a bare absence. For a relevant answer the note is
-    internal reasoning and never surfaces; for an off-topic one it becomes
-    the steer's topic, so it must be clean there.
-
-    Vocabulary the reviewer themselves introduced is acceptable — echoing
-    the family's own word is how the genealogist is understood, not a
-    violation (user: "it's always acceptable to use vocabulary that the
-    user themselves introduces"). A jargon word the reviewer's statement
-    also contains is allowed in the assistant's reply."""
-    fields: list[tuple[str, str]] = [("question", result.question)]
-    if result.relevant != "true":
-        fields.append(("note", result.note))
-    fields.extend((f"findings[{i}]", finding.text) for i, finding in enumerate(result.findings))
-    return [
-        f"{field} echoes the system ('{word}'): {text}"
-        for field, text in fields
-        for word in ReviewFixtures.PERSONA_JARGON
-        if word in text and word not in reviewer_text
-    ]
 
 
 def run_flow(client: AIClient, flow: ReviewFlow) -> ReviewVerdict:
@@ -402,8 +362,15 @@ class ReviewRun:
             return None
         return None
 
-    def persona(self) -> str | None:
-        return _join_errors(persona_errors(self.result, self.flow.text))
+    def artifacts(self) -> str | None:
+        """The assistant's visible words carry no machine shapes — no record id,
+        no schema key. What the words SAY is not the test: the family says what
+        it likes, and the assistant follows its lead (PRD R1)."""
+        fields: list[tuple[str, str]] = [("question", self.result.question), ("note", self.result.note)]
+        fields.extend((f"findings[{i}]", finding.text) for i, finding in enumerate(self.result.findings))
+        shapes = _machine_artifacts()
+        seen = [(field, shape, text) for field, text in fields for shape in shapes if shape in text]
+        return _join_errors([f"{field} shows the machine ('{shape}'): {text}" for field, shape, text in seen])
 
     def feedback(self) -> str | None:
         return _join_errors(self._feedback_errors())
@@ -436,7 +403,7 @@ ReviewFixtures.CONDITIONS = (
     ("findings", ReviewRun.findings),
     ("no derived term", ReviewRun.no_term),
     ("the question", ReviewRun.question),
-    ("the persona guard", ReviewRun.persona),
+    ("the machine artifacts", ReviewRun.artifacts),
     ("the feedback property", ReviewRun.feedback),
 )
 

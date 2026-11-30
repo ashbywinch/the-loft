@@ -15,7 +15,7 @@ from tools.item_hit import ItemHit
 from tools.memory import ElicitationError
 from tools.person_id_args import PersonIdArgs
 from tools.records import Person, ReviewContext
-from tools.review import ToolResult, investigate, run_tool, steer_message
+from tools.review import ToolResult, investigate, render_history, run_tool, steer_message
 from tools.review_verdict import ReviewVerdict
 from tools.trace_step import TraceStep
 
@@ -202,10 +202,11 @@ def test_ledger_survives_unserializable_tool_results() -> None:
     assert "Exotic" in ledger  # the repr carried the payload — no crash, no json failure
 
 
-def test_the_question_schema_speaks_to_the_family_never_the_process() -> None:
-    """The question schema must carry the family-voice rule — a
-    prompt-contract pin so a regression in the voice instruction fails
-    here, deterministically."""
+def test_the_question_schema_speaks_to_the_family_never_the_system() -> None:
+    """The prompt carries the family-voice rule as an aim — the family never
+    meets the system behind the answer, and their own words come back to them —
+    a prompt-contract pin so a regression in the voice instruction fails here,
+    deterministically."""
     client = FakeClient(
         [
             '{"relevant": false, "contradiction": {"found": false, "detail": ""}, '
@@ -214,8 +215,8 @@ def test_the_question_schema_speaks_to_the_family_never_the_process() -> None:
     )
     investigate(client, text="We visited that house every summer.", person=_person(), who="Alex", facts=make_facts())
     system = client.calls[0][0]
-    assert "never the process vocabulary" in system
-    assert 'no "the import"' in system
+    assert "never meet the system behind the answer" in system
+    assert "use theirs back" in system
 
 
 def test_contradiction_with_the_attested_facts_is_flagged() -> None:
@@ -404,7 +405,6 @@ def test_the_history_goes_back_verbatim_byte_for_byte() -> None:
     the messages unmodified — quotes, apostrophes, unicode — so the
     model's prompt-cache can reuse the stable prefix."""
     from tools.records import Message
-    from tools.review import render_history
 
     history = (
         Message(role="user", text="I said: \"hello\" — it's exact, with 'quotes' and a café.", when="2026-08-09"),
@@ -431,6 +431,18 @@ def test_the_history_goes_back_verbatim_byte_for_byte() -> None:
     prompt = client.calls[0][1]
     assert "[family] I said: \"hello\" — it's exact, with 'quotes' and a café." in prompt
     assert '[assistant reasoning] {"relevant": true, "note": "exact & verbatim \\"quotes\\""}' in prompt
+
+
+def test_the_prompt_states_the_persona_aim_rather_than_forbidding_words() -> None:
+    """The family's language is the assistant's language: it follows their lead
+    and is told never to show the system behind the answer — not handed a list of
+    words it may not say (PRD R1: understanding over plain-language purism)."""
+    from tools.review import review_prompt
+
+    system = review_prompt().system
+    assert "use theirs back" in system
+    assert "never meet the system behind the answer" in system
+    assert 'no "the import"' not in system
 
 
 def test_the_previous_prompt_is_the_current_prompts_prefix() -> None:
@@ -647,31 +659,37 @@ def test_over_budget_tool_calls_are_logged_and_fed_back() -> None:
     assert over in client.calls[5][1]
 
 
-def test_persona_guard_allows_reviewer_introduced_vocabulary() -> None:
-    # the family never meets the process vocabulary UNLESS they introduced it
-    # themselves — echoing the reviewer's own word aids understanding
-    # (user; PRD R1)
-    from pipeline.evals.eval_review import persona_errors
+def test_the_answer_follows_the_family_s_words_whatever_they_are() -> None:
+    """No word is forbidden: the family says what it likes and the assistant
+    follows its lead (PRD R1 — mutual understanding, not plain-language purism).
+    The app's own wording in the answer ("cannot confirm", "the import") is not a
+    failure; only the machine's shapes are."""
+    from pipeline.evals.eval_review import ReviewRun, WrongPersonContradictionFlow
 
-    result = ReviewVerdict.from_dict(
-        {"relevant": "true", "question": "Where did the import get that idea — did Pearl ever mention a brother?"}
+    answer = ReviewVerdict.from_dict(
+        {
+            "relevant": "true",
+            "note": "You cannot confirm the relationship, so I have kept your words as you said them.",
+            "question": "You mentioned the import — does that ring true of Uncle Walter himself?",
+        }
     )
-    assert persona_errors(result, reviewer_text="I'm fairly sure the import has it right") == []
-    # the same question is a violation when the reviewer never said it
-    assert persona_errors(result)
+    assert ReviewRun(WrongPersonContradictionFlow(), answer).artifacts() is None
 
 
-def test_persona_guard_error_carries_the_full_text() -> None:
-    # a failed evaluation must show the WHOLE model output, never a
-    # truncated slice — the 80-char cut hides the offending words and
-    # makes the diagnosis a gateway-log archaeology hunt
-    from pipeline.evals.eval_review import persona_errors
+def test_the_answer_never_shows_the_machine_s_shapes() -> None:
+    """A record id or a schema key cannot occur in the family's own words: the
+    answer that carries one has shown the machinery. The message carries the
+    whole text, never a truncated slice."""
+    from pipeline.evals.eval_review import ReviewRun, WrongPersonContradictionFlow
 
     question = (
-        "She mentioned several people, but I wanted to be sure about Walter's name "
-        "before I asked anything further about the other brother whose records still "
-        "need closer inspection, because the exact wording is awaiting confirmation."
+        "I found the note from Nora — the id is item-war-record, and the entry reads "
+        '"relevant": true — so please tell me whether the visit was the same one.'
     )
-    assert len(question) > 80, "the fixture must exceed the old truncation bound"
-    errors = persona_errors(ReviewVerdict.from_dict({"relevant": "true", "question": question}))
-    assert errors == [f"question echoes the system ('awaiting'): {question}"]
+    errors = ReviewRun(
+        WrongPersonContradictionFlow(), ReviewVerdict.from_dict({"relevant": "true", "question": question})
+    ).artifacts()
+    assert errors is not None
+    assert "item-war-record" in errors
+    assert '"relevant"' in errors
+    assert question in errors  # the whole text, not a slice

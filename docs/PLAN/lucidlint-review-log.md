@@ -1182,33 +1182,22 @@ Both are invisible to `stale-suppression` because the marker is not attached to
 a line the rule reports. The audit found them by removing each marker and
 re-scanning.
 
-### False whys — rewritten to name the current code
+### Whys corrected to name the current code
 
-- **The counts reports.** `export.py` (`verify`, `_write_identities`, the
+- **The counts reports** in `export.py` (`verify`, `_write_identities`, the
   manifest and its counts), `import_pipeline.py` (`BatchPlan.counts`),
   `import_reviews.py` (`PlannedReview.counts`), `import_items.py` (`_counts`)
-  and `verification.py` (`_expected_counts`) said "the keys are the table's
-  columns". They are count reports; each why now names its report and what
-  compares it.
-- **`loft/live/people/people.py`** cited TECHSPEC/08 §19.4 for "one collection
-  per family"; §19.4 is "A change, in practice". The current statement is §19.6
-  (a repository on `Change`); the why now cites it.
-- **`pipeline/api/sync.py`** — the latent-class marker said the module's shape
-  was an "object-model Phase 6 package restructure". The finding is the
-  `(batch_id, page)` pair the five page functions pass together; the why now
-  names that pair, the 40-call-site seam, and `PageRef` as its own refactor.
-  The `document_readiness` marker names the real finding: the boundary's page
-  order is one page-name list per document, and the `Document` records own each
-  list.
-- **`pipeline/chain.py`** long-param-list said "a single call site". The
-  function is a test-seam wrapper called from six tests, with no production
-  caller; the why now says so.
-- **`pipeline/model/vlm.py`** broad-except said "every failure surfaces as
-  `VlmError`". The variant ladder records each failure and re-raises the last
-  when every rung fails; the why now says that.
-- **§2.7 of this log** listed `atomic.py` and `sync.py`; neither carries a
-  broad-except marker now, and `walk_review.py` does. The current six are
-  re-listed below.
+  and `verification.py` (`_expected_counts`) now name the report and what
+  compares it, not a table's columns.
+- **`loft/live/people/people.py`** now cites TECHSPEC/08 §19.6 (a repository on
+  `Change`), the statement the two halves implement.
+- **`pipeline/api/sync.py`** names the `(batch_id, page)` pair the five page
+  functions pass together, the 40-call-site seam, and `PageRef` as its own
+  refactor; `document_readiness` names the boundary's page order.
+- **`pipeline/chain.py`** names the test-seam wrapper and its six test callers.
+- **`pipeline/model/vlm.py`** says the variant ladder records each failure and
+  re-raises the last when every rung fails.
+- **The broad-except class** is `auth.py` ×3, `walk_review.py` and `vlm.py` ×2.
 
 ### Fixed in code (marker removed or narrowed)
 

@@ -3,49 +3,37 @@
 # the tool's rule collides with the repo's coding standards.
 
 [lucidlint]
-# record-shape: there is no global ignore. The residual findings are the
-# record/serialization edge and each carries a per-site
-# `# lucidlint: ignore record-shape <why>` where it occurs; the trigger and
-# the reduced repro are docs/PLAN/lucidlint-review-log.md §1.5. The record
-# classes own their domain shape; the residual is the tool's #143 gap (a
-# boundary caller returning X.to_dict(), the wire-alias literal, the
-# publication literal, the list-of-wire return). A container type is not a
-# substitute for a class: the wire stays a dict and the record class names it.
+# record-shape: no global ignore. The record/serialization edge carries a
+# per-site `# lucidlint: ignore record-shape <why>`; the trigger and the
+# remaining #143 boundary shapes are docs/PLAN/lucidlint-review-log.md §1.5
+# and its suppression-audit section.
 #
-# magic-number: the residual are measurement and protocol literals — RGB
-# channels, pixel ratios, HTTP statuses, timeouts — where the number IS the
-# value and a name would restate it. Domain constants are class attributes;
-# a magic number in domain logic is a review finding, and the rule stays
-# visible in review. The production tree measures 179 on 0.10.0.
+# magic-number: measurement and protocol literals — RGB channels, pixel
+# ratios, HTTP statuses, timeouts — where the number IS the value. Domain
+# constants live on the class that owns the work; a literal in domain logic is
+# a review finding. The rule stays visible in review.
 #
 # duplicate-module: the rule compares structural skeletons with identifiers
-# erased, so distinct records that share a shape — `{"error"}` vs `{"note"}`,
-# `x, y` vs `start, end` — read as forks (5 findings on 0.10.0). The repo's
-# record doctrine deliberately produces such small records; the
-# byte-identical family (five tool-argument records) is deduplicated into
-# PersonIdArgs and SearchQueryArgs. The reasoning:
-# docs/PLAN/lucidlint-review-log.md §1.7. A real fork is still a review finding.
+# erased, so distinct small records that share a shape read as forks. The
+# record doctrine deliberately produces them; the byte-identical tool-argument
+# records are deduplicated into PersonIdArgs and SearchQueryArgs. See
+# docs/PLAN/lucidlint-review-log.md §1.7.
 #
 # vague-name: "Store" is a sanctioned domain noun in coding-standards.md
-# ("plus Store, Records, Projection, AiClient") — the tool's vague-name
-# list collides with the house vocabulary (5 findings: the four Stores and
-# LiveStore).
+# ("plus Store, Records, Projection, AiClient"); the tool's list collides with
+# the house vocabulary. See §2.4.
 #
-# class-module: every flagged module is named after its domain noun and
-# holds the noun's exception or helper class (store.py/LiveStore, database.py/
-# LiveDatabase, compat_items.py/ItemCompatibility) — one reason to change, the
-# standards' stated exception to "each class in its own module". The message
-# displays as `standard`, so the census is the only place the count is
-# visible (#160); 20 findings on 0.10.0.
+# class-module: each flagged module is named after its domain noun and holds
+# the noun's exception or helper class — the standards' stated exception to
+# "each class in its own module". The message displays as `standard`, so the
+# census is the only place the count is visible (#160). See §2.3.
 #
 # noqa: every `# noqa` site carries its why in the tool's format
-# (`# noqa: F401 — the architecture test's store-layer marker`); the rule stays
-# on so a new bare marker fails the gate.
+# (`# noqa: F401 — the architecture test's store-layer marker`); a new bare
+# marker fails the gate.
 #
-# global-state: not ignored. The rule's message permits a constant the
-# module's functions read; every module-level value lives on the class that
-# owns the work, so the rule measures 0 and stays ON. The rule's note is
-# §1.6.
+# global-state: not ignored. A constant the module's functions read lives on
+# the class that owns the work; the rule measures 0 and stays ON. See §1.6.
 ignore = [
     "class-module",
     "vague-name",
@@ -56,10 +44,10 @@ ignore = [
 # fakefs: the repo's testing standards permit deterministic real-FS tests
 # where the filesystem is the subject (tmp_path, sqlite3, os.replace,
 # subprocess interop) — docs/testing-standards.md, "A real filesystem is the
-# subject where the standard says so." The selection measures 302
-# fail-severity findings, all under tests/, whose DISPLAY KIND is `standard`
+# subject where the standard says so." The findings display as `standard`
 # (count by severity and message, never by kind). `tests/**` matches only
 # direct children, so the nested scopes below are required, not redundant.
+# See §2.1.
 
 # unused in the eval modules: their entry points (run_flow, condition_*,
 # load_projection) exist to be driven by tests/test_evals.py — the module

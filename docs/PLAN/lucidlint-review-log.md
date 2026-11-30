@@ -1315,3 +1315,59 @@ tool: a wire literal that is already the argument to a record's `from_dict`
 (the row decoders), a vocabulary table, and an external API/alias wire. Filed upstream as #163 with
 those repros. The message for a `to_dict()` boundary caller ("the shape has no
 name") is false when the call site names the record; filed as #164.
+
+## 2026-11-30 — the route answers name their shape
+
+The 10 `record-shape` markers in `pipeline/api/server.py` read against the
+code. The trigger is the **signature**, not the body: a route annotated
+`-> dict[str, Any]` (or a union with it) whose value is an answer record's
+wire. A reduced probe on 0.10.0 confirms it — `def f() -> dict[str, Any]:
+return Answer().to_dict()` fires; the same body annotated `-> Answer` (or
+`-> Any`) does not. That is what #164 got wrong when it claimed the internal
+`to_dict()` was the defect: it was closed/retracted, and the fix is the call
+site's type.
+
+Eight routes now return their answer record, or the response that writes its
+`to_dict` at the HTTP boundary:
+
+- `login` → `LoginAnswer`; `me` → `MeAnswer`; `device_start` →
+  `DeviceStartAnswer`; `device_poll` → `DevicePollReply`; `assess` →
+  `AssessAnswer`; `delete` and `review_message` → `OkAnswer`; `review_text`
+  → `ReviewTextAnswer` (already field-for-field its wire).
+- `AnswerResponse` (new, with the `AnswerWire` protocol) writes a record's
+  `to_dict` at the boundary. It is used where the wire omits a field the
+  class still holds (`LoginAnswer` omits `detail` on success;
+  `DeviceStartAnswer` omits `detail`; `MeAnswer`'s `authenticated` is derived
+  from the session user; the device poll's `ok`/`complete` envelope is not
+  the grant's own record). Returning the dataclass directly would serialise
+  its fields with `dataclasses.asdict` and change those wires.
+- New records: `AssessAnswer` (the assessment under `ok`), `OkAnswer` (the
+  bare acknowledgement), `DevicePollReply` (`{ok, complete}` or the grant's
+  answer under `ok`). `DevicePollAnswer` itself keeps its marker: its
+  `id_info` is the wire name of the session user, the alias class in #143.
+
+Two are boundary shapes, not unnamed records, and keep their marker:
+
+- `read_projection` returns one published projection file's **entry list**
+  (each entry is a `Person`/`Place`/`Theme`/`Item` wire the same file
+  publishes); `Knowledge.from_projection` is the one conversion point and
+  names the record each entry becomes. The list around the wires has no
+  record of its own (#143's list-of-wire shape).
+- `projection_document` serves one published projection file whole; the
+  exporter that writes it owns the document (`loft/live/export/`), and the
+  server is the boundary that hands it to the browser (#143).
+
+The route wires are pinned by `tests/pipeline/test_answer_records.py`
+(`OkAnswer`, `AssessAnswer`, `DevicePollReply` and `AnswerResponse`); the
+existing `review/text` and `delete` tests assert their key sets unchanged.
+
+| | before | after |
+|---|---|---|
+| record-shape markers | 119 | 111 |
+| gate warnings (warn) | 187 | 187 |
+| failing actions | 0 | 0 |
+
+#164 is closed/retracted and is no longer cited as live. The remaining
+false-positive classes stay in **#163** (the `_row`/`from_row` wire that is
+immediately a record's `from_dict` argument, vocabulary tables, the external
+API/alias wire).

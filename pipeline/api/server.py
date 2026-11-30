@@ -46,20 +46,27 @@ from loft.live.item_writes import ItemWrites
 from loft.live.page_writes import PageWrites
 from loft.live.review_writes import ReviewWrites
 from pipeline.api import auth
+from pipeline.api.answer_response import AnswerResponse
 from pipeline.api.approval import ApprovalContext, DocumentFacts, approve_page
+from pipeline.api.assess_answer import AssessAnswer
 from pipeline.api.assess_request import AssessRequest
 from pipeline.api.batch_drafts_answer import BatchDraftsAnswer
 from pipeline.api.confirmation_answer import ConfirmationAnswer
 from pipeline.api.confirmation_request import ConfirmationRequest
 from pipeline.api.delete_request import DeleteRequest
+from pipeline.api.device_poll_reply import DevicePollReply
 from pipeline.api.device_poll_request import DevicePollRequest
+from pipeline.api.device_start_answer import DeviceStartAnswer
 from pipeline.api.error_answer import ErrorAnswer
 from pipeline.api.family import family_members, malformed_members
 from pipeline.api.health_answer import HealthAnswer
 from pipeline.api.identify_answer import IdentifyAnswer
 from pipeline.api.identify_decide_answer import IdentifyDecideAnswer, receipt
 from pipeline.api.identify_decide_request import IdentifyDecideRequest
+from pipeline.api.login_answer import LoginAnswer
+from pipeline.api.me_answer import MeAnswer
 from pipeline.api.narrator import Narrator
+from pipeline.api.ok_answer import OkAnswer
 from pipeline.api.page_processing_answer import PageProcessingAnswer
 from pipeline.api.received_request import ReceivedRequest
 from pipeline.api.review_decide_answer import ReviewDecideAnswer
@@ -353,14 +360,14 @@ class _Routes:
             items=self.read_projection(filename=ProjectionFiles.INDEX, key="items"),
         )
 
-    # lucidlint: ignore record-shape the read_projection wire
+    # lucidlint: ignore record-shape the projection's entry wire; Knowledge.from_projection names each entry (#143)
     def read_projection(self, filename: str, key: str) -> list[dict[str, Any]]:
         path = self.data_dir / filename
         if not path.exists():
             return []
         return json.loads(path.read_text(encoding="utf-8")).get(key, [])
 
-    # lucidlint: ignore record-shape the projection_document route returns its answer record's wire; the class name
+    # lucidlint: ignore record-shape the projection file served whole; the exporter's document is the wire (#143)
     def projection_document(self, filename: str) -> dict[str, Any]:
         path = self.data_dir / filename
         if not path.exists():
@@ -389,17 +396,15 @@ class _Routes:
         def health() -> HealthAnswer:
             return HealthAnswer(ai=client is not None)
 
-        @app.get("/api/auth/login")
-        # lucidlint: ignore record-shape the login route returns its answer record's wire; the class names the shape
-        def login() -> dict[str, Any]:
-            return auth.login_url().to_dict()
+        @app.get("/api/auth/login", response_model=None)
+        def login() -> LoginAnswer | JSONResponse:
+            return AnswerResponse(auth.login_url())
 
-        @app.get("/api/auth/me")
-        # lucidlint: ignore record-shape the me route returns its answer record's wire; the class names the shape
-        def me(request: Request) -> dict[str, Any]:
+        @app.get("/api/auth/me", response_model=None)
+        def me(request: Request) -> MeAnswer | JSONResponse:
             session = session_user(request)
             logger.info("auth: /me saw %s", "a session" if session else "no session")
-            return auth.me_payload(archive, session).to_dict()
+            return AnswerResponse(auth.me_payload(archive, session))
 
         @app.get("/api/bootstrap")
         def bootstrap(request: Request) -> Any:
@@ -448,22 +453,20 @@ class _Routes:
             _set_session_cookie(response, user)
             return response
 
-        @app.get("/api/auth/device/start")
-        # lucidlint: ignore record-shape the device_start route returns its answer record's wire; the class names t
-        def device_start() -> dict[str, Any]:
-            return auth.start_device_grant().to_dict()
+        @app.get("/api/auth/device/start", response_model=None)
+        def device_start() -> DeviceStartAnswer | JSONResponse:
+            return AnswerResponse(auth.start_device_grant())
 
-        @app.post("/api/auth/device/poll")
-        # lucidlint: ignore record-shape the device_poll route returns its answer record's wire; the class names th
-        def device_poll(body: Mapping[str, Any]) -> dict[str, Any]:
+        @app.post("/api/auth/device/poll", response_model=None)
+        def device_poll(body: Mapping[str, Any]) -> DevicePollReply | JSONResponse:
             """The device grant's poll (headless tools; the browser uses the web
             flow). The cookie rides the complete NAVIGATION, never this response
             — the phone's network rejects fetch-carried cookies."""
             answer = auth.poll_device_grant(DevicePollRequest.from_dict(body).state)
             if answer.status == "ok":
-                return {"ok": True, "complete": True}
+                return AnswerResponse(DevicePollReply.completed())
             logger.info("auth: device poll -> %s", answer.status)
-            return {"ok": False, **answer.to_dict()}
+            return AnswerResponse(DevicePollReply.of(answer))
 
         @app.get("/api/auth/device/complete")
         def device_complete(state: str = "") -> RedirectResponse:
@@ -499,8 +502,7 @@ class _Routes:
         )
 
         @app.post("/api/assess", response_model=None)
-        # lucidlint: ignore record-shape the assess route returns its answer record's wire; the class names the shape
-        def assess(request: Request, body: Mapping[str, Any]) -> dict[str, Any] | JSONResponse:
+        def assess(request: Request, body: Mapping[str, Any]) -> AssessAnswer | JSONResponse:
             mine = narrator(request)
             # the 401 auth gate IS the absent case — a stand-in would hide the boundary
             if mine is None:
@@ -515,7 +517,7 @@ class _Routes:
                 account=fields.account,
                 knowledge=knowledge(),
             )
-            return {"ok": True, **assessment.to_dict()}
+            return AnswerResponse(AssessAnswer(assessment))
 
         @app.post("/api/save", response_model=None)
         def save(request: Request, body: Mapping[str, Any]) -> SaveAnswer | JSONResponse:
@@ -561,8 +563,7 @@ class _Routes:
             )
 
         @app.post("/api/delete", response_model=None)
-        # lucidlint: ignore record-shape the delete route returns its answer record's wire; the class names the shape
-        def delete(request: Request, body: Mapping[str, Any]) -> dict[str, Any] | JSONResponse:
+        def delete(request: Request, body: Mapping[str, Any]) -> OkAnswer | JSONResponse:
             """Abandon: the draft is superseded with a tombstone — append-only,
             the files stay, the newest version says deleted (user)."""
             mine = _require_signed_in(narrator, request, message="sign in to tell a story")
@@ -572,7 +573,7 @@ class _Routes:
                 return _refusal(400, str(exc))
             archive.delete_item(fields.id, fields.reason, actor=mine.person or "review")
             _drop_from_projection(fields.id, data_dir=data_dir)
-            return {"ok": True}
+            return OkAnswer()
 
     def _register_review_routes(self) -> None:
         """The import-review opening turn and the chat turn."""
@@ -610,8 +611,7 @@ class _Routes:
             return ReviewStartAnswer(messages=[m.text for m in messages])
 
         @app.post("/api/review/message", response_model=None)
-        # lucidlint: ignore record-shape the review_message route returns its answer record's wire; the class names
-        def review_message(request: Request, body: Mapping[str, Any]) -> dict[str, Any] | JSONResponse:
+        def review_message(request: Request, body: Mapping[str, Any]) -> OkAnswer | JSONResponse:
             """Record one of the app's own rendered lines (the opening, the
             claim) so the transcript is exactly what the family saw (user:
             "when you load a given transcript, you see exactly what I saw")."""
@@ -628,7 +628,7 @@ class _Routes:
                 )
             except ArchiveError as e:
                 return _refusal(404, str(e))
-            return {"ok": True}
+            return OkAnswer()
 
     def _register_review_decide_route(self) -> None:
         """The import-review decision."""
@@ -723,8 +723,7 @@ class _Routes:
         )
 
         @app.post("/api/review/text", response_model=None)
-        # lucidlint: ignore record-shape the review_text route returns its answer record's wire; the class names th
-        def review_text(request: Request, body: Mapping[str, Any]) -> dict[str, Any] | JSONResponse:
+        def review_text(request: Request, body: Mapping[str, Any]) -> ReviewTextAnswer | JSONResponse:
             """The reviewer's free text vs the exact claim under review: the
             relevance check — on-topic (the answer addresses
             the proposed record and is recorded verbatim) or off-topic (the
@@ -808,7 +807,7 @@ class _Routes:
                 note=result.note,
                 findings=[finding.to_dict() for finding in result.findings],
                 question=result.question,
-            ).to_dict()
+            )
 
     def _register_middleware(self) -> None:
         """The app shell and data middleware: logging, no-cache, origin guard, the family gate."""

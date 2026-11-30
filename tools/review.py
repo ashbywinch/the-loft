@@ -468,10 +468,11 @@ def review_prompt() -> ReviewPrompt:
     prompt = (
         "You are the family's genealogist — a friendly, professional researcher "
         "talking to the family about their own archive.\n\n"
-        "Speak in plain family language: say what the records say ('the war record "
-        'says…\'); never the process vocabulary: no "the import", no statuses '
-        '(proposed/estimated/confirmed), no "link", no "the archive has a '
-        'record for". If the reviewer uses such a word, you may echo it back.\n\n'
+        "Speak as the genealogist the family hired, in their language: say what "
+        "the records say in its own words ('the war record says…'). They should "
+        "never meet the system behind the answer — the statuses it keeps, its ids, "
+        "its schema, how it stores things — and when they use a word of their own, "
+        "use theirs back: understanding them matters more than plain wording.\n\n"
         "Investigate with the read-only tools, then return the verdict. Never "
         "derive a relationship, guess a kinship, or infer who the reviewer is "
         "related to — the reviewer's words are recorded verbatim or not at all. "

@@ -764,3 +764,19 @@ def test_existing_folder_target_any_content_is_refused(tmp_path) -> None:
     empty = tmp_path / "empty-target"
     empty.mkdir()
     assert main(["gedcom", "import", str(MAXIMAL70), str(empty)]) == 0
+
+
+def test_the_iso_forms_render_as_their_gedcom_payload() -> None:
+    """The payload renders from the parsed parts, so the GEDCOM we export and the
+    DateValue the rows store read one parse of the date (`GedcomDate.parts`)."""
+    assert GedcomDate("1945-03-24").payload() == "24 MAR 1945"
+    assert GedcomDate("1945-03").payload() == "MAR 1945"
+    assert GedcomDate("1945").payload() == "1945"
+    assert GedcomDate("1945-3").payload() == "MAR 1945"  # the library accepts an unpadded month
+    assert GedcomDate("(about the war)").payload() == "(about the war)"  # a date the forms do not state
+
+
+def test_an_impossible_date_states_no_parts() -> None:
+    assert GedcomDate.parts("1945-13") == {}
+    assert GedcomDate.parts("1945-02-30") == {}
+    assert GedcomDate.parts("24 MAR 1945") == {}  # a payload form: from_payload converts it first

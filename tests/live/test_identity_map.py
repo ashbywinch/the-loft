@@ -57,10 +57,10 @@ def test_period_and_phrase() -> None:
 
 
 def test_a_date_the_standard_library_refuses_yields_no_parts() -> None:
-    """The parts are parsed, never sliced: an impossible month or day, or a
-    string that is not one of the vocabulary's forms, has no parts at all — a
-    guessed number would put the family's date on a date the calendar does not
-    have."""
+    """The parts are parsed, never sliced (``GedcomDate.parts``): an impossible
+    month or day, or a string outside the vocabulary's forms, has no parts at
+    all — a guessed number would put the family's date on a date the calendar
+    does not have."""
     assert date_value("1963-13", "exact").from_ == {}
     assert date_value("1963-02-30", "exact").from_ == {}
     assert date_value("about 1963", "exact").from_ == {}

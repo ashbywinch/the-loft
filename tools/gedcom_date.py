@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any
 
 from tools.dated_fact import DatedFact
@@ -57,13 +58,6 @@ class GedcomDate:
 
     MONTH_NUMBERS = {month: number for number, month in enumerate(MONTHS, start=1)}
 
-    # ISO-8601 fixed widths and dash positions, used to tell the date forms
-    # apart before the GEDCOM reorder: "YYYY-MM-DD" is 10 chars with dashes at
-    # 4 and 7; "YYYY-MM" is 7 chars with the dash at 4.
-    ISO_DATE_LEN = 10  # YYYY-MM-DD
-    ISO_YEAR_MONTH_LEN = 7  # YYYY-MM
-    YEAR_MONTH_DASH = 4  # the "-" between year and month in both forms
-    MONTH_DAY_DASH = 7  # the "-" between month and day in the full form
     DAY_MONTH_YEAR_PARTS = 3  # "D MON YYYY" splits into day, month, year
 
     # the qualifier's precision: EST/CAL are approximations, never certainties
@@ -72,6 +66,28 @@ class GedcomDate:
     date: str
     precision: str = "exact"
     date2: str | None = None
+
+    @classmethod
+    def parts(cls, date: str) -> dict[str, int]:
+        """The year/month/day an ISO date states, as far as it goes — parsed by
+        the standard library over the three forms the date vocabulary states, a
+        form carrying the fields it states. An impossible date ("1963-13") has
+        no parts, never a guessed number, and an unpadded month ("1963-5") is
+        still its month. The GEDCOM payload and the stored DateValue both read
+        this one parse."""
+        forms = (
+            ("%Y-%m-%d", ("year", "month", "day")),
+            ("%Y-%m", ("year", "month")),
+            ("%Y", ("year",)),
+        )
+        for form, keys in forms:
+            try:
+                parsed = datetime.strptime(str(date).strip(), form)
+            except ValueError:
+                continue
+            # the form's keys are the datetime's own attribute names
+            return {key: getattr(parsed, key) for key in keys}
+        return {}
 
     @classmethod
     def from_dict(cls, raw: dict[str, Any]) -> GedcomDate:
@@ -114,15 +130,13 @@ class GedcomDate:
         year -> YYYY; approx -> ABT; before -> BEF; after -> AFT;
         between -> BET <date> AND <date2>. Granularity is the date's form,
         never uncertainty; never a fake exact date."""
-        out = self.date
-        if (
-            len(out) == GedcomDate.ISO_DATE_LEN
-            and out[GedcomDate.YEAR_MONTH_DASH] == "-"
-            and out[GedcomDate.MONTH_DAY_DASH] == "-"
-        ):  # YYYY-MM-DD
-            out = f"{int(out[8:10])} {GedcomDate.MONTHS[int(out[5:7]) - 1]} {out[0:4]}"
-        elif len(out) == GedcomDate.ISO_YEAR_MONTH_LEN and out[GedcomDate.YEAR_MONTH_DASH] == "-":  # YYYY-MM
-            out = f"{GedcomDate.MONTHS[int(out[5:7]) - 1]} {out[0:4]}"
+        parts = GedcomDate.parts(self.date)
+        if "day" in parts:
+            out = f"{parts['day']} {GedcomDate.MONTHS[parts['month'] - 1]} {parts['year']}"
+        elif "month" in parts:
+            out = f"{GedcomDate.MONTHS[parts['month'] - 1]} {parts['year']}"
+        else:
+            out = self.date  # a year alone, or a date the forms do not state
         if self.precision == "approx":
             return f"ABT {out}"
         if self.precision == "before":

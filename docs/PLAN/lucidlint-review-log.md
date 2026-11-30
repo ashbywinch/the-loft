@@ -989,13 +989,16 @@ parse slices or max-selections. Fixed:
   which the error message already spelled out.
 - **`tools/archive.py` (`_escapes`)** — a bare filename that could leave its
   directory (the content-path guard).
-- **`loft/live/identity_map/date_value.py` — delegated, not named.** The ISO
-  parts were hand-sliced (`len(text) >= 7 and text[5:7].isdigit() and
-  text[4] == "-"`), so "1963-13" parsed as month 13 and "17" as the year 17.
-  The parts are parsed now by `datetime.strptime` over the three forms the
-  vocabulary states, each carrying the parts it states; a date the library
-  refuses has no parts, never a guessed number. The defect was the hand-rolled
-  parse, not the missing name — the library is the name.
+- **the ISO date parse — delegated, and given one home.** The parts were
+  hand-sliced in three places (`GedcomDate.payload`, `GedcomDate._iso`, and the
+  identity projection's `_parts`), so "1963-13" parsed as month 13 and "17" as
+  the year 17. `datetime.strptime` now parses the three forms the vocabulary
+  states, in one place — `GedcomDate.parts` — and both the GEDCOM payload this
+  repo exports and the `DateValue` the rows store read it. An impossible date
+  has no parts, never a guessed number. The date *concept* (precision,
+  qualifier, range) is GEDCOM's and the repo already owns it (`tools/gedcom_date.py`);
+  `ged4py` parses 5.5.1 payloads but cannot generate, and we export, so it would
+  replace half a seam. The hand-rolled part was the ISO form parse, not the model.
 
 **Judged and left, with the reasoning filed upstream as
 [lucidlint Issue#158](https://github.com/ashbywinch/lucidlint/issues/158):** the

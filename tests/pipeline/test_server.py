@@ -2425,3 +2425,11 @@ def test_sync_approvals_take_one_page_then_catalogue_the_document(server: Server
     item = archive.get_item(item_id)
     assert item is not None and item.status == "catalogued"
     assert _item_text(archive, item_id) == "PAGE ONE\n\nPAGE TWO"
+
+
+def test_sync_page_for_an_unknown_batch_is_a_404(server: ServerFixture) -> None:
+    """The page image route reads the batch to find a photo page's source; an
+    unknown batch id must answer 404, not an unhandled 500."""
+    status, raw = server.get("/api/sync/batch/no-such-batch/page/p1.jpg", cookie=server.cookie)
+    assert status == 404
+    assert b"no such batch" in raw

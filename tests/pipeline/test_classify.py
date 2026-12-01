@@ -15,6 +15,10 @@ from pipeline.model.vlm import VlmError
 from pipeline.page_classification import PageClassification
 from pipeline.page_classifier import PageClassifier
 
+# the call's key is a seam like its transport: a unit test must never depend on
+# the environment holding one (CI ran `make coverage` with a secret because of it)
+KEY = "test-key"
+
 
 class _BytesResponse:
     """The urlopen context-manager shim returning fixed bytes."""
@@ -106,7 +110,7 @@ def test_classify_page_reads_the_models_kind(tmp_path: Path) -> None:
     def good(request: object, timeout: float | None = None) -> _BytesResponse:
         return _BytesResponse(_completion('{"kind": "photograph", "confidence": 0.93}'))
 
-    result = PageClassifier(urlopen=good).classify(image)
+    result = PageClassifier(api_key=KEY, urlopen=good).classify(image)
     assert result.kind == "photograph"
     assert result.confidences["photograph"] == 0.93
 
@@ -114,13 +118,13 @@ def test_classify_page_reads_the_models_kind(tmp_path: Path) -> None:
         return _BytesResponse(_completion('{"kind": "postcard", "confidence": 0.5}'))
 
     with pytest.raises(VlmError):
-        PageClassifier(urlopen=unknown_kind).classify(image)
+        PageClassifier(api_key=KEY, urlopen=unknown_kind).classify(image)
 
     def garbage(request: object, timeout: float | None = None) -> _BytesResponse:
         return _BytesResponse(_completion("I could not classify this page"))
 
     with pytest.raises(VlmError):
-        PageClassifier(urlopen=garbage).classify(image)
+        PageClassifier(api_key=KEY, urlopen=garbage).classify(image)
 
 
 def test_the_classifier_names_the_medium_of_a_text_page(tmp_path: Path) -> None:
@@ -132,20 +136,20 @@ def test_the_classifier_names_the_medium_of_a_text_page(tmp_path: Path) -> None:
     def printed(request: object, timeout: float | None = None) -> _BytesResponse:
         return _BytesResponse(_completion('{"kind": "printed", "confidence": 0.97}'))
 
-    result = PageClassifier(urlopen=printed).classify(image)
+    result = PageClassifier(api_key=KEY, urlopen=printed).classify(image)
     assert result.kind == "printed" and result.medium is None
     assert PageClassification.from_dict(result.to_dict()) == result
 
     def photo(request: object, timeout: float | None = None) -> _BytesResponse:
         return _BytesResponse(_completion('{"kind": "photograph", "confidence": 0.9, "medium": null}'))
 
-    assert PageClassifier(urlopen=photo).classify(image).medium is None
+    assert PageClassifier(api_key=KEY, urlopen=photo).classify(image).medium is None
 
     def scrawl(request: object, timeout: float | None = None) -> _BytesResponse:
         return _BytesResponse(_completion('{"kind": "form", "confidence": 0.9, "medium": "scrawl"}'))
 
     with pytest.raises(VlmError):
-        PageClassifier(urlopen=scrawl).classify(image)
+        PageClassifier(api_key=KEY, urlopen=scrawl).classify(image)
 
 
 def test_the_read_route_is_the_category_table() -> None:

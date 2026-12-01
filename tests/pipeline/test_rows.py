@@ -349,8 +349,7 @@ def test_a_line_that_merges_two_reading_lines_is_named() -> None:
 def test_a_line_off_the_writing_slope_is_named() -> None:
     """A stroke swiped diagonally across the page is not a row line (A5: the
     writing runs within a few degrees). The stroke runs through the word's
-    centre, which is how any word is claimed — box-touch alone belongs to the
-    halo rule for a word with no reading line."""
+    centre, which is how any word is claimed."""
     words = _words((100, 100, 200, 130))
     steep = [(0.05, 0.015), (0.25, 0.215)]  # through the word's centre, 45°
     traces = Traces(words=tuple(words), adjustments=_drawn(steep), page_size=PAGE_SIZE)

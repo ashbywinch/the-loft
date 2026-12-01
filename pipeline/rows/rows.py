@@ -274,8 +274,7 @@ class _Claims:
                     word.line is not None
                     and word.line in replacing[index]
                     # the centre test is the one claim rule for a word lying
-                    # along the line: box-touch alone belongs to the halo rule
-                    # this correction sets aside
+                    # along the line
                     or i in covered[index]
                     and span.distance_to_point(word.cx, word.cy) <= self.unit / 2
                 )

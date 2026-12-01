@@ -40,6 +40,7 @@ class PageClassifier:
 
     max_tokens: int = 1000
     timeout: float = 120.0
+    api_key: str | None = None
     urlopen: Any = None
 
     def classify(self, image: Path) -> PageClassification:
@@ -52,6 +53,7 @@ class PageClassifier:
             user_text=PageClassifier.PROMPT,
             max_tokens=self.max_tokens,
             timeout=self.timeout,
+            api_key=self.api_key,
             urlopen=self.urlopen,
         )
         raw = extract_json(answer.answer)

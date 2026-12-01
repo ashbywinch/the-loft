@@ -29,7 +29,7 @@ one bundle — the gate is slow, so a bundle per theme, not a PR per line.
 | `app/data.js:138` | `documentsToReview` counts `documents_ready` only while the hub adds `documents_partial`: a half row-checked batch contributes 0 to the front door. |
 | `app/views/item.js:192` | provenance source URLs go into `href` with no scheme check — an ingested `javascript:` URL runs on click. |
 
-Dismissed: `export.py`'s manifest page field — `f"{batch}/{page}".partition("/")[2]` is the page name; the id has two segments and the reviewer misread it.
+Dismissed: `export.py`'s manifest page field — `f"{batch}/{page}".partition("/")[2]` is the page name; the id has two segments.
 
 ## Open — policy and test design
 

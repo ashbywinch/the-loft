@@ -274,7 +274,7 @@ class _Claims:
                     word.line is not None
                     and word.line in replacing[index]
                     # the centre test is the one claim rule for a word lying
-                    # along the line
+                    # along the line; a line-less word is apportioned by its neighbours
                     or i in covered[index]
                     and span.distance_to_point(word.cx, word.cy) <= self.unit / 2
                 )

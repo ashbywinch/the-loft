@@ -658,7 +658,8 @@ def _mark(x0: float, y0: float, x1: float, y1: float) -> Mark:
 
 def test_a_sparsely_sampled_drag_covers_the_words_between_its_points() -> None:
     """A fast drag is sampled at a few points far apart. The line is the
-    segments between the samples, so the words between them are covered."""
+    segments between the samples, so testing the samples alone would miss the
+    words between them."""
     from document.point import Point
     from pipeline.detect.reader import covered_by
 

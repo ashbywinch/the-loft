@@ -37,7 +37,8 @@ def approve_page(
     one the document already became, or a fresh one on its first approval."""
     facts = facts or DocumentFacts()
     record = load_batch(batch_id, context.registry_dir)
-    # the page must be one of the batch's pages
+    # the page must be one of the batch's pages: an unknown name has no
+    # document, and approving it would mint one
     if page not in record.pages:
         raise ValueError(f"page {page!r} is not in batch {batch_id!r}")
     document = _document_of(record, page)

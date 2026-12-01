@@ -154,10 +154,14 @@ The marker's name is `eval`, not `e2e`, so "e2e" keeps its definition: most eval
 
 ## When a real-model eval fails
 
-A red eval means the model answered a question the prompt never settled. The
-prompt is the defect; a re-run asks the same unanswered question again. A run
-that never reached the model — a transport failure, a cache hit — is not a
-verdict.
+A red eval is a defect in the check, not variance: the prompt, the scenario,
+the guard, or the client's handling. A re-run asks the same unanswered question
+again. A run that never reached the model — a transport failure, a cache hit —
+is not a verdict.
+
+The relevance evals pin the example: `ExhaustedUncertaintyFlow` expects a
+"don't know" answer to be relevant, and `OffTopicFlow` expects an answer about
+another matter not to be.
 
 - **Change the rule, not the example.** A failing case shows a gap in the
   rule. Do not append the failing sentence as an example; state the rule that

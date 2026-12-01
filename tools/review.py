@@ -507,6 +507,13 @@ def review_prompt() -> ReviewPrompt:
         "is not a guess.\n"
         "Their words always decide."
     )
+    # a claim the reviewer cannot confirm is still the subject of their answer:
+    # the relevance verdict must not turn "I don't know" into an off-topic reply
+    verdict += (
+        "\nDo not treat 'I don't know' as off-topic: an answer addresses the claim "
+        "when it confirms, denies, doubts, or says the reviewer does not know; only "
+        "an answer about a different matter is off-topic."
+    )
     # the verdict shape must be in the INITIAL prompt — the schema was only
     # revealed in the correction branch, so every first call was rejected
     # once before the shape appeared, doubling the cost of every exchange

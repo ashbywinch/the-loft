@@ -1315,3 +1315,189 @@ tool: a wire literal that is already the argument to a record's `from_dict`
 (the row decoders), a vocabulary table, and an external API/alias wire. Filed upstream as #163 with
 those repros. The message for a `to_dict()` boundary caller ("the shape has no
 name") is false when the call site names the record; filed as #164.
+
+## 2026-11-30 — the route answers name their shape
+
+The 10 `record-shape` markers in `pipeline/api/server.py` read against the
+code. The trigger is the **signature**, not the body: a route annotated
+`-> dict[str, Any]` (or a union with it) whose value is an answer record's
+wire. A reduced probe on 0.10.0 confirms it — `def f() -> dict[str, Any]:
+return Answer().to_dict()` fires; the same body annotated `-> Answer` (or
+`-> Any`) does not. That is what #164 got wrong when it claimed the internal
+`to_dict()` was the defect: it was closed/retracted, and the fix is the call
+site's type.
+
+Eight routes now return their answer record, or the response that writes its
+`to_dict` at the HTTP boundary:
+
+- `login` → `LoginAnswer`; `me` → `MeAnswer`; `device_start` →
+  `DeviceStartAnswer`; `device_poll` → `DevicePollReply`; `assess` →
+  `AssessAnswer`; `delete` and `review_message` → `OkAnswer`; `review_text`
+  → `ReviewTextAnswer` (already field-for-field its wire).
+- `AnswerResponse` (new, with the `AnswerWire` protocol) writes a record's
+  `to_dict` at the boundary. It is used where the wire omits a field the
+  class still holds (`LoginAnswer` omits `detail` on success;
+  `DeviceStartAnswer` omits `detail`; `MeAnswer`'s `authenticated` is derived
+  from the session user; the device poll's `ok`/`complete` envelope is not
+  the grant's own record). Returning the dataclass directly would serialise
+  its fields with `dataclasses.asdict` and change those wires.
+- New records: `AssessAnswer` (the assessment under `ok`), `OkAnswer` (the
+  bare acknowledgement), `DevicePollReply` (`{ok, complete}` or the grant's
+  answer under `ok`). `DevicePollAnswer` itself keeps its marker: its
+  `id_info` is the wire name of the session user, the alias class in #143.
+
+Two are boundary shapes, not unnamed records, and keep their marker:
+
+- `read_projection` returns one published projection file's **entry list**
+  (each entry is a `Person`/`Place`/`Theme`/`Item` wire the same file
+  publishes); `Knowledge.from_projection` is the one conversion point and
+  names the record each entry becomes. The list around the wires has no
+  record of its own (#143's list-of-wire shape).
+- `projection_document` serves one published projection file whole; the
+  exporter that writes it owns the document (`loft/live/export/`), and the
+  server is the boundary that hands it to the browser (#143).
+
+The route wires are pinned by `tests/pipeline/test_answer_records.py`
+(`OkAnswer`, `AssessAnswer`, `DevicePollReply` and `AnswerResponse`); the
+existing `review/text` and `delete` tests assert their key sets unchanged.
+
+| | before | after |
+|---|---|---|
+| record-shape markers | 119 | 111 |
+| gate warnings (warn) | 187 | 187 |
+| failing actions | 0 | 0 |
+
+#164 is closed/retracted and is no longer cited as live. The remaining
+false-positive classes stay in **#163** (the `_row`/`from_row` wire that is
+immediately a record's `from_dict` argument, vocabulary tables, the external
+API/alias wire).
+
+## 2026-11-30 — the event payloads decode themselves
+
+The six decoder markers in the live store's replay path: the payload classes
+(`BatchPayload`, `DocumentPayload`, `SessionPayload`, `PagePayload`,
+`ItemPayload`) owned the *encode* (`to_dict`) while a free function rebuilt the
+same envelope from a raw dict on the *decode* side. The trigger here is the
+decoder's `payload: dict[str, Any]` parameter, whose value is a fixed-shape
+event payload (a probe on 0.10.0: the free function fires; a classmethod
+`X.from_dict` returning `X` does not — the class names the result).
+
+Each payload now owns both directions:
+
+- `BatchPayload.from_dict` decodes the batch and its scans. `BatchBundle` held
+  the identical pair and is gone: the projection's write takes `BatchPayload`,
+  and `Batches.save` builds it (`ContentVersion`'s consolidation, § the
+  suppression audit).
+- `DocumentPayload.from_dict` decodes the document and page order;
+  `DocumentPayload.bundle(version)` makes the projection's `DocumentBundle`
+  (the pages gain their ordinals there).
+- `SessionPayload.from_dict` decodes the session wire and its thinking map.
+- `PagePayload.from_dict` decodes the page, reading and correction;
+  `PagePayload.bundle(content, version)` re-derives the rows from the reading
+  blob — the one source — and builds `PageBundle`.
+- `ItemPayload.from_dict` decodes the sidecar, its content by kind and its
+  asset catalog; the two `payload_*` helpers are gone (the fields are typed on
+  the record).
+
+`LiveStore.rebuild_*` now calls `Payload.from_dict(json.loads(event["payload"]))`,
+so the event table's JSON text is the only raw wire left at that seam. The
+reading-blob/save/`_bytes` markers in `pages.py` stay for the reading tranche:
+those are the reading artefact's body and the event's encrypted-at-rest body,
+not a payload envelope.
+
+| | before | after |
+|---|---|---|
+| record-shape markers | 111 | 105 |
+| gate warnings (warn) | 187 | 187 |
+| failing actions | 0 | 0 |
+
+## 2026-11-30 — the tint, basis and reading seams
+
+The internal seams that passed records as dicts, read against their callers.
+
+- **The tints.** `row_tints` returns `list[RowTint]`; `RowCorrection.tints`,
+  `RowAdjustmentsAnswer.tints` and `PageReviewState.tints` hold the records.
+  `draft_payloads` and `RowAdjustmentsAnswer.to_dict` serialise them at their
+  own wires — the drafts JSON and the row-adjustments answer are unchanged.
+- **The basis.** `DecisionBasis` is decoded at the two boundaries that hold
+  it (the review row's old decision and the identify-decide route), so
+  `decision_disposition`, `_with_basis` and `receipt` take the record.
+  `MappedBasis` is the live review row's basis record: the assigned
+  basis/confidence beside the reviewer's words, with `to_dict` omitting a
+  field the decision did not state (the row's basis column keeps its wire).
+  `DecisionBases` now holds two `MappedBasis` values, not dicts.
+- **The import reading.** `WorkPage.reading` returns `RowsReading` and
+  `rotation`/`_revision` read it; `words` returns `tuple[Word, ...]`. The
+  persisted full-reading blob stays the boundary: `reading_blob` composes
+  the record and the detector's words into the content JSON, and
+  `reading_rows` reads that blob back. `RowsReading` has no `words` field —
+  the blob is the reading plus the detector's list — so a `ReadingBlob`
+  class would duplicate the record to add one field; the two functions name
+  the blob wire instead.
+
+### Judged, left (each why names the current wire)
+
+- **The counts reports** (`import_items._counts`, `BatchPlan.counts`,
+  `PlannedReview.counts`, `verification._expected_counts`, and the reports'
+  `counts` fields) are CLI output, not persisted: `tools/cli.py` sorts and
+  prints them, and the import reports have different key sets. The standard's
+  "don't let output format drive the domain model" applies. The export's
+  `Counts` is a record because it is persisted in the manifest and verified
+  against it — the contrast, not an inconsistency.
+- **`classify.json`'s map** is the wire. Decoding it to
+  `PageClassification` at the import boundary was tried and rejected 22
+  tests: archived entries predate `confidences`, so the record's invariant
+  would refuse batches the import must still read. The `plan` marker names
+  that compatibility; `classify_pages` still returns the records on the write
+  side, and the map's value type names each entry (#163).
+- **The item import's normalised sidecar** (`_dedupe`, `_normal`) is the
+  item wire immediately handed to `Item.from_dict` (or compared as the
+  projection's own wire); the record validates the result, and a third
+  representation would be the row class again (#163).
+- **The row decode tables** (`_row`, `from_row`, the identity readers, the
+  legacy compat tables) build a record's `from_dict` argument; the record
+  names the result (#163).
+- **The vocabulary tables** (`ItemImport.CONTENT_KINDS`, `RowTint.FIELDS`,
+  the page-kind tables, the PII markers) are key→value vocabularies, not
+  fields; a class would be the table with a new name.
+- **The external wires**: the model request/answer envelopes
+  (`orientation_report`, `reasoning`, `image_content`, `identifier`), the
+  Google client config, the event-row columns and the projection documents.
+  The class that owns each wire either exists at the boundary or the wire is
+  the external contract (#143/#163).
+- **The page→value maps** (`score_boundaries`/`GroupingScorer` dims and
+  flags, `Mark.by_parent`, the GEDCOM `by_id`, `classify_pages`) name their
+  value type in the annotation. A collection class would be the same
+  dictionary with a new name; the standards' "a group that travels together"
+  starts when the map itself has a role (these are per-page lookups, not a
+  record) (§2.2, #163).
+- **The document wires and aliases**: the polygon's corner wire (`trace`),
+  the drawn-lines fixture (`RowAdjustments`), the transcript's kind→type /
+  text→transcript renames, the `date_json`/`from` keyword, the tint's stated-
+  fields check, and `DevicePollAnswer`'s `id_info`. The record owns the wire
+  and the alias is the contract; a field cannot spell a Python keyword, and
+  renaming the stored key is a schema change (#143).
+- **The sync contract wires**: `ConfirmationPayload.validate`/
+  `_check_agreement`/`Outbox.add` receive the frontend's confirmation JSON
+  (validated before it is recorded), `draft_payloads` returns the composed
+  drafts the review surface reads, and the rotate journal's `from` is the
+  keyword alias (#143).
+- **The archive's sidecar/identity wires**: `tools/archive.py`'s item
+  sidecars and `tools/records.py`'s identity basis/tombstone literals are
+  passed to `Item.from_dict`/the identity validators, which name the result;
+  the item event's content map is keyed by content kind (#163).
+- **The operational backup's row wires** (`vocabulary.json`,
+  `db-manifest.json`) are the backup's external document shape, read back by
+  a restore; a class would be a second copy of the table's columns.
+- **The research spikes' fixture literals** are data for a rendered
+  experiment, not a record the code reads back.
+- **The remaining row/legacy tables** (`identity/*._row`, `from_row`,
+  `item_row`, `compat/*`, `compat_items`, `compat_pages`) are the table's
+  column wire handed to a record's `from_dict`, or the frozen compatibility
+  format; a third representation would be the row class again (#163).
+
+| | before | after |
+|---|---|---|
+| record-shape markers | 105 | 96 |
+| gate warnings (warn) | 187 | 187 |
+| failing actions | 0 | 0 |

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from loft.live.batch_row.batch_bundle import BatchBundle
+from loft.live.batch_row.batch_payload import BatchPayload
 from loft.live.batch_row.batch_row import BatchRow
 from loft.live.batch_row.batch_state import BatchState
 from loft.live.batch_row.scan_state import ScanState
@@ -40,7 +40,7 @@ class BatchProjection(Projection[BatchState]):
             for row in rows
         )
 
-    def write(self, bundle: BatchBundle, position: RowPosition, *, base: int | None) -> None:
+    def write(self, bundle: BatchPayload, position: RowPosition, *, base: int | None) -> None:
         """Write the batch row and replace its scans.
 
         Runs inside the caller's transaction — `Batches.save`'s change or

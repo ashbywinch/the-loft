@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 
-from loft.live.batch_row import BatchBundle, BatchProjection, BatchState, ScanState
+from loft.live.batch_row import BatchPayload, BatchProjection, BatchState, ScanState
 from loft.live.batches.batch_payload import batch_payload
 from loft.live.errors import Conflict, NotFound, StaleVersion
 from loft.live.person_row import RowPosition
@@ -62,7 +62,7 @@ class Batches(Repository[BatchState]):
         )
         saved = replace(batch, version=version)
         self.projection.write(
-            BatchBundle(batch=saved, scans=scans),
+            BatchPayload(batch=saved, scans=scans),
             RowPosition(
                 version=version,
                 event_no=event["event_no"],

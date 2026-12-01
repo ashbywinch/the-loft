@@ -189,6 +189,59 @@ class PagePayload:
     reading: ReadingState | None
     adjustment: AdjustmentState | None
 
+    @classmethod
+    def from_dict(cls, raw: dict[str, Any]) -> PagePayload:
+        """The page, reading and correction an event carries."""
+        page = raw["page"]
+        reading_raw = raw.get("reading")
+        adjustment_raw = raw.get("adjustment")
+        return cls(
+            page=PageState(
+                page_id=str(page["page_id"]),
+                image_asset_id=str(page["image_asset_id"]),
+                sha256=str(page["sha256"]),
+                revision=0,
+                rotation=int(page.get("rotation") or 0),
+                category=str(page.get("category") or ""),
+                status=str(page["status"]),
+            ),
+            reading=(
+                ReadingState(
+                    page_id=str(page["page_id"]),
+                    reading_sha=str(reading_raw["sha256"]),
+                    corrected_sha=str(reading_raw.get("corrected") or ""),
+                    rows=int(reading_raw["rows"]),
+                    words=int(reading_raw["words"]),
+                )
+                if reading_raw
+                else None
+            ),
+            adjustment=(
+                AdjustmentState(
+                    page_id=str(page["page_id"]),
+                    sha256=str(adjustment_raw["sha256"]),
+                    updated_at=str(adjustment_raw.get("updated_at") or ""),
+                )
+                if adjustment_raw
+                else None
+            ),
+        )
+
+    def bundle(self, content: ContentStore, version: int) -> PageBundle:
+        """The projection's bundle at this version; the rows are re-derived
+        from the reading blob (the one source)."""
+        page = replace(self.page, revision=version)
+        rows: tuple[PageRow, ...] = ()
+        if self.reading is not None:
+            blob = json.loads(content.get(self.reading.reading_sha))
+            rows = reading_rows(
+                page.page_id,
+                blob,
+                revision=version,
+                corrected=bool(self.reading.corrected_sha),
+            )
+        return PageBundle(page=page, reading=self.reading, rows=rows, adjustment=self.adjustment)
+
     def to_dict(self) -> dict[str, Any]:
         return {
             "page": self.page.to_dict(),
@@ -205,44 +258,3 @@ def page_payload(page: PageState, reading: ReadingState | None, adjustment: Adju
         separators=(",", ":"),
         ensure_ascii=False,
     )
-
-
-# lucidlint: ignore record-shape the event payload wire page_from_payload decodes; the class owns the shape
-def page_from_payload(payload: dict[str, Any], content: Any, version: int) -> PageBundle:
-    """The page, reading, rows and adjustment an event carries; the rows are
-    re-derived from the reading blob (the one source)."""
-    raw = payload["page"]
-    page = PageState(
-        page_id=str(raw["page_id"]),
-        image_asset_id=str(raw["image_asset_id"]),
-        sha256=str(raw["sha256"]),
-        revision=version,
-        rotation=int(raw.get("rotation") or 0),
-        category=str(raw.get("category") or ""),
-        status=str(raw["status"]),
-    )
-    reading_raw = payload.get("reading")
-    reading_state: ReadingState | None = None
-    rows: tuple[PageRow, ...] = ()
-    if reading_raw:
-        corrected = str(reading_raw.get("corrected") or "")
-        blob = json.loads(content.get(str(reading_raw["sha256"])))
-        rows = reading_rows(page.page_id, blob, revision=version, corrected=bool(corrected))
-        reading_state = ReadingState(
-            page_id=page.page_id,
-            reading_sha=str(reading_raw["sha256"]),
-            corrected_sha=corrected,
-            rows=int(reading_raw["rows"]),
-            words=int(reading_raw["words"]),
-        )
-    adjustment_raw = payload.get("adjustment")
-    adjustment = (
-        AdjustmentState(
-            page_id=page.page_id,
-            sha256=str(adjustment_raw["sha256"]),
-            updated_at=str(adjustment_raw.get("updated_at") or ""),
-        )
-        if adjustment_raw
-        else None
-    )
-    return PageBundle(page=page, reading=reading_state, rows=rows, adjustment=adjustment)

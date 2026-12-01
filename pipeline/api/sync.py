@@ -26,7 +26,9 @@ from PIL import Image, ImageOps
 from document.document import Document
 from document.page_size import PageSize
 from document.rectangle import Rectangle
+from document.row import Row
 from document.row_adjustments import RowAdjustments
+from document.row_tint import RowTint
 from document.stages import PageStatus
 from document.traces import Traces
 from document.words import Words
@@ -292,7 +294,7 @@ class ConfirmationPayload:
     FIELDS = ("batch_id", "doc_index", "pages", "text", "status", "confirmed_at")
 
     @classmethod
-    # lucidlint: ignore record-shape the validated sync payload wire the receiver stores
+    # lucidlint: ignore record-shape the frontend's confirmation JSON is validated then stored verbatim (#163)
     def validate(cls, payload: dict[str, Any]) -> dict[str, Any]:
         """The confirmation's required shape; raises ValueError with the reason."""
         missing = [field for field in cls.FIELDS if field not in payload]
@@ -313,7 +315,7 @@ class ConfirmationPayload:
         return payload
 
     @staticmethod
-    # lucidlint: ignore record-shape the agreement payload wire
+    # lucidlint: ignore record-shape the same confirmation JSON, checked for an agreed document (#163)
     def _check_agreement(payload: dict[str, Any]) -> None:
         """What an AGREED document needs beyond the shape: its text and its own
         facts (a title and a date — an item cannot exist without them). A
@@ -353,7 +355,7 @@ class Outbox:
     def __init__(self, directory: Path) -> None:
         self.directory: Path = directory
 
-    # lucidlint: ignore record-shape the sync add wire
+    # lucidlint: ignore record-shape the confirmation JSON stored verbatim in the outbox (#163)
     def add(self, payload: dict[str, Any]) -> str:
         ConfirmationPayload.validate(payload)
         self.directory.mkdir(parents=True, exist_ok=True)
@@ -565,7 +567,7 @@ class PageReviewState:
     layout_errors: dict[str, Any]
     adjustments: dict[str, Any]
     adjusted_rows: dict[str, Any]
-    tints: dict[str, Any]
+    tints: dict[str, list[RowTint]]
 
 
 def _page_review_state(readings: BatchReadings, pages: list[str]) -> PageReviewState:
@@ -586,7 +588,7 @@ def _page_review_state(readings: BatchReadings, pages: list[str]) -> PageReviewS
     layout_errors: dict[str, Any] = {}
     adjustments: dict[str, Any] = {}
     adjusted_rows: dict[str, Any] = {}
-    tints: dict[str, Any] = {}
+    tints: dict[str, list[RowTint]] = {}
     for page in pages:
         drawn_path = readings.adjustments_path(page)
         corrected_path = readings.adjusted_rows_path(page)
@@ -598,9 +600,8 @@ def _page_review_state(readings: BatchReadings, pages: list[str]) -> PageReviewS
             # the reading's layout — the object-model Phase-1 source;
             # already the shape the review surface consumes
             layouts[page] = json.loads(rows_path.read_text(encoding="utf-8"))
-            tints[page] = _page_tints(
-                readings.words_path(page), RowsReading.from_dict(layouts[page]), adjusted_rows.get(page)
-            )
+            corrected = Rows.from_dict(adjusted_rows[page]) if page in adjusted_rows else None
+            tints[page] = _page_tints(readings.words_path(page), RowsReading.from_dict(layouts[page]), corrected)
             continue
         # strip-era fallback: batches read before the rows redirect
         # keep their layout.json, still validated before serving
@@ -622,13 +623,12 @@ def _page_review_state(readings: BatchReadings, pages: list[str]) -> PageReviewS
     )
 
 
-# lucidlint: ignore record-shape the sync _page_tints wire
-def _page_tints(words_path: Path, reading: RowsReading, corrected: dict[str, Any] | None) -> list[dict[str, Any]]:
+def _page_tints(words_path: Path, reading: RowsReading, corrected: list[Row] | None) -> list[RowTint]:
     """The tints the row screen paints for one page: the correction's rows
     when one was drawn, else the machine's rows built from the page's own
     words. A page with no persisted words has no tints — its note says why."""
     if corrected is not None:
-        return row_tints(Rows.from_dict(corrected))
+        return row_tints(corrected)
     if not words_path.exists():
         return []
     words = Words.from_dict(json.loads(words_path.read_text(encoding="utf-8")))
@@ -686,7 +686,7 @@ def draft_payloads(batch_id: str, work_dir: Path) -> list[dict[str, Any]]:
                 "orientations": orientations,
                 "row_adjustments": state.adjustments,
                 "adjusted_rows": state.adjusted_rows,
-                "tints": state.tints,
+                "tints": {page: [tint.to_dict() for tint in tints] for page, tints in state.tints.items()},
                 **boundary.to_dict(),
             }
         )

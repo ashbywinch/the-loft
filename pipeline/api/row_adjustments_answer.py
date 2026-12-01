@@ -14,6 +14,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
+from document.row_tint import RowTint
+
 
 @dataclass(frozen=True)
 class RowAdjustmentsAnswer:
@@ -24,7 +26,7 @@ class RowAdjustmentsAnswer:
     page: str
     rows: list[dict[str, Any]]
     violations: tuple[str, ...] = field(default=())
-    tints: list[dict[str, Any]] = field(default_factory=list)
+    tints: list[RowTint] = field(default_factory=list)
     ok: bool = True
 
     def to_dict(self) -> dict[str, Any]:
@@ -35,5 +37,5 @@ class RowAdjustmentsAnswer:
             "page": self.page,
             "rows": self.rows,
             "violations": list(self.violations),
-            "tints": self.tints,
+            "tints": [tint.to_dict() for tint in self.tints],
         }

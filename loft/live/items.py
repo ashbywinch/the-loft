@@ -177,6 +177,15 @@ class ItemPayload:
     content: dict[str, ItemContent]
     assets: tuple[AssetRecord, ...]
 
+    @classmethod
+    def from_dict(cls, raw: dict[str, Any]) -> ItemPayload:
+        """The sidecar, its content rows and its asset catalog an event carries."""
+        return cls(
+            item=Item.from_dict(raw["item"]),
+            content={kind: ItemContent.from_dict(kind, entry) for kind, entry in (raw.get("content") or {}).items()},
+            assets=tuple(AssetRecord.from_dict(entry) for entry in raw.get("assets") or []),
+        )
+
     def to_dict(self) -> dict[str, Any]:
         return {
             "item": self.item.to_dict(),
@@ -203,15 +212,3 @@ def default_trust(item: Item, kind: str) -> str:
     if kind == "transcription" and item.raw.get("transcription_status") == "draft":
         return "draft"
     return "confirmed"
-
-
-# lucidlint: ignore record-shape the item event payload wire
-def payload_assets(payload: dict[str, Any]) -> tuple[AssetRecord, ...]:
-    """The catalog entries an item event carries."""
-    return tuple(AssetRecord.from_dict(entry) for entry in payload.get("assets") or [])
-
-
-# lucidlint: ignore record-shape the item event payload wire
-def payload_contents(payload: dict[str, Any]) -> tuple[ItemContent, ...]:
-    """The content rows an item event carries."""
-    return tuple(ItemContent.from_dict(kind, entry) for kind, entry in (payload.get("content") or {}).items())

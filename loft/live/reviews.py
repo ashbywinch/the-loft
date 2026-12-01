@@ -24,7 +24,6 @@ from loft.live.review_row import (
     ReviewRow,
     ReviewSessionRow,
     SessionPayload,
-    session_from_payload,
     session_with_thinking,
 )
 from tools.records import Session
@@ -66,7 +65,7 @@ class Reviews(Repository[ReviewSessionRow]):
         ).fetchone()
         if row is None:
             return None
-        session_payload = session_from_payload(json.loads(row["payload"]))
+        session_payload = SessionPayload.from_dict(json.loads(row["payload"]))
         session, thinking = session_payload.session, session_payload.thinking
         return session_with_thinking(session, thinking, self.content_store)
 

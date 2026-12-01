@@ -6,8 +6,7 @@ its pages map, in the record's order."""
 
 from __future__ import annotations
 
-from loft.live.batches.batch_from_payload import batch_from_payload
 from loft.live.batches.batch_payload import batch_payload
 from loft.live.batches.batches import Batches
 
-__all__ = ["Batches", "batch_payload", "batch_from_payload"]
+__all__ = ["Batches", "batch_payload"]

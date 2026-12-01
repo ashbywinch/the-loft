@@ -17,6 +17,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from document.word import Word
 from document.words import Words
 from loft.live.backup import check_marker
 from loft.live.batch_row import BatchState, ScanState, page_id_of
@@ -28,6 +29,7 @@ from loft.live.store import LiveStore
 from pipeline.api.sync import BatchReadings
 from pipeline.batch_record import BatchRecord
 from pipeline.registry import list_batches
+from pipeline.rows_reading import RowsReading
 from pipeline.store import PipelineStore
 from tools.loft_paths import LoftPaths
 
@@ -157,9 +159,8 @@ def _latest_json(store: PipelineStore, relative: str) -> Any | None:
         raise PipelineImportError(f"{relative} is unreadable: {error}") from error
 
 
-# lucidlint: ignore record-shape the _revision reading/classification wire the import reads
-def _revision(reading: dict[str, Any] | None) -> int:
-    return int((reading or {}).get("revision", 1))
+def _revision(reading: RowsReading | None) -> int:
+    return reading.revision if reading is not None else 1
 
 
 class WorkPage:
@@ -171,30 +172,27 @@ class WorkPage:
         self.page: str = page
         self.store: PipelineStore = PipelineStore(work_dir)
 
-    # lucidlint: ignore record-shape the reading blob wire the page event persists
-    def reading(self) -> dict[str, Any] | None:
+    def reading(self) -> RowsReading | None:
         stem = Path(self.page).stem
         for kind in (PipelineImport.ROW_READING, PipelineImport.LAYOUT_READING):
             raw = _latest_json(self.store, f"{self.batch_id}/ocr-guess/{stem}.{kind}.json")
             if raw is not None:
-                return raw
+                return RowsReading.from_dict(raw)
         return None
 
-    # lucidlint: ignore record-shape the words reading/classification wire the import reads
-    def words(self) -> list[dict[str, Any]]:
+    def words(self) -> tuple[Word, ...]:
         raw = _latest_json(self.store, f"{self.batch_id}/ocr-guess/{Path(self.page).stem}.{Words.FILE}")
-        return list(raw.get("words") or []) if raw else []
+        return tuple(Words.from_dict(raw)) if raw else ()
 
-    # lucidlint: ignore record-shape the rotation reading/classification wire the import reads
-    def rotation(self, reading: dict[str, Any] | None) -> int:
+    def rotation(self, reading: RowsReading | None) -> int:
         path = self.work_dir / self.batch_id / "oriented" / "rotations.json"
         if not path.is_file():
-            return int((reading or {}).get("rotation") or 0)
+            return reading.rotation if reading is not None else 0
         try:
             entry = json.loads(path.read_text(encoding="utf-8")).get(self.page) or {}
         except (ValueError, OSError) as error:
             raise PipelineImportError(f"{path} is unreadable: {error}") from error
-        return int(entry.get("degrees") or (reading or {}).get("rotation") or 0)
+        return int(entry.get("degrees") or (reading.rotation if reading is not None else 0))
 
     def adjustment(self) -> AdjustmentPayload:
         path = self.work_dir / self.batch_id / "ocr-guess" / f"{Path(self.page).stem}.row-adjustments.json"
@@ -207,7 +205,7 @@ class WorkPage:
         batch: BatchState,
         sha: str,
         ordinal: int,
-        # lucidlint: ignore record-shape the plan reading/classification wire the import reads
+        # lucidlint: ignore record-shape classify.json's wire; test_pipeline_import.py:64 has no confidences
         classify: dict[str, Any],
         readings: BatchReadings,
     ) -> PagePlan:
@@ -216,7 +214,17 @@ class WorkPage:
         rotation = self.rotation(raw)
         revision = _revision(raw)
         page_id = page_id_of(self.batch_id, self.page)
-        blob = reading_blob(page_id, raw, words, rotation=rotation, revision=revision) if raw is not None else None
+        blob = (
+            reading_blob(
+                page_id,
+                raw.to_dict(),
+                [word.to_dict() for word in words],
+                rotation=rotation,
+                revision=revision,
+            )
+            if raw is not None
+            else None
+        )
         adjustment_payload = self.adjustment()
         return PagePlan(
             page=PageState(

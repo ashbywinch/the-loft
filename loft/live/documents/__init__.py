@@ -6,8 +6,7 @@ document carries the item link and the confirmed text's sha."""
 
 from __future__ import annotations
 
-from loft.live.documents.document_from_payload import document_from_payload
 from loft.live.documents.document_payload import document_payload
 from loft.live.documents.documents import Documents
 
-__all__ = ["Documents", "document_payload", "document_from_payload"]
+__all__ = ["Documents", "document_payload"]

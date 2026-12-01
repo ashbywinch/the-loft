@@ -10,9 +10,9 @@ them.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any
 
 from document.row import Row
+from document.row_tint import RowTint
 
 
 @dataclass(frozen=True)
@@ -22,4 +22,4 @@ class RowCorrection:
 
     rows: list[Row]
     violations: tuple[str, ...] = ()
-    tints: list[dict[str, Any]] = field(default_factory=list)
+    tints: list[RowTint] = field(default_factory=list)

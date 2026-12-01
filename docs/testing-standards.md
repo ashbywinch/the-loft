@@ -154,41 +154,32 @@ The marker's name is `eval`, not `e2e`, so "e2e" keeps its definition: most eval
 
 ## When a real-model eval fails
 
-A red eval is a defect in the check, not variance: the prompt, the scenario,
-the guard, or the client's handling. A re-run asks the same unanswered question
-again. A run that never reached the model — a transport failure, a cache hit —
-is not a verdict.
+Do not call a red eval a flaky model. The defect is in the check: the prompt,
+the scenario, the guard, the framework, or the client's handling. A run that
+never reached the model — a transport failure, a cache hit — is not a verdict.
 
-The relevance evals pin the example: `ExhaustedUncertaintyFlow` expects a
-"don't know" answer to be relevant, and `OffTopicFlow` expects an answer about
-another matter not to be.
+- **Do not add an example for one failing case.** A failing case shows a gap
+  in the rule. State the rule that covers it; reshape the examples only when
+  the prompt as a whole needs it. Example: a reviewer says "I don't know" and
+  the model marks it off-topic; state that an answer addressing the claim is
+  relevant, including a denial, a doubt, or a lack of knowledge. The relevance
+  evals pin it: `ExhaustedUncertaintyFlow` and `OffTopicFlow`.
+- **State the rule, not a list of cases.** "Mark a message urgent if the
+  sender must act today to avoid a loss" covers every case; "refunds,
+  deliveries and invoices are not urgent" is a list a new case falls outside.
+- **Define what the model cannot reasonably know.** If the output offers a
+  `confidence` value, state what each option means; the model otherwise
+  invents a mapping. The review prompt's confidence list is the reviewer's own
+  certainty, defined beside the schema.
+- **Do not keep two rules for one decision.** Two rules for one judgement
+  force the model to choose between them; delete the weaker one.
 
-- **Change the rule, not the example.** A failing case shows a gap in the
-  rule. Do not append the failing sentence as an example; state the rule that
-  covers it. Reshape the examples only when the prompt as a whole needs it.
-- **Give every rule its reason.** "Urgent: the sender must act today to avoid
-  a loss" tells the model what to test. "Refunds are not urgent" lists cases;
-  a new case falls outside it.
-- **Define every value the schema offers.** If the output offers
-  `confidence: high|low`, the prompt states what high and low mean. The model
-  otherwise invents a mapping.
-- **Keep one rule per decision.** Two rules for one judgement force the model
-  to choose between them; delete the weaker one.
-
-The same judgement, written twice:
-
-✗ "Refunds, deliveries and invoices are not urgent." — a list of cases; a
-  delivery today is outside it.
-
-✓ "Urgent: the sender must act today to avoid a loss." — one test for every
-  case.
-
-**A condition that fails both ways is ambiguous.** The same answer is flagged
-by one case and accepted by another because the rule does not settle the
-difference. Example: "flag a contradiction when the reviewer's words conflict
-with a record" — does a different person with the same name conflict? One case
-says yes, another says no. State the missing decision; more samples only choose
-which error ships.
+**If a condition fails both ways, the rule is ambiguous.** The same answer is
+flagged by one case and accepted by another because the rule does not settle
+the difference. Example: "flag a contradiction when the reviewer's words
+conflict with a record" — does a different person with the same name conflict?
+One case says yes, another says no. State the missing decision; more samples
+only choose which error ships.
 
 | Do not | Because |
 |---|---|

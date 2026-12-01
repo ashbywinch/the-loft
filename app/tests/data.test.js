@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { loadBootstrap } from "../data.js";
+import { documentsToReview, loadBootstrap } from "../data.js";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -38,5 +38,18 @@ describe("the private layer's refusal", () => {
       vi.fn(async () => ({ ok: false, status: 401, json: async () => ({}) })),
     );
     expect(await loadBootstrap()).toEqual({ signedIn: false });
+  });
+});
+
+describe("the front door's transcripts count", () => {
+  it("counts the documents whose row check is part-done", () => {
+    // the hub lists a part-checked document under documents_partial: its
+    // checked pages are already reviewable, so counting only the fully
+    // checked ones made a half-checked batch contribute nothing
+    const batches = [
+      { status: "review", documents_ready: [0], documents_partial: [1, 2] },
+      { status: "confirmed", documents_ready: [3], documents_partial: [4] },
+    ];
+    expect(documentsToReview(batches)).toBe(3);
   });
 });

@@ -20,14 +20,11 @@ one bundle — the gate is slow, so a bundle per theme, not a PR per line.
 | `pipeline/rows/rows.py:402` | `_discount_annotations` only tests words within the touch radius — an asterisk in the leading keeps its reading line's row, contrary to `row-correction-rule.md`. |
 | `pipeline/rows/rows.py:271` | a word with no reading line is claimed on box-touch alone (the pre-fix halo rule for that subset). |
 
-## Open — the app
+## Fixed after the review
 
-| Where | Defect and trigger |
+| Finding | PR |
 |---|---|
-| `app/views/places.js:21` | `ROUTE` hardcodes three place ids that the projection does not hold, so the route never draws (SVG and Leaflet alike). Geography is archive content; a frontend constant cannot own it. |
-| `app/views/identify.js:113` | `mergeAnswer` replaces the item in `state.items` but not in `state.byId`, so the item page shows pre-identify mentions until a reload. |
-| `app/data.js:138` | `documentsToReview` counts `documents_ready` only while the hub adds `documents_partial`: a half row-checked batch contributes 0 to the front door. |
-| `app/views/item.js:192` | provenance source URLs go into `href` with no scheme check — an ingested `javascript:` URL runs on click. |
+| the four app truths: only http(s) sources are links; the item map follows identification; part-checked documents count on the front door; the places map has no hardcoded route | #129 |
 
 Dismissed: `export.py`'s manifest page field — `f"{batch}/{page}".partition("/")[2]` is the page name; the id has two segments.
 

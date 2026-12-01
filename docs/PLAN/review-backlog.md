@@ -26,8 +26,6 @@ one bundle — the gate is slow, so a bundle per theme, not a PR per line.
 |---|---|
 | the four app truths: only http(s) sources are links; the item map follows identification; part-checked documents count on the front door; the places map has no hardcoded route | #129 |
 
-Dismissed: `export.py`'s manifest page field — `f"{batch}/{page}".partition("/")[2]` is the page name; the id has two segments.
-
 ## Open — policy and test design
 
 | Where | Defect and trigger |

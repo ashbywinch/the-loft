@@ -154,36 +154,48 @@ The marker's name is `eval`, not `e2e`, so "e2e" keeps its definition: most eval
 
 ## When a real-model eval fails
 
-A red eval on a sound run means the prompt is ambiguous. Fix the prompt, not
-the eval; a run that never reached the model — a transport failure, a cache
-hit — is not a verdict.
+A red eval means the model answered a question the prompt never settled. The
+prompt is the defect; a re-run asks the same unanswered question again. A run
+that never reached the model — a transport failure, a cache hit — is not a
+verdict.
 
-- **Never append an example for a single failing case.** Fix the rule so the
-  case is covered. Reshape the examples only when the prompt as a whole calls
-  for it.
-- **Never state a rule without its reason.** The model follows a rule it
-  understands, and guesses at one it memorised.
-- **Never allow an output value without defining it.** Define each value once,
-  where the output is declared, and render it into the prompt. Do not retype
-  the list.
-- **Never keep two rules for one decision.** Delete the weaker one.
+- **Change the rule, not the example.** A failing case shows a gap in the
+  rule. Do not append the failing sentence as an example; state the rule that
+  covers it. Reshape the examples only when the prompt as a whole needs it.
+- **Give every rule its reason.** "Urgent: the sender must act today to avoid
+  a loss" tells the model what to test. "Refunds are not urgent" lists cases;
+  a new case falls outside it.
+- **Define every value the schema offers.** If the output offers
+  `confidence: high|low`, the prompt states what high and low mean. The model
+  otherwise invents a mapping.
+- **Keep one rule per decision.** Two rules for one judgement force the model
+  to choose between them; delete the weaker one.
 
-One rule, two ways:
+The same judgement, written twice:
 
-✗ "Refunds, deliveries and invoices are not urgent."
+✗ "Refunds, deliveries and invoices are not urgent." — a list of cases; a
+  delivery today is outside it.
 
-✓ "Urgent: the sender must act today to avoid a loss."
+✓ "Urgent: the sender must act today to avoid a loss." — one test for every
+  case.
 
-**A condition that fails both ways means the rule is ambiguous.** A clear rule
-cannot produce both answers. More samples only choose which error ships.
+**A condition that fails both ways is ambiguous.** The same answer is flagged
+by one case and accepted by another because the rule does not settle the
+difference. Example: "flag a contradiction when the reviewer's words conflict
+with a record" — does a different person with the same name conflict? One case
+says yes, another says no. State the missing decision; more samples only choose
+which error ships.
 
-| Never | Because |
+| Do not | Because |
 |---|---|
-| Re-run the job, suite, or eval | the run is the verdict |
+| Re-run the eval unchanged | a second draw is not a verdict |
 | Sample n-of-m or best-of-k | it votes on a defect |
 | Weaken or delete the assertion | it hides the defect |
 | Move the eval off the required check | the gate becomes decorative |
-| Ask the user to choose among these | fix the prompt |
+| Ask the user to choose between re-running, sampling, weakening, or moving the gate | fix the prompt instead |
+
+After you change the prompt or scenario, run the eval once. A run that failed
+is never re-run unchanged: the fix is what the next run measures.
 
 **A condition that fails an unrelated change means the rule is unstable.** A
 docs-only change cannot move a judgement.

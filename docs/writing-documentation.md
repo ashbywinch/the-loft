@@ -221,8 +221,8 @@ the command.
 
 Write each section by these rules:
 
-- **State the rule, not the steps.** Write "every block carries its task ID",
-  not "add the task ID when you create the block" — the steps belong in the
+- **State the rule, not the steps.** Write "Every block must carry its task ID",
+  not "Add the task ID when you create the block" — the steps belong in the
   skill.
 - **Put the main point first.** Write the fact or the instruction in the
   first sentence. Write the reasons after it.

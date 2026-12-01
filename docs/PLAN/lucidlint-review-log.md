@@ -1501,3 +1501,45 @@ The internal seams that passed records as dicts, read against their callers.
 | record-shape markers | 105 | 96 |
 | gate warnings (warn) | 187 | 187 |
 | failing actions | 0 | 0 |
+
+## 2026-12-01 — the reading blob is the `RowsReading` record
+
+Supersedes the 2026-11-30 judgement that left the persisted full-reading blob
+as a boundary wire. The reading is one persisted record; the live blob is the
+same record with the detector's words attached, which TECHSPEC §16.16 already
+calls `RowsReading`. Leaving it a dict meant the class could not author the
+thing the store persists, the import built the blob twice, and five readers
+re-parsed the same keys.
+
+- `RowsReading` now carries `words: tuple[Word, ...]`; `from_dict` reads the
+  work `rows.json` (no words) and the live blob (with words), and `to_dict`
+  writes `words` only when present. `for_page` sets the target page, applied
+  rotation and revision.
+- `reading_blob.py` is gone; `Pages.save` takes a `RowsReading`,
+  `Pages.reading_blob` returns one, `reading_rows` takes one, and
+  `PagePayload.bundle` decodes the content blob into one. `PagePlan.reading`
+  is the record; `BatchPlan.counts`, `_expected_rows` and `_compare_page` read
+  its fields. The import builds the blob once, not twice.
+- The compatibility export reads the record (`adjusted_rows(reading, drawn)`),
+  and `PageCompatibility` writes `RowsReading.to_dict()` at the old table's
+  boundary.
+- `_compare_page` compares the reading **wires** (`to_dict()`), not the
+  records: `Word` is identity-equal (it has no `__eq__`), so two decodes of the
+  same word wire are not equal. That is the import's verification boundary; a
+  record comparison would need word equality first.
+- Old blobs still decode (`words` absent → empty tuple). New blobs omit an
+  empty `corrected`/`words` key; they are content-addressed, so the old blobs
+  stay readable and verifiable and no data migration is required. Re-importing
+  or a `loft` migration can rewrite the archive's blobs in the canonical form
+  if byte-level uniformity is wanted.
+
+The reading cluster's remaining markers name the two shapes that are not the
+reading: `_bytes` is the event body's JSON wrapper, and `ReadingState.to_dict`
+is the event/column alias (`sha256`/`corrected` vs `reading_sha`/`corrected_sha`,
+#143).
+
+| | before | after |
+|---|---|---|
+| record-shape markers | 96 | 89 |
+| gate warnings (warn) | 187 | 186 |
+| failing actions | 0 | 0 |

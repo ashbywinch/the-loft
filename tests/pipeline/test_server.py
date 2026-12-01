@@ -1842,6 +1842,7 @@ def _seed_row_page(fixture: ServerFixture, batch_id: str = "adopt-0001", status:
 def _seed_live_row_page(fixture: ServerFixture) -> None:
     """The row page in the work tree AND the live store — B4a's flipped host."""
     from loft.live.page_row import PageState
+    from pipeline.rows_reading import RowsReading
 
     _seed_row_page(fixture)
     live = fixture.live
@@ -1857,7 +1858,7 @@ def _seed_live_row_page(fixture: ServerFixture) -> None:
                 category="writing",
                 status="rows_pending",
             ),
-            reading={**_ROW_PAGE_READING, "words": _ROW_PAGE_WORDS["words"]},
+            reading=RowsReading.from_dict({**_ROW_PAGE_READING, "words": _ROW_PAGE_WORDS["words"]}),
         )
 
 

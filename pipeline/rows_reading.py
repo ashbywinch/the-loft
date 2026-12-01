@@ -13,8 +13,10 @@ and a rotate reads either.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
+
+from document.word import Word
 
 # the reader's line records: index, text, box, orientation, box_source, words
 LineRecords = list[dict[str, Any]]
@@ -28,7 +30,10 @@ class RowsReading:
     line's box), so this one is mutable — the reading IS the state a rotate
     advances. ``corrected`` is the sha256 of the drawn row lines this reading
     was built from (empty for a draft reading): the read stage compares it with
-    the correction on disk and re-reads only when they differ."""
+    the correction on disk and re-reads only when they differ. The live store's
+    content blob is the same record with the detector's ``words`` attached;
+    the work ``rows.json`` leaves them in ``words.json``, so ``words`` is
+    empty there and the wire omits the key."""
 
     page: str
     width: int
@@ -37,10 +42,11 @@ class RowsReading:
     revision: int = 1
     corrected: str = ""
     lines: LineRecords = field(default_factory=list)
+    words: tuple[Word, ...] = ()
 
     @classmethod
     def from_dict(cls, raw: dict[str, Any]) -> RowsReading:
-        """The reading a rows.json holds."""
+        """The reading a rows.json or a live content blob holds."""
         return cls(
             page=str(raw["page"]),
             width=int(raw["width"]),
@@ -49,10 +55,16 @@ class RowsReading:
             revision=int(raw.get("revision", 1)),
             corrected=str(raw.get("corrected", "")),
             lines=list(raw.get("lines") or []),
+            words=tuple(Word.from_dict(word) for word in raw.get("words") or []),
         )
 
+    def for_page(self, page: str, *, rotation: int, revision: int) -> RowsReading:
+        """The reading as the page event stores it: the target page, its
+        applied orientation and revision."""
+        return replace(self, page=page, rotation=rotation, revision=revision)
+
     def to_dict(self) -> dict[str, Any]:
-        """The reading as the rows.json artefact."""
+        """The reading as its artefact: rows.json, or the live blob with words."""
         out: dict[str, Any] = {
             "page": self.page,
             "width": self.width,
@@ -63,4 +75,6 @@ class RowsReading:
         }
         if self.corrected:
             out["corrected"] = self.corrected
+        if self.words:
+            out["words"] = [word.to_dict() for word in self.words]
         return out

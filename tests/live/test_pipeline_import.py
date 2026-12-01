@@ -184,8 +184,8 @@ def test_the_reading_and_rows_equal_the_work_file(tmp_path: Path) -> None:
         assert rows[0].box == "[1, 2, 3, 4]"
         blob = store.pages.reading_blob("batch-1/page-01.jpg")
         assert blob is not None
-        assert [line["text"] for line in blob["lines"]] == ["Hello", "World"]
-        assert len(blob["words"]) == 1
+        assert [line["text"] for line in blob.lines] == ["Hello", "World"]
+        assert len(blob.words) == 1
         assert store.pages.adjustment("batch-1/page-01.jpg") is not None
     finally:
         store.close()

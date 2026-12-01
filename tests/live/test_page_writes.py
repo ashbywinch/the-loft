@@ -23,6 +23,7 @@ from loft.live.page_row import PageState
 from loft.live.page_writes import PageWrites
 from loft.live.store import LiveStore
 from pipeline.api.sync import BatchReadings, apply_row_adjustments
+from pipeline.rows_reading import RowsReading
 from tools.archive import Archive
 from tools.store import MemoryStore
 
@@ -82,7 +83,7 @@ def _seed_page(store: Any) -> None:
                 category="writing",
                 status="rows_pending",
             ),
-            reading={**_reading(), "words": _words()["words"]},
+            reading=RowsReading.from_dict({**_reading(), "words": _words()["words"]}),
         )
 
 
@@ -184,7 +185,7 @@ def test_the_exporter_refuses_a_reading_without_words(store: Any, tmp_path: Path
                 category="writing",
                 status="rows_pending",
             ),
-            reading=_reading(),
+            reading=RowsReading.from_dict(_reading()),
         )
     PageWrites(store).correct_rows(PAGE_ID, _drawn().encode("utf-8"), actor="p-editor")
     with pytest.raises(PageExportError, match="no words"):

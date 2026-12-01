@@ -12,7 +12,6 @@ from loft.live.page_row.page_bundle import PageBundle
 from loft.live.page_row.page_projection import PageProjection
 from loft.live.page_row.page_row import PageRow
 from loft.live.page_row.page_state import PageState
-from loft.live.page_row.reading_blob import reading_blob
 from loft.live.page_row.reading_rows import reading_rows
 from loft.live.page_row.reading_state import ReadingState
 
@@ -22,7 +21,6 @@ __all__ = [
     "PageProjection",
     "PageRow",
     "PageState",
-    "reading_blob",
     "reading_rows",
     "ReadingState",
 ]

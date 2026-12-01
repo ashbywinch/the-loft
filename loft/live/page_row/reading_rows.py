@@ -3,20 +3,19 @@
 from __future__ import annotations
 
 import json
-from typing import Any
 
 from loft.live.page_row.page_row import PageRow
+from pipeline.rows_reading import RowsReading
 
 
 def reading_rows(
     page_id: str,
-    # lucidlint: ignore record-shape the reading blob wire the page event persists
-    blob: dict[str, Any],
+    reading: RowsReading,
     *,
     revision: int,
     corrected: bool,
 ) -> tuple[PageRow, ...]:
-    """The reading's lines as the queryable rows — the blob is the one source."""
+    """The reading's lines as the queryable rows — the record is the source."""
     return tuple(
         PageRow(
             page_id=page_id,
@@ -29,5 +28,5 @@ def reading_rows(
             orientation=int(line.get("orientation", 0)),
             revision=revision,
         )
-        for index, line in enumerate(blob.get("lines") or [])
+        for index, line in enumerate(reading.lines)
     )

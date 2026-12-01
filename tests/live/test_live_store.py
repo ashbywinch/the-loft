@@ -20,6 +20,7 @@ from loft.live.errors import Conflict, StaleVersion
 from loft.live.items import ContentInput
 from loft.live.page_row import PageState
 from loft.live.store import LiveStore
+from pipeline.rows_reading import RowsReading
 from tools.records import Item, Org, Person, Place, Relationship, Session
 from tools.theme import Theme
 
@@ -519,33 +520,35 @@ def _page(page_id: str = "batch-1/page-01.jpg", *, revision: int = 1) -> PageSta
     )
 
 
-def _reading(text: str = "Hello") -> dict[str, Any]:
-    return {
-        "page": "ignored",
-        "width": 100,
-        "height": 200,
-        "rotation": 0,
-        "revision": 1,
-        "lines": [
-            {
-                "index": 0,
-                "text": text,
-                "box": [1, 2, 3, 4],
-                "orientation": 0,
-                "box_source": "reader",
-                "words": [],
-            },
-            {
-                "index": 1,
-                "text": "World",
-                "box": [5, 6, 7, 8],
-                "orientation": 0,
-                "box_source": "reader",
-                "words": [],
-            },
-        ],
-        "words": [{"x0": 1, "y0": 2, "x1": 3, "y1": 4, "line": 0, "baseline": 3, "waistline": 2}],
-    }
+def _reading(text: str = "Hello") -> RowsReading:
+    return RowsReading.from_dict(
+        {
+            "page": "ignored",
+            "width": 100,
+            "height": 200,
+            "rotation": 0,
+            "revision": 1,
+            "lines": [
+                {
+                    "index": 0,
+                    "text": text,
+                    "box": [1, 2, 3, 4],
+                    "orientation": 0,
+                    "box_source": "reader",
+                    "words": [],
+                },
+                {
+                    "index": 1,
+                    "text": "World",
+                    "box": [5, 6, 7, 8],
+                    "orientation": 0,
+                    "box_source": "reader",
+                    "words": [],
+                },
+            ],
+            "words": [{"x0": 1, "y0": 2, "x1": 3, "y1": 4, "line": 0, "baseline": 3, "waistline": 2}],
+        }
+    )
 
 
 def _document(
@@ -615,7 +618,7 @@ def test_a_page_is_one_event_its_reading_rows_and_adjustment(store: Any) -> None
 
 def test_a_corrected_page_records_human_rows_and_the_corrected_sha(store: Any) -> None:
     corrected = _reading("Corrected")
-    corrected["corrected"] = "abc123"
+    corrected.corrected = "abc123"
     with store.change(actor="import") as change:
         change.pages.save(_page(), reading=corrected)
     reading = store.pages.reading("batch-1/page-01.jpg")

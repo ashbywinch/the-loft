@@ -24,8 +24,8 @@ class PageCompatibility:
         paths written. An uncorrected page writes nothing."""
         page = self.store.pages.get(page_id)
         adjustment = self.store.pages.adjustment(page_id)
-        blob = self.store.pages.reading_blob(page_id)
-        if page is None or adjustment is None or blob is None:
+        reading = self.store.pages.reading_blob(page_id)
+        if page is None or adjustment is None or reading is None:
             return ()
         drawn = self.store.content.get(adjustment.sha256).decode("utf-8")
         batch_id, page_name = page_id.split("/", 1)
@@ -34,6 +34,6 @@ class PageCompatibility:
         atomic_write(adjustments_path, drawn)
         rows_path = readings.adjusted_rows_path(page_name)
         atomic_write(
-            rows_path, json.dumps(Rows.to_dict(adjusted_rows(blob, drawn)), ensure_ascii=False, indent=1) + "\n"
+            rows_path, json.dumps(Rows.to_dict(adjusted_rows(reading, drawn)), ensure_ascii=False, indent=1) + "\n"
         )
         return (str(adjustments_path), str(rows_path))

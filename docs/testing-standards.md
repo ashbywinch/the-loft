@@ -154,32 +154,29 @@ The marker's name is `eval`, not `e2e`, so "e2e" keeps its definition: most eval
 
 ## When a real-model eval fails
 
-Do not call a red eval a flaky model. The defect is in the check: the prompt,
-the scenario, the guard, the framework, or the client's handling. A run that
-never reached the model — a transport failure, a cache hit — is not a verdict.
+Do not call a failed eval a flaky model. The check is wrong: the prompt, the
+scenario, the guard, the framework, or the client's handling. A run that never
+reached the model — a transport failure, a cache hit — is not a verdict.
 
-- **Do not add an example for one failing case.** A failing case shows a gap
-  in the rule. State the rule that covers it; reshape the examples only when
-  the prompt as a whole needs it. Example: a reviewer says "I don't know" and
-  the model marks it off-topic; state that an answer addressing the claim is
-  relevant, including a denial, a doubt, or a lack of knowledge. The relevance
-  evals pin it: `ExhaustedUncertaintyFlow` and `OffTopicFlow`.
-- **State the rule, not a list of cases.** "Mark a message urgent if the
-  sender must act today to avoid a loss" covers every case; "refunds,
-  deliveries and invoices are not urgent" is a list a new case falls outside.
-- **Define what the model cannot reasonably know.** If the output offers a
-  `confidence` value, state what each option means; the model otherwise
-  invents a mapping. The review prompt's confidence list is the reviewer's own
-  certainty, defined beside the schema.
+- **Do not add an example to the prompt for one failing answer.** A failing
+  answer shows a gap in the rule. State the rule that covers it. Example: the
+  model marks "I don't know" as off-topic because the prompt never says a
+  lack of knowledge still answers the claim; add that rule, not the sentence.
+- **State the rule, not a list of examples.** "Mark a message urgent if the
+  sender must act today to avoid a loss" covers every message; "refunds,
+  deliveries and invoices are not urgent" misses a new kind of message.
+- **Define what the model cannot reasonably know.** If the output uses a term
+  the model cannot infer from the prompt — a house word, a status, a schema
+  value — define it. Do not define what the words already make plain.
 - **Do not keep two rules for one decision.** Two rules for one judgement
   force the model to choose between them; delete the weaker one.
 
-**If a condition fails both ways, the rule is ambiguous.** The same answer is
-flagged by one case and accepted by another because the rule does not settle
-the difference. Example: "flag a contradiction when the reviewer's words
-conflict with a record" — does a different person with the same name conflict?
-One case says yes, another says no. State the missing decision; more samples
-only choose which error ships.
+**If an answer is both flagged and accepted by different examples, the rule is
+ambiguous.** The examples disagree because the rule does not settle the
+difference. Example: a rule says "flag a contradiction when the reviewer's
+words conflict with a record"; does a different person with the same name
+conflict? One example says yes, another says no. State the missing decision;
+more runs only choose which error ships.
 
 | Do not | Because |
 |---|---|
@@ -189,11 +186,11 @@ only choose which error ships.
 | Move the eval off the required check | the gate becomes decorative |
 | Ask the user to choose between re-running, sampling, weakening, or moving the gate | fix the prompt instead |
 
-After you change the prompt or scenario, run the eval once. A run that failed
-is never re-run unchanged: the fix is what the next run measures.
+After you change the prompt or scenario, run the eval once. A failed run is
+never re-run unchanged: the fix is what the next run measures.
 
-**A condition that fails an unrelated change means the rule is unstable.** A
-docs-only change cannot move a judgement.
+**If an unrelated change flips the result, the rule is unstable.** A docs-only
+change cannot move a judgement.
 
 **Never retry through a response cache.** A cached completion replays the
 failure. The model client sends the gateway's cache-bypass header on a retry

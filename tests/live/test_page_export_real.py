@@ -23,6 +23,7 @@ from loft.live.compat_pages import PageCompatibility
 from loft.live.page_row import PageState
 from loft.live.page_writes import PageWrites
 from loft.live.store import LiveStore
+from pipeline.rows_reading import RowsReading
 from tools.loft_paths import LoftPaths
 
 BATCH = "adopt-20260813-201004"
@@ -45,7 +46,7 @@ def test_the_real_correction_exports_the_real_files(tmp_path: Path) -> None:
     try:
         for page in PAGES:
             reading, words, drawn = _files(GUESS, page)
-            stored = {**reading, "words": list(words.get("words") or [])}
+            stored = RowsReading.from_dict({**reading, "words": list(words.get("words") or [])})
             page_id = f"{BATCH}/{page}.jpg"
             with store.change(actor="import") as change:
                 change.pages.save(

@@ -24,7 +24,7 @@ from loft.live.batch_row import BatchState, ScanState, page_id_of
 from loft.live.document_row import DocumentPage, DocumentState
 from loft.live.errors import LiveError
 from loft.live.identity_map import date_value
-from loft.live.page_row import PageRow, PageState, reading_blob, reading_rows
+from loft.live.page_row import PageRow, PageState, reading_rows
 from loft.live.store import LiveStore
 from pipeline.api.sync import BatchReadings
 from pipeline.batch_record import BatchRecord
@@ -68,7 +68,7 @@ class PagePlan:
 
     page: PageState
     scan: ScanState
-    reading: dict[str, Any] | None
+    reading: RowsReading | None
     adjustment: bytes | None
     adjustment_at: str
 
@@ -98,7 +98,7 @@ class BatchPlan:
             "scans": len(self.scans),
             "pages": len(self.pages),
             "readings": sum(1 for page in self.pages if page.reading is not None),
-            "rows": sum(len((page.reading or {}).get("lines") or []) for page in self.pages),
+            "rows": sum(len(page.reading.lines) if page.reading is not None else 0 for page in self.pages),
             "adjustments": sum(1 for page in self.pages if page.adjustment is not None),
             "documents": len(self.documents),
             "document_pages": sum(len(document.pages) for document in self.documents),
@@ -215,13 +215,7 @@ class WorkPage:
         revision = _revision(raw)
         page_id = page_id_of(self.batch_id, self.page)
         blob = (
-            reading_blob(
-                page_id,
-                raw.to_dict(),
-                [word.to_dict() for word in words],
-                rotation=rotation,
-                revision=revision,
-            )
+            replace(raw, words=words).for_page(page_id, rotation=rotation, revision=revision)
             if raw is not None
             else None
         )
@@ -349,8 +343,12 @@ def _counts(plans: list[BatchPlan]) -> PipelineCounts:
 def _expected_rows(plan: PagePlan) -> tuple[PageRow, ...]:
     if plan.reading is None:
         return ()
-    corrected = bool(str(plan.reading.get("corrected", "")))
-    return reading_rows(plan.page.page_id, plan.reading, revision=plan.page.revision, corrected=corrected)
+    return reading_rows(
+        plan.page.page_id,
+        plan.reading,
+        revision=plan.page.revision,
+        corrected=bool(plan.reading.corrected),
+    )
 
 
 def _compare_batch(store: LiveStore, plan: BatchPlan) -> list[str]:
@@ -365,6 +363,14 @@ def _compare_batch(store: LiveStore, plan: BatchPlan) -> list[str]:
     return findings
 
 
+def _reading_differs(store: LiveStore, plan: PagePlan) -> bool:
+    """Whether the stored reading blob equals the plan's reading wire."""
+    if plan.reading is None:
+        return False
+    stored_blob = store.pages.reading_blob(plan.page.page_id)
+    return stored_blob is None or stored_blob.to_dict() != plan.reading.to_dict()
+
+
 def _compare_page(store: LiveStore, plan: PagePlan) -> list[str]:
     stored = store.pages.get(plan.page.page_id)
     if stored is None or replace(stored, event_seq=0) != plan.page:
@@ -377,9 +383,9 @@ def _compare_page(store: LiveStore, plan: PagePlan) -> list[str]:
     elif stored_reading is None:
         findings.append(f"page {plan.page.page_id} reading is missing")
     else:
-        if store.pages.reading_blob(plan.page.page_id) != plan.reading:
+        if _reading_differs(store, plan):
             findings.append(f"page {plan.page.page_id} reading differs")
-        if stored_reading.corrected_sha != str(plan.reading.get("corrected", "")):
+        if stored_reading.corrected_sha != plan.reading.corrected:
             findings.append(f"page {plan.page.page_id} corrected sha differs")
     if tuple(replace(row, event_seq=0) for row in store.pages.rows(plan.page.page_id)) != _expected_rows(plan):
         findings.append(f"page {plan.page.page_id} rows differ")

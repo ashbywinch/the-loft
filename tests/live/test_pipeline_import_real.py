@@ -94,7 +94,7 @@ def test_the_real_archive_pipeline_imports_and_replays(tmp_path: Path) -> None:
             assert hashlib.sha256(store.content.get(row["reading_sha"])).hexdigest() == row["reading_sha"]
             blob = store.pages.reading_blob(row["page_id"])
             assert blob is not None
-            assert len(store.pages.rows(row["page_id"])) == len(blob.get("lines") or [])
+            assert len(store.pages.rows(row["page_id"])) == len(blob.lines)
 
         # a sample page's rows equal the work file
         batch = next(
@@ -112,10 +112,10 @@ def test_the_real_archive_pipeline_imports_and_replays(tmp_path: Path) -> None:
         ]
         blob = store.pages.reading_blob(f"{batch.batch_id}/{sample}")
         assert blob is not None
-        assert [line.get("text", "") for line in blob.get("lines") or []] == [
+        assert [line.get("text", "") for line in blob.lines] == [
             line.get("text", "") for line in old.get("lines") or []
         ]
-        assert len(blob.get("words") or []) == len(_words(batch.batch_id, sample))
+        assert len(blob.words) == len(_words(batch.batch_id, sample))
 
         # the boundaries equal the registry's
         for entry in list_batches(REGISTRY):

@@ -22,11 +22,11 @@ from loft.live.page_row import (
     PageRow,
     PageState,
     ReadingState,
-    reading_blob,
     reading_rows,
 )
 from loft.live.person_row import RowPosition
 from loft.live.repository import Repository
+from pipeline.rows_reading import RowsReading
 
 if TYPE_CHECKING:
     from loft.live.change import Change
@@ -53,12 +53,11 @@ class Pages(Repository[PageState]):
     def adjustment(self, page_id: str) -> AdjustmentState | None:
         return self.projection.adjustment(page_id)
 
-    # lucidlint: ignore record-shape the reading blob wire the page event persists
-    def reading_blob(self, page_id: str) -> dict[str, Any] | None:
+    def reading_blob(self, page_id: str) -> RowsReading | None:
         reading = self.reading(page_id)
         if reading is None:
             return None
-        return json.loads(self.content_store.get(reading.reading_sha))
+        return RowsReading.from_dict(json.loads(self.content_store.get(reading.reading_sha)))
 
     # -- writes ------------------------------------------------------------
 
@@ -68,8 +67,7 @@ class Pages(Repository[PageState]):
         page: PageState,
         *,
         base: int | None = None,
-        # lucidlint: ignore record-shape the page event's save wire
-        reading: dict[str, Any] | None = None,
+        reading: RowsReading | None = None,
         adjustment: bytes | None = None,
         adjustment_at: str = "",
     ) -> PageState:
@@ -93,22 +91,15 @@ class Pages(Repository[PageState]):
         reading_state: ReadingState | None = None
         rows: tuple[PageRow, ...] = ()
         if reading is not None:
-            blob = reading_blob(
-                page.page_id,
-                reading,
-                list(reading.get("words") or []),
-                rotation=page.rotation,
-                revision=version,
-            )
-            sha = change.content.put(_bytes(blob), mime="application/json")
-            corrected = str(blob.get("corrected", ""))
-            rows = reading_rows(page.page_id, blob, revision=version, corrected=bool(corrected))
+            blob = reading.for_page(page.page_id, rotation=page.rotation, revision=version)
+            sha = change.content.put(_bytes(blob.to_dict()), mime="application/json")
+            rows = reading_rows(page.page_id, blob, revision=version, corrected=bool(blob.corrected))
             reading_state = ReadingState(
                 page_id=page.page_id,
                 reading_sha=sha,
-                corrected_sha=corrected,
+                corrected_sha=blob.corrected,
                 rows=len(rows),
-                words=len(blob.get("words") or []),
+                words=len(blob.words),
             )
         adjustment_state: AdjustmentState | None = None
         if adjustment is not None:
@@ -233,7 +224,7 @@ class PagePayload:
         page = replace(self.page, revision=version)
         rows: tuple[PageRow, ...] = ()
         if self.reading is not None:
-            blob = json.loads(content.get(self.reading.reading_sha))
+            blob = RowsReading.from_dict(json.loads(content.get(self.reading.reading_sha)))
             rows = reading_rows(
                 page.page_id,
                 blob,

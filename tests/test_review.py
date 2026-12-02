@@ -791,3 +791,5 @@ def test_item_search_matches_accented_names() -> None:
     assert index.search("josé") == ("jose",)
     assert index.search("JOSÉ") == ("jose",)
     assert index.search("jose") == ("jose",)
+    plain = ItemSearch.of(({"id": "plain", "title": "Jose's letter", "story": "A note from Jose."},))
+    assert plain.search("josé") == ("plain",)

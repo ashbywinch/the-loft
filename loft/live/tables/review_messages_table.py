@@ -43,4 +43,4 @@ class ReviewMessagesTable(Table):
 
     def clear_for_session(self, session_id: str) -> None:
         """Remove the session's messages before its replacement writes."""
-        self.delete_where("session_id", session_id)
+        self.connection.execute("DELETE FROM review_messages WHERE session_id = ?", (session_id,))

@@ -42,10 +42,9 @@ class Table:
             (record_id,),
         ).fetchone()
 
-    def all(self, *, order_by: str | None = None) -> list[sqlite3.Row]:
-        """Every row; an ordering column must be one the gateway declares."""
-        suffix = "" if order_by is None else f" ORDER BY {self._column(order_by)}"
-        return self._rows(suffix)
+    def all(self) -> list[sqlite3.Row]:
+        """Every row in storage order — a named method adds any other order."""
+        return self._rows("")
 
     def all_in_rowid_order(self) -> list[sqlite3.Row]:
         """Every row in storage order — the rebuild digest's defined order."""
@@ -105,10 +104,6 @@ class Table:
         """Remove the row under the key column."""
         self.connection.execute(f"DELETE FROM {self.TABLE} WHERE {self.ID_COLUMN} = ?", (record_id,))
 
-    def delete_where(self, column: str, value: Any) -> None:
-        """Remove every row whose declared column matches."""
-        self.connection.execute(f"DELETE FROM {self.TABLE} WHERE {self._column(column)} = ?", (value,))
-
     def clear(self) -> None:
         """Remove every row — the rebuild's drop before its replay."""
         self.connection.execute(f"DELETE FROM {self.TABLE}")
@@ -160,12 +155,6 @@ class Table:
 
     def _assignments(self, columns: Sequence[str]) -> str:
         return ", ".join(f"{column} = excluded.{column}" for column in columns if column not in self.conflict_columns())
-
-    @classmethod
-    def _column(cls, name: str) -> str:
-        if name not in cls.COLUMNS:
-            raise ValueError(f"{cls.TABLE} has no declared column {name!r}")
-        return name
 
     @staticmethod
     def _placeholders(columns: Sequence[str]) -> str:

@@ -165,7 +165,7 @@ class OperationalBackup:
         (self.out / "db.sql").write_text(dump, encoding="utf-8")
 
     def _write_content(self) -> None:
-        for row in ContentTable(self.store.connection).all(order_by="sha256"):
+        for row in ContentTable(self.store.connection).all_by_sha():
             data = bytes(row["bytes"]) if row["bytes"] is not None else Path(row["path"]).read_bytes()
             directory = self.out / "content" / row["sha256"][:2]
             directory.mkdir(parents=True, exist_ok=True)
@@ -173,7 +173,7 @@ class OperationalBackup:
 
     def _write_events(self) -> None:
         by_year: dict[str, list[dict[str, Any]]] = {}
-        for row in EventsTable(self.store.connection).all(order_by="seq"):
+        for row in EventsTable(self.store.connection).all_by_seq():
             event = dict(row)
             by_year.setdefault(str(event["recorded_at"])[:4], []).append(event)
         directory = self.out / "events"
@@ -185,10 +185,10 @@ class OperationalBackup:
     def _write_catalogs(self) -> None:
         content = [
             {key: row[key] for key in ("sha256", "mime", "size", "created_at")}
-            for row in ContentTable(self.store.connection).all(order_by="sha256")
+            for row in ContentTable(self.store.connection).all_by_sha()
         ]
         self._write_json("content.json", content)
-        assets = [dict(row) for row in AssetsTable(self.store.connection).all(order_by="asset_id")]
+        assets = [dict(row) for row in AssetsTable(self.store.connection).all_by_id()]
         self._write_json("assets.json", assets)
 
     def _write_schema(self) -> None:
@@ -197,7 +197,7 @@ class OperationalBackup:
         projections = Schema.PROJECTIONS.read_text(encoding="utf-8")
         (self.out / "schema" / "truth.sql").write_text(truth, encoding="utf-8")
         (self.out / "schema" / "projections.sql").write_text(projections, encoding="utf-8")
-        migrations = [dict(row) for row in SchemaMigrationsTable(self.store.connection).all(order_by="version")]
+        migrations = [dict(row) for row in SchemaMigrationsTable(self.store.connection).all_by_version()]
         self._write_json("migrations.json", migrations)
         (self.out / "migrations").mkdir(parents=True, exist_ok=True)
         (self.out / self.SCHEMA_FILE).write_text(truth + "\n" + projections, encoding="utf-8")

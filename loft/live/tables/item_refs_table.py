@@ -34,3 +34,7 @@ class ItemRefsTable(Table):
                 WHERE item_id = ? ORDER BY rowid""",
             (item_id,),
         ).fetchall()
+
+    def clear_for_item(self, item_id: str) -> None:
+        """Remove the item's references before its replacement writes."""
+        self.connection.execute("DELETE FROM item_refs WHERE item_id = ?", (item_id,))

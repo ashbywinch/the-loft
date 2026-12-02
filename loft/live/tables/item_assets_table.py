@@ -30,3 +30,7 @@ class ItemAssetsTable(Table):
                WHERE edge.item_id = ? ORDER BY edge.ordinal""",
             (item_id,),
         ).fetchall()
+
+    def clear_for_item(self, item_id: str) -> None:
+        """Remove the item's asset edges before its replacement writes."""
+        self.connection.execute("DELETE FROM item_assets WHERE item_id = ?", (item_id,))

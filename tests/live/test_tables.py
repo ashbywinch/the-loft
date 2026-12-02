@@ -93,12 +93,9 @@ def test_a_gateway_owns_its_tables_named_queries() -> None:
         store.close()
 
 
-def test_a_gateway_refuses_an_undeclared_identifier() -> None:
+def test_an_unversioned_gateway_refuses_a_version_read() -> None:
     store = LiveStore.in_memory(app_version=APP_VERSION)
-    table = PagesTable(store.connection)
     try:
-        with pytest.raises(ValueError, match="no declared column"):
-            table.delete_where("not_a_column", "x")
         with pytest.raises(ValueError, match="no version column"):
             ContentTable(store.connection).current_version("sha-1")
     finally:

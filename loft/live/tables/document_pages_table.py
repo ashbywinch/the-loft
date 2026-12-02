@@ -29,4 +29,4 @@ class DocumentPagesTable(Table):
 
     def clear_for_document(self, document_id: str) -> None:
         """Remove the document's pages before its replacement writes."""
-        self.delete_where("document_id", document_id)
+        self.connection.execute("DELETE FROM document_pages WHERE document_id = ?", (document_id,))

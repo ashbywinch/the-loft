@@ -166,7 +166,7 @@ class ItemProjection(Projection[Item, ItemsTable]):
             )
 
     def _write_refs(self, item_id: str, refs: tuple[ItemRef, ...], event_seq: int) -> None:
-        self.refs_table.delete_where("item_id", item_id)
+        self.refs_table.clear_for_item(item_id)
         for ref in refs:
             date = ref.date
             self.refs_table.insert(
@@ -185,11 +185,11 @@ class ItemProjection(Projection[Item, ItemsTable]):
             )
 
     def _write_assets(self, item_id: str, assets: tuple[ItemAsset, ...]) -> None:
-        self.assets_table.delete_where("item_id", item_id)
+        self.assets_table.clear_for_item(item_id)
         for asset in assets:
             self.assets_table.insert((item_id, asset.asset_id, asset.kind, asset.caption, asset.ordinal))
 
     def _write_contents(self, item_id: str, contents: tuple[ItemContent, ...]) -> None:
-        self.contents_table.delete_where("item_id", item_id)
+        self.contents_table.clear_for_item(item_id)
         for content in contents:
             self.contents_table.insert((item_id, content.kind, content.sha256, content.trust))

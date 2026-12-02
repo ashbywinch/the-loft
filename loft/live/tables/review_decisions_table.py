@@ -36,4 +36,4 @@ class ReviewDecisionsTable(Table):
 
     def clear_for_session(self, session_id: str) -> None:
         """Remove the session's decisions before its replacement writes."""
-        self.delete_where("session_id", session_id)
+        self.connection.execute("DELETE FROM review_decisions WHERE session_id = ?", (session_id,))

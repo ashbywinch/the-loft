@@ -27,3 +27,7 @@ class ItemContentTable(Table):
             "SELECT kind, sha256, trust FROM item_content WHERE item_id = ? ORDER BY rowid",
             (item_id,),
         ).fetchall()
+
+    def clear_for_item(self, item_id: str) -> None:
+        """Remove the item's content rows before its replacement writes."""
+        self.connection.execute("DELETE FROM item_content WHERE item_id = ?", (item_id,))

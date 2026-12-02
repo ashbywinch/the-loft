@@ -43,6 +43,10 @@ class EventsTable(Table):
             (entity_kind, entity_id),
         ).fetchone()
 
+    def all_by_seq(self) -> list[sqlite3.Row]:
+        """Every event in sequence order — the chain check and the backup's log leg."""
+        return self.connection.execute(f"SELECT {', '.join(self.COLUMNS)} FROM events ORDER BY seq").fetchall()
+
     def for_entity(self, entity_kind: str, entity_id: str) -> list[sqlite3.Row]:
         """One entity's events, in sequence order."""
         return self.connection.execute(

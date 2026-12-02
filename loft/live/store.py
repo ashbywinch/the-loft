@@ -130,7 +130,7 @@ class LiveStore:
         """Recompute every event's hash and its per-entity previous link."""
         findings: list[str] = []
         heads: dict[tuple[str, str], str] = {}
-        for row in EventsTable(self.connection).all(order_by="seq"):
+        for row in EventsTable(self.connection).all_by_seq():
             event = dict(row)
             key = (event["entity_kind"], event["entity_id"])
             if event["hash"] != event_hash(event):

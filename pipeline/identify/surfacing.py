@@ -90,16 +90,13 @@ def _name_words(name: str) -> list[str]:
     """The words of a name to search for individually.
 
     A multi-word name contributes its words; a titled name ("Mrs Quinn")
-    contributes its remainder, so the surname can match alone. A single word,
-    or a single-letter initial, contributes nothing — the whole name is
-    already the one candidate.
+    contributes its remainder, so the surname can match alone. A single word
+    is already the whole-name candidate, so it contributes nothing.
     """
     words = [word for word in name.split() if len(word.rstrip(".")) >= 2 and word.casefold() not in _NOT_A_NAME]
     if len(words) > 1:
-        return [word for word in words if word != name]
-    if words and words[0] != name:
-        return [words[0]]
-    return []
+        return words
+    return words if words and words[0] != name else []
 
 
 def _names_subject(line: str, candidates: Sequence[str]) -> bool:
@@ -108,5 +105,9 @@ def _names_subject(line: str, candidates: Sequence[str]) -> bool:
 
 
 def _names(line: str, name: str) -> bool:
-    """Does the line contain the name as whole words, any case and accent?"""
+    """Does the line contain the name as whole words, any case and accent?
+
+    Both sides are folded first, so the boundaries sit on the folded text —
+    an apostrophe or hyphen stays inside the name and does not split it.
+    """
     return re.search(rf"(?<!\w){re.escape(fold(name))}(?!\w)", fold(line)) is not None

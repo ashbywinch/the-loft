@@ -163,9 +163,6 @@ reached the model — a transport failure, a cache hit — is not a verdict.
   distinction the model did not understand, so it could not reach the answer
   without a rule. Fix that gap. Do not add a sentence for each failure: a
   patch per failing answer leaves the next answer to the same misunderstanding.
-  Example: the model marks "I don't know" as off-topic; its reasoning treats
-  the answer as a refusal, and the prompt never says a lack of knowledge still
-  addresses the claim. The fix is that distinction, not the one sentence.
 - **State the rule, not a list of examples.** "Mark a message urgent if the
   sender must act today to avoid a loss" covers every message; "refunds,
   deliveries and invoices are not urgent" misses a new kind of message.

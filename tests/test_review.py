@@ -784,3 +784,9 @@ def test_item_search_ranks_the_denser_item_first() -> None:
 
 def test_item_search_requires_every_word() -> None:
     assert ItemSearch.of(_search_facts().items).search("walter 1917") == ()
+
+
+def test_item_search_matches_accented_names() -> None:
+    index = ItemSearch.of(({"id": "jose", "title": "José's letter", "story": "A note from José."},))
+    assert index.search("josé") == ("jose",)
+    assert index.search("JOSÉ") == ("jose",)

@@ -10,14 +10,18 @@ the words and/or/not/near are punctuation, not syntax.
 from __future__ import annotations
 
 import re
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from typing import Any, ClassVar
 
 
 class ItemSearch:
-    """The archive's items as a word index: build it, then search its terms."""
+    """The archive's items as a word index: build it, then search its terms.
 
-    TERM: ClassVar[re.Pattern[str]] = re.compile(r"[a-z0-9']+")
+    The score is the matched terms' count over the item's token count, so a
+    short exact record outranks a long document that mentions the words once.
+    """
+
+    TERM: ClassVar[re.Pattern[str]] = re.compile(r"[^\W_]+(?:'[^\W_]+)*", re.UNICODE)
     OPERATORS: ClassVar[frozenset[str]] = frozenset({"and", "or", "not", "near"})
 
     def __init__(self, items: Iterable[Mapping[str, Any]]) -> None:
@@ -27,7 +31,7 @@ class ItemSearch:
         for index, item in enumerate(items):
             item_id = str(item["id"])
             text = " ".join(str(item.get(key) or "") for key in ("title", "story", "transcription"))
-            tokens = self.TERM.findall(text.lower())
+            tokens = self.TERM.findall(text.casefold())
             self._lengths[item_id] = max(len(tokens), 1)
             self._order[item_id] = index
             for term in tokens:
@@ -42,11 +46,14 @@ class ItemSearch:
     @classmethod
     def terms(cls, query: str) -> tuple[str, ...]:
         """The words a query is searched by — the index's own tokenisation."""
-        return tuple(dict.fromkeys(term for term in cls.TERM.findall(query.lower()) if term not in cls.OPERATORS))
+        return tuple(dict.fromkeys(term for term in cls.TERM.findall(query.casefold()) if term not in cls.OPERATORS))
 
     def search(self, query: str, *, limit: int = 5) -> tuple[str, ...]:
         """The item ids that contain EVERY word of the query, best first."""
-        terms = self.terms(query)
+        return self.search_terms(self.terms(query), limit=limit)
+
+    def search_terms(self, terms: Sequence[str], *, limit: int = 5) -> tuple[str, ...]:
+        """The item ids that contain every given term, best first."""
         if not terms:
             return ()
         postings: list[dict[str, int]] = []

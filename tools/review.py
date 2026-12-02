@@ -228,7 +228,7 @@ class _ReviewTools:
         terms = ItemSearch.terms(args.query)
         if not terms:
             return ToolError("query has no searchable words")
-        ids = self._search.search(args.query, limit=5)
+        ids = self._search.search_terms(terms, limit=5)
         if not ids:
             return ToolNote(f"no recorded item mentions all of: {', '.join(terms)} — try fewer words")
         hits: list[ToolEntry] = []
@@ -242,6 +242,7 @@ class _ReviewTools:
                     id=it["id"],
                     title=it["title"],
                     draft=it.get("transcription_status") == "draft",
+                    # the same words the index matched: a quote names the sentence that matched
                     quotes=tuple(_relevant_sentences(text, terms)),
                 )
             )

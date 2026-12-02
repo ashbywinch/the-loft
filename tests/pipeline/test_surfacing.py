@@ -98,6 +98,12 @@ def test_a_single_letter_initial_is_not_searched_alone() -> None:
 
 def test_a_name_matches_without_its_diacritics() -> None:
     assert surfacing_quote("Ária wrote to us.", ("Aria",)) == "Ária wrote to us."
+    assert surfacing_quote("Aria wrote to us.", ("Ária",)) == "Aria wrote to us."
+
+
+def test_the_first_line_naming_any_name_wins() -> None:
+    text = "Jack was here.\nAria was there."
+    assert surfacing_quote(text, ("Aria", "Jack")) == "Jack was here."
 
 
 def test_a_suffix_is_not_the_subject() -> None:

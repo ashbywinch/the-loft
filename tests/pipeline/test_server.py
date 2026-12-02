@@ -2256,7 +2256,6 @@ def test_identify_reads_the_document_once_and_proposes_its_entities(server: Serv
         assert body["pending"] == 2
         # the review walks claims, one per open mention, identity first, with
         # the document's own sentence as the evidence
-        assert [claim["phase"] for claim in body["claims"]] == ["identity", "identity"]
         assert [claim["questions"]["identity"] for claim in body["claims"]] == ["Who is Fern?", "What is Mallowfield?"]
         assert {claim["source"]["quote"] for claim in body["claims"]} == {"Dear Fern, we swam at Mallowfield."}
         assert body["claims"][0]["questions"]["disposition"] == (

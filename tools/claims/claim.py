@@ -123,8 +123,10 @@ class Claim:
         )
 
     def to_dict(self) -> dict[str, Any]:
-        """The claim as its wire record — the phase and the questions ride
-        beside the answers so a surface never re-words the walk's copy."""
+        """The claim as its wire record — the questions ride beside the
+        answers so a surface never re-words the walk's copy. The phase is not
+        written: it is derived from the answers, and a second copy could only
+        drift."""
         out: dict[str, Any] = {
             "id": self.id,
             "assertion": self.assertion.to_dict(),
@@ -133,7 +135,6 @@ class Claim:
             "disposition": self.disposition.to_dict() if self.disposition is not None else None,
             "details": [detail.to_dict() for detail in self.details] if self.details is not None else None,
         }
-        out["phase"] = self.phase
         out["questions"] = self.questions().to_dict()
         return out
 

@@ -414,6 +414,7 @@ CREATE TABLE jobs (
   updated_at  TEXT NOT NULL
 ) STRICT;
 CREATE INDEX jobs_entity ON jobs (entity_kind, entity_id, event_seq);
+CREATE INDEX jobs_running ON jobs (status, event_seq) WHERE status = 'running';
 
 CREATE TABLE sync_state (
   name  TEXT PRIMARY KEY,

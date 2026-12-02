@@ -9,6 +9,8 @@ select/upsert/version/delete behaviour the projections rely on.
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
 
 from loft.live.store import LiveStore
@@ -16,6 +18,7 @@ from loft.live.tables import ContentTable, JobsTable, PagesTable, Tables
 from loft.live.verify import Projections
 
 APP_VERSION = "test"
+REPO = Path(__file__).resolve().parents[2]
 
 
 def test_every_gateway_matches_the_schema() -> None:
@@ -35,6 +38,19 @@ def test_every_gateway_matches_the_schema() -> None:
 
 def test_every_projection_table_has_a_gateway() -> None:
     assert set(Projections.TABLES) <= {table.TABLE for table in Tables.ALL}
+
+
+def test_projection_modules_hold_no_table_sql() -> None:
+    """A projection maps rows; its table's routine SQL belongs to the gateway."""
+    offenders: list[str] = []
+    for path in sorted((REPO / "loft" / "live").rglob("*_projection.py")):
+        text = path.read_text(encoding="utf-8")
+        offenders.extend(
+            f"{path.relative_to(REPO)}: {statement}"
+            for statement in ("SELECT ", "INSERT INTO ", "UPDATE ", "DELETE FROM ")
+            if statement in text
+        )
+    assert offenders == []
 
 
 def test_a_gateway_reads_upserts_and_deletes_behind_the_version_guard() -> None:

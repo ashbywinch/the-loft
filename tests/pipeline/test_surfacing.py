@@ -101,6 +101,10 @@ def test_a_name_matches_without_its_diacritics() -> None:
     assert surfacing_quote("Aria wrote to us.", ("Ária",)) == "Aria wrote to us."
 
 
+def test_a_name_with_a_hyphen_matches_as_the_whole_name() -> None:
+    assert surfacing_quote("Nora-Quinn wrote to us.", ("Nora-Quinn",)) == "Nora-Quinn wrote to us."
+
+
 def test_the_first_line_naming_any_name_wins() -> None:
     text = "Jack was here.\nAria was there."
     assert surfacing_quote(text, ("Aria", "Jack")) == "Jack was here."

@@ -866,7 +866,7 @@ class RotationNote:
         return {"from": self.from_, "rotation": self.rotation, "swapped": self.swapped}
 
 
-def rotate_page(batch_id: str, page: str, quarters: int, work_dir: Path) -> bool:
+def rotate_page(batch_id: str, page: str, quarters: int, work_dir: Path, *, archive: Archive | None = None) -> bool:
     if not BATCH_ID.match(batch_id) or not safe_page_name(page):
         raise ValueError("invalid batch or page name")
     quarters = int(quarters) % Rotation.QUARTERS_PER_TURN
@@ -916,9 +916,17 @@ def rotate_page(batch_id: str, page: str, quarters: int, work_dir: Path) -> bool
         json.dumps(RotationNote(current, _rotation_of(reading), swapped=True).to_dict(), ensure_ascii=False) + "\n",
     )
     if isinstance(reading, RowsReading):
-        atomic_write(rows_path, json.dumps(reading.to_dict(), ensure_ascii=False, indent=1) + "\n")
-        if words is not None:
-            atomic_write(words_path, json.dumps(words.to_dict(), ensure_ascii=False, indent=1) + "\n")
+        if archive is not None and archive.page_writes is not None:
+            # B4b: the page's applied orientation and the remapped reading are
+            # one change; the exporter writes the reading and words the review
+            # surface and the worker read
+            if words is not None:
+                reading.words = tuple(words)
+            archive.rotate_page(page_id_of(batch_id, page), reading.rotation, reading, actor="review")
+        else:
+            atomic_write(rows_path, json.dumps(reading.to_dict(), ensure_ascii=False, indent=1) + "\n")
+            if words is not None:
+                atomic_write(words_path, json.dumps(words.to_dict(), ensure_ascii=False, indent=1) + "\n")
     else:
         reading.write_store(PipelineStore(work_dir), str(layout_path.relative_to(work_dir)))
     # the reviewer's drawn lines (and the rows they made) describe boxes in the

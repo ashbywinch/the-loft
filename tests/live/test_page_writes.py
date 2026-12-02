@@ -196,3 +196,115 @@ def test_the_exporter_writes_nothing_for_an_uncorrected_page(store: Any, tmp_pat
     _seed_page(store)
     assert PageCompatibility(store, tmp_path).write(PAGE_ID) == ()
     assert not (tmp_path / BATCH).exists()
+
+
+# -- B4b-i: the reviewer's rotation ------------------------------------------
+
+
+def _rotated_reading(rotation: int) -> RowsReading:
+    """The reading the rotate route hands the service: the remapped lines with
+    the rotated words carried in the blob."""
+    return RowsReading.from_dict({**_reading(), "rotation": rotation, "words": _words()["words"]})
+
+
+def test_a_rotation_is_one_change(store: Any) -> None:
+    _seed_page(store)
+    page = PageWrites(store).rotate(PAGE_ID, 90, _rotated_reading(90), actor="p-editor")
+    assert page.rotation == 90
+    assert page.revision == 2
+    assert [event["event_type"] for event in store.events_for(PAGE_ID, entity_kind="page")] == ["created", "superseded"]
+    stored = store.pages.require(PAGE_ID)
+    assert stored.rotation == 90
+    blob = store.pages.reading_blob(PAGE_ID)
+    assert blob is not None
+    assert blob.rotation == 90
+    assert blob.words  # the rotated words travel in the blob, so the exporter can write them
+
+
+def test_a_rotation_to_the_applied_angle_writes_no_change(store: Any) -> None:
+    """The route's angle is absolute: a duplicate delivery must not turn the
+    page again."""
+    _seed_page(store)
+    page = PageWrites(store).rotate(PAGE_ID, 0, _rotated_reading(0), actor="p-editor")
+    assert page.revision == 1
+    assert [event["event_type"] for event in store.events_for(PAGE_ID, entity_kind="page")] == ["created"]
+
+
+def test_rotating_an_unknown_page_raises(store: Any) -> None:
+    with pytest.raises(NotFound):
+        PageWrites(store).rotate(PAGE_ID, 90, _rotated_reading(90), actor="p-editor")
+
+
+def test_the_exporter_writes_the_rotated_reading_and_words(store: Any, tmp_path: Path) -> None:
+    _seed_page(store)
+    PageWrites(store).rotate(PAGE_ID, 90, _rotated_reading(90), actor="p-editor")
+    assert PageCompatibility(store, tmp_path).write_rotation(PAGE_ID)
+    readings = BatchReadings(tmp_path, BATCH)
+    exported = json.loads(readings.rows_path(PAGE).read_text(encoding="utf-8"))
+    assert exported["rotation"] == 90
+    assert exported["revision"] == 2  # the page's revision — the layout's staleness signal
+    assert "words" not in exported  # the work reading keeps its words in the words file
+    words = json.loads(readings.words_path(PAGE).read_text(encoding="utf-8"))
+    assert words["words"] == _words()["words"]
+    assert not readings.adjustments_path(PAGE).exists()
+
+
+def test_the_rotation_writes_the_same_reading_and_words_as_the_old_path(store: Any, tmp_path: Path) -> None:
+    """The strong check: the old rotate and the flipped path, from the same
+    reading and words, write the same files. The revision is the one intended
+    difference — the file carries the page's revision (the staleness signal)
+    where the old writer carried the read stage's."""
+    from PIL import Image
+
+    from pipeline.api.sync import rotate_page
+
+    old_dir = tmp_path / "old"
+    new_dir = tmp_path / "new"
+    for work_dir in (old_dir, new_dir):
+        _work_files(work_dir)
+        oriented = work_dir / BATCH / "oriented"
+        oriented.mkdir(parents=True)
+        Image.new("RGB", (100, 200), "white").save(oriented / PAGE)
+    assert rotate_page(BATCH, PAGE, 1, old_dir) is True
+
+    _seed_page(store)
+    archive = Archive(MemoryStore())
+    export = PageCompatibility(store, new_dir)
+    archive.bind_page_service(PageWrites(store), export.write, export.write_rotation)
+    assert rotate_page(BATCH, PAGE, 1, new_dir, archive=archive) is True
+
+    old = BatchReadings(old_dir, BATCH)
+    new = BatchReadings(new_dir, BATCH)
+    old_rows = json.loads(old.rows_path(PAGE).read_text(encoding="utf-8"))
+    new_rows = json.loads(new.rows_path(PAGE).read_text(encoding="utf-8"))
+    assert {key: value for key, value in new_rows.items() if key != "revision"} == {
+        key: value for key, value in old_rows.items() if key != "revision"
+    }
+    assert new_rows["revision"] == 2
+    assert new.words_path(PAGE).read_bytes() == old.words_path(PAGE).read_bytes()
+    assert not new.adjustments_path(PAGE).exists()
+    assert not new.adjusted_rows_path(PAGE).exists()
+
+
+def test_the_rotation_exporter_does_not_create_an_empty_words_file(store: Any, tmp_path: Path) -> None:
+    """A reading with no persisted words has no words file: an empty one would
+    read as "the correction has nothing to group" rather than "the words were
+    never read"."""
+    with store.change(actor="import") as change:
+        change.pages.save(
+            PageState(
+                page_id=PAGE_ID,
+                image_asset_id=PAGE_ID,
+                sha256="hash-1",
+                revision=1,
+                rotation=0,
+                category="writing",
+                status="rows_pending",
+            ),
+            reading=RowsReading.from_dict(_reading()),
+        )
+    PageWrites(store).rotate(PAGE_ID, 90, RowsReading.from_dict({**_reading(), "rotation": 90}), actor="p-editor")
+    PageCompatibility(store, tmp_path).write_rotation(PAGE_ID)
+    readings = BatchReadings(tmp_path, BATCH)
+    assert readings.rows_path(PAGE).exists()
+    assert not readings.words_path(PAGE).exists()

@@ -91,6 +91,15 @@ def test_a_two_letter_name_is_searched() -> None:
     assert surfacing_quote("Ed drove us over.", ("Ed Barlow",)) == "Ed drove us over."
 
 
+def test_a_single_letter_initial_is_not_searched_alone() -> None:
+    assert surfacing_quote("E was here.", ("E Barlow",)) == ""
+    assert surfacing_quote("E Barlow was here.", ("E Barlow",)) == "E Barlow was here."
+
+
+def test_a_name_matches_without_its_diacritics() -> None:
+    assert surfacing_quote("Ária wrote to us.", ("Aria",)) == "Ária wrote to us."
+
+
 def test_a_suffix_is_not_the_subject() -> None:
     assert surfacing_quote("Jr was here.", ("Jack Barlow Jr",)) == ""
     assert surfacing_quote("Jack was here.", ("Jack Barlow Jr",)) == "Jack was here."

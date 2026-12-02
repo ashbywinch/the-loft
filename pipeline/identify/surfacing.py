@@ -14,6 +14,7 @@ suggestion unless it is found verbatim in a line that also names the subject.
 from __future__ import annotations
 
 import re
+import unicodedata
 from collections.abc import Iterator, Sequence
 
 # A page marker: "— page 2 —", "Page 2", "[Page 2 of 4]", "== page 3 ==".
@@ -48,8 +49,9 @@ def surfacing_quote(text: str, names: Sequence[str], hint: str = "") -> str:
     candidates = _candidates(names)
     normalized_hint = " ".join(hint.split())
     if normalized_hint:
+        folded_hint = _fold(normalized_hint)
         for line in lines:
-            if normalized_hint.casefold() in line.casefold() and _names_subject(line, candidates):
+            if folded_hint in _fold(line) and _names_subject(line, candidates):
                 return line
     return next((line for line in lines if _names_subject(line, candidates)), "")
 
@@ -105,5 +107,12 @@ def _names_subject(line: str, candidates: Sequence[str]) -> bool:
 
 
 def _names(line: str, name: str) -> bool:
-    """Does the line contain the name as whole words, any case?"""
-    return re.search(rf"(?<!\w){re.escape(name)}(?!\w)", line, re.IGNORECASE) is not None
+    """Does the line contain the name as whole words, any case and accent?"""
+    return re.search(rf"(?<!\w){re.escape(_fold(name))}(?!\w)", _fold(line)) is not None
+
+
+def _fold(text: str) -> str:
+    """Lower-case and strip diacritics, so a document's spelling and the
+    record's match ("Jose" finds "José")."""
+    decomposed = unicodedata.normalize("NFKD", text.casefold())
+    return "".join(char for char in decomposed if not unicodedata.combining(char))

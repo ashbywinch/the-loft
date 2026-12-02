@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from typing import Any, Literal, cast
 
 from tools.decision_basis import DecisionBasis
+from tools.records import RecordField
 
 DispositionDecision = Literal["attested", "estimated", "pending", "excluded"]
 
@@ -42,9 +43,7 @@ class Disposition:
     @classmethod
     def from_dict(cls, raw: dict[str, Any]) -> Disposition:
         """The disposition a wire record states."""
-        decision = str(raw.get("decision", ""))
-        if decision not in DISPOSITION_DECISIONS:
-            raise ValueError(f"unknown disposition: {decision!r}")
+        decision = RecordField(raw, "decision").required(DISPOSITION_DECISIONS, "disposition")
         basis = raw.get("basis")
         return cls(
             decision=cast(DispositionDecision, decision),

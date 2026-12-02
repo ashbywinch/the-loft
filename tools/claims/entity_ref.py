@@ -9,7 +9,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Literal, cast
 
-from tools.records import is_valid_record_id
+from tools.records import RecordField, is_valid_record_id
 
 EntityKind = Literal["person", "place", "org", "item", "event"]
 
@@ -35,9 +35,7 @@ class EntityRef:
     @classmethod
     def from_dict(cls, raw: dict[str, Any]) -> EntityRef:
         """The reference a wire record states."""
-        kind = str(raw.get("kind", ""))
-        if kind not in ENTITY_KINDS:
-            raise ValueError(f"unknown entity kind: {kind!r}")
+        kind = RecordField(raw, "kind").required(ENTITY_KINDS, "entity kind")
         return cls(
             kind=cast(EntityKind, kind),
             id=str(raw.get("id", "")).strip(),

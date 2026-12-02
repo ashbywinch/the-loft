@@ -16,7 +16,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Literal, cast
 
-from tools.records import is_valid_record_id
+from tools.records import RecordField, is_valid_record_id
 
 IdentificationKind = Literal["resolved", "described", "unresolved"]
 
@@ -53,9 +53,7 @@ class Identification:
     @classmethod
     def from_dict(cls, raw: dict[str, Any]) -> Identification:
         """The answer a wire record states."""
-        kind = str(raw.get("kind", ""))
-        if kind not in IDENTIFICATION_KINDS:
-            raise ValueError(f"unknown identification kind: {kind!r}")
+        kind = RecordField(raw, "kind").required(IDENTIFICATION_KINDS, "identification kind")
         record_id = raw.get("record_id")
         description = raw.get("description")
         return cls(

@@ -2,22 +2,23 @@
 hold, and the walk that resolves it.
 
 A claim carries the assertion, the evidence that makes it exist, and its
-answers. Every claim travels the same phases — identity, disposition,
-population — and ``next_question()`` asks only the first unanswered one:
-the flow's one rule is that a question already answered is never asked
-again. A claim whose answers arrived with the family's own first-hand words
-is constructed at the phase those words already reached (INGEST-PLAN slice
-2), so the walk skips straight past them.
+answers. The phase is not stored: it is what the answers say has been reached
+— identity, then disposition, then population, then closed. So an invalid
+phase is unrepresentable, and ``next_question()`` asks only the current
+phase's question: the flow's one rule is that a question already answered is
+never asked again. A claim whose answers arrived with the family's own
+first-hand words is constructed with those answers (INGEST-PLAN slice 2), so
+the walk skips straight past them.
 
 The surface walks identity and disposition; population is the later slice
-(``details`` is its output). ``next_question`` already names it so the
-phase machine has one owner.
+(``details`` is its output). ``next_question`` already names it so the phase
+machine has one owner.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
-from typing import Any, Literal, cast
+from typing import Any, Literal
 
 from tools.claims.assertion import Assertion
 from tools.claims.claim_questions import ClaimQuestions
@@ -28,17 +29,14 @@ from tools.claims.identification import Identification
 
 ClaimPhase = Literal["identity", "disposition", "population", "closed"]
 
-CLAIM_PHASES = frozenset({"identity", "disposition", "population", "closed"})
-
 
 @dataclass(frozen=True)
 class Claim:
-    """One claim, its evidence, and how far the conversation has taken it."""
+    """One claim, its evidence, and the answers the conversation has reached."""
 
     id: str
     assertion: Assertion
     source: Evidence
-    phase: ClaimPhase = "identity"
     identification: Identification | None = None
     disposition: Disposition | None = None
     details: tuple[Detail, ...] | None = None
@@ -46,20 +44,17 @@ class Claim:
     def __post_init__(self) -> None:
         if not self.id.strip():
             raise ValueError("a claim needs an id")
-        if self.phase not in CLAIM_PHASES:
-            raise ValueError(f"unknown claim phase: {self.phase!r}")
-        answered = self.identification is not None
-        decided = self.disposition is not None
-        populated = self.details is not None
-        match self.phase:
-            case "identity" if answered or decided or populated:
-                raise ValueError(f"claim {self.id} is at identity but carries answers")
-            case "disposition" if not answered or decided or populated:
-                raise ValueError(f"claim {self.id} is at disposition without its identity answer")
-            case "population" if not answered or not decided or populated:
-                raise ValueError(f"claim {self.id} is at population without its disposition")
-            case "closed" if not answered or not decided or not populated:
-                raise ValueError(f"claim {self.id} is closed without its answers")
+
+    @property
+    def phase(self) -> ClaimPhase:
+        """The phase the answers have reached — the one place it is decided."""
+        if self.identification is None:
+            return "identity"
+        if self.disposition is None:
+            return "disposition"
+        if self.details is None:
+            return "population"
+        return "closed"
 
     @property
     def subject_name(self) -> str:
@@ -67,18 +62,16 @@ class Claim:
         return self.assertion.subject.name if self.assertion.subject is not None else "this"
 
     def next_question(self) -> str | None:
-        """The first unanswered phase's question — None when the claim is
-        closed. A phase already answered is never asked again."""
+        """The current phase's question — None when the claim is closed. A
+        phase already answered is never asked again."""
         questions = self.questions()
-        match self.phase:
-            case "identity":
-                return questions.identity
-            case "disposition":
-                return questions.disposition
-            case "population":
-                return questions.population
-            case "closed":
-                return None
+        if self.phase == "identity":
+            return questions.identity
+        if self.phase == "disposition":
+            return questions.disposition
+        if self.phase == "population":
+            return questions.population
+        return None
 
     def questions(self) -> ClaimQuestions:
         """Every phase's question, for a surface that renders the walk's copy
@@ -93,7 +86,7 @@ class Claim:
         """The family's identity answer — the claim moves to disposition."""
         if self.phase != "identity":
             raise ValueError(f"claim {self.id} is not at its identity question")
-        return replace(self, identification=identification, phase="disposition")
+        return replace(self, identification=identification)
 
     def decided(self, disposition: Disposition) -> Claim:
         """The family's disposition. A recorded claim moves to population; a
@@ -101,48 +94,45 @@ class Claim:
         if self.phase != "disposition":
             raise ValueError(f"claim {self.id} is not at its disposition question")
         if disposition.records_the_subject():
-            return replace(self, disposition=disposition, phase="population")
-        return replace(self, disposition=disposition, phase="closed", details=())
+            return replace(self, disposition=disposition)
+        return replace(self, disposition=disposition, details=())
 
     def populated(self, details: tuple[Detail, ...]) -> Claim:
         """The family's memories — the claim's page is filled and it closes."""
         if self.phase != "population":
             raise ValueError(f"claim {self.id} is not at its population question")
-        return replace(self, details=tuple(details), phase="closed")
+        return replace(self, details=tuple(details))
 
     @classmethod
     def from_dict(cls, raw: dict[str, Any]) -> Claim:
-        """The claim a wire record states."""
+        """The claim a wire record states — the phase is derived from the
+        answers, so the wire's phase is not read back."""
         identification = raw.get("identification")
         disposition = raw.get("disposition")
         details = raw.get("details")
-        phase = str(raw.get("phase", "identity"))
-        if phase not in CLAIM_PHASES:
-            raise ValueError(f"unknown claim phase: {phase!r}")
         if details is not None and not isinstance(details, list):
             raise ValueError("a claim's details must be a list")
         return cls(
             id=str(raw.get("id", "")).strip(),
             assertion=Assertion.from_dict(raw.get("assertion") or {}),
             source=Evidence.from_dict(raw.get("source") or {}),
-            phase=cast(ClaimPhase, phase),
             identification=Identification.from_dict(identification) if isinstance(identification, dict) else None,
             disposition=Disposition.from_dict(disposition) if isinstance(disposition, dict) else None,
             details=tuple(Detail.from_dict(entry) for entry in details) if details is not None else None,
         )
 
     def to_dict(self) -> dict[str, Any]:
-        """The claim as its wire record — the questions ride beside the
-        answers so a surface never re-words the walk's copy."""
+        """The claim as its wire record — the phase and the questions ride
+        beside the answers so a surface never re-words the walk's copy."""
         out: dict[str, Any] = {
             "id": self.id,
             "assertion": self.assertion.to_dict(),
             "source": self.source.to_dict(),
-            "phase": self.phase,
             "identification": self.identification.to_dict() if self.identification is not None else None,
             "disposition": self.disposition.to_dict() if self.disposition is not None else None,
             "details": [detail.to_dict() for detail in self.details] if self.details is not None else None,
         }
+        out["phase"] = self.phase
         out["questions"] = self.questions().to_dict()
         return out
 

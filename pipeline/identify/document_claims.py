@@ -1,7 +1,7 @@
 """One document's open claims — the stage-8 review's queue.
 
 Each ref the identification pass proposed becomes a claim: the entity
-exists, the document's own sentence naming it is the evidence, and neither
+exists, the document's own line naming it is the evidence, and neither
 identity nor disposition is answered yet (the machine's proposal is not the
 family's word). Claims the review has already settled are not seeded: the
 walk resumes at the first mention still proposed.
@@ -16,6 +16,7 @@ from pipeline.identify.surfacing import surfacing_quote
 from tools.claims import Assertion, Claim, ClaimQueue, EntityRef, Evidence
 from tools.claims.entity_ref import EntityKind
 from tools.records import Item, Person, Place
+from tools.ref import Ref
 
 
 class DocumentClaims:
@@ -28,18 +29,24 @@ class DocumentClaims:
 
     def read(self) -> ClaimQueue:
         """The document's open claims, in the mentions' reading order."""
-        claims: list[Claim] = []
-        for ref in self._item.people_refs:
-            if ref.status != "proposed":
-                continue
-            person = next((candidate for candidate in self._records.people if candidate.id == ref.id), None)
-            claims.append(self._claim("person", ref.id, person))
-        for ref in self._item.place_refs:
-            if ref.status != "proposed":
-                continue
-            place = next((candidate for candidate in self._records.places if candidate.id == ref.id), None)
-            claims.append(self._claim("place", ref.id, place))
+        claims = [
+            *self._claims("person", self._item.people_refs, self._records.people),
+            *self._claims("place", self._item.place_refs, self._records.places),
+        ]
         return ClaimQueue().seeded(tuple(claims))
+
+    def _claims(
+        self,
+        kind: EntityKind,
+        refs: tuple[Ref, ...],
+        records: tuple[Person | Place, ...],
+    ) -> list[Claim]:
+        """One existence claim per proposed ref of one kind."""
+        return [
+            self._claim(kind, ref.id, next((record for record in records if record.id == ref.id), None))
+            for ref in refs
+            if ref.status == "proposed"
+        ]
 
     def _claim(self, kind: EntityKind, record_id: str, record: Person | Place | None) -> Claim:
         """One existence claim, with the document's line that names it."""

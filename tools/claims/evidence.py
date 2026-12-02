@@ -13,7 +13,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Literal, cast
 
-from tools.records import is_valid_record_id
+from tools.records import RecordField, is_valid_record_id
 
 EvidenceKind = Literal["document", "family"]
 
@@ -42,9 +42,7 @@ class Evidence:
     @classmethod
     def from_dict(cls, raw: dict[str, Any]) -> Evidence:
         """The evidence a wire record states."""
-        kind = str(raw.get("kind", ""))
-        if kind not in EVIDENCE_KINDS:
-            raise ValueError(f"unknown evidence kind: {kind!r}")
+        kind = RecordField(raw, "kind").required(EVIDENCE_KINDS, "evidence kind")
         item_id = raw.get("item_id")
         return cls(
             kind=cast(EvidenceKind, kind),

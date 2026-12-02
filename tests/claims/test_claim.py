@@ -6,7 +6,6 @@ from __future__ import annotations
 import pytest
 
 from tools.claims import Assertion, Claim, Detail, Disposition, EntityRef, Evidence, Identification
-from tools.claims.claim import ClaimPhase
 from tools.decision_basis import DecisionBasis
 
 
@@ -18,20 +17,13 @@ def _claim(
     *,
     assertion: Assertion | None = None,
     source: Evidence | None = None,
-    phase: ClaimPhase = "identity",
-    identification: Identification | None = None,
-    disposition: Disposition | None = None,
 ) -> Claim:
-    """One document's existence claim about Jack Barlow, at identity unless
-    the test states its answers."""
+    """One document's existence claim about Jack Barlow, at identity."""
     return Claim(
         id="doc-1:person:p-jack",
         assertion=assertion
         or Assertion(kind="existence", subject=EntityRef(kind="person", id="p-jack", name="Jack Barlow")),
         source=source or Evidence(kind="document", item_id="doc-1", quote="Jack Barlow drove us over."),
-        phase=phase,
-        identification=identification,
-        disposition=disposition,
     )
 
 
@@ -107,15 +99,21 @@ def test_a_phase_cannot_skip_its_answer() -> None:
         answered.answered(Identification(kind="unresolved"))
 
 
-def test_a_phase_cannot_claim_answers_it_does_not_have() -> None:
-    with pytest.raises(ValueError, match="carries answers"):
-        _claim(identification=Identification(kind="unresolved"))
-    with pytest.raises(ValueError, match="without its identity answer"):
-        _claim(phase="disposition")
-    with pytest.raises(ValueError, match="without its identity answer"):
-        _claim(phase="disposition", disposition=Disposition(decision="attested"))
-    with pytest.raises(ValueError, match="closed without its answers"):
-        _claim(phase="closed")
+def test_the_phase_is_the_answers_not_a_separate_field() -> None:
+    claim = _claim()
+    assert claim.phase == "identity"
+    answered = claim.answered(Identification(kind="unresolved"))
+    assert answered.phase == "disposition"
+    decided = answered.decided(Disposition(decision="attested"))
+    assert decided.phase == "population"
+    assert decided.populated(()).phase == "closed"
+
+
+def test_a_pre_answered_claim_starts_at_the_phase_its_answers_reached() -> None:
+    # INGEST-PLAN slice 2: the family's own first-hand words answer both phases
+    claim = _claim().answered(Identification(kind="described", description="my grandfather"))
+    claim = claim.decided(Disposition(decision="attested"))
+    assert claim.next_question() == "What do you remember about Jack Barlow?"
 
 
 def test_a_claim_round_trips_through_its_wire() -> None:

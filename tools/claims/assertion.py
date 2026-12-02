@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from typing import Any, Literal, cast
 
 from tools.claims.entity_ref import EntityRef
+from tools.records import RecordField
 
 AssertionKind = Literal["existence", "fact", "relation", "event", "story"]
 
@@ -51,9 +52,7 @@ class Assertion:
     @classmethod
     def from_dict(cls, raw: dict[str, Any]) -> Assertion:
         """The assertion a wire record states."""
-        kind = str(raw.get("kind", ""))
-        if kind not in ASSERTION_KINDS:
-            raise ValueError(f"unknown assertion kind: {kind!r}")
+        kind = RecordField(raw, "kind").required(ASSERTION_KINDS, "assertion kind")
         subject = raw.get("subject")
         objects = raw.get("objects") or []
         if not isinstance(objects, list) or not all(isinstance(entry, dict) for entry in objects):

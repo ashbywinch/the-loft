@@ -65,10 +65,11 @@ class PageWrites:
             return change.jobs.fail(current.job_id, error)
 
     def demote_running(self, *, actor: str) -> tuple[JobState, ...]:
-        """Fail every running job — the restart demotion. Returns the jobs it
-        closed, so the caller exports the affected batches."""
-        demoted: list[JobState] = []
-        for job in self.store.jobs.running():
-            with self.store.change(actor=actor, note=f"demote job {job.job_id}") as change:
-                demoted.append(change.jobs.fail(job.job_id, "server restart"))
-        return tuple(demoted)
+        """Fail every running job — the restart demotion, one change for all
+        of them. Returns the jobs it closed, so the caller exports the
+        affected batches."""
+        running = self.store.jobs.running()
+        if not running:
+            return ()
+        with self.store.change(actor=actor, note="demote running jobs") as change:
+            return tuple(change.jobs.fail(job.job_id, "server restart") for job in running)

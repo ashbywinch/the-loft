@@ -52,14 +52,16 @@ class JobProjection(Projection[JobState]):
     def latest_for_batch(self, batch_id: str) -> tuple[JobState, ...]:
         """The latest job for every page of one batch."""
         rows = self.connection.execute(
-            """SELECT * FROM jobs WHERE entity_kind = 'page' AND entity_id LIKE ?
-               ORDER BY event_seq""",
+            """SELECT * FROM jobs
+               WHERE entity_kind = 'page' AND entity_id LIKE ?
+                 AND event_seq = (
+                   SELECT MAX(newer.event_seq) FROM jobs newer
+                   WHERE newer.entity_kind = jobs.entity_kind AND newer.entity_id = jobs.entity_id
+                 )
+               ORDER BY entity_id""",
             (f"{batch_id}/%",),
         ).fetchall()
-        latest: dict[str, JobState] = {}
-        for row in rows:
-            latest[str(row["entity_id"])] = self._job(row)
-        return tuple(latest[entity_id] for entity_id in sorted(latest))
+        return tuple(self._job(row) for row in rows)
 
     def write(self, job: JobState, position: RowPosition) -> None:
         self.connection.execute(

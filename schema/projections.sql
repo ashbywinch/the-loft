@@ -413,6 +413,7 @@ CREATE TABLE jobs (
   event_seq   INTEGER NOT NULL,
   updated_at  TEXT NOT NULL
 ) STRICT;
+CREATE INDEX jobs_entity ON jobs (entity_kind, entity_id, event_seq);
 
 CREATE TABLE sync_state (
   name  TEXT PRIMARY KEY,

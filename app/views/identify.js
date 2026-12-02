@@ -1,111 +1,44 @@
 /** The identification review (stage 8) — one agreed document's people and
- *  places, read from its agreed text, each awaiting the family's word.
+ *  places, walked as a conversation. Each claim asks identity first ("Who is
+ *  {name}?" with the document's own sentence beside it), then the disposition,
+ *  with consequence-named choices (PRD §9 R1/R2/R4/R5). The machine's proposal
+ *  is never asserted: every claim waits for the family's word.
  *
- *  Nothing the machine read is asserted here: every entity is a proposal
- *  until the family keeps it (as a fact, or as their own guess in their own
- *  words), leaves it for later, or deletes it. The decision lands in the
- *  identity table and on the document's own mention, so the next visit
- *  shows the settled state — the document is read once, never re-read.
+ *  The walk is the claims queue the server built — one mention at a time, the
+ *  next claim only after the current one is answered. A decision lands in the
+ *  identity table and on the document's own mention, so the next visit shows
+ *  the settled state; the document is read once, never re-read. Population
+ *  (what the family remembers about the person) is the later phase and is not
+ *  asked here.
  */
 
 import { el, header } from "../ui.js";
 import { canGoBackInApp } from "../router.js";
-
-/** The four dispositions — the review's vocabulary, named for the family:
- *  the statuses (proposed/estimated/confirmed) never appear as actions. */
-const DISPOSITIONS = [
-  ["attested", "Record as a fact"],
-  ["estimated", "Record as a guess"],
-  ["pending", "Leave for later"],
-  ["delete", "Delete"],
-];
+import { chatBox } from "../chat.js";
 
 function today() {
   return new Date().toISOString().slice(0, 10);
 }
 
-/** The document's mentions, each beside its identity record. */
-function entitiesOf(state, item) {
-  const rows = [];
-  for (const ref of item.people ?? []) {
-    rows.push({ kind: "person", ref, record: (state.people ?? []).find((person) => person.id === ref.id) });
-  }
-  for (const ref of item.places ?? []) {
-    rows.push({ kind: "place", ref, record: (state.places ?? []).find((place) => place.id === ref.id) });
-  }
-  return rows;
+/** The document as the loaded state now holds it (a server answer replaces
+ *  the entry, so the boot copy is never the one rendered). */
+function itemOf(state, itemId, fallback) {
+  return (state.items ?? []).find((entry) => entry.id === itemId) ?? fallback;
 }
 
+/** How many of the document's mentions still wait for the family. */
 function waitingCount(item) {
   return [...(item.people ?? []), ...(item.places ?? [])].filter((ref) => ref.status === "proposed").length;
 }
 
-/** One mention: the name, the proposal's own evidence, and — while it still
- *  waits — the four dispositions. */
-function entityRow(state, row, onChange, decided) {
-  const { kind, ref, record } = row;
-  const name = record?.name ?? ref.id;
-  const basis = record?.basis?.text ?? record?.note ?? "";
-  const settled = decided.has(ref.id)
-    ? "Left for later."
-    : ref.status === "confirmed"
-      ? "Recorded as a fact."
-      : ref.status === "estimated"
-        ? `Recorded as a guess${record?.basis?.text ? `: "${record.basis.text}"` : ""}.`
-        : "";
-  const card = el("div", { class: "identify-entity" }, [
-    el("div", { class: "identify-name" }, name),
-    el("div", { class: "card-meta" }, `${kind === "person" ? "Person" : "Place"} the document names.`),
-    basis ? el("p", { class: "card-meta" }, `It says: "${basis}"`) : null,
-  ]);
-  if (settled) {
-    card.append(el("p", { class: "card-meta" }, settled));
-    return card;
+function waitingNote(item) {
+  if (!item.identified) return "Reading the document for the people and places it names…";
+  if (!(item.people ?? []).length && !(item.places ?? []).length) {
+    return "The document names no people or places the archive can identify.";
   }
-  const actions = el("div", { class: "chips" });
-  const guessBox = el("div", { class: "identify-guess" });
-  for (const [decision, label] of DISPOSITIONS) {
-    actions.append(
-      el(
-        "button",
-        {
-          class: decision === "attested" ? "btn btn-primary" : "btn",
-          onclick: () => {
-            if (decision === "estimated") {
-              revealGuess(guessBox, state, kind, ref.id, name, onChange);
-              return;
-            }
-            onChange(kind, ref.id, decision, null);
-          },
-        },
-        label,
-      ),
-    );
-  }
-  card.append(actions, guessBox);
-  return card;
-}
-
-/** The reviewer's own words for a guess — the family's recollection is the
- *  basis, recorded verbatim, never the machine's paraphrase. */
-function revealGuess(box, state, kind, entityId, name, onChange) {
-  if (box.childElementCount) return;
-  const words = el("textarea", {
-    class: "field",
-    rows: 2,
-    placeholder: `What do you remember about ${name}?`,
-  });
-  const save = el("button", { class: "btn btn-primary" }, "Save the guess");
-  save.addEventListener("click", () => {
-    const text = words.value.trim();
-    if (!text) {
-      words.focus();
-      return;
-    }
-    const basis = { text, by: state.me?.name ?? "the reviewer", when: today() };
-    onChange(kind, entityId, "estimated", basis);
-  });
-  box.append(words, save);
+  const waiting = waitingCount(item);
+  if (!waiting) return "Every entity is settled — nothing more to identify here.";
+  return `${waiting} ${waiting === 1 ? "entity" : "entities"} waiting for your word.`;
 }
 
 /** The server's answer merged into the loaded state: the document as it now
@@ -181,6 +114,18 @@ function applyDecision(state, itemId, kind, entityId, decision, record) {
   }
 }
 
+/** The walk's closing words — what changed, in the family's terms. */
+function closingLine(tally) {
+  const parts = [];
+  if (tally.attested) parts.push(`${tally.attested} recorded as ${tally.attested === 1 ? "a fact" : "facts"}`);
+  if (tally.estimated) parts.push(`${tally.estimated} recorded as ${tally.estimated === 1 ? "a guess" : "guesses"}`);
+  if (tally.pending) parts.push(`${tally.pending} left for later`);
+  if (tally.delete) parts.push(`${tally.delete} removed`);
+  if (!parts.length) return "That's everyone this document names — nothing needed recording.";
+  const summary = parts.length === 1 ? parts[0] : `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}`;
+  return `That's everyone this document names — ${summary}.`;
+}
+
 export function render(main, ctx, state) {
   const itemId = ctx.arg;
   const loaded = (state.items ?? []).find((entry) => entry.id === itemId);
@@ -189,63 +134,182 @@ export function render(main, ctx, state) {
     main.append(el("p", { class: "empty" }, "Not found."));
     return;
   }
-  const note = el("p", { class: "card-meta" }, "Reading the document for the people and places it names…");
-  const list = el("div", { class: "identify-entities" });
+
+  const note = el("p", { class: "card-meta" }, waitingNote(loaded));
+  const chat = chatBox({ placeholder: "Say it as you'd tell a family member…" });
   const section = el("section", { class: "block identify" }, [
     el("h2", { class: "block-title" }, loaded.title || loaded.id),
     note,
-    list,
+    el("div", { class: "identify-walk" }, [chat.node]),
     el("details", { class: "identify-text" }, [
       el("summary", {}, "The document's text"),
       el("pre", {}, state.transcripts?.[loaded.id] ?? loaded.transcription ?? ""),
     ]),
   ]);
   main.append(section);
-  // the mentions this visit has settled — "left for later" changes nothing
-  // in the table, so the row must not re-ask it twice in one visit
-  const decided = new Set();
 
-  /** The document as the loaded state now holds it (a server answer
-   *  replaces the entry, so the boot copy is never the one rendered). */
-  const current = () => (state.items ?? []).find((entry) => entry.id === itemId) ?? loaded;
+  let claims = [];
+  let index = 0;
+  let identity = null; // the family's answer to the current claim's identity question
+  let busy = false;
+  const tally = { attested: 0, estimated: 0, pending: 0, delete: 0 };
 
-  const show = () => {
-    const item = current();
-    const rows = entitiesOf(state, item);
-    const waiting = waitingCount(item);
-    note.textContent = !item.identified
-      ? "Reading the document for the people and places it names…"
-      : waiting
-        ? `${waiting} ${waiting === 1 ? "entity" : "entities"} waiting for your word.`
-        : "Every entity is settled — nothing more to identify here.";
-    list.replaceChildren(...rows.map((row) => entityRow(state, row, onChange, decided)));
-    if (item.identified && !waiting && !rows.length) {
-      list.append(el("p", { class: "empty" }, "The document names no people or places the archive can identify."));
-    }
+  const current = () => claims[index] ?? null;
+  const nameOf = (claim) => claim.assertion.subject.name;
+  const kindOf = (claim) => claim.assertion.subject.kind;
+  const quoteOf = (claim) => claim.source?.quote ?? "";
+
+  /** A question with the document's own line beside it — the evidence the
+   *  family sees, never a paraphrase. */
+  const question = (text, quote) =>
+    el("div", { class: "identify-question" }, [
+      el("p", {}, text),
+      quote ? el("p", { class: "response-quote" }, `“${quote}”`) : null,
+    ]);
+
+  const askIdentity = (claim) => {
+    identity = null;
+    chat.addAssistant(question(claim.questions.identity, quoteOf(claim)));
+    const place = kindOf(claim) === "place";
+    chat.setQuickReplies(
+      [
+        {
+          label: place ? "Yes, that's the place" : "Yes, that's them",
+          primary: true,
+          onClick: () => answerResolved(claim, place),
+        },
+        {
+          label: place ? "I don't know it" : "I don't know who that is",
+          onClick: () => answerUnresolved(claim, place),
+        },
+      ],
+      { placeholder: "Or tell me who this is, in your own words…" },
+    );
+    chat.onSend((text) => answerIdentityText(claim, text));
   };
 
-  const onChange = async (kind, entityId, decision, basis) => {
-    note.textContent = "Saving…";
+  const answerResolved = (claim, place) => {
+    chat.addUser(place ? "Yes, that's the place." : "Yes, that's them.");
+    // the identity answer is the walk's; persisting it is slice 2
+    identity = { kind: "resolved", record_id: claim.assertion.subject.id };
+    askDisposition(claim);
+  };
+
+  const answerUnresolved = (claim, place) => {
+    chat.addUser(place ? "I don't know it." : "I don't know who that is.");
+    identity = { kind: "unresolved" };
+    askDisposition(claim);
+  };
+
+  const answerIdentityText = (claim, text) => {
+    chat.addUser(text);
+    identity = { kind: "described", description: text };
+    askDisposition(claim);
+  };
+
+  const askDisposition = (claim) => {
+    chat.setQuickReplies([]);
+    chat.addAssistant(question(claim.questions.disposition, ""));
+    chat.setQuickReplies(
+      [
+        { label: "Record as a fact", primary: true, onClick: () => choose(claim, "attested", "Record as a fact") },
+        { label: "Record as a guess", onClick: () => askGuess(claim) },
+        { label: "Leave for later", onClick: () => choose(claim, "pending", "Leave for later") },
+        { label: "Delete", onClick: () => choose(claim, "delete", "Delete") },
+      ],
+      { placeholder: "Or tell me what you remember about them…" },
+    );
+    chat.onSend((text) => choose(claim, "estimated", text, text));
+  };
+
+  /** The guess's reason is the family's own words: the identity description
+   *  they already gave, or what they remember now. */
+  const askGuess = (claim) => {
+    if (identity?.kind === "described") {
+      choose(claim, "estimated", "Record as a guess", identity.description);
+      return;
+    }
+    chat.addUser("Record as a guess");
+    chat.addAssistant(`What do you remember about ${nameOf(claim)}?`);
+    chat.setQuickReplies([
+      {
+        label: "Nothing more — leave it for later",
+        onClick: () => choose(claim, "pending", "Nothing more — leave it for later"),
+      },
+    ]);
+    chat.onSend((text) => choose(claim, "estimated", text, text));
+  };
+
+  /** The family's answer is part of the transcript: the chip they pressed,
+   *  or the words they typed, shown once before the decision is sent. */
+  const choose = (claim, decision, label, basisText = "") => {
+    chat.addUser(label);
+    decideNow(claim, decision, basisText);
+  };
+
+  const advance = () => {
+    if (index >= claims.length) {
+      note.textContent = waitingNote(itemOf(state, itemId, loaded));
+      chat.addAssistant(closingLine(tally));
+      chat.setQuickReplies([]);
+      chat.onSend(() => {});
+      return;
+    }
+    askIdentity(current());
+  };
+
+  const decideNow = async (claim, decision, basisText = "") => {
+    if (busy) return;
+    busy = true;
+    chat.setQuickReplies([]);
+    chat.setBusy(true);
+    const kind = kindOf(claim);
+    const entityId = claim.assertion.subject.id;
+    const basis =
+      decision === "estimated" ? { text: basisText, by: state.me?.name ?? "the reviewer", when: today() } : null;
     const answer = await decide(itemId, kind, entityId, decision, basis);
+    chat.setBusy(false);
+    busy = false;
     if (!answer) {
-      note.textContent = "That didn't save — try again.";
+      chat.addAssistant("That didn't save — the server said no. Try again?");
+      chat.setQuickReplies([{ label: "Try again", onClick: () => decideNow(claim, decision, basisText) }]);
       return;
     }
     if (!answer.entity?.gone) {
       mergeRecords(state, kind === "person" ? "people" : "places", [answer.entity]);
     }
     applyDecision(state, itemId, kind, entityId, decision, answer.entity);
-    if (decision === "pending") decided.add(entityId);
-    show();
+    tally[decision] += 1;
+    note.textContent = waitingNote(itemOf(state, itemId, loaded));
+    // the confirmation is the server's rendered words — shown verbatim
+    chat.addAssistant(answer.message);
+    index += 1;
+    advance();
   };
 
-  show();
+  // the loading state, then the walk: the server answers the document once
+  note.textContent = waitingNote(loaded);
   identify(itemId).then((body) => {
     if (!body) {
       note.textContent = "The document could not be read — try again later.";
       return;
     }
     mergeAnswer(state, body);
-    show();
+    claims = body.claims ?? [];
+    const item = itemOf(state, itemId, loaded);
+    note.textContent = waitingNote(item);
+    if (!claims.length) {
+      const mentions = [...(item.people ?? []), ...(item.places ?? [])];
+      chat.addAssistant(
+        mentions.length
+          ? "Every mention is settled — nothing more to identify here."
+          : "The document names no people or places the archive can identify.",
+      );
+      return;
+    }
+    chat.addAssistant(
+      `Let's go through the ${claims.length === 1 ? "mention" : `${claims.length} mentions`} this document makes, one at a time.`,
+    );
+    askIdentity(current());
   });
 }

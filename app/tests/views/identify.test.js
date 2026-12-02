@@ -2,36 +2,82 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render } from "../../views/identify.js";
 import { documentsToIdentify } from "../../data.js";
 
-const STATE = {
-  items: [
-    {
-      id: "doc-1971-05-01",
-      type: "document",
-      title: "A letter from Fern",
-      date: "1971-05-01",
-      transcription: "Dear Fern, we swam at Mallowfield.",
-      people: [],
-      places: [],
-    },
-  ],
-  people: [{ id: "p-fern", name: "Fern", aliases: ["mamie"] }],
+const ITEM = {
+  id: "doc-1971-05-01",
+  type: "document",
+  title: "A letter from Fern",
+  date: "1971-05-01",
+  transcription: "Dear Fern, we swam at Mallowfield.",
+  people: [],
   places: [],
-  byId: new Map(),
 };
 
 const IDENTIFIED_ITEM = {
-  ...STATE.items[0],
+  ...ITEM,
   identified: true,
   people: [{ id: "p-fern", status: "proposed" }],
   places: [{ id: "pl-mallowfield", status: "proposed" }],
 };
 
-const SEASCALE = {
+const FERN = { id: "p-fern", name: "Fern", aliases: ["mamie"] };
+const MALLOWFIELD = {
   id: "pl-mallowfield",
   name: "Mallowfield",
   status: "proposed",
   note: "Mentioned in A letter from Fern — location unknown.",
-  basis: { text: "we swam at Mallowfield", by: "the document", when: "1971-05-01" },
+  basis: { text: "Dear Fern, we swam at Mallowfield.", by: "the document", when: "1971-05-01" },
+};
+
+const QUOTE = "Dear Fern, we swam at Mallowfield.";
+
+/** The claims the identify route answers — one per open mention, identity
+ *  first, the document's own sentence as the evidence. */
+const CLAIMS = [
+  {
+    id: "doc-1971-05-01:person:p-fern",
+    assertion: {
+      kind: "existence",
+      subject: { kind: "person", id: "p-fern", name: "Fern" },
+      predicate: null,
+      objects: [],
+    },
+    source: { kind: "document", item_id: "doc-1971-05-01", quote: QUOTE },
+    phase: "identity",
+    identification: null,
+    disposition: null,
+    details: null,
+    questions: {
+      identity: "Who is Fern?",
+      disposition: `Should Fern be recorded? The document says: “${QUOTE}”`,
+      population: "What do you remember about Fern?",
+    },
+  },
+  {
+    id: "doc-1971-05-01:place:pl-mallowfield",
+    assertion: {
+      kind: "existence",
+      subject: { kind: "place", id: "pl-mallowfield", name: "Mallowfield" },
+      predicate: null,
+      objects: [],
+    },
+    source: { kind: "document", item_id: "doc-1971-05-01", quote: QUOTE },
+    phase: "identity",
+    identification: null,
+    disposition: null,
+    details: null,
+    questions: {
+      identity: "What is Mallowfield?",
+      disposition: `Should Mallowfield be recorded? The document says: “${QUOTE}”`,
+      population: "What do you remember about Mallowfield?",
+    },
+  },
+];
+
+const STATE = {
+  items: [ITEM],
+  people: [FERN],
+  places: [],
+  byId: new Map(),
 };
 
 beforeEach(() => {
@@ -55,23 +101,37 @@ afterEach(async () => {
   }
 });
 
-const tick = () => vi.advanceTimersByTimeAsync(0);
+const tick = async () => {
+  await vi.advanceTimersByTimeAsync(0);
+  await vi.advanceTimersByTimeAsync(0);
+};
 // each test gets its own copy: the view mutates the loaded state (a decision
 // updates the mention), so a shared fixture would leak decisions forward
+const copy = (value) => JSON.parse(JSON.stringify(value));
 const freshState = () => {
-  const state = copy(STATE); // JSON drops the Map, as the loader would not
+  const state = copy(STATE);
   state.byId = new Map(state.items.map((item) => [item.id, item]));
   return state;
 };
-const copy = (value) => JSON.parse(JSON.stringify(value));
-const buttons = (main) => [...main.querySelectorAll(".identify-entity .btn, .identify-entity .btn-primary")];
-const button = (main, label) => buttons(main).find((node) => node.textContent === label);
-const decideCall = () => fetch.mock.calls.find(([url]) => url === "/api/identify/decide");
 
-/** The identify route answers the identified document; the decide route
- *  echoes the entity back with the decision's status. */
-function stubFetch({ identified = IDENTIFIED_ITEM, places = [SEASCALE] } = {}) {
+const assistantText = (main) =>
+  [...main.querySelectorAll(".chat-msgs .bubble-ai .bubble-text")].map((n) => n.textContent);
+const userText = (main) => [...main.querySelectorAll(".chat-msgs .bubble-user")].map((n) => n.textContent);
+const chips = (main) => [...main.querySelectorAll(".chat-quick .chip")];
+const chip = (main, label) => chips(main).find((node) => node.textContent === label);
+const decideCall = () => fetch.mock.calls.find(([url]) => url === "/api/identify/decide");
+const type = (main, text) => {
+  const input = main.querySelector(".chat-bar textarea");
+  input.value = text;
+  input.dispatchEvent(new Event("input", { bubbles: true }));
+  main.querySelector(".chat-bar .btn-primary").click();
+};
+
+/** The identify route answers the document's claims; the decide route echoes
+ *  the entity back with the decision's status and the server's receipt. */
+function stubFetch({ identified = IDENTIFIED_ITEM, claims = CLAIMS } = {}) {
   const state = freshState();
+  let pending = 2;
   vi.stubGlobal(
     "fetch",
     vi.fn((url, init) => {
@@ -82,39 +142,57 @@ function stubFetch({ identified = IDENTIFIED_ITEM, places = [SEASCALE] } = {}) {
             ok: true,
             item: copy(identified),
             people: copy(state.people),
-            places: copy(places),
+            places: copy([MALLOWFIELD]),
+            claims: copy(claims),
             pending: 2,
           }),
         });
       }
       const body = JSON.parse(init?.body ?? "{}");
       if (body.decision === "delete") {
+        pending -= 1;
         return Promise.resolve({
           ok: true,
           json: async () => ({
             ok: true,
             kind: body.kind,
             entity: { id: body.entity_id, gone: true },
-            message: "Done — Mallowfield is not recorded after all.",
-            pending: 1,
+            message: `${body.entity_id === "p-fern" ? "Fern" : "Mallowfield"} is not recorded after all.`,
+            pending,
           }),
         });
       }
-      const record = body.kind === "place" ? copy(SEASCALE) : copy(state.people[0]);
-      if (body.decision === "attested") delete record.status;
-      if (body.decision === "estimated") record.status = "estimated";
+      const record = body.kind === "place" ? copy(MALLOWFIELD) : copy(FERN);
+      if (body.decision === "attested") {
+        delete record.status;
+        pending -= 1;
+      }
+      if (body.decision === "estimated") {
+        record.status = "estimated";
+        record.basis = body.basis;
+        pending -= 1;
+      }
       return Promise.resolve({
         ok: true,
-        json: async () => ({ ok: true, kind: body.kind, entity: record, message: "Done.", pending: 1 }),
+        json: async () => ({
+          ok: true,
+          kind: body.kind,
+          entity: record,
+          message: `Done — ${record.name}.`,
+          pending,
+        }),
       });
     }),
   );
 }
 
-describe("the identification review — one document's people and places", () => {
+function load(main = document.createElement("main")) {
+  render(main, { arg: "doc-1971-05-01" }, freshState());
+  return main;
+}
+
+describe("the identification walk — one mention at a time", () => {
   it("keeps the item map in step, so the page shows the identified mentions", async () => {
-    // the item page reads state.byId; a pass that updated only the list left
-    // it showing the pre-identify mentions until a reload
     stubFetch();
     const state = freshState();
     render(document.createElement("main"), { arg: "doc-1971-05-01" }, state);
@@ -125,23 +203,43 @@ describe("the identification review — one document's people and places", () =>
     expect(stored.places).toEqual([{ id: "pl-mallowfield", status: "proposed" }]);
   });
 
-  it("reads the document once and lists its entities with their evidence", async () => {
+  it("asks the first mention's identity with the document's own sentence", async () => {
     stubFetch();
-    const main = document.createElement("main");
-    render(main, { arg: "doc-1971-05-01" }, freshState());
+    const main = load();
     await tick();
 
-    const identify = fetch.mock.calls.filter(([url]) => url.startsWith("/api/identify/document/"));
-    expect(identify).toHaveLength(1);
-    const rows = [...main.querySelectorAll(".identify-entity")];
-    expect(rows.map((row) => row.querySelector(".identify-name").textContent)).toEqual(["Fern", "Mallowfield"]);
-    expect(rows[1].textContent).toContain('It says: "we swam at Mallowfield"');
-    expect(main.querySelector(".identify-text pre").textContent).toBe("Dear Fern, we swam at Mallowfield.");
-    expect(buttons(main).map((node) => node.textContent)).toEqual([
-      "Record as a fact",
-      "Record as a guess",
-      "Leave for later",
-      "Delete",
+    const said = assistantText(main);
+    expect(said[0]).toContain("Let's go through the 2 mentions");
+    expect(said[1]).toContain("Who is Fern?");
+    expect(said[1]).toContain(QUOTE);
+    expect(chips(main).map((node) => node.textContent)).toEqual(["Yes, that's them", "I don't know who that is"]);
+  });
+
+  it("never offers the dispositions before the identity is answered", async () => {
+    stubFetch();
+    const main = load();
+    await tick();
+
+    const labels = chips(main).map((node) => node.textContent);
+    expect(labels).not.toContain("Record as a fact");
+    expect(labels).not.toContain("Record as a guess");
+    expect(labels).not.toContain("Leave for later");
+    expect(labels).not.toContain("Delete");
+  });
+
+  it("offers the consequence-named dispositions after identity, with the quote", async () => {
+    stubFetch();
+    const main = load();
+    await tick();
+
+    chip(main, "I don't know who that is").click();
+    await tick();
+
+    expect(userText(main)).toContain("I don't know who that is.");
+    const said = assistantText(main).at(-1);
+    expect(said).toContain("Should Fern be recorded?");
+    expect(said).toContain(QUOTE);
+    expect(chips(main).map((node) => node.textContent)).toEqual([
       "Record as a fact",
       "Record as a guess",
       "Leave for later",
@@ -149,38 +247,55 @@ describe("the identification review — one document's people and places", () =>
     ]);
   });
 
-  it("record as a fact confirms the mention and the record", async () => {
+  it("records a fact, shows the receipt, and moves to the next mention", async () => {
     stubFetch();
-    const main = document.createElement("main");
-    render(main, { arg: "doc-1971-05-01" }, freshState());
+    const main = load();
     await tick();
 
-    button(main, "Record as a fact").click();
+    chip(main, "Yes, that's them").click();
+    await tick();
+    chip(main, "Record as a fact").click();
     await tick();
 
-    const call = decideCall();
-    expect(JSON.parse(call[1].body)).toEqual({
+    const body = JSON.parse(decideCall()[1].body);
+    expect(body).toMatchObject({
       item_id: "doc-1971-05-01",
       kind: "person",
       entity_id: "p-fern",
       decision: "attested",
       basis: null,
     });
-    const rows = [...main.querySelectorAll(".identify-entity")];
-    expect(rows[0].textContent).toContain("Recorded as a fact.");
-    expect(rows[0].querySelector(".btn")).toBeNull(); // a settled mention is not asked again
+    const said = assistantText(main);
+    expect(said).toContain("Done — Fern.");
+    expect(said.at(-1)).toContain("What is Mallowfield?"); // the next mention, identity first
+    expect(userText(main)).toEqual(["Yes, that's them.", "Record as a fact"]);
+    expect(main.textContent).toContain("1 entity waiting for your word.");
   });
 
-  it("record as a guess records the family's own words", async () => {
+  it("records each line once — the transcript is what the family saw", async () => {
     stubFetch();
-    const main = document.createElement("main");
-    render(main, { arg: "doc-1971-05-01" }, freshState());
+    const main = load();
     await tick();
 
-    button(main, "Record as a guess").click();
-    const words = main.querySelector(".identify-entity .field");
-    words.value = "we spent every summer there";
-    main.querySelector(".identify-guess .btn-primary").click(); // the guess's save button
+    chip(main, "I don't know who that is").click();
+    await tick();
+
+    expect(assistantText(main).filter((text) => text.includes("Who is Fern?"))).toHaveLength(1);
+    expect(userText(main)).toEqual(["I don't know who that is."]);
+  });
+
+  it("asks the guess for the family's own words and records them verbatim", async () => {
+    stubFetch();
+    const main = load();
+    await tick();
+
+    chip(main, "I don't know who that is").click();
+    await tick();
+    chip(main, "Record as a guess").click();
+    await tick();
+    expect(assistantText(main).at(-1)).toBe("What do you remember about Fern?");
+
+    type(main, "we spent every summer there");
     await tick();
 
     const body = JSON.parse(decideCall()[1].body);
@@ -188,37 +303,78 @@ describe("the identification review — one document's people and places", () =>
     expect(body.basis.text).toBe("we spent every summer there");
     expect(body.basis.by).toBe("the reviewer"); // no signed-in name in this state
     expect(body.basis.when).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    expect(userText(main)).toContain("we spent every summer there");
   });
 
-  it("delete removes the mention and the proposal", async () => {
+  it("uses the identity description as the guess's own words", async () => {
     stubFetch();
-    const main = document.createElement("main");
-    render(main, { arg: "doc-1971-05-01" }, freshState());
+    const main = load();
     await tick();
 
-    const deleteButtons = buttons(main).filter((node) => node.textContent === "Delete");
-    deleteButtons[1].click(); // Mallowfield
+    type(main, "my grandmother's sister");
+    await tick();
+    chip(main, "Record as a guess").click();
     await tick();
 
     const body = JSON.parse(decideCall()[1].body);
-    expect(body).toMatchObject({ kind: "place", entity_id: "pl-mallowfield", decision: "delete" });
-    const names = [...main.querySelectorAll(".identify-name")].map((node) => node.textContent);
-    expect(names).toEqual(["Fern"]); // the place's mention and record are gone
+    expect(body.decision).toBe("estimated");
+    expect(body.basis.text).toBe("my grandmother's sister");
   });
 
-  it("leave for later keeps the mention proposed but does not re-ask it in this visit", async () => {
+  it("deletes a mention and its proposal, then moves on", async () => {
     stubFetch();
-    const main = document.createElement("main");
-    render(main, { arg: "doc-1971-05-01" }, freshState());
+    const main = load();
     await tick();
 
-    button(main, "Leave for later").click();
+    chip(main, "Yes, that's them").click();
+    await tick();
+    chip(main, "Delete").click();
+    await tick();
+
+    expect(JSON.parse(decideCall()[1].body)).toMatchObject({
+      kind: "person",
+      entity_id: "p-fern",
+      decision: "delete",
+    });
+    expect(assistantText(main).at(-1)).toContain("What is Mallowfield?");
+  });
+
+  it("leaves a mention proposed but does not ask it again this visit", async () => {
+    stubFetch();
+    const main = load();
+    await tick();
+
+    chip(main, "I don't know who that is").click();
+    await tick();
+    chip(main, "Leave for later").click();
     await tick();
 
     expect(JSON.parse(decideCall()[1].body).decision).toBe("pending");
-    const rows = [...main.querySelectorAll(".identify-entity")];
-    expect(rows[0].textContent).toContain("Left for later.");
-    expect(rows[0].querySelector(".btn")).toBeNull();
+    expect(assistantText(main).at(-1)).toContain("What is Mallowfield?");
+  });
+
+  it("closes with what changed once every mention is answered", async () => {
+    stubFetch();
+    const main = load();
+    await tick();
+
+    for (const label of ["I don't know who that is", "Record as a fact", "I don't know it", "Leave for later"]) {
+      chip(main, label).click();
+      await tick();
+    }
+
+    expect(assistantText(main).at(-1)).toBe(
+      "That's everyone this document names — 1 recorded as a fact and 1 left for later.",
+    );
+    expect(chips(main)).toEqual([]);
+  });
+
+  it("says so plainly when the document names no one", async () => {
+    stubFetch({ identified: { ...IDENTIFIED_ITEM, people: [], places: [] }, claims: [] });
+    const main = load();
+    await tick();
+
+    expect(assistantText(main).at(-1)).toContain("names no people or places the archive can identify");
   });
 
   it("an unknown document is not found", () => {

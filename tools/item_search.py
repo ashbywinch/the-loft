@@ -10,6 +10,7 @@ the words and/or/not/near are punctuation, not syntax.
 from __future__ import annotations
 
 import re
+import unicodedata
 from collections.abc import Iterable, Mapping, Sequence
 from typing import Any, ClassVar
 
@@ -31,12 +32,18 @@ class ItemSearch:
         for index, item in enumerate(items):
             item_id = str(item["id"])
             text = " ".join(str(item.get(key) or "") for key in ("title", "story", "transcription"))
-            tokens = self.TERM.findall(text.casefold())
+            tokens = self.TERM.findall(self._fold(text))
             self._lengths[item_id] = max(len(tokens), 1)
             self._order[item_id] = index
             for term in tokens:
                 postings = self._postings.setdefault(term, {})
                 postings[item_id] = postings.get(item_id, 0) + 1
+
+    @staticmethod
+    def _fold(value: str) -> str:
+        """Lowercase and strip diacritics, so a name typed without accents matches."""
+        decomposed = unicodedata.normalize("NFKD", value.casefold())
+        return "".join(char for char in decomposed if not unicodedata.combining(char))
 
     @classmethod
     def of(cls, items: Iterable[Mapping[str, Any]]) -> ItemSearch:
@@ -46,7 +53,7 @@ class ItemSearch:
     @classmethod
     def terms(cls, query: str) -> tuple[str, ...]:
         """The words a query is searched by — the index's own tokenisation."""
-        return tuple(dict.fromkeys(term for term in cls.TERM.findall(query.casefold()) if term not in cls.OPERATORS))
+        return tuple(dict.fromkeys(term for term in cls.TERM.findall(cls._fold(query)) if term not in cls.OPERATORS))
 
     def search(self, query: str, *, limit: int = 5) -> tuple[str, ...]:
         """The item ids that contain EVERY word of the query, best first."""

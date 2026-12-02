@@ -1006,8 +1006,9 @@ class _Routes:
 
     def _register_sync_page_routes(self) -> None:
         """The sync agent’s page reads and its reprocess/rotate/reread actions."""
-        app, session_user, work_dir, registry_dir, _read_projection, _reprocess = (
+        app, archive, session_user, work_dir, registry_dir, _read_projection, _reprocess = (
             self.app,
+            self.archive,
             self.session_user,
             self.work_dir,
             self.registry_dir,
@@ -1101,7 +1102,7 @@ class _Routes:
             # wrong +90 (bot review, 2026-08-16)
             quarters = RotatePageRequest.from_dict(body or {}).quarters
             try:
-                rotated = rotate_page(batch_id, page, quarters, work_dir)
+                rotated = rotate_page(batch_id, page, quarters, work_dir, archive=archive)
             except ValueError as exc:
                 return JSONResponse({"error": str(exc)}, status_code=400)
             if not rotated:
@@ -1439,7 +1440,8 @@ def build_app(
         item_export.write_all()
         sync_reviews(live, archive)
         review_export.write()
-        archive.bind_page_service(PageWrites(live), PageCompatibility(live, work_dir).write)
+        page_export = PageCompatibility(live, work_dir)
+        archive.bind_page_service(PageWrites(live), page_export.write, page_export.write_rotation)
     client = config.client
     app = FastAPI(title="The Loft", docs_url=None, redoc_url=None)
 

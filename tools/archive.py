@@ -203,6 +203,7 @@ class Archive:
         self._after_review_write: Callable[[], Any] | None = None
         self.page_writes: PageWrites | None = None
         self._after_page_write: Callable[[str], Any] | None = None
+        self._after_page_rotate: Callable[[str], Any] | None = None
 
     def bind_identity_service(self, identities: Identities, after_write: Callable[[], Any]) -> None:
         """Flip the identity write path to the live store (B1).
@@ -250,15 +251,21 @@ class Archive:
         if self._after_review_write is not None:
             self._after_review_write()
 
-    def bind_page_service(self, writes: PageWrites, after_write: Callable[[str], Any]) -> None:
-        """Flip the page-work write path to the live store (B4a).
+    def bind_page_service(
+        self,
+        writes: PageWrites,
+        after_write: Callable[[str], Any],
+        after_rotate: Callable[[str], Any] | None = None,
+    ) -> None:
+        """Flip the page-work write path to the live store (B4).
 
-        The review's row correction writes one `Change` and the page
-        compatibility exporter follows, so the review surface and the worker
-        still read the work files they parse.
+        The review's row correction and its rotation each write one `Change`
+        and the page compatibility exporter follows, so the review surface and
+        the worker still read the work files they parse.
         """
         self.page_writes = writes
         self._after_page_write = after_write
+        self._after_page_rotate = after_rotate
 
     def correct_page_rows(self, page_id: str, adjustments: bytes, *, actor: str) -> None:
         """The reviewer's drawn row lines — one change, then the old work
@@ -270,6 +277,18 @@ class Archive:
         writes.correct_rows(page_id, adjustments, actor=actor)
         if self._after_page_write is not None:
             self._after_page_write(page_id)
+
+    def rotate_page(self, page_id: str, rotation: int, reading: Any, *, actor: str) -> Any:
+        """The reviewer's rotation — the page's applied orientation and the
+        remapped reading in one change, then the old work files
+        (`<page>.rows.json`, `<page>.words.json`) follow from the stored blob."""
+        writes = self.page_writes
+        if writes is None:
+            raise ArchiveError("no page service bound")
+        page = writes.rotate(page_id, rotation, reading, actor=actor)
+        if self._after_page_rotate is not None:
+            self._after_page_rotate(page_id)
+        return page
 
     # -- resolution --------------------------------------------------------
 

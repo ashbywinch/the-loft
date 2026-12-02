@@ -21,6 +21,7 @@ from typing import Any, Protocol
 from pipeline.model.ai_client import AIClientError, json_object
 from tools.decision_basis import DecisionBasis
 from tools.item_hit import ItemHit
+from tools.item_search import ItemSearch
 from tools.memory import ElicitationError
 from tools.person_hit import PersonHit
 from tools.person_id_args import PersonIdArgs
@@ -155,8 +156,10 @@ class _ReviewTools:
     # lookup (a chain of five identical-shaped branches is duplication)
     _TOOLS = ("search_people", "person", "relationships", "attested", "search_items")
 
-    def __init__(self, facts: ReviewContext) -> None:
+    def __init__(self, facts: ReviewContext, search: ItemSearch | None = None) -> None:
         self._facts: ReviewContext = facts
+        self._search: ItemSearch = search or ItemSearch.of(facts.items)
+        self._items_by_id: dict[str, dict[str, Any]] = {str(item["id"]): item for item in facts.items}
 
     def run(self, tool: str, args: ToolArgs | None) -> ToolResult:
         """One tool call — the tool's own method with its own argument
@@ -218,23 +221,32 @@ class _ReviewTools:
         return results or ToolNote("no recorded items mention this person")
 
     def search_items(self, args: SearchQueryArgs) -> ToolResult:
-        """The recorded items whose text mentions the query — follow a place
-        or an event the reviewer brings up (a visit, a town, a death)."""
+        """The recorded items whose text mentions every query word — follow a
+        place or an event the reviewer brings up (a visit, a town, a death)."""
         if not args.query:
             return ToolError("query required")
+        terms = ItemSearch.terms(args.query)
+        if not terms:
+            return ToolError("query has no searchable words")
+        ids = self._search.search_terms(terms, limit=5)
+        if not ids:
+            return ToolNote(f"no recorded item mentions all of: {', '.join(terms)} — try fewer words")
         hits: list[ToolEntry] = []
-        for it in self._facts.items:
+        for item_id in ids:
+            it = self._items_by_id.get(item_id)
+            if it is None:
+                continue
             text = it.get("story") or it.get("transcription") or ""
-            if args.query in text.lower():
-                hits.append(
-                    ItemHit(
-                        id=it["id"],
-                        title=it["title"],
-                        draft=it.get("transcription_status") == "draft",
-                        quotes=tuple(_relevant_sentences(text, (args.query,))),
-                    )
+            hits.append(
+                ItemHit(
+                    id=it["id"],
+                    title=it["title"],
+                    draft=it.get("transcription_status") == "draft",
+                    # the same words the index matched: a quote names the sentence that matched
+                    quotes=tuple(_relevant_sentences(text, terms)),
                 )
-        return hits[:5] or ToolNote(f"no recorded items mention {args.query!r}")
+            )
+        return hits
 
 
 # lucidlint: ignore record-shape the tool result's wire
@@ -267,13 +279,15 @@ def _tool_args(tool: str, raw: Mapping[str, Any]) -> ToolArgs | None:
     return None
 
 
-def run_tool(tool: str, args: ToolArgs | None, facts: ReviewContext) -> ToolResult:
+def run_tool(tool: str, args: ToolArgs | None, facts: ReviewContext, search: ItemSearch | None = None) -> ToolResult:
     """The read-only tool harness — the model can look things up but never
     change them: the model digs up the existing situation, never edits it.
     ``args`` is the tool's own argument record — None for a tool the harness
-    does not have, answered with the error result. Public and documented so
-    the tests exercise the real harness, never a private symbol."""
-    return _ReviewTools(facts).run(tool, args)
+    does not have, answered with the error result. ``search`` is the item
+    index the investigation builds once; a direct call builds its own. Public
+    and documented so the tests exercise the real harness, never a private
+    symbol."""
+    return _ReviewTools(facts, search).run(tool, args)
 
 
 def confirmation_message(name: str, decision: str, basis: DecisionBasis | None) -> str:
@@ -339,8 +353,8 @@ class Investigation:
   that person.
 - attested({"id": "<person id>"}): the recorded items (letters, records,
   stories) that mention the person — their attested facts.
-- search_items({"query": "<a place, a town, an event, a phrase>"}): the
-  recorded items whose text mentions it — follow a place or an event the
+- search_items({"query": "<words to find — every word must appear>"}): the
+  recorded items whose text mentions them — follow a place or an event the
   reviewer brings up (a visit, a town, a death).
 
 To call a tool, return ONLY JSON: {"tool": "<name>", "args": {...}}.
@@ -562,6 +576,9 @@ def investigate(
     prompt = review_prompt()
     tool_calls = 0
     trace: list[TraceStep] = []
+    # the item index is built once for the whole investigation; the model's
+    # tool calls search the same items
+    search = ItemSearch.of(facts.items)
     # the stable prompt — the static plus the conversation before the
     # loop's tool dynamics — is the caching prefix: the next call's stable
     # prompt starts with this one (the tool results are logged in the
@@ -595,7 +612,7 @@ def investigate(
             raw_args = parsed_dict.get("args")
             wire_args: dict[str, Any] = raw_args if isinstance(raw_args, dict) else {}
             args = _tool_args(tool, wire_args)
-            wire = _wire_result(run_tool(tool, args, facts))
+            wire = _wire_result(run_tool(tool, args, facts, search=search))
             trace.append(TraceStep(model=raw, reasoning=reasoning, tool=tool, args=wire_args, result=wire))
             user += f"\n\nTool result ({tool}): {wire!r}"
             # the facts ledger sits LAST — the most salient position — and

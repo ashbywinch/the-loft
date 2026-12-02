@@ -12,11 +12,15 @@ import pytest
 
 from tools.finding import Finding
 from tools.item_hit import ItemHit
+from tools.item_search import ItemSearch
 from tools.memory import ElicitationError
 from tools.person_id_args import PersonIdArgs
 from tools.records import Person, ReviewContext
 from tools.review import ToolResult, investigate, render_history, run_tool, steer_message
 from tools.review_verdict import ReviewVerdict
+from tools.search_query_args import SearchQueryArgs
+from tools.tool_error import ToolError
+from tools.tool_note import ToolNote
 from tools.trace_step import TraceStep
 
 PEOPLE: list[dict[str, Any]] = [
@@ -693,3 +697,103 @@ def test_the_answer_never_shows_the_machine_s_shapes() -> None:
     assert "item-war-record" in errors
     assert '"relevant"' in errors
     assert question in errors  # the whole text, not a slice
+
+
+def _search_facts() -> ReviewContext:
+    """The items a search test reads: war, visit, title-only and apostrophe."""
+    return ReviewContext(
+        people=(),
+        items=(
+            {
+                "id": "item-war",
+                "title": "The war record",
+                "story": "Walter Whitlock died on 15 September 1916, aged 21.",
+            },
+            {
+                "id": "item-visit",
+                "title": "A visit",
+                "story": "We visited Walter in Mallowfield once, when the children were young.",
+            },
+            {
+                "id": "item-boats",
+                "title": "The boats at Mallowfield",
+                "story": "Dad built the boats at Iron Wharf.",
+            },
+            {
+                "id": "item-apostrophe",
+                "title": "The letter",
+                "story": "The letter from O'Brien arrived in May.",
+            },
+        ),
+        relationships=(),
+    )
+
+
+def test_search_items_matches_every_word_in_any_order() -> None:
+    hits = _item_hits(run_tool("search_items", SearchQueryArgs(query="walter 1916"), _search_facts()))
+    assert [hit.id for hit in hits] == ["item-war"]
+
+
+def test_search_items_matches_words_that_are_not_adjacent() -> None:
+    hits = _item_hits(run_tool("search_items", SearchQueryArgs(query="walter mallowfield"), _search_facts()))
+    assert [hit.id for hit in hits] == ["item-visit"]
+
+
+def test_search_items_ignores_quotes_and_operators() -> None:
+    facts = _search_facts()
+    for query in ('"walter whitlock" died', "walter AND died", "walter or mallowfield"):
+        assert _item_hits(run_tool("search_items", SearchQueryArgs(query=query), facts)), query
+
+
+def test_search_items_searches_the_title() -> None:
+    hits = _item_hits(run_tool("search_items", SearchQueryArgs(query="mallowfield"), _search_facts()))
+    assert {hit.id for hit in hits} == {"item-visit", "item-boats"}
+
+
+def test_search_items_handles_an_apostrophe() -> None:
+    hits = _item_hits(run_tool("search_items", SearchQueryArgs(query="o'brien"), _search_facts()))
+    assert [hit.id for hit in hits] == ["item-apostrophe"]
+
+
+def test_search_items_names_the_words_a_miss_searched() -> None:
+    result = run_tool("search_items", SearchQueryArgs(query="walter nowhere"), _search_facts())
+    assert isinstance(result, ToolNote)
+    assert "walter, nowhere" in result.note
+    assert "try fewer words" in result.note
+
+
+def test_search_items_rejects_a_query_with_no_words() -> None:
+    result = run_tool("search_items", SearchQueryArgs(query="and or not near"), _search_facts())
+    assert isinstance(result, ToolError)
+    assert "no searchable words" in result.error
+
+
+def test_item_search_ranks_the_richer_document_first() -> None:
+    """A short title that only names the words must not outrank a long document
+    that discusses them: mentions come first, then length (the context)."""
+    index = ItemSearch.of(
+        (
+            {"id": "short", "title": "note", "story": "Walter died."},
+            {
+                "id": "long",
+                "title": "note",
+                "story": "The battalion rested all week and the mail arrived late. Walter died on the fifteenth.",
+            },
+            {"id": "mentions", "title": "note", "story": "Walter died. Walter died. Walter died."},
+        )
+    )
+    assert index.search("walter died")[0] == "mentions"
+    assert index.search("walter died")[1] == "long"
+
+
+def test_item_search_requires_every_word() -> None:
+    assert ItemSearch.of(_search_facts().items).search("walter 1917") == ()
+
+
+def test_item_search_matches_accented_names() -> None:
+    index = ItemSearch.of(({"id": "jose", "title": "José's letter", "story": "A note from José."},))
+    assert index.search("josé") == ("jose",)
+    assert index.search("JOSÉ") == ("jose",)
+    assert index.search("jose") == ("jose",)
+    plain = ItemSearch.of(({"id": "plain", "title": "Jose's letter", "story": "A note from Jose."},))
+    assert plain.search("josé") == ("plain",)

@@ -36,4 +36,4 @@ class PersonResidencesTable(Table):
 
     def clear_for_person(self, person_id: str) -> None:
         """Remove the person's residences before its replacement writes."""
-        self.connection.execute("DELETE FROM person_residences WHERE person_id = ?", (person_id,))
+        self._clear("person_id", person_id)

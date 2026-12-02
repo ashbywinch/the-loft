@@ -33,4 +33,4 @@ class ScansTable(Table):
 
     def clear_for_batch(self, batch_id: str) -> None:
         """Remove the batch's scans before its replacement writes."""
-        self.connection.execute("DELETE FROM scans WHERE batch_id = ?", (batch_id,))
+        self._clear("batch_id", batch_id)

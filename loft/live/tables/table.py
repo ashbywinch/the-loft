@@ -108,6 +108,14 @@ class Table:
         """Remove every row — the rebuild's drop before its replay."""
         self.connection.execute(f"DELETE FROM {self.TABLE}")
 
+    def _clear(self, column: str, value: Any) -> None:
+        """Remove the rows matching one of this table's declared columns.
+
+        The named `clear_for_*` methods call this with a literal column; the
+        validation keeps a typo at the gateway boundary, not in SQLite.
+        """
+        self.connection.execute(f"DELETE FROM {self.TABLE} WHERE {self._column(column)} = ?", (value,))
+
     def count(self) -> int:
         """The table's row count."""
         return int(self.connection.execute(f"SELECT COUNT(*) FROM {self.TABLE}").fetchone()[0])
@@ -155,6 +163,12 @@ class Table:
 
     def _assignments(self, columns: Sequence[str]) -> str:
         return ", ".join(f"{column} = excluded.{column}" for column in columns if column not in self.conflict_columns())
+
+    @classmethod
+    def _column(cls, name: str) -> str:
+        if name not in cls.COLUMNS:
+            raise ValueError(f"{cls.TABLE} has no declared column {name!r}")
+        return name
 
     @staticmethod
     def _placeholders(columns: Sequence[str]) -> str:

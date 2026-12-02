@@ -37,4 +37,4 @@ class PageRowsTable(Table):
 
     def clear_for_page(self, page_id: str) -> None:
         """Remove the page's rows before its replacement writes."""
-        self.connection.execute("DELETE FROM page_rows WHERE page_id = ?", (page_id,))
+        self._clear("page_id", page_id)

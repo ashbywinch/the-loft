@@ -20,7 +20,7 @@ class ThemeItemsTable(Table):
 
     def clear_for(self, theme_id: str) -> None:
         """Remove the theme's edges before its replacement writes."""
-        self.connection.execute("DELETE FROM theme_items WHERE theme_id = ?", (theme_id,))
+        self._clear("theme_id", theme_id)
 
     def append(self, theme_id: str, item_id: str, ordinal: int) -> None:
         """Write one ordinal edge."""

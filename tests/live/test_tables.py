@@ -28,7 +28,7 @@ def test_every_gateway_matches_the_schema() -> None:
             if gateway.VERSION_COLUMN is not None:
                 assert gateway.VERSION_COLUMN in gateway.COLUMNS, gateway.TABLE
             assert set(gateway.conflict_columns()) <= set(gateway.COLUMNS), gateway.TABLE
-            assert not gateway.write_columns() or set(gateway.GENERATED) <= set(gateway.COLUMNS), gateway.TABLE
+            assert set(gateway.GENERATED) <= set(gateway.COLUMNS), gateway.TABLE
     finally:
         store.close()
 

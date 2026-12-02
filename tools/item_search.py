@@ -18,8 +18,9 @@ from typing import Any, ClassVar
 class ItemSearch:
     """The archive's items as a word index: build it, then search its terms.
 
-    The score is the matched terms' count over the item's token count, so a
-    short exact record outranks a long document that mentions the words once.
+    Items rank by how often they mention the query words, then by length: a
+    long document that discusses the topic outranks a short title that only
+    names it.
     """
 
     TERM: ClassVar[re.Pattern[str]] = re.compile(r"[^\W_]+(?:'[^\W_]+)*", re.UNICODE)
@@ -75,8 +76,12 @@ class ItemSearch:
         if not candidates:
             return ()
 
-        def score(item_id: str) -> float:
-            return sum(found[item_id] for found in postings) / self._lengths[item_id]
-
-        ranked = sorted(candidates, key=lambda item_id: (-score(item_id), self._order[item_id]))
+        ranked = sorted(
+            candidates,
+            key=lambda item_id: (
+                -sum(found[item_id] for found in postings),
+                -self._lengths[item_id],
+                self._order[item_id],
+            ),
+        )
         return tuple(ranked[:limit])

@@ -768,7 +768,9 @@ def test_search_items_rejects_a_query_with_no_words() -> None:
     assert "no searchable words" in result.error
 
 
-def test_item_search_ranks_the_denser_item_first() -> None:
+def test_item_search_ranks_the_richer_document_first() -> None:
+    """A short title that only names the words must not outrank a long document
+    that discusses them: mentions come first, then length (the context)."""
     index = ItemSearch.of(
         (
             {"id": "short", "title": "note", "story": "Walter died."},
@@ -777,9 +779,11 @@ def test_item_search_ranks_the_denser_item_first() -> None:
                 "title": "note",
                 "story": "The battalion rested all week and the mail arrived late. Walter died on the fifteenth.",
             },
+            {"id": "mentions", "title": "note", "story": "Walter died. Walter died. Walter died."},
         )
     )
-    assert index.search("walter died")[0] == "short"
+    assert index.search("walter died")[0] == "mentions"
+    assert index.search("walter died")[1] == "long"
 
 
 def test_item_search_requires_every_word() -> None:

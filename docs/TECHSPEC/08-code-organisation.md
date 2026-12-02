@@ -72,6 +72,17 @@ client and the domain types.
 - `loft/archive/export.py` (the exporter) and `loft/pipeline/sync.py` (the
   sync agent) call the service's local API for reads and writes; they never
   import `LiveStore`, `loft.live.sqlite`, or write SQL.
+- **Every table's SQL lives in one gateway.** `loft/live/tables/` holds one
+  `Table` subclass per table. The routine CRUD — select-by-id, guarded upsert,
+  delete, current-version — is generated from the gateway's `TABLE`,
+  `COLUMNS`, `ID_COLUMN`, `VERSION_COLUMN` and `CONFLICT_COLUMNS`; a join,
+  window or scan is a named method on the table that owns it. A projection
+  keeps its row mapper and calls the gateway; no projection or collection
+  spells its table's routine SQL itself. Values stay bound, and every
+  identifier comes from the declared constants, never from a caller. The
+  schema is the oracle: `tests/live/test_tables.py` compares every gateway's
+  columns with `PRAGMA table_info`, so a schema change cannot drift from its
+  gateway.
 - A test enforces the rule: `sqlite3` appears only under `loft/live/`; no
   module outside it imports the private modules.
 
@@ -143,6 +154,8 @@ The repositories on `Change` are `items`, `people`, `places`, `orgs`,
 `themes`, `relationships`, `documents`, `pages`, `readings`, `claims`,
 `reviews`, `assets`, `jobs`, `accounts` and `content`. Each is one class in
 one file, named after the collection; each owns its domain type's mapping.
+Its projection keeps the row mapper and delegates the routine SQL to the
+table's gateway (§19.2).
 
 ### 19.5 Queries and read models
 
@@ -192,6 +205,10 @@ blob.
 - **SQL-only tests.** DDL, triggers, `INSERT OR REPLACE`, the hash chain,
   `VACUUM INTO`, rebuild equality and export. They are the only tests that
   import `sqlite3`.
+- **The gateway drift test.** `tests/live/test_tables.py` compares every
+  gateway's declared columns with `PRAGMA table_info` on a fresh in-memory
+  store, pins that every projection table has a gateway, and round-trips the
+  generated create/version-guard/delete behaviour.
 - **Domain tests.** No database at all; `Item`, `Person`, `Document` and
   `Page` are pure.
 - **The architecture test.** The repo already enforces layers with

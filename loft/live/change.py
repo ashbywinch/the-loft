@@ -22,6 +22,7 @@ from loft.live.errors import Busy, Conflict
 from loft.live.event import Event, event_hash
 from loft.live.identity import ORG, PLACE, RELATIONSHIP, THEME, Collection
 from loft.live.items import Items
+from loft.live.jobs import Jobs
 from loft.live.pages import Pages
 from loft.live.people import People
 from loft.live.reviews import Reviews
@@ -66,6 +67,7 @@ class Change:
         self.reviews: Reviews = Reviews(connection, self.content, change=self)
         self.batches: Batches = Batches(connection, change=self)
         self.pages: Pages = Pages(connection, self.content, change=self)
+        self.jobs: Jobs = Jobs(connection, change=self)
         self.documents: Documents = Documents(connection, change=self)
         self.people: People = People(connection, change=self)
         self.places: Collection = Collection(connection, PLACE, change=self)

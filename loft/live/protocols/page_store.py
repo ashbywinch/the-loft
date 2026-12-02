@@ -11,3 +11,4 @@ class PageStore(ItemStore, Protocol):
     """What a page work write needs beyond the item surface (B4)."""
 
     pages: Any
+    jobs: Any

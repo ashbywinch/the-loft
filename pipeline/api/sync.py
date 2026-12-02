@@ -1125,6 +1125,7 @@ def reprocess_page_transcription(
     people: list[str] | None = None,
     places: list[str] | None = None,
     label: str | None = None,
+    set_job: Callable[[str | None], None] | None = None,
 ) -> None:
     """Re-read one page from its CORRECTED image after a rotation.
 
@@ -1137,10 +1138,21 @@ def reprocess_page_transcription(
 
     Runs as the backend's async job; the page's job state marks it while it
     runs. ``transcribe``/``rows_text``/``selfreport``/``orientation_report_fn``
-    are the injectable seams. On failure the page is marked "failed" — the
-    stale text stays visible with the warning, never a silent wrong answer."""
+    are the injectable seams; ``set_job`` is the job-state seam (the live
+    store when bound, the old file otherwise). On failure the page is marked
+    "failed" — the stale text stays visible with the warning, never a silent
+    wrong answer."""
     if not BATCH_ID.match(batch_id) or not safe_page_name(page):
         raise ValueError("invalid batch or page name")
+
+    def mark(state: str | None) -> None:
+        """Record the page's job state — the live store's seam when bound, the
+        old work file otherwise."""
+        if set_job is not None:
+            set_job(state)
+        else:
+            set_page_job(batch_id, page, state, work_dir)
+
     artefacts = BatchArtefacts(work_dir, batch_id)
     image_path = artefacts.oriented(page)
     if not image_path.is_file():
@@ -1156,8 +1168,8 @@ def reprocess_page_transcription(
             people=people,
             places=places,
         )
-        set_page_job(batch_id, page, None, work_dir)
+        mark(None)
     # the stage's terminal boundary — mark failed on ANY error, then re-raise
     except Exception:
-        set_page_job(batch_id, page, "failed", work_dir)
+        mark("failed")
         raise

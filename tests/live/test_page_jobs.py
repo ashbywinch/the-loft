@@ -1,0 +1,126 @@
+"""B4b-ii — the page's re-read job state writes through the service.
+
+The ported re-read scenarios: a re-read opens one running `jobs` row, its
+completion closes it and its failure marks it failed; a restart demotes a
+running row to failed. The compatibility exporter writes the batch's
+`.jobs.json` from the latest row per page — the file the drafts payload and
+the surface already poll. The suite runs on both stores (TECHSPEC/08 §19.7).
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterator
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from loft.live.compat_pages import PageCompatibility
+from loft.live.page_writes import PageWrites
+from loft.live.store import LiveStore
+from pipeline.api.sync import set_page_job
+
+BATCH = "adopt-0001"
+PAGE = "p1.jpg"
+PAGE_ID = f"{BATCH}/{PAGE}"
+
+
+@pytest.fixture(params=["sqlite", "memory"])
+def store(request: pytest.FixtureRequest, tmp_path: Path) -> Iterator[Any]:
+    if request.param == "sqlite":
+        live = LiveStore.create(tmp_path / "loft.db", app_version="test")
+    else:
+        live = LiveStore.in_memory(app_version="test")
+    yield live
+    live.close()
+
+
+def _jobs_path(work_dir: Path) -> Path:
+    path = work_dir / BATCH / "ocr-guess" / ".jobs.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    return path
+
+
+def test_a_start_is_one_change(store: Any) -> None:
+    job = PageWrites(store).start_job(PAGE_ID, "reread", actor="p-editor")
+    assert job.status == "running"
+    assert job.kind == "reread"
+    assert store.jobs.latest("page", PAGE_ID) == job
+    assert [event["event_type"] for event in store.events_for(job.job_id, entity_kind="job")] == ["started"]
+
+
+def test_a_completion_is_one_change(store: Any) -> None:
+    writes = PageWrites(store)
+    job = writes.start_job(PAGE_ID, "reread", actor="p-editor")
+    finished = writes.finish_job(PAGE_ID, actor="p-editor")
+    assert finished is not None and finished.status == "done"
+    assert store.jobs.latest("page", PAGE_ID) == finished
+    assert [event["event_type"] for event in store.events_for(job.job_id, entity_kind="job")] == [
+        "started",
+        "finished",
+    ]
+    # a second completion is a no-op: no second change
+    assert writes.finish_job(PAGE_ID, actor="p-editor") is None
+    assert len(store.events_for(job.job_id, entity_kind="job")) == 2
+
+
+def test_a_failure_is_one_change(store: Any) -> None:
+    writes = PageWrites(store)
+    job = writes.start_job(PAGE_ID, "reread", actor="p-editor")
+    failed = writes.fail_job(PAGE_ID, "the reading model was unreachable", actor="p-editor")
+    assert failed is not None and failed.status == "failed"
+    assert failed.last_error == "the reading model was unreachable"
+    assert [event["event_type"] for event in store.events_for(job.job_id, entity_kind="job")] == [
+        "started",
+        "failed",
+    ]
+
+
+def test_the_latest_job_for_a_page_wins(store: Any) -> None:
+    writes = PageWrites(store)
+    first = writes.start_job(PAGE_ID, "reread", actor="p-editor")
+    writes.finish_job(PAGE_ID, actor="p-editor")
+    second = writes.start_job(PAGE_ID, "reread", actor="p-editor")
+    assert store.jobs.latest("page", PAGE_ID) == second
+    assert first.job_id != second.job_id
+
+
+def test_a_restart_demotes_a_running_job(store: Any) -> None:
+    job = PageWrites(store).start_job(PAGE_ID, "reread", actor="p-editor")
+    demoted = PageWrites(store).demote_running(actor="review")
+    assert [entry.job_id for entry in demoted] == [job.job_id]
+    current = store.jobs.latest("page", PAGE_ID)
+    assert current is not None and current.status == "failed"
+    assert current.last_error == "server restart"
+
+
+def test_the_exporter_writes_the_same_jobs_file_as_the_old_writer(store: Any, tmp_path: Path) -> None:
+    """The strong check: the old file writer and the flipped path write the
+    same `.jobs.json` for the same page states."""
+    old_dir = tmp_path / "old"
+    new_dir = tmp_path / "new"
+    old_path = _jobs_path(old_dir)
+    new_path = _jobs_path(new_dir)
+    set_page_job(BATCH, PAGE, "transcribing", old_dir)
+    PageWrites(store).start_job(PAGE_ID, "reread", actor="p-editor")
+    assert PageCompatibility(store, new_dir).write_jobs(BATCH)
+    assert new_path.read_bytes() == old_path.read_bytes()
+
+    set_page_job(BATCH, PAGE, "failed", old_dir)
+    PageWrites(store).fail_job(PAGE_ID, "the re-read failed", actor="p-editor")
+    assert PageCompatibility(store, new_dir).write_jobs(BATCH)
+    assert new_path.read_bytes() == old_path.read_bytes()
+
+
+def test_the_exporter_removes_the_file_when_no_job_waits(store: Any, tmp_path: Path) -> None:
+    old_dir = tmp_path / "old"
+    new_dir = tmp_path / "new"
+    old_path = _jobs_path(old_dir)
+    new_path = _jobs_path(new_dir)
+    set_page_job(BATCH, PAGE, "transcribing", old_dir)
+    set_page_job(BATCH, PAGE, None, old_dir)
+    PageWrites(store).start_job(PAGE_ID, "reread", actor="p-editor")
+    PageWrites(store).finish_job(PAGE_ID, actor="p-editor")
+    assert PageCompatibility(store, new_dir).write_jobs(BATCH) == ()
+    assert not old_path.exists()
+    assert not new_path.exists()

@@ -55,6 +55,11 @@ def test_a_verified_hint_chooses_which_line_to_quote() -> None:
     assert surfacing_quote(text, ("Jack",), hint="later, JACK went home") == "Later, Jack went home."
 
 
+def test_without_a_hint_the_first_naming_line_wins() -> None:
+    text = "Jack was here.\nLater, Jack went home."
+    assert surfacing_quote(text, ("Jack",)) == "Jack was here."
+
+
 def test_a_paraphrased_hint_is_discarded_for_the_documents_own_line() -> None:
     # the model's note is not the document: the document's own line wins
     text = "DEAR FERN, we swam at Mallowfield."
@@ -84,3 +89,8 @@ def test_a_title_alone_is_not_the_subject() -> None:
 
 def test_a_two_letter_name_is_searched() -> None:
     assert surfacing_quote("Ed drove us over.", ("Ed Barlow",)) == "Ed drove us over."
+
+
+def test_a_suffix_is_not_the_subject() -> None:
+    assert surfacing_quote("Jr was here.", ("Jack Barlow Jr",)) == ""
+    assert surfacing_quote("Jack was here.", ("Jack Barlow Jr",)) == "Jack was here."

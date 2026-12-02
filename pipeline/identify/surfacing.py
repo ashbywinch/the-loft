@@ -31,9 +31,9 @@ _INLINE_MARKER = re.compile(
     re.IGNORECASE,
 )
 
-# A name's title is not the subject: "Mrs Quinn" may appear as "Quinn" in the
-# document, never as every "Mrs" line.
-_TITLES = frozenset({"mr", "mrs", "miss", "ms", "dr", "sir", "lady", "lord"})
+# A name's title or suffix is not the subject: "Mrs Quinn" may appear as
+# "Quinn", and "Jack Barlow Jr" as "Jack" or "Barlow".
+_NOT_A_NAME = frozenset({"mr", "mrs", "miss", "ms", "dr", "sir", "lady", "lord", "jr", "sr", "ii", "iii", "iv"})
 
 
 def surfacing_quote(text: str, names: Sequence[str], hint: str = "") -> str:
@@ -91,7 +91,7 @@ def _name_words(name: str) -> list[str]:
     or a single-letter initial, contributes nothing — the whole name is
     already the one candidate.
     """
-    words = [word for word in name.split() if len(word.rstrip(".")) >= 2 and word.casefold() not in _TITLES]
+    words = [word for word in name.split() if len(word.rstrip(".")) >= 2 and word.casefold() not in _NOT_A_NAME]
     if len(words) > 1:
         return [word for word in words if word != name]
     if words and words[0] != name:

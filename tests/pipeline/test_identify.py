@@ -71,7 +71,12 @@ def test_an_unknown_name_becomes_a_proposed_record_with_the_documents_words() ->
             "places": [{"name": "Mallowfield", "match": None, "quote": "we swam at Mallowfield"}],
         }
     )
-    identification = identify(client, item=_item(), text="tell Owen I saw the boat", knowledge=_knowledge())
+    identification = identify(
+        client,
+        item=_item(),
+        text="tell Owen I saw the boat\n\nwe swam at Mallowfield",
+        knowledge=_knowledge(),
+    )
 
     assert [(person.id, person.status) for person in identification.people] == [("p-owen", "proposed")]
     assert identification.people[0].basis == {
@@ -114,6 +119,26 @@ def test_two_documents_naming_one_place_share_the_proposed_record() -> None:
     identification = identify(client, item=_item(), text="Mallowfield", knowledge=_knowledge(places=(proposed,)))
 
     assert [place.id for place in identification.places] == ["pl-mallowfield"]
+
+
+def test_a_name_the_text_does_not_contain_is_not_proposed() -> None:
+    """The model can name a person the document never mentions. The model's
+    own wording is never evidence (R2), so there is nothing to propose."""
+    client = FakeChat({"people": [{"name": "Ghost", "match": None, "quote": "Ghost was here"}]})
+    identification = identify(client, item=_item(), text="Dear Fern,", knowledge=_knowledge())
+
+    assert identification.people == ()
+
+
+def test_the_proposals_evidence_is_the_documents_sentence_not_the_models_note() -> None:
+    """The model's suggested quote is a hint: a sentence that is not in the
+    document is discarded, and the text's own line naming Fern is recorded."""
+    client = FakeChat({"people": [{"name": "Fern", "match": None, "quote": "the writer greets her warmly"}]})
+    identification = identify(client, item=_item(), text="DEAR FERN, we swam at Mallowfield.", knowledge=_knowledge())
+
+    person = identification.people[0]
+    assert person.basis is not None
+    assert person.basis["text"] == "DEAR FERN, we swam at Mallowfield."
 
 
 def test_a_malformed_answer_fails_loudly() -> None:

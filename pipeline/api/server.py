@@ -86,6 +86,7 @@ from pipeline.api.sync import (
     BATCH_ID,
     BatchReadings,
     Outbox,
+    agreed_text,
     apply_row_adjustments,
     demote_stale_jobs,
     document_readiness,
@@ -101,7 +102,7 @@ from pipeline.api.sync import (
 )
 from pipeline.api.text_gzip import TextGZipMiddleware
 from pipeline.artefacts import BatchArtefacts
-from pipeline.identify import IdentificationError
+from pipeline.identify import DocumentRecords, IdentificationError, document_claims
 from pipeline.model.ai_client import AIClient
 from pipeline.registry import RegistryError, list_batches, load_batch
 from pipeline.rows.rows import Rows
@@ -180,14 +181,6 @@ class ApprovalsAnswer:
     document_complete: bool
     pages_approved: int
     pages_total: int
-
-
-@dataclass(frozen=True)
-class DocumentRecords:
-    """The archive records a document's refs name."""
-
-    people: tuple[Person, ...]
-    places: tuple[Place, ...]
 
 
 def _review_items(archive: Archive, person: Person, person_id: str) -> tuple[ReviewItem, ...]:
@@ -1312,7 +1305,14 @@ class _Routes:
                 item = archive.get_item(item_id) or item
             document_records = _identification_records(item)
             people, places = document_records.people, document_records.places
-            return IdentifyAnswer(item=item, people=people, places=places, pending=item.pending_refs()).to_dict()
+            claims = document_claims(item=item, records=document_records, text=agreed_text(archive, item))
+            return IdentifyAnswer(
+                item=item,
+                people=people,
+                places=places,
+                claims=claims.claims,
+                pending=item.pending_refs(),
+            ).to_dict()
 
     def _register_identify_decide_route(self) -> None:
         """The identification decision."""

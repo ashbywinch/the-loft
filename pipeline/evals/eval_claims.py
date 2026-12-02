@@ -6,7 +6,7 @@ Not part of `make test`: this needs the model. Run with
 
 The cases cover the walk the identification surface drives (INGEST-PLAN
 slice 1):
-- identity is asked first, the document's own sentence beside it;
+- identity is asked first, the document's own line beside it;
 - the disposition is offered only after identity is answered, with the quote;
 - an unresolved identity still reaches the disposition question;
 - every claim's evidence is the document's own line, never the model's note;

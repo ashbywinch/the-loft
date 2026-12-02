@@ -1,6 +1,6 @@
 /** The identification review (stage 8) — one agreed document's people and
  *  places, walked as a conversation. Each claim asks identity first ("Who is
- *  {name}?" with the document's own sentence beside it), then the disposition,
+ *  {name}?" with the document's own line beside it), then the disposition,
  *  with consequence-named choices (PRD §9 R1/R2/R4/R5). The machine's proposal
  *  is never asserted: every claim waits for the family's word.
  *

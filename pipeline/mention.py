@@ -1,11 +1,11 @@
 """One entity a document's text names, as the identification pass proposes it.
 
 The mention is the model's claim — the kind (person/place), the name the
-document used, the standing record it matched (or null), and the document's
-own words that name it — and its wire form (``{"kind": …, "name": …,
-"match": …, "quote": …}``) is this class's dict. The ``quote`` is the
-evidence the review shows; a mention without one is still a mention, and the
-review can read the text itself.
+document used, the standing record it matched (or null), and the model's own
+suggested quote. The ``quote`` is a hint, never evidence: the pass verifies
+it against the transcription and records the document's sentence instead, so
+a paraphrase or a note cannot become an attestation. The mention is still a
+mention without a quote, and the review can read the text itself.
 """
 
 from __future__ import annotations

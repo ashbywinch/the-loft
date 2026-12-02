@@ -2254,10 +2254,18 @@ def test_identify_reads_the_document_once_and_proposes_its_entities(server: Serv
         assert [(ref["id"], ref["status"]) for ref in body["item"]["people"]] == [("p-fern", "proposed")]
         assert [(ref["id"], ref["status"]) for ref in body["item"]["places"]] == [("pl-mallowfield", "proposed")]
         assert body["pending"] == 2
+        # the review walks claims, one per open mention, identity first, with
+        # the document's own sentence as the evidence
+        assert [claim["questions"]["identity"] for claim in body["claims"]] == ["Who is Fern?", "What is Mallowfield?"]
+        assert {claim["source"]["quote"] for claim in body["claims"]} == {"Dear Fern, we swam at Mallowfield."}
+        assert body["claims"][0]["questions"]["disposition"] == (
+            "Should Fern be recorded? The document says: “Dear Fern, we swam at Mallowfield.”"
+        )
         # the document is read once: a second visit answers without a model call
         status, again = server2.post(f"/api/identify/document/{item_id}", {})
         assert status == 200
         assert again["item"]["places"] == body["item"]["places"]
+        assert again["claims"] == body["claims"]
         assert chat.calls == 1
     finally:
         server2.close()

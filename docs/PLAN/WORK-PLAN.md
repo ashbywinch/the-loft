@@ -60,27 +60,27 @@ Clear → the draft rows; a reload restores both the lines and the rows.
 ## 2. The ingest review — the claim model (design: `INGEST-PLAN.md`)
 
 Slices 1–6 (identity → disposition → population → closed; pre-answered
-claims; discovery; compound-claim decomposition; closure). **None
-landed** — the review chat still runs the disposition-first walk; the
-review-chat findings R1–R14 (`ux-fixes-plan.md`) stay open until these
-land.
+claims; discovery; compound-claim decomposition; closure). **Slice 1 landed
+(2026-12-02):** the claim model is `tools/claims/` (`Claim`, `Evidence`,
+`Assertion`, `Identification`, `Disposition`, with `EntityRef`, `Detail` and
+`ClaimQueue`); `Claim.next_question()` walks identity → disposition →
+population → closed; and `#/identify/<item>` walks one mention at a time —
+identity first, the document's own sentence as the evidence (R2), the
+dispositions as consequence-named options (R5), a closing message naming
+what changed. `pipeline/identify/surfacing.py` selects the evidence; the
+model's suggested quote is a verified hint, never evidence, and a name the
+text does not contain is not proposed. The walk's evals are
+`pipeline/evals/eval_claims.py` (one read, seven conditions). The walk
+resumes at the first mention still `proposed`; the population question is
+Slice 5's, so the surface stops at disposition.
 
-**The identification surface is the same defect in another place.**
-`#/identify/<item>` (`app/views/identify.js`) renders every proposed
-person/place at once, each with four buttons: a form that asks every question
-whether or not the answer can change anything (PRD §9 R1 "a conversation with
-a hired genealogist, not a form"; R4 "one question at a time"), where the
-stage plan says the entities "enter the review chat"
-(`pipeline-stages-plan.md` — "Identify people/places (stage 8)"). The fix is
-Slice 1's walk over the document's mentions: one entity at a time, the
-document's own sentence as the evidence (R2), the four dispositions as
-consequence-named options (R5), "not sure" routed to the family's own words,
-and a closing message saying what changed. Resuming needs no new state — the
-walk starts at the first mention still `proposed`. The genealogist's own
-follow-up questions (R3), conflicts before recording (R6) and the persisted
-transcript (R7) come with Slices 1–3; the decision seam under the surface is
-right (read once, append-only table writes, tested). Found by the PR-Agent
-review of PR #85 (2026-11-02).
+The **import review chat** (`#/import/<session>`, `app/views/import.js`)
+still runs its disposition-first walk; R1/R4/R5 stay open for that surface,
+and the genealogist's own follow-up questions (R3), conflicts before
+recording (R6) and the persisted transcript (R7) remain with slices 2–3. The
+identification surface shows each question and the server's receipt once —
+the transcript is what the family saw — and the decision seam under it is
+right (read once, append-only table writes, tested).
 
 Unfinished memories (PRD §9 F10) enter this same review — the same
 queue, the same walk (INGEST-PRD ruling: an unfinished
@@ -108,9 +108,11 @@ every review condition plus the arc and the caching cross-check:
 A failed draw is diagnosable from the CI log: the condition's message carries
 the whole verdict (`ReviewRun.verdict`, `tests/pipeline/test_eval_review.py`),
 and the gateway's per-request log keeps the model's own `reasoning`
-(`skill://cloudflare-ai-gateway-analytics`). Open: the walk's stability under
-draw (the arc's stalled turn, the second-Walter ambiguity) belongs to this
-slice's own session.
+(`skill://cloudflare-ai-gateway-analytics`). Open: the import review chat's
+walk stability under draw (the arc's stalled turn, the second-Walter
+ambiguity) belongs to that surface's rewrite; the identification surface's
+walk is deterministic, built from the pass's one read (its eval is
+`pipeline/evals/eval_claims.py`).
 
 ## 3. Layout and measurement seams (the live path: `docs/TECHSPEC/03-import-and-pipeline.md` §16.14.1; `geometry-experiments-log.md`; `design-decisions.md`)
 

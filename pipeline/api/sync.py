@@ -443,7 +443,7 @@ def record_confirmation(
     return item_id
 
 
-def _agreed_text(archive: Archive, item: Item) -> str:
+def agreed_text(archive: Archive, item: Item) -> str:
     """The agreed transcription the identification reads — the item's
     transcription content file, as its sidecar points at it."""
     asset = next((a for a in item.assets if a.kind == "transcription"), None)
@@ -472,7 +472,7 @@ def identify_document(
     item = archive.get_item(item_id)
     if item is None:
         raise ArchiveError(f"no item {item_id}")
-    text = _agreed_text(archive, item)
+    text = agreed_text(archive, item)
     if not text.strip():
         raise ArchiveError(f"{item_id} has no transcription to identify")
     identification = identify(client, item=item, text=text, knowledge=knowledge)

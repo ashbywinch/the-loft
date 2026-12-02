@@ -1,9 +1,11 @@
-"""The /api/identify/{item_id} answer: one document's identified entities.
+"""The /api/identify/{item_id} answer: one document's identified entities
+and the review's claim queue.
 
 The item as it now stands (its proposed refs), the records those refs name
-(existing and freshly proposed), the receipt the family sees, and how many
-entities are still waiting — the client's projection is stale until reload,
-so the answer carries what the surface has to show.
+(existing and freshly proposed), the claims the review walks (one per open
+mention, the document's own sentence as evidence), the receipt the family
+sees, and how many entities are still waiting — the client's projection is
+stale until reload, so the answer carries what the surface has to show.
 """
 
 from __future__ import annotations
@@ -11,17 +13,19 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
+from tools.claims.claim import Claim
 from tools.records import Item, Person, Place
 
 
 @dataclass(frozen=True)
 class IdentifyAnswer:
     """The identification route's answer: the document, its entities, and
-    the review's state."""
+    the review's queue."""
 
     item: Item
     people: tuple[Person, ...] = ()
     places: tuple[Place, ...] = ()
+    claims: tuple[Claim, ...] = ()
     message: str = ""
     pending: int = 0
     ok: bool = True
@@ -33,6 +37,7 @@ class IdentifyAnswer:
             "item": self.item.to_dict(),
             "people": [person.to_dict() for person in self.people],
             "places": [place.to_dict() for place in self.places],
+            "claims": [claim.to_dict() for claim in self.claims],
             "message": self.message,
             "pending": self.pending,
         }

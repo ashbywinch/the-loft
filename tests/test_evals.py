@@ -32,6 +32,7 @@ from typing import Any
 
 import pytest
 
+import pipeline.evals.eval_claims as claim_evals
 import pipeline.evals.eval_review as review_evals
 import tools.eval_memory as memory_evals
 from pipeline.identification import Identification
@@ -185,6 +186,37 @@ def test_memory_contract(memory_outputs: dict[str, Assessment], flow: memory_eva
 def test_memory_flow_conditions(memory_outputs: dict[str, Assessment], flow: memory_evals.MemoryFlow) -> None:
     errors = flow.assert_(memory_outputs[flow.name])
     assert not errors, "\n".join(errors)
+
+
+# -- the claim walk (stage 8) ------------------------------------------------
+
+
+@pytest.fixture(scope="session")
+def walk_output(client: AIClient) -> claim_evals.WalkRun:
+    """Run the document's identification pass ONCE and build the review's
+    claims; the condition tests share the run (evals run once)."""
+    run = claim_evals.run_walk(client)
+    save_run(
+        "the claim walk",
+        {
+            "flow": "the claim walk",
+            "claims": [claim.to_dict() for claim in run.queue.claims],
+        },
+        run.transcript(),
+    )
+    return run
+
+
+@pytest.mark.eval
+@pytest.mark.eval_claims
+@pytest.mark.parametrize("condition", claim_evals.WalkRun.conditions(), ids=lambda c: c[0])
+def test_claim_walk_condition(
+    walk_output: claim_evals.WalkRun,
+    condition: tuple[str, Any],
+) -> None:
+    name, check = condition
+    error = check(walk_output)
+    assert error is None, f"[{name}] {error}\n\n{walk_output.transcript()}"
 
 
 # -- the identification flow (stage 7) --------------------------------------

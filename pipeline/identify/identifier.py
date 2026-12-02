@@ -2,25 +2,31 @@
 
 from __future__ import annotations
 
+import logging
 import re
 from typing import Any
 
 from pipeline.identification import Identification
 from pipeline.identify.identification_error import IdentificationError
+from pipeline.identify.surfacing import surfacing_quote
 from pipeline.mention import Mention
 from pipeline.model.ai_client import AIClientError, json_object
 from tools.decision_basis import DecisionBasis
 from tools.memory import ChatClient, Knowledge
 from tools.records import Item, Person, Place
 
+logger = logging.getLogger(__name__)
+
 
 class Identifier:
     """The pass over one agreed document: the model's mentions, resolved
     against the standing knowledge, as the records the review will agree.
 
-    One class, because the model call and the resolution are one reading with
-    one standing knowledge and one id space (docs/coding-standards.md: groups
-    that travel together are a type).
+    The model's quote is a hint only: the record's evidence is the document's
+    own sentence naming the mention (`surfacing_quote`), and a name the text
+    does not contain is not proposed. One class, because the model call and the
+    resolution are one reading with one standing knowledge and one id space
+    (docs/coding-standards.md: groups that travel together are a type).
     """
 
     max_people = 40
@@ -66,11 +72,18 @@ Return ONLY this JSON: {"people": [{"name": string, "match": string|null, \
         people: dict[str, Person] = {}
         places: dict[str, Place] = {}
         for mention in mentions:
+            quote = surfacing_quote(self._text, (mention.name,), hint=mention.quote)
+            if not quote:
+                # the model named something the document does not contain: there
+                # is no evidence to propose, and the model's own wording is never
+                # presented as the document's (R2)
+                logger.warning("identify: %r is not in the document's text — not proposed", mention.name)
+                continue
             if mention.kind == "person":
-                person = self._person(mention)
+                person = self._person(mention, quote)
                 people.setdefault(person.id, person)
             else:
-                place = self._place(mention)
+                place = self._place(mention, quote)
                 places.setdefault(place.id, place)
         return Identification(
             item_id=self._item.id,
@@ -87,7 +100,7 @@ Return ONLY this JSON: {"people": [{"name": string, "match": string|null, \
             ]
         )
 
-    def _matched_or_minted(self, mention: Mention, record: type[Any], prefix: str, **stated: str) -> Any:
+    def _matched_or_minted(self, mention: Mention, record: type[Any], prefix: str, quote: str, **stated: str) -> Any:
         """The record a mention names: the model's match, a standing record of
         that type named the same, or a proposed record minted for the review —
         carrying the one field its kind states about the mention."""
@@ -98,23 +111,31 @@ Return ONLY this JSON: {"people": [{"name": string, "match": string|null, \
             id=self._unique_id(prefix, _slug(mention.name)),
             name=mention.name,
             status="proposed",
-            basis=self._basis(mention),
+            basis=self._basis(quote),
             **stated,
         )
 
-    def _person(self, mention: Mention) -> Person:
+    def _person(self, mention: Mention, quote: str) -> Person:
         """The record a person mention names. A kinship term is never resolved
         to a standing record — the alias could be the wrong relative — but two
         documents mentioning the same "Gran" share ONE proposed record."""
         return self._matched_or_minted(
-            mention, Person, "p", relation=f"Mentioned in {self._item.title or self._item.id}"
+            mention,
+            Person,
+            "p",
+            quote,
+            relation=f"Mentioned in {self._item.title or self._item.id}",
         )
 
-    def _place(self, mention: Mention) -> Place:
+    def _place(self, mention: Mention, quote: str) -> Place:
         """The record a place mention names: the model's match, a standing
         place named the same, or a proposed record minted for the review."""
         return self._matched_or_minted(
-            mention, Place, "pl", note=f"Mentioned in {self._item.title or self._item.id} — location unknown."
+            mention,
+            Place,
+            "pl",
+            quote,
+            note=f"Mentioned in {self._item.title or self._item.id} — location unknown.",
         )
 
     def _matched(self, mention: Mention) -> Person | Place | None:
@@ -135,11 +156,11 @@ Return ONLY this JSON: {"people": [{"name": string, "match": string|null, \
             return self._knowledge.person_named(mention.name)
         return self._knowledge.place_named(mention.name)
 
-    def _basis(self, mention: Mention) -> dict[str, str]:
-        """The proposal's evidence — the document's words, its name and its
-        date. A mention the model did not quote still carries the name it
-        read; the review reads the text beside it."""
-        return DecisionBasis(text=mention.quote or mention.name, by="the document", when=self._item.date).to_dict()
+    def _basis(self, quote: str) -> dict[str, str]:
+        """The proposal's evidence — the document's own sentence naming the
+        mention, its name and its date. The quote is selected from the text
+        (never the model's note), so a paraphrase cannot become evidence."""
+        return DecisionBasis(text=quote, by="the document", when=self._item.date).to_dict()
 
     def _unique_id(self, prefix: str, slug: str) -> str:
         """The next free id for the slug — the id is minted once and never

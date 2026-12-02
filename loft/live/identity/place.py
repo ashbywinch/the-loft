@@ -10,6 +10,7 @@ from typing import Any
 from loft.live.identity.json_column import json_column
 from loft.live.identity.kind import Kind
 from loft.live.person_row import RowPosition
+from loft.live.tables import PlacesTable
 from tools.records import Place
 
 
@@ -55,26 +56,7 @@ def _row(row: sqlite3.Row) -> Place:
 
 PLACE = Kind(
     name="places",
-    table="places",
-    id_column="place_id",
-    columns=(
-        "place_id",
-        "name",
-        "note",
-        "precision",
-        "lat",
-        "lng",
-        "x",
-        "y",
-        "address",
-        "status",
-        "aliases_json",
-        "basis_json",
-        "version",
-        "event_no",
-        "event_seq",
-        "updated_at",
-    ),
+    gateway=PlacesTable,
     to_values=_values,
     from_row=_row,
     entity_kind="place",

@@ -34,6 +34,7 @@ from loft.live.identity_map import date_value
 from loft.live.items import ItemContent
 from loft.live.path_overlap import paths_overlap
 from loft.live.store import LiveStore
+from loft.live.tables import EventsTable
 from tools.loft_paths import LoftPaths
 from tools.records import Item, Org, Person, Place, Relationship
 from tools.theme import Theme
@@ -480,7 +481,7 @@ class HumanArchive:
         pages = self._manifest_pages()
         assets = self._manifest_assets()
         counts = self._counts(pages, assets)
-        exported_through = int(self.store.connection.execute("SELECT COALESCE(MAX(seq), 0) FROM events").fetchone()[0])
+        exported_through = EventsTable(self.store.connection).max_seq()
         return Manifest(
             schema=self.SCHEMA,
             exported_through=exported_through,

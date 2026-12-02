@@ -17,35 +17,29 @@ from loft.live.errors import Conflict, NotFound, StaleVersion
 from loft.live.identity.kind import Kind
 from loft.live.identity_map import BasisKinds, basis_after
 from loft.live.person_row import RowPosition
+from loft.live.tables import Table
 
 
 class Collection:
     """One identity collection on a connection (read) or a change (write)."""
 
+    table: Table
+
     def __init__(self, connection: sqlite3.Connection, kind: Kind, change: Any | None = None) -> None:
         self.connection: sqlite3.Connection = connection
         self.kind: Kind = kind
+        self.table = kind.gateway(connection)
         self.change: Any | None = change
 
     def get(self, entity_id: str) -> Any | None:
-        row = self.connection.execute(
-            f"SELECT * FROM {self.kind.table} WHERE {self.kind.id_column} = ?", (entity_id,)
-        ).fetchone()
+        row = self.table.select(entity_id)
         return None if row is None else self.kind.from_row(row)
 
     def all(self) -> tuple[Any, ...]:
         """Every record in the archive's own order — the create sequence, so a
         supersede keeps its position (B1's compatibility export preserves the
         curated order)."""
-        rows = self.connection.execute(
-            f"""SELECT t.* FROM {self.kind.table} t
-                LEFT JOIN (SELECT entity_id, MIN(seq) AS first_seq FROM events
-                           WHERE entity_kind = ? GROUP BY entity_id) e
-                  ON e.entity_id = t.{self.kind.id_column}
-                ORDER BY COALESCE(e.first_seq, 0), t.{self.kind.id_column}""",
-            (self.kind.entity_kind,),
-        ).fetchall()
-        return tuple(self.kind.from_row(row) for row in rows)
+        return tuple(self.kind.from_row(row) for row in self.table.all_ordered_by_event(self.kind.entity_kind))
 
     def require(self, entity_id: str) -> Any:
         record = self.get(entity_id)
@@ -140,18 +134,7 @@ class Collection:
         return self.change
 
     def _write(self, record: Any, position: RowPosition, base: int | None) -> None:
-        values = self.kind.to_values(record, position)
-        placeholders = ", ".join("?" for _ in values)
-        assignments = ", ".join(
-            f"{column} = excluded.{column}" for column in self.kind.columns if column != self.kind.id_column
-        )
-        cursor = self.connection.execute(
-            f"""INSERT INTO {self.kind.table} ({", ".join(self.kind.columns)}) VALUES ({placeholders})
-                ON CONFLICT ({self.kind.id_column}) DO UPDATE SET {assignments}
-                WHERE {self.kind.table}.version IS ?""",
-            (*values, base),
-        )
-        if cursor.rowcount == 0:
+        if not self.table.upsert(self.kind.to_values(record, position), base=base):
             current = self.get(self.kind.record_id_of(record))
             raise StaleVersion(current=current, base=base)
         if self.kind.children is not None:

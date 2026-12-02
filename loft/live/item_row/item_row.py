@@ -68,29 +68,6 @@ class ItemRow:
         }
     )
 
-    COLUMNS: ClassVar[tuple[str, ...]] = (
-        "item_id",
-        "type",
-        "title",
-        "date_json",
-        "date",
-        "date2",
-        "date_precision",
-        "status",
-        "source",
-        "description",
-        "provenance",
-        "sensitive",
-        "created",
-        "identified",
-        "date_mentions_json",
-        "extra_json",
-        "version",
-        "event_no",
-        "event_seq",
-        "updated_at",
-    )
-
     @classmethod
     def asset_id(cls, item_id: str, file: str) -> str:
         """The asset's stable id — its item and its file name, never a sha."""

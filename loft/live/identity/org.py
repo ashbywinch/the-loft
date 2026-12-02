@@ -10,6 +10,7 @@ from typing import Any
 from loft.live.identity.json_column import json_column
 from loft.live.identity.kind import Kind
 from loft.live.person_row import RowPosition
+from loft.live.tables import OrgsTable
 from tools.records import Org
 
 
@@ -50,22 +51,7 @@ def _row(row: sqlite3.Row) -> Org:
 
 ORG = Kind(
     name="orgs",
-    table="orgs",
-    id_column="org_id",
-    columns=(
-        "org_id",
-        "name",
-        "address",
-        "branch",
-        "note",
-        "status",
-        "basis_json",
-        "aliases_json",
-        "version",
-        "event_no",
-        "event_seq",
-        "updated_at",
-    ),
+    gateway=OrgsTable,
     to_values=_values,
     from_row=_row,
     entity_kind="org",

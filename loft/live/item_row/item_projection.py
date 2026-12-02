@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import sqlite3
 from dataclasses import replace
 from typing import Any
 
@@ -15,19 +16,31 @@ from loft.live.item_row.item_ref import ItemRef
 from loft.live.item_row.item_row import ItemRow
 from loft.live.item_row.item_state import ItemState
 from loft.live.projection import Projection
+from loft.live.tables import AssetsTable, ItemAssetsTable, ItemContentTable, ItemRefsTable, ItemsTable
 from tools.dated_fact import DatedFact
 from tools.records import Item
 
 
-class ItemProjection(Projection[Item]):
+# lucidlint: ignore latent-class one aggregate's read and write halves; the row mapper stays with its tables
+class ItemProjection(Projection[Item, ItemsTable]):
     """One connection's item rows: the reader and the guarded writer."""
 
-    TABLE = "items"
-    ID_COLUMN = "item_id"
+    TABLE_CLASS = ItemsTable
+    refs_table: ItemRefsTable
+    assets_table: ItemAssetsTable
+    contents_table: ItemContentTable
+    catalog: AssetsTable
+
+    def __init__(self, connection: sqlite3.Connection) -> None:
+        super().__init__(connection)
+        self.refs_table = ItemRefsTable(connection)
+        self.assets_table = ItemAssetsTable(connection)
+        self.contents_table = ItemContentTable(connection)
+        self.catalog = AssetsTable(connection)
 
     def get(self, item_id: str) -> Item | None:
         """The item a projection row holds, with its refs and assets, or None."""
-        row = self.connection.execute("SELECT * FROM items WHERE item_id = ?", (item_id,)).fetchone()
+        row = self.table.select(item_id)
         if row is None:
             return None
         raw: dict[str, Any] = json.loads(row["extra_json"] or "{}")
@@ -66,11 +79,7 @@ class ItemProjection(Projection[Item]):
         return replace(Item.from_dict(raw), version=row["version"])
 
     def refs(self, item_id: str) -> tuple[ItemRef, ...]:
-        rows = self.connection.execute(
-            """SELECT ref_kind, ref_id, status, date, date2, date_precision, basis_json
-               FROM item_refs WHERE item_id = ? ORDER BY rowid""",
-            (item_id,),
-        ).fetchall()
+        rows = self.refs_table.for_item(item_id)
         return tuple(
             ItemRef(
                 kind=row["ref_kind"],
@@ -93,12 +102,7 @@ class ItemProjection(Projection[Item]):
         )
 
     def assets(self, item_id: str) -> tuple[ItemAsset, ...]:
-        rows = self.connection.execute(
-            """SELECT edge.asset_id, edge.kind, edge.caption, edge.ordinal, asset.path
-               FROM item_assets edge LEFT JOIN assets asset ON asset.asset_id = edge.asset_id
-               WHERE edge.item_id = ? ORDER BY edge.ordinal""",
-            (item_id,),
-        ).fetchall()
+        rows = self.assets_table.for_item(item_id)
         return tuple(
             ItemAsset(
                 asset_id=row["asset_id"],
@@ -111,14 +115,11 @@ class ItemProjection(Projection[Item]):
         )
 
     def contents(self, item_id: str) -> tuple[ItemContent, ...]:
-        rows = self.connection.execute(
-            "SELECT kind, sha256, trust FROM item_content WHERE item_id = ? ORDER BY rowid",
-            (item_id,),
-        ).fetchall()
+        rows = self.contents_table.for_item(item_id)
         return tuple(ItemContent(kind=row["kind"], sha256=row["sha256"], trust=row["trust"]) for row in rows)
 
     def asset(self, asset_id: str) -> AssetRecord | None:
-        row = self.connection.execute("SELECT * FROM assets WHERE asset_id = ?", (asset_id,)).fetchone()
+        row = self.catalog.select(asset_id)
         if row is None:
             return None
         return AssetRecord(
@@ -135,15 +136,7 @@ class ItemProjection(Projection[Item]):
     def write(self, state: ItemState, *, base: int | None) -> None:
         """Upsert the item and replace its child rows; a zero-row upsert is stale."""
         values = ItemRow.to_values(state.item, state.position)
-        placeholders = ", ".join("?" for _ in values)
-        assignments = ", ".join(f"{column} = excluded.{column}" for column in ItemRow.COLUMNS if column != "item_id")
-        cursor = self.connection.execute(
-            f"""INSERT INTO items ({", ".join(ItemRow.COLUMNS)}) VALUES ({placeholders})
-                ON CONFLICT (item_id) DO UPDATE SET {assignments}
-                WHERE items.version IS ?""",
-            (*values, base),
-        )
-        if cursor.rowcount == 0:
+        if not self.table.upsert(values, base=base):
             raise StaleVersion(current=self.get(state.item.id), base=base)
         self._write_catalog(state.catalog)
         self._write_refs(state.item.id, state.refs, state.position.event_seq)
@@ -152,19 +145,14 @@ class ItemProjection(Projection[Item]):
 
     def _write_catalog(self, catalog: tuple[AssetRecord, ...]) -> None:
         for record in catalog:
-            existing = self.connection.execute(
-                "SELECT sha256, kind, mime, size, path FROM assets WHERE asset_id = ?",
-                (record.asset_id,),
-            ).fetchone()
+            existing = self.catalog.select(record.asset_id)
             if existing is not None:
                 stored = (existing["sha256"], existing["kind"], existing["mime"], existing["size"], existing["path"])
                 wanted = (record.sha256, record.kind, record.mime, record.size, record.path)
                 if stored != wanted:
                     raise Conflict(f"asset {record.asset_id} exists with different bytes")
                 continue
-            self.connection.execute(
-                """INSERT INTO assets (asset_id, sha256, kind, mime, size, path, derivative_of, event_seq)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+            self.catalog.insert(
                 (
                     record.asset_id,
                     record.sha256,
@@ -174,17 +162,14 @@ class ItemProjection(Projection[Item]):
                     record.path,
                     record.derivative_of,
                     record.event_seq,
-                ),
+                )
             )
 
     def _write_refs(self, item_id: str, refs: tuple[ItemRef, ...], event_seq: int) -> None:
-        self.connection.execute("DELETE FROM item_refs WHERE item_id = ?", (item_id,))
+        self.refs_table.delete_where("item_id", item_id)
         for ref in refs:
             date = ref.date
-            self.connection.execute(
-                """INSERT INTO item_refs (item_id, ref_kind, ref_id, status, date_json, date, date2,
-                                          date_precision, basis_json, event_seq)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            self.refs_table.insert(
                 (
                     item_id,
                     ref.kind,
@@ -196,22 +181,15 @@ class ItemProjection(Projection[Item]):
                     date.precision if date else None,
                     ItemRow.json_value(ref.basis),
                     event_seq,
-                ),
+                )
             )
 
     def _write_assets(self, item_id: str, assets: tuple[ItemAsset, ...]) -> None:
-        self.connection.execute("DELETE FROM item_assets WHERE item_id = ?", (item_id,))
+        self.assets_table.delete_where("item_id", item_id)
         for asset in assets:
-            self.connection.execute(
-                """INSERT INTO item_assets (item_id, asset_id, kind, caption, ordinal)
-                   VALUES (?, ?, ?, ?, ?)""",
-                (item_id, asset.asset_id, asset.kind, asset.caption, asset.ordinal),
-            )
+            self.assets_table.insert((item_id, asset.asset_id, asset.kind, asset.caption, asset.ordinal))
 
     def _write_contents(self, item_id: str, contents: tuple[ItemContent, ...]) -> None:
-        self.connection.execute("DELETE FROM item_content WHERE item_id = ?", (item_id,))
+        self.contents_table.delete_where("item_id", item_id)
         for content in contents:
-            self.connection.execute(
-                "INSERT INTO item_content (item_id, kind, sha256, trust) VALUES (?, ?, ?, ?)",
-                (item_id, content.kind, content.sha256, content.trust),
-            )
+            self.contents_table.insert((item_id, content.kind, content.sha256, content.trust))

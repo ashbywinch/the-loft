@@ -19,6 +19,7 @@ from loft.live.errors import Conflict, NotFound, StaleVersion
 from loft.live.item_row import AssetRecord, ItemAsset, ItemContent, ItemProjection, ItemRef, ItemState
 from loft.live.person_row import RowPosition
 from loft.live.repository import Repository
+from loft.live.tables import ItemsTable
 from tools.records import Item, split_content
 
 if TYPE_CHECKING:
@@ -47,8 +48,7 @@ class Items(Repository[Item]):
     # -- reads -------------------------------------------------------------
 
     def all(self) -> tuple[Item, ...]:
-        rows = self.projection.connection.execute("SELECT item_id FROM items ORDER BY item_id").fetchall()
-        return tuple(self.require(row["item_id"]) for row in rows)
+        return tuple(self.require(item_id) for item_id in ItemsTable(self.connection).ids())
 
     def refs(self, item_id: str) -> tuple[ItemRef, ...]:
         return self.projection.refs(item_id)

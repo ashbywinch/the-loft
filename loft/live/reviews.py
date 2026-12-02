@@ -26,6 +26,7 @@ from loft.live.review_row import (
     SessionPayload,
     session_with_thinking,
 )
+from loft.live.tables import EventsTable, ReviewSessionsTable
 from tools.records import Session
 
 if TYPE_CHECKING:
@@ -57,28 +58,16 @@ class Reviews(Repository[ReviewSessionRow]):
     def session(self, session_id: str) -> Session | None:
         """The archive's Session — the latest event's state, thinking text
         restored from the content store."""
-        row = self.connection.execute(
-            """SELECT payload FROM events
-               WHERE entity_kind = 'review_session' AND entity_id = ?
-               ORDER BY seq DESC LIMIT 1""",
-            (session_id,),
-        ).fetchone()
-        if row is None:
+        payload = EventsTable(self.connection).latest_payload("review_session", session_id)
+        if payload is None:
             return None
-        session_payload = SessionPayload.from_dict(json.loads(row["payload"]))
+        session_payload = SessionPayload.from_dict(json.loads(payload))
         session, thinking = session_payload.session, session_payload.thinking
         return session_with_thinking(session, thinking, self.content_store)
 
     def session_ids(self) -> tuple[str, ...]:
         """Every session id in its create order — the imports table's order."""
-        rows = self.connection.execute(
-            """SELECT t.session_id FROM review_sessions t
-               LEFT JOIN (SELECT entity_id, MIN(seq) AS first_seq FROM events
-                          WHERE entity_kind = 'review_session' GROUP BY entity_id) e
-                 ON e.entity_id = t.session_id
-               ORDER BY COALESCE(e.first_seq, 0), t.session_id"""
-        ).fetchall()
-        return tuple(str(row["session_id"]) for row in rows)
+        return ReviewSessionsTable(self.connection).ordered_ids_by_event("review_session")
 
     # -- writes ------------------------------------------------------------
 

@@ -13,6 +13,7 @@ from loft.live.errors import Conflict, NotFound, StaleVersion
 from loft.live.identity import relationship_id
 from loft.live.identity_map import BasisKinds, basis_after, renders_estimated
 from loft.live.repository import Repository
+from loft.live.tables import PeopleTable
 from tools.gone_person import GonePerson
 from tools.records import Person
 
@@ -43,14 +44,9 @@ class People(Repository[Person]):
         """Every person in the archive's own order — the create sequence, so a
         supersede keeps its position (B1's compatibility export preserves the
         curated cast order)."""
-        rows = self.connection.execute(
-            """SELECT p.person_id FROM people p
-               LEFT JOIN (SELECT entity_id, MIN(seq) AS first_seq FROM events
-                          WHERE entity_kind = 'person' GROUP BY entity_id) e
-                 ON e.entity_id = p.person_id
-               ORDER BY COALESCE(e.first_seq, 0), p.person_id"""
-        ).fetchall()
-        return tuple(self.require(row["person_id"]) for row in rows)
+        return tuple(
+            self.require(person_id) for person_id in PeopleTable(self.connection).ordered_ids_by_event("person")
+        )
 
     def save(self, person: Person, base: int | None = None) -> Person:
         """Write a create (base None) or a supersede, version-checked."""

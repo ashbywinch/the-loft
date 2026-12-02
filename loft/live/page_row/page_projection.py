@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import ClassVar
+import sqlite3
 
 from loft.live.errors import StaleVersion
 from loft.live.page_row.adjustment_state import AdjustmentState
@@ -12,28 +12,25 @@ from loft.live.page_row.page_state import PageState
 from loft.live.page_row.reading_state import ReadingState
 from loft.live.person_row import RowPosition
 from loft.live.projection import Projection
+from loft.live.tables import PageRowsTable, PagesTable, ReadingsTable, RowAdjustmentsTable
 
 
-class PageProjection(Projection[PageState]):
+class PageProjection(Projection[PageState, PagesTable]):
     """One connection's page rows: the reader and the guarded writer."""
 
-    TABLE = "pages"
-    ID_COLUMN = "page_id"
-    VERSION_COLUMN = "revision"
+    TABLE_CLASS = PagesTable
+    readings: ReadingsTable
+    rows_table: PageRowsTable
+    adjustments: RowAdjustmentsTable
 
-    COLUMNS: ClassVar[tuple[str, ...]] = (
-        "page_id",
-        "image_asset_id",
-        "sha256",
-        "revision",
-        "rotation",
-        "category",
-        "status",
-        "event_seq",
-    )
+    def __init__(self, connection: sqlite3.Connection) -> None:
+        super().__init__(connection)
+        self.readings = ReadingsTable(connection)
+        self.rows_table = PageRowsTable(connection)
+        self.adjustments = RowAdjustmentsTable(connection)
 
     def get(self, page_id: str) -> PageState | None:
-        row = self.connection.execute("SELECT * FROM pages WHERE page_id = ?", (page_id,)).fetchone()
+        row = self.table.select(page_id)
         if row is None:
             return None
         return PageState(
@@ -48,7 +45,7 @@ class PageProjection(Projection[PageState]):
         )
 
     def reading(self, page_id: str) -> ReadingState | None:
-        row = self.connection.execute("SELECT * FROM readings WHERE page_id = ?", (page_id,)).fetchone()
+        row = self.readings.for_page(page_id)
         if row is None:
             return None
         return ReadingState(
@@ -61,11 +58,7 @@ class PageProjection(Projection[PageState]):
         )
 
     def rows(self, page_id: str) -> tuple[PageRow, ...]:
-        rows = self.connection.execute(
-            """SELECT page_id, ordinal, source, trust, text, box, kind, orientation, revision, event_seq
-               FROM page_rows WHERE page_id = ? ORDER BY ordinal""",
-            (page_id,),
-        ).fetchall()
+        rows = self.rows_table.for_page(page_id)
         return tuple(
             PageRow(
                 page_id=row["page_id"],
@@ -83,10 +76,7 @@ class PageProjection(Projection[PageState]):
         )
 
     def adjustment(self, page_id: str) -> AdjustmentState | None:
-        row = self.connection.execute(
-            "SELECT page_id, sha256, updated_at, event_seq FROM row_adjustments WHERE page_id = ?",
-            (page_id,),
-        ).fetchone()
+        row = self.adjustments.for_page(page_id)
         if row is None:
             return None
         return AdjustmentState(
@@ -104,25 +94,14 @@ class PageProjection(Projection[PageState]):
             bundle.page.status,
             position.event_seq,
         )
-        cursor = self.connection.execute(
-            f"""INSERT INTO pages ({", ".join(self.COLUMNS)}) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-                ON CONFLICT (page_id) DO UPDATE SET
-                  image_asset_id = excluded.image_asset_id, sha256 = excluded.sha256,
-                  revision = excluded.revision, rotation = excluded.rotation,
-                  category = excluded.category, status = excluded.status, event_seq = excluded.event_seq
-                WHERE pages.revision IS ?""",
-            (*values, base),
-        )
-        if cursor.rowcount == 0:
+        if not self.table.upsert(values, base=base):
             raise StaleVersion(current=self.get(bundle.page.page_id), base=base)
         if bundle.reading is not None:
             # a save that carries no reading (a status-only supersede) keeps
             # the page's reading and rows: the delete is the replacement's,
             # never the absence's
-            self.connection.execute("DELETE FROM readings WHERE page_id = ?", (bundle.page.page_id,))
-            self.connection.execute(
-                """INSERT INTO readings (page_id, reading_sha, corrected_sha, rows, words, event_seq)
-                   VALUES (?, ?, ?, ?, ?, ?)""",
+            self.readings.clear_for_page(bundle.page.page_id)
+            self.readings.insert(
                 (
                     bundle.reading.page_id,
                     bundle.reading.reading_sha,
@@ -130,15 +109,12 @@ class PageProjection(Projection[PageState]):
                     bundle.reading.rows,
                     bundle.reading.words,
                     position.event_seq,
-                ),
+                )
             )
         if bundle.reading is not None:
-            self.connection.execute("DELETE FROM page_rows WHERE page_id = ?", (bundle.page.page_id,))
+            self.rows_table.clear_for_page(bundle.page.page_id)
         for row in bundle.rows:
-            self.connection.execute(
-                """INSERT INTO page_rows (page_id, ordinal, source, trust, text, box, kind,
-                                          orientation, revision, event_seq)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            self.rows_table.insert(
                 (
                     row.page_id,
                     row.ordinal,
@@ -150,18 +126,17 @@ class PageProjection(Projection[PageState]):
                     row.orientation,
                     row.revision,
                     position.event_seq,
-                ),
+                )
             )
-        self.connection.execute("DELETE FROM row_adjustments WHERE page_id = ?", (bundle.page.page_id,))
+        self.adjustments.clear_for_page(bundle.page.page_id)
         if bundle.adjustment is not None:
-            self.connection.execute(
-                "INSERT INTO row_adjustments (page_id, sha256, updated_at, event_seq) VALUES (?, ?, ?, ?)",
+            self.adjustments.insert(
                 (
                     bundle.adjustment.page_id,
                     bundle.adjustment.sha256,
                     bundle.adjustment.updated_at,
                     position.event_seq,
-                ),
+                )
             )
 
     def write_correction(
@@ -172,15 +147,6 @@ class PageProjection(Projection[PageState]):
         (the rows derive from the reading plus this blob). The upsert is one
         statement, so the projection never holds a page without its
         correction — whatever the caller's transaction boundary."""
-        cursor = self.connection.execute(
-            "UPDATE pages SET revision = ?, event_seq = ? WHERE page_id = ? AND revision IS ?",
-            (position.version, position.event_seq, page.page_id, base),
-        )
-        if cursor.rowcount == 0:
+        if self.table.bump_revision(page.page_id, position.version, position.event_seq, base=base) == 0:
             raise StaleVersion(current=self.get(page.page_id), base=base)
-        self.connection.execute(
-            """INSERT INTO row_adjustments (page_id, sha256, updated_at, event_seq) VALUES (?, ?, ?, ?)
-               ON CONFLICT (page_id) DO UPDATE SET
-                 sha256 = excluded.sha256, updated_at = excluded.updated_at, event_seq = excluded.event_seq""",
-            (adjustment.page_id, adjustment.sha256, adjustment.updated_at, position.event_seq),
-        )
+        self.adjustments.replace((adjustment.page_id, adjustment.sha256, adjustment.updated_at, position.event_seq))

@@ -26,6 +26,7 @@ from loft.live.jobs import Jobs
 from loft.live.pages import Pages
 from loft.live.people import People
 from loft.live.reviews import Reviews
+from loft.live.tables import EventsTable
 
 
 @dataclass(frozen=True)
@@ -62,6 +63,7 @@ class Change:
         self.command_id: str | None = command_id
         self.change_id: str = uuid.uuid4().hex
         connection = context.connection
+        self.events: EventsTable = EventsTable(connection)
         self.content: ContentStore = ContentStore(connection)
         self.items: Items = Items(connection, self.content, change=self)
         self.reviews: Reviews = Reviews(connection, self.content, change=self)
@@ -126,12 +128,7 @@ class Change:
         # lucidlint: ignore record-shape the event wire the store inserts; the events table is the contract
     ) -> dict[str, Any]:
         """Write one event for the entity, hash-chained to its predecessor."""
-        head = self.connection.execute(
-            """SELECT event_no, hash FROM events
-               WHERE entity_kind = ? AND entity_id = ?
-               ORDER BY seq DESC LIMIT 1""",
-            (entity_kind, entity_id),
-        ).fetchone()
+        head = self.events.head(entity_kind, entity_id)
         event_no = int(head["event_no"]) + 1 if head is not None else 1
         event = Event(
             event_id=uuid.uuid4().hex,
@@ -152,11 +149,7 @@ class Change:
             hash="",
         )
         event = replace(event, hash=event_hash(event.to_dict()))
-        cursor = self.connection.execute(
-            """INSERT INTO events (event_id, change_id, entity_kind, entity_id, event_no,
-                                   entity_version, event_type, payload, payload_schema, recorded_at,
-                                   actor_kind, actor_id, command_id, app_version, prev_hash, hash)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+        cursor = self.events.insert(
             tuple(
                 getattr(event, column)
                 for column in (
@@ -177,7 +170,7 @@ class Change:
                     "prev_hash",
                     "hash",
                 )
-            ),
+            )
         )
         seq = cursor.lastrowid
         assert seq is not None, "an INSERT always has a rowid"

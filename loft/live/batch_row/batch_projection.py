@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import sqlite3
+
 from loft.live.batch_row.batch_payload import BatchPayload
 from loft.live.batch_row.batch_row import BatchRow
 from loft.live.batch_row.batch_state import BatchState
@@ -9,24 +11,25 @@ from loft.live.batch_row.scan_state import ScanState
 from loft.live.errors import StaleVersion
 from loft.live.person_row import RowPosition
 from loft.live.projection import Projection
+from loft.live.tables import BatchesTable, ScansTable
 
 
-class BatchProjection(Projection[BatchState]):
+class BatchProjection(Projection[BatchState, BatchesTable]):
     """One connection's batch rows: the reader and the guarded writer."""
 
-    TABLE = "batches"
-    ID_COLUMN = "batch_id"
+    TABLE_CLASS = BatchesTable
+    scans_table: ScansTable
+
+    def __init__(self, connection: sqlite3.Connection) -> None:
+        super().__init__(connection)
+        self.scans_table = ScansTable(connection)
 
     def get(self, batch_id: str) -> BatchState | None:
-        row = self.connection.execute("SELECT * FROM batches WHERE batch_id = ?", (batch_id,)).fetchone()
+        row = self.table.select(batch_id)
         return None if row is None else BatchRow.from_row(row)
 
     def scans(self, batch_id: str) -> tuple[ScanState, ...]:
-        rows = self.connection.execute(
-            """SELECT scan_id, batch_id, page_id, sha256, path, ordinal, created_at
-               FROM scans WHERE batch_id = ? ORDER BY ordinal""",
-            (batch_id,),
-        ).fetchall()
+        rows = self.scans_table.for_batch(batch_id)
         return tuple(
             ScanState(
                 scan_id=row["scan_id"],
@@ -50,20 +53,10 @@ class BatchProjection(Projection[BatchState]):
         write path; it is public only because the rebuild reaches it before
         the collection base lands."""
         values = BatchRow.to_values(bundle.batch, position)
-        placeholders = ", ".join("?" for _ in values)
-        assignments = ", ".join(f"{column} = excluded.{column}" for column in BatchRow.COLUMNS if column != "batch_id")
-        cursor = self.connection.execute(
-            f"""INSERT INTO batches ({", ".join(BatchRow.COLUMNS)}) VALUES ({placeholders})
-                ON CONFLICT (batch_id) DO UPDATE SET {assignments}
-                WHERE batches.version IS ?""",
-            (*values, base),
-        )
-        if cursor.rowcount == 0:
+        if not self.table.upsert(values, base=base):
             raise StaleVersion(current=self.get(bundle.batch.batch_id), base=base)
-        self.connection.execute("DELETE FROM scans WHERE batch_id = ?", (bundle.batch.batch_id,))
+        self.scans_table.clear_for_batch(bundle.batch.batch_id)
         for scan in bundle.scans:
-            self.connection.execute(
-                """INSERT INTO scans (scan_id, batch_id, page_id, sha256, path, ordinal, created_at)
-                   VALUES (?, ?, ?, ?, ?, ?, ?)""",
-                (scan.scan_id, scan.batch_id, scan.page_id, scan.sha256, scan.path, scan.ordinal, scan.created_at),
+            self.scans_table.insert(
+                (scan.scan_id, scan.batch_id, scan.page_id, scan.sha256, scan.path, scan.ordinal, scan.created_at)
             )

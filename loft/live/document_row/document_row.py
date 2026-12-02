@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any, ClassVar
+from typing import Any
 
 from loft.live.document_row.document_state import DocumentState
 from loft.live.person_row import RowPosition
@@ -10,27 +10,6 @@ from loft.live.person_row import RowPosition
 
 class DocumentRow:
     """The document row mapping."""
-
-    COLUMNS: ClassVar[tuple[str, ...]] = (
-        "document_id",
-        "item_id",
-        "batch_id",
-        "doc_index",
-        "title",
-        "date_json",
-        "date",
-        "date2",
-        "date_precision",
-        "status",
-        "greeting",
-        "signoff",
-        "text_sha",
-        "confirmed_at",
-        "version",
-        "event_no",
-        "event_seq",
-        "updated_at",
-    )
 
     @classmethod
     def to_values(cls, document: DocumentState, position: RowPosition) -> tuple[Any, ...]:

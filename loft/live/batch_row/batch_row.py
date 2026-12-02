@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from typing import Any, ClassVar
+from typing import Any
 
 from loft.live.batch_row.batch_state import BatchState
 from loft.live.person_row import RowPosition
@@ -12,24 +12,6 @@ from loft.live.person_row import RowPosition
 
 class BatchRow:
     """The batch/scan row mapping."""
-
-    COLUMNS: ClassVar[tuple[str, ...]] = (
-        "batch_id",
-        "label",
-        "source",
-        "path",
-        "status",
-        "arrived_at",
-        "started_at",
-        "started_pid",
-        "started_host",
-        "fingerprint_json",
-        "content_changed",
-        "version",
-        "event_no",
-        "event_seq",
-        "updated_at",
-    )
 
     @classmethod
     def to_values(cls, batch: BatchState, position: RowPosition) -> tuple[Any, ...]:

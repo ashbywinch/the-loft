@@ -17,6 +17,7 @@ from loft.live.identity.child_rows import ChildRows
 from loft.live.identity.json_column import json_column
 from loft.live.identity.kind import Kind
 from loft.live.person_row import RowPosition
+from loft.live.tables import ThemeItemsTable, ThemesTable
 from tools.theme import Theme
 
 
@@ -43,6 +44,7 @@ def _row(row: sqlite3.Row) -> Theme:
 
 def _write_items(connection: sqlite3.Connection, theme: Theme) -> None:
     """The theme's curated entries as the child table's ordinal edges."""
+    table = ThemeItemsTable(connection)
     _clear_items(connection, theme.id)
     seen: set[str] = set()
     for ordinal, entry in enumerate(theme.raw.get("items") or []):
@@ -50,33 +52,16 @@ def _write_items(connection: sqlite3.Connection, theme: Theme) -> None:
         if not item_id or item_id in seen:
             continue
         seen.add(item_id)
-        connection.execute(
-            "INSERT INTO theme_items (theme_id, item_id, ordinal) VALUES (?, ?, ?)",
-            (theme.id, item_id, ordinal),
-        )
+        table.append(theme.id, item_id, ordinal)
 
 
 def _clear_items(connection: sqlite3.Connection, entity_id: str) -> None:
-    connection.execute("DELETE FROM theme_items WHERE theme_id = ?", (entity_id,))
+    ThemeItemsTable(connection).clear_for(entity_id)
 
 
 THEME = Kind(
     name="themes",
-    table="themes",
-    id_column="theme_id",
-    columns=(
-        "theme_id",
-        "title",
-        "subtitle",
-        "seeded",
-        "status",
-        "basis_json",
-        "body_json",
-        "version",
-        "event_no",
-        "event_seq",
-        "updated_at",
-    ),
+    gateway=ThemesTable,
     to_values=_values,
     from_row=_row,
     entity_kind="theme",

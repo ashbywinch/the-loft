@@ -11,6 +11,8 @@ from __future__ import annotations
 import sqlite3
 from dataclasses import dataclass
 
+from loft.live.tables import AliasesTable
+
 
 @dataclass(frozen=True)
 class Alias:
@@ -26,11 +28,13 @@ class Alias:
 class Aliases:
     """The alias projection's read side (the write lives in the merge verb)."""
 
+    table: AliasesTable
+
     def __init__(self, connection: sqlite3.Connection) -> None:
         self.connection: sqlite3.Connection = connection
+        self.table = AliasesTable(connection)
 
     def all(self) -> tuple[Alias, ...]:
-        rows = self.connection.execute("SELECT * FROM aliases ORDER BY loser_kind, loser_id").fetchall()
         return tuple(
             Alias(
                 loser_kind=row["loser_kind"],
@@ -39,18 +43,14 @@ class Aliases:
                 survivor_id=row["survivor_id"],
                 event_seq=row["event_seq"],
             )
-            for row in rows
+            for row in self.table.ordered()
         )
 
     def get(self, entity_kind: str, entity_id: str) -> str | None:
-        row = self.connection.execute(
-            "SELECT survivor_id FROM aliases WHERE loser_kind = ? AND loser_id = ?", (entity_kind, entity_id)
-        ).fetchone()
-        return None if row is None else str(row["survivor_id"])
+        return self.table.survivor(entity_kind, entity_id)
 
     def losers(self, entity_kind: str) -> frozenset[str]:
-        rows = self.connection.execute("SELECT loser_id FROM aliases WHERE loser_kind = ?", (entity_kind,)).fetchall()
-        return frozenset(str(row["loser_id"]) for row in rows)
+        return self.table.losers(entity_kind)
 
     def write(
         self,
@@ -62,12 +62,4 @@ class Aliases:
         event_seq: int,
     ) -> None:
         """Record one redirect (the merge verb's projection write)."""
-        self.connection.execute(
-            """INSERT INTO aliases (loser_kind, loser_id, survivor_kind, survivor_id, event_seq)
-               VALUES (?, ?, ?, ?, ?)
-               ON CONFLICT (loser_kind, loser_id) DO UPDATE SET
-                 survivor_kind = excluded.survivor_kind,
-                 survivor_id = excluded.survivor_id,
-                 event_seq = excluded.event_seq""",
-            (loser_kind, loser_id, survivor_kind, survivor_id, event_seq),
-        )
+        self.table.replace((loser_kind, loser_id, survivor_kind, survivor_id, event_seq))

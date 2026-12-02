@@ -90,7 +90,8 @@ class Claim:
 
     def decided(self, disposition: Disposition) -> Claim:
         """The family's disposition. A recorded claim moves to population; a
-        claim left for later, or excluded, closes with nothing to fill."""
+        claim left for later, or excluded, closes for this walk with nothing
+        to fill — the archive's proposed ref remains the resumption point."""
         if self.phase != "disposition":
             raise ValueError(f"claim {self.id} is not at its disposition question")
         if disposition.records_the_subject():

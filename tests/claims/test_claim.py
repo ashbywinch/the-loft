@@ -109,6 +109,29 @@ def test_the_phase_is_the_answers_not_a_separate_field() -> None:
     assert decided.populated(()).phase == "closed"
 
 
+def test_a_claim_cannot_carry_answers_whose_earlier_phase_is_missing() -> None:
+    base = _claim()
+    with pytest.raises(ValueError, match="disposition needs its identity"):
+        Claim(
+            id=base.id,
+            assertion=base.assertion,
+            source=base.source,
+            disposition=Disposition(decision="pending"),
+        )
+    with pytest.raises(ValueError, match="details need its disposition"):
+        Claim(id=base.id, assertion=base.assertion, source=base.source, details=())
+    excluded = Disposition(decision="excluded")
+    with pytest.raises(ValueError, match="only a recorded claim carries details"):
+        Claim(
+            id=base.id,
+            assertion=base.assertion,
+            source=base.source,
+            identification=Identification(kind="unresolved"),
+            disposition=excluded,
+            details=(Detail(text="He fixed clocks.", by="Aria", when="2026-12-02"),),
+        )
+
+
 def test_a_pre_answered_claim_starts_at_the_phase_its_answers_reached() -> None:
     # INGEST-PLAN slice 2: the family's own first-hand words answer both phases
     claim = _claim().answered(Identification(kind="described", description="my grandfather"))

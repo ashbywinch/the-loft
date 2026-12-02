@@ -44,6 +44,12 @@ class Claim:
     def __post_init__(self) -> None:
         if not self.id.strip():
             raise ValueError("a claim needs an id")
+        if self.disposition is not None and self.identification is None:
+            raise ValueError("a claim's disposition needs its identity answer")
+        if self.details is not None and self.disposition is None:
+            raise ValueError("a claim's details need its disposition")
+        if self.details and self.disposition is not None and not self.disposition.records_the_subject():
+            raise ValueError("only a recorded claim carries details")
 
     @property
     def phase(self) -> ClaimPhase:

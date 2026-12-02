@@ -1,37 +1,22 @@
-# The review backlog — the local review's open findings
+# The review backlog — the whole-repo review's findings
 
 A whole-repo review (`skill://review-loop`) ran on 2026-11-14: eight read-only
 passes, one per area (`loft/live` + schema, the pipeline's orchestration, the
 reading/rows domain, `tools/`, `app/`, CI + evals, the docs, and the B4a
-diff). This is the **plan** for the findings it raised that are not yet fixed.
-The findings fixed in that round are recorded at the end, with their PRs, so a
-later reader can tell a closed finding from an unexamined one.
+diff). Every finding it raised is now fixed or dismissed; this file records the
+review and its fixes. The plan for remaining work is `WORK-PLAN.md`.
 
-A row names the defect, its trigger and where it lives. Fix related rows in
-one bundle — the gate is slow, so a bundle per theme, not a PR per line.
-
-## Open — the pipeline and the API
-
-| Where | Defect and trigger |
-|---|---|
-| `pipeline/api/sync.py:291` | `ConfirmationPayload.validate` checks that `pages` is a list, never each name; a name with `/` is persisted into the registry and makes `/drafts` 400 for the whole batch. `/api/sync/approvals` (`approval.py:193`) is worse: an unknown page becomes a fabricated boundary and mints an item. |
-| `pipeline/api/server.py:902` | `sync_page` calls `load_batch` with no handler — an unknown batch id is an unhandled 500 while every sibling route answers 4xx. |
-| `pipeline/detect/reader.py:279` | `covered_by` tests each stroke point, not its segments: a sparsely sampled drag covers only the words under its endpoints. |
-| `pipeline/rows/rows.py:402` | `_discount_annotations` only tests words within the touch radius — an asterisk in the leading keeps its reading line's row, contrary to `row-correction-rule.md`. |
-| `pipeline/rows/rows.py:271` | a word with no reading line is claimed on box-touch alone (the pre-fix halo rule for that subset). |
+A row names the defect and where it lived. The fixes are grouped by theme, not
+one PR per line.
 
 ## Fixed after the review
 
 | Finding | PR |
 |---|---|
+| the five pipeline/API guards: the confirmation's page names, the unknown page in an approval, the unknown batch's 404, the stroke's segments, and the two row-claim rules | #128 |
 | the four app truths: only http(s) sources are links; the item map follows identification; part-checked documents count on the front door; the places map has no hardcoded route | #129 |
-
-## Open — policy and test design
-
-| Where | Defect and trigger |
-|---|---|
-| `pipeline/api/server.py:759` | the private layer is gated on a valid session, not on being a family member: any Google account that signs in can read `/data/*` and use the review APIs. Intent may be "household only"; nothing enforces it. |
-| `tests/pipeline/test_classify.py`, `test_orient.py` | the classify/orient seam tests construct the model client and read the key from the environment, so CI must hand a secret to `make coverage` — the client should take an injected key, as every other seam takes its dependency. |
+| the classify/orient key seam: the calls take the key, so the coverage gate needs no secret | #130 |
+| the family gate: the private layer requires a family account, not any signed-in session | #131 |
 
 ## Fixed in the review's round
 

@@ -166,6 +166,36 @@ the page, the grouping measures how the stroke agrees with it —
 it passed over — before `rows.adjust(lines)` re-derives the rows from
 the drawn lines. Rows carry no verdicts.
 
+## The review's claims
+
+The review's unit of work is the **`Claim`** (`tools/claims/claim.py`): one
+assertion a document or the family makes that the archive might hold, the
+**`Evidence`** that makes it exist, and the phase it has reached — identity →
+disposition → population → closed. `next_question()` is the walk's one rule
+(the first unanswered phase, never an answered one); `questions()` hands a
+surface the copy for each phase so the conversation's wording has one owner.
+
+- **`Evidence`** is the document's own line naming the subject (selected by
+  `pipeline/identify/surfacing.py`, never the model's note) or, for what the
+  family raises, the family's own words. A document claim with no quotable
+  line carries an empty quote; it never borrows the machine's wording.
+- **`Assertion`** is what the claim asserts — existence / fact / relation /
+  event / story — over an **`EntityRef`** (the typed pointer at a record) and
+  its objects. Compound assertions decompose into their components (INGEST-PLAN
+  slice 4).
+- **`Identification`** is the family's answer to the identity question: a
+  record, their own description, or unresolved. The stage-7 pass's reading is
+  `pipeline.identification.Identification`; the two share the word and not
+  the meaning — that one is the machine's reading, this one the family's
+  answer.
+- **`Disposition`** is the family's decision — attested / estimated / pending
+  / excluded, a guess carrying their words as its basis. **`Detail`** is one
+  remembered thing, attributed and dated.
+- **`ClaimQueue`** (`tools/claims/queue.py`) is the conversation: the current
+  claim first, the seeded document claims behind it, and a claim's fan-out
+  pushed to the front (depth-first). The transcript type stays
+  `Session`/`Attempt`/`Message` (`tools/records.py`).
+
 ## The scan, the page and the document
 
 **The batch is a row.** A scan run is a `batches` row (label, path, status,

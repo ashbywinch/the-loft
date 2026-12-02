@@ -4,9 +4,9 @@ Status: agreed direction (user). Mechanics for
 `docs/PRD/INGEST-PRD.md`; the requirements doc is authoritative. Each slice
 lands with its evals (the flow-per-phase shape of `tests/test_evals.py`),
 and no eval covers another's ground.
-Implementation status: no slice has landed — none of the
-claim classes exist in `tools/`; the app still runs the disposition-first
-walk this plan replaces.
+Implementation status: Slice 1 landed (2026-12-02) — the claim model is
+`tools/claims/`, the identification surface walks one claim at a time, and
+`pipeline/evals/eval_claims.py` covers the walk. Slices 2–6 are unbuilt.
 
 ## The object model (the whole shape, built slice by slice)
 
@@ -35,10 +35,10 @@ class Claim:
     phase: ClaimPhase                # identity | disposition | population | closed
     identification: Identification | None   # may arrive pre-answered
     disposition: Disposition | None         # may arrive pre-answered (first-hand)
-    details: list[Detail] | None            # the population output
+    details: tuple[Detail, ...] | None      # the population output
 
     def next_question(self) -> str | None:
-        """Ask the first unanswered phase — never what's already answered.
+        """Ask the current phase's question — never one already answered.
         The flow's one rule."""
 
 @dataclass
@@ -50,7 +50,7 @@ class Identification:
 @dataclass
 class Disposition:
     decision: Literal["attested", "estimated", "pending", "excluded"]
-    basis: dict[str, str] | None   # {text, by, when} — the family's words, verbatim
+    basis: DecisionBasis | None   # the family's words, verbatim
 ```
 
 The conversation is the queue: `claims: list[Claim]` + `current`. The
@@ -65,27 +65,57 @@ transcript; these classes are the flow.
 
 ## Slice 1 — the claim model + identity-first walk
 
-- `Claim`/`Evidence`/`Assertion`/`Identification`/`Disposition` in
-  `tools/records.py` (or a new `tools/claims.py` — the domain nouns
-  decision).
-- `Claim.next_question()`: identity → disposition → population → closed.
-- The app's walk re-wires: each proposed person's claim asks **identity
-  first** ("Who is {name}?" + the surfacing quote), then disposition
-  ("Should {name} be recorded? The document says: {quote}") — replacing
-  the current jump straight to the disposition chips.
-- The quote selection is fixed at the same time: the surfacing quote is
-  the document's own sentence that names the subject (page-marker-robust;
-  a routing header counts when the subject appears only there — "From: Walter & Nora Whitlock" is the evidence Walter exists).
-- The AI-generated notes are demoted out of the claim's framing — they are
-  never presented as evidence.
-- Evals: the review flows become claims walking their phases; a flow per
-  phase (identity question asked first; disposition offered only after
-  identity; the unresolved path reaches disposition).
+**Landed 2026-12-02.**
 
-## Slice 2 — unresolved identity → disposition; embedded attestation skips
+- `Claim`/`Evidence`/`Assertion`/`Identification`/`Disposition` live in
+  `tools/claims/` — a package, one class per file (the family's auxiliary
+  records are `EntityRef`, `Detail`, and the queue `ClaimQueue`). Slice 1's
+  "domain nouns decision" resolved to the package: the claim family is large
+  enough to be its own family, and the identification surface is its first
+  consumer. The claim's `Identification` answers one claim's identity
+  question; the stage-7 reading stays
+  `pipeline.identification.Identification` — the two share the word and not
+  the meaning.
+- `Claim.next_question()`: identity → disposition → population → closed. The
+  phase is the claim's state (a pre-answered claim arrives at the phase its
+  answers reached); the question methods are the walk's one copy, and
+  `questions()` serves them to a surface so the app never re-words the
+  conversation.
+- The app's walk re-wires: `#/identify/<item>` asks **identity first**
+  ("Who is {name}?" + the surfacing quote — "What is {place}?" for places),
+  then disposition ("Should {name} be recorded? The document says:
+  {quote}") with the consequences named — record as a fact, record as a
+  guess (the family's own words as the reason), leave for later, delete —
+  replacing the four-buttons-at-once form. A typed answer at the identity
+  question is the family's description (and becomes the guess's words); "I
+  don't know" proceeds to disposition. The population question is Slice 5's;
+  the surface closes each claim at its disposition and says what changed.
+- The surfacing quote: `pipeline/identify/surfacing.py` selects the
+  document's own line naming the subject — page-marker-robust, a routing
+  header its own unit ("From: Aria & Jack Barlow" is the evidence Aria
+  exists). The model's suggested quote is a **hint**, used only when it is a
+  verbatim line; a paraphrase is discarded, and a name the transcription does
+  not contain is not proposed — the machine's note is never evidence.
+- Evals: `pipeline/evals/eval_claims.py` — one identification read, seven
+  conditions over the claims it builds (identity first; disposition only
+  after identity; the unresolved path reaches disposition; the evidence is
+  the document's own line; the AI note demoted; the header evidence; every
+  mentioned name claimed). Run once with `make eval ARGS="-k claim_walk"`.
 
-- An unresolved identification proceeds to disposition: the document's
-  quote attests existence; the user chooses add / leave / exclude.
+`ClaimQueue` is the conversation: the current claim first, the seeded
+document claims behind it, and a claim's fan-out pushed to the front
+(depth-first) — Slice 3's discovery is the first producer of that push. The
+transcript type stays `Session`/`Attempt`/`Message`; the surface renders
+each question and the server's receipt once, and resuming needs no new state
+(the walk starts at the first mention still `proposed`). The persisted
+transcript (R7) remains with Slices 2–3, as `WORK-PLAN.md` §2 states.
+
+## Slice 2 — the identity answer persisted; embedded attestation skips
+
+- An unresolved identification proceeds to disposition — Slice 1's surface
+  already routes it there, with the document's quote attesting existence and
+  the user choosing add / leave / exclude. What remains is persisting the
+  identity answer (the described or unresolved state on the claim).
 - A claim whose identity and disposition arrived with the family's own
   first-hand words is pre-answered: `next_question()` skips the answered
   phases ("I went to work with my mum, she was a tree surgeon" — no
@@ -133,9 +163,9 @@ transcript; these classes are the flow.
 
 ## Dependencies and notes
 
-- Slice 1 depends on nothing new; it replaces the app's current
-  disposition-first walk and the quote selection.
-- Slices 2–4 extend the phase machine; 5–6 complete it.
+- Slice 1 has landed (the claim model, the identity-first surface walk and
+  the surfacing-quote selection). Slices 2–4 extend the phase machine; 5–6
+  complete it.
 - Every slice's evals follow the flow-per-phase shape: one run per flow,
   cached outputs, independent condition tests (testing-standards
   Definitions).

@@ -152,6 +152,52 @@ The marker's name is `eval`, not `e2e`, so "e2e" keeps its definition: most eval
   a test walks the README + a sample sidecar and asserts a stranger could
   reconstruct the item.
 
+## When a real-model eval fails
+
+Do not call a failed eval a flaky model. The check is wrong: the prompt, the
+scenario, the guard, the framework, or the client's handling. A run that never
+reached the model — a transport failure, a cache hit — is not a verdict.
+
+- **Diagnose the misunderstanding before editing the prompt.** Read the full
+  prompt and the model's reasoning from the failed run. Find the context or
+  distinction the model did not understand, so it could not reach the answer
+  without a rule. Fix that gap. Do not add a sentence for each failure: a
+  patch per failing answer leaves the next answer to the same misunderstanding.
+- **State the rule, not a list of examples.** "Mark a message urgent if the
+  sender must act today to avoid a loss" covers every message; "refunds,
+  deliveries and invoices are not urgent" misses a new kind of message.
+- **Define what the model cannot reasonably know.** If the output uses a term
+  the model cannot infer from the prompt — a house word, a status, a schema
+  value — define it. Do not define what the words already make plain.
+- **Do not keep two rules for one decision.** Two rules for one judgement
+  force the model to choose between them; delete the weaker one.
+
+**If an answer is both flagged and accepted by different examples, the rule is
+ambiguous.** The examples disagree because the rule does not settle the
+difference. Example: a rule says "flag a contradiction when the reviewer's
+words conflict with a record"; does a different person with the same name
+conflict? One example says yes, another says no. State the missing decision;
+more runs only choose which error ships.
+
+| Do not | Because |
+|---|---|
+| Re-run the eval unchanged | a second draw is not a verdict |
+| Sample n-of-m or best-of-k | it votes on a defect |
+| Weaken or delete the assertion | it hides the defect |
+| Move the eval off the required check | the gate becomes decorative |
+| Ask the user to choose between re-running, sampling, weakening, or moving the gate | fix the prompt instead |
+
+After you change the prompt or scenario, run the eval once. A failed run is
+never re-run unchanged: the fix is what the next run measures.
+
+**If an unrelated change flips the result, the rule is unstable.** A docs-only
+change cannot move a judgement.
+
+**Never retry through a response cache.** A cached completion replays the
+failure. The model client sends the gateway's cache-bypass header on a retry
+and on a measurement (`AIClient(fresh=True)`, `pipeline/model/http_headers.py`);
+a run whose log shows a cache hit is not a measurement.
+
 ## Gates
 
 - `make test` runs lint + typecheck first; a lint failure blocks tests.

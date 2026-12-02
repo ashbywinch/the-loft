@@ -37,6 +37,25 @@ def test_a_hard_wrapped_sentence_is_joined_before_it_is_quoted() -> None:
     assert surfacing_quote(text, ("Jack",)) == "Jack has been mending the clock."
 
 
+def test_a_wrap_after_a_comma_continues_before_a_capitalised_name() -> None:
+    text = "We came down to Mallowfield,\nJack drove us over."
+    assert surfacing_quote(text, ("Jack",)) == "We came down to Mallowfield, Jack drove us over."
+
+
+def test_a_routing_header_and_salutation_are_units_without_a_blank_line() -> None:
+    text = "From: Aria & Jack Barlow\nDear Meg,\nWe came down to Mallowfield."
+    assert surfacing_quote(text, ("Aria",)) == "From: Aria & Jack Barlow"
+
+
+def test_a_two_letter_name_is_searched() -> None:
+    assert surfacing_quote("Ed drove us over.", ("Ed Barlow",)) == "Ed drove us over."
+
+
+def test_an_inline_page_marker_never_reaches_the_quote() -> None:
+    text = "We swam at — page 2 — Mallowfield."
+    assert surfacing_quote(text, ("Mallowfield",)) == "We swam at Mallowfield."
+
+
 def test_page_markers_are_dropped_and_never_quoted() -> None:
     text = "The first page names nobody.\n— page 2 —\nMallowfield is where they lived."
     assert surfacing_quote(text, ("Mallowfield",)) == "Mallowfield is where they lived."

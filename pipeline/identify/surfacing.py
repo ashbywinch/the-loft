@@ -25,6 +25,18 @@ _PAGE_MARKER = re.compile(
 
 _SENTENCE_BREAK = re.compile(r"(?<=[.!?])\s+")
 
+# A routing header or salutation is its own unit even without a blank line
+# after it: "To: Meg Barlow" must never be joined to the letter's opening.
+_HEADER = re.compile(r"^(?:(?:from|to|sent|date|subject)\s*:|dear\b)", re.IGNORECASE)
+
+# A decorated page marker inside a line ("We swam at — page 2 — Mallowfield")
+# is a page break, not the letter's words: it is replaced by a space before
+# the line is quoted. A marker on its own line is dropped whole.
+_INLINE_MARKER = re.compile(
+    r"\s*[—–=~*]{1,}\s*page\s*\d+(?:\s*(?:of|/)\s*\d+)?\s*[—–=~*]{1,}\s*",
+    re.IGNORECASE,
+)
+
 # A name's title is not the subject: "Mrs Quinn" may appear as "Quinn", never
 # as every "Mrs" line in the letter.
 _TITLES = frozenset({"mr", "mrs", "miss", "ms", "dr", "sir", "lady", "lord"})
@@ -63,7 +75,7 @@ def _candidates(names: Sequence[str]) -> list[str]:
         stripped = " ".join(name.split())
         if not stripped:
             continue
-        words = [word for word in stripped.split() if len(word) >= 3 and word.casefold() not in _TITLES]
+        words = [word for word in stripped.split() if len(word.rstrip(".")) >= 2 and word.casefold() not in _TITLES]
         candidates = [stripped]
         if len(words) > 1 or (words and words[0] != stripped):
             candidates += [word for word in words if word != stripped]
@@ -85,13 +97,22 @@ def _units(text: str) -> Iterator[str]:
     lines = [" ".join(raw_line.split()) for raw_line in text.replace("\r\n", "\n").replace("\r", "\n").split("\n")]
     buffer = ""
     for line in lines:
+        if _PAGE_MARKER.fullmatch(line):
+            # a marker on its own line separates pages but never cuts a
+            # sentence: the buffer carries on across it
+            continue
+        line = " ".join(_INLINE_MARKER.sub(" ", line).split())
         if not line:
             # a blank line is a paragraph break — the buffer is its own unit
             if buffer:
                 yield from _sentences(buffer)
                 buffer = ""
             continue
-        if _PAGE_MARKER.fullmatch(line):
+        if _HEADER.match(line):
+            if buffer:
+                yield from _sentences(buffer)
+                buffer = ""
+            yield line
             continue
         if buffer and _continues(buffer, line):
             buffer = f"{buffer} {line}"
@@ -104,8 +125,17 @@ def _units(text: str) -> Iterator[str]:
 
 
 def _continues(previous: str, following: str) -> bool:
-    """Is *following* a hard-wrapped continuation of *previous*?"""
-    return previous[-1] not in ".!?;:" and following[:1].islower()
+    """Is *following* a hard-wrapped continuation of *previous*?
+
+    A sentence ends at its terminal punctuation; a line ending in a comma,
+    dash or colon continues (even before a capitalised name), and a line
+    ending in a word continues when the next line starts lower-case.
+    """
+    if previous[-1] in ".!?;":
+        return False
+    if previous[-1] in ",-–—:":
+        return True
+    return following[:1].islower()
 
 
 def _sentences(line: str) -> Iterator[str]:

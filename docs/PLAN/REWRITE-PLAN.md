@@ -1,7 +1,7 @@
 # The rewrite plan — the database as the system of record
 
-**Status:** v0.7 — A0–A8, B1, B2, B3a, B3b and B4a landed; B4b-i (the page
-rotation) is in review, B4b-ii (the page's job state) next. Change a row's
+**Status:** v0.7 — A0–A8, B1, B2, B3a, B3b, B4a and B4b-i (the page
+rotation) landed; B4b-ii (the page's job state) is in review. Change a row's
 State to its PR when it lands.
 **PR:** #89 carries A0/A1 and the boot-path fixes as one review unit (the
 user's call); the ladder's one-increment-per-PR rule applies to later
@@ -136,7 +136,7 @@ the new tests; the old and the new pass together before the flip.
 | B3b | The proposed queue writes through the service: propose, promote, reject; the exporter writes/removes `proposed/people|places/<id>.json` | an identify or story-capture proposal persists; promote/reject updates the old queue; the identify and capture surfaces work | `08` §19.4 | done (#113) |
 | B4a | The page's drawn row correction and row check write through the service: the correction blob (`row_adjustments`) and the page's revision; the exporter writes `row-adjustments.json` and `rows-adjusted.json` | a drawn correction and a no-lines check each write one change; the exported files equal the old writer's on a real page; the row screen works | `08` §19.4 | done (#116) |
 | B4b-i | The reviewer's rotation writes through the service: `pages.rotation` and the remapped reading blob in one change; the exporter writes `<page>.rows.json` and `<page>.words.json` and drops the invalidated correction files | a rotate writes one change (a no-op intent writes none); the exported reading and words equal the old writer's (the revision is the page's, the staleness signal); the review surface works | `08` §19.4 | in review |
-| B4b-ii | The re-read request's page job state writes through the service: a `jobs` row (`running`/`done`/`failed`), the exporter writes the batch's `.jobs.json` | a re-read's start, completion and failure each write one change; the exported `.jobs.json` equals the old writer's; a restart demotes a stale running job to failed | `08` §19.4 | todo |
+| B4b-ii | The re-read request's page job state writes through the service: a `jobs` row (`running`/`done`/`failed`), the exporter writes the batch's `.jobs.json` | a re-read's start, completion and failure each write one change; the exported `.jobs.json` equals the old writer's; a restart demotes a stale running job to failed | `08` §19.4 | in review |
 | B5 | Story and memory capture writes through the service; the exporter writes `story.txt` | `#/add-memory` assess + save persists; the exported story is the confirmed text; the walk | `docs/PRD/MEMORIES.md` | todo |
 | B6a | Classify and orient write through the service; the exporter writes the work files the next stage reads | a scan runs classify + orient; the DB rows and the work files agree; the review hub sees the page | `04` §17.8.1 | todo |
 | B6b | Read, rows and the reading blob write through the service | a page read lands as `readings` + `page_rows` + the blob; the draft rows equal the work file; a re-read resumes | `04` §17.8.1 | todo |
@@ -168,8 +168,10 @@ the reading plus that blob, so the two work files stay byte-identical. B4b-i
 flips the rotation: the page's applied orientation and its remapped reading
 are one `Change`, and the exporter writes the reading and words the review
 surface reads (the file's revision is the page's — the staleness signal the
-old writer's read-stage number could not carry). The page's job state stays
-on the old path until B4b-ii.
+old writer's read-stage number could not carry). B4b-ii flips the re-read's
+job state: a `jobs` row is opened on the request and closed on the result,
+and the exporter writes the batch's `.jobs.json` from the latest row per
+page; a restart demotes a running row to failed and the file follows.
 
 After B7 the DB is the system of record. B8 removes the last reader of the
 work tree.

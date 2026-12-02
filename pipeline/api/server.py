@@ -34,6 +34,7 @@ from fastapi.staticfiles import StaticFiles
 from document.document import Document
 from document.row_adjustments import RowAdjustments
 from document.stages import PageStatus
+from loft.live.batch_row.page_id_of import page_id_of
 from loft.live.compat import CompatibilityExport, legacy_person
 from loft.live.compat_items import ItemCompatibility
 from loft.live.compat_pages import PageCompatibility
@@ -1004,6 +1005,26 @@ class _Routes:
             except RegistryError as exc:
                 return JSONResponse({"error": str(exc)}, status_code=400)
 
+    def _begin_page_job(self, batch_id: str, page: str) -> None:
+        """Open the page's reprocess job — the live store when bound, the old
+        work file otherwise."""
+        if self.archive.page_writes is not None:
+            self.archive.start_page_job(page_id_of(batch_id, page), "reread", actor="review")
+        else:
+            set_page_job(batch_id, page, "transcribing", self.work_dir)
+
+    def _mark_page_job(self, batch_id: str, page: str, state: str | None) -> None:
+        """Record the reprocess's outcome — the live store when bound, the old
+        work file otherwise."""
+        if self.archive.page_writes is not None:
+            page_id = page_id_of(batch_id, page)
+            if state is None:
+                self.archive.finish_page_job(page_id, actor="review")
+            else:
+                self.archive.fail_page_job(page_id, "the re-read failed", actor="review")
+        else:
+            set_page_job(batch_id, page, state, self.work_dir)
+
     def _register_sync_page_routes(self) -> None:
         """The sync agent’s page reads and its reprocess/rotate/reread actions."""
         app, archive, session_user, work_dir, registry_dir, _read_projection, _reprocess = (
@@ -1019,7 +1040,7 @@ class _Routes:
         def _start_processing(batch_id: str, page: str) -> PageProcessingAnswer:
             """Record the job and hand the page to the reprocess seam — the
             rotate and re-read routes' one way through."""
-            set_page_job(batch_id, page, "transcribing", work_dir)
+            self._begin_page_job(batch_id, page)
             (_reprocess or _reprocess_page)(batch_id, page)
             return PageProcessingAnswer(batch_id=batch_id, page=page, processing=True)
 
@@ -1079,6 +1100,7 @@ class _Routes:
                         people=people,
                         places=places,
                         label=label,
+                        set_job=lambda state: self._mark_page_job(batch_id, page, state),
                     )
                 # The background thread's terminal handler — logger.exception
                 # lucidlint: ignore swallow is the observable surface; the thread ends
@@ -1441,7 +1463,12 @@ def build_app(
         sync_reviews(live, archive)
         review_export.write()
         page_export = PageCompatibility(live, work_dir)
-        archive.bind_page_service(PageWrites(live), page_export.write, page_export.write_rotation)
+        archive.bind_page_service(
+            PageWrites(live), page_export.write, page_export.write_rotation, page_export.write_jobs
+        )
+        # a previous process's reprocess threads died with it: a live running
+        # job is stale, so it demotes to failed and the batch's file follows
+        archive.demote_page_jobs(actor="review")
     client = config.client
     app = FastAPI(title="The Loft", docs_url=None, redoc_url=None)
 
@@ -1567,8 +1594,10 @@ class Server:
         """Run until interrupted — the surface the `loft serve` command starts."""
         # a previous run's reprocess threads died with the process — any page
         # left "transcribing" demotes to "failed" (its text is stale; the
-        # warning shows, never a silent half-done page, 2026-08-16)
-        demote_stale_jobs(LoftPaths.WORK_DIR)
+        # warning shows, never a silent half-done page, 2026-08-16). The live
+        # store's demotion runs in build_app, after the services are bound.
+        if self.config.live is None:
+            demote_stale_jobs(LoftPaths.WORK_DIR)
         app = build_app(self.config)
         if self.host == "0.0.0.0":
             for url in self.lan_urls():

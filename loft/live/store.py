@@ -27,6 +27,8 @@ from loft.live.event import event_hash
 from loft.live.identities import Identities
 from loft.live.identity import ORG, PLACE, RELATIONSHIP, THEME, Collection, Kind
 from loft.live.items import ItemPayload, Items
+from loft.live.job_row import JobProjection, JobState
+from loft.live.jobs import Jobs
 from loft.live.page_row import PageProjection
 from loft.live.pages import PagePayload, Pages
 from loft.live.people import People
@@ -52,6 +54,7 @@ class LiveStore:
         self.batches: Batches = Batches(database.connection)
         self.pages: Pages = Pages(database.connection, content)
         self.documents: Documents = Documents(database.connection)
+        self.jobs: Jobs = Jobs(database.connection)
         self.places: Collection = Collection(database.connection, PLACE)
         self.orgs: Collection = Collection(database.connection, ORG)
         self.themes: Collection = Collection(database.connection, THEME)
@@ -281,6 +284,23 @@ class LiveStore:
                 ),
             )
 
+    def rebuild_jobs(self) -> None:
+        """Drop the operational jobs projection and replay its events."""
+        self.connection.execute("DELETE FROM jobs")
+        projection = JobProjection(self.connection)
+        for row in self.connection.execute("SELECT * FROM events WHERE entity_kind = 'job' ORDER BY seq").fetchall():
+            event = dict(row)
+            job = JobState.from_dict(json.loads(event["payload"]))
+            projection.write(
+                job,
+                RowPosition(
+                    version=0,
+                    event_no=int(event["event_no"]),
+                    event_seq=int(event["seq"]),
+                    updated_at=event["recorded_at"],
+                ),
+            )
+
     def rebuild_all(self) -> None:
         """Replay every projection from the event log — the rebuild gate.
 
@@ -295,6 +315,7 @@ class LiveStore:
                 self.rebuild_items()
                 self.rebuild_reviews()
                 self.rebuild_pipeline()
+                self.rebuild_jobs()
                 self.connection.execute("COMMIT")
             except BaseException:
                 self.connection.execute("ROLLBACK")

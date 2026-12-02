@@ -204,6 +204,7 @@ class Archive:
         self.page_writes: PageWrites | None = None
         self._after_page_write: Callable[[str], Any] | None = None
         self._after_page_rotate: Callable[[str], Any] | None = None
+        self._after_page_job: Callable[[str], Any] | None = None
 
     def bind_identity_service(self, identities: Identities, after_write: Callable[[], Any]) -> None:
         """Flip the identity write path to the live store (B1).
@@ -256,6 +257,7 @@ class Archive:
         writes: PageWrites,
         after_write: Callable[[str], Any],
         after_rotate: Callable[[str], Any] | None = None,
+        after_job: Callable[[str], Any] | None = None,
     ) -> None:
         """Flip the page-work write path to the live store (B4).
 
@@ -266,6 +268,7 @@ class Archive:
         self.page_writes = writes
         self._after_page_write = after_write
         self._after_page_rotate = after_rotate
+        self._after_page_job = after_job
 
     def correct_page_rows(self, page_id: str, adjustments: bytes, *, actor: str) -> None:
         """The reviewer's drawn row lines — one change, then the old work
@@ -289,6 +292,47 @@ class Archive:
         if self._after_page_rotate is not None:
             self._after_page_rotate(page_id)
         return page
+
+    def start_page_job(self, page_id: str, kind: str, *, actor: str) -> str:
+        """Open the page's machine job — one change, then the batch's
+        `.jobs.json` follows."""
+        writes = self.page_writes
+        if writes is None:
+            raise ArchiveError("no page service bound")
+        job = writes.start_job(page_id, kind, actor=actor)
+        self._export_jobs(page_id)
+        return job.job_id
+
+    def finish_page_job(self, page_id: str, *, actor: str) -> None:
+        """Close the page's running job as done and export the job file."""
+        writes = self.page_writes
+        if writes is None:
+            raise ArchiveError("no page service bound")
+        if writes.finish_job(page_id, actor=actor) is not None:
+            self._export_jobs(page_id)
+
+    def fail_page_job(self, page_id: str, error: str, *, actor: str) -> None:
+        """Close the page's running job as failed and export the job file."""
+        writes = self.page_writes
+        if writes is None:
+            raise ArchiveError("no page service bound")
+        if writes.fail_job(page_id, error, actor=actor) is not None:
+            self._export_jobs(page_id)
+
+    def demote_page_jobs(self, *, actor: str) -> None:
+        """Fail every running job — a server restart's demotion — and export
+        each affected batch's job file."""
+        writes = self.page_writes
+        if writes is None:
+            raise ArchiveError("no page service bound")
+        demoted = writes.demote_running(actor=actor)
+        for batch_id in sorted({job.entity_id.split("/", 1)[0] for job in demoted}):
+            if self._after_page_job is not None:
+                self._after_page_job(batch_id)
+
+    def _export_jobs(self, page_id: str) -> None:
+        if self._after_page_job is not None:
+            self._after_page_job(page_id.split("/", 1)[0])
 
     # -- resolution --------------------------------------------------------
 

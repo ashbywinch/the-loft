@@ -68,3 +68,20 @@ class PageCompatibility:
         readings.adjustments_path(page_name).unlink(missing_ok=True)
         readings.adjusted_rows_path(page_name).unlink(missing_ok=True)
         return tuple(written)
+
+    def write_jobs(self, batch_id: str) -> tuple[str, ...]:
+        """Write the batch's `.jobs.json` from the latest live job per page —
+        the states the review surface polls ("transcribing"/"failed")."""
+        state: dict[str, str] = {}
+        for job in self.store.jobs.latest_for_batch(batch_id):
+            page_name = job.entity_id.split("/", 1)[1] if "/" in job.entity_id else job.entity_id
+            if job.status in ("pending", "running"):
+                state[page_name] = "transcribing"
+            elif job.status == "failed":
+                state[page_name] = "failed"
+        jobs_path = BatchReadings(self.work_dir, batch_id).guess_dir / ".jobs.json"
+        if not state:
+            jobs_path.unlink(missing_ok=True)
+            return ()
+        atomic_write(jobs_path, json.dumps(state, indent=1) + "\n")
+        return (str(jobs_path),)

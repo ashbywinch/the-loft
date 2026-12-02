@@ -55,16 +55,22 @@ def surfacing_quote(text: str, names: Sequence[str], hint: str = "") -> str:
 
 def _candidates(names: Sequence[str]) -> list[str]:
     """The names to search for, most specific first: each name whole, then its
-    own words — "Aria Barlow" finds the document's "Aria"."""
+    own words — "Aria Barlow" finds the document's "Aria". A candidate is
+    searched once, however many names state it."""
     out: list[str] = []
+    seen: set[str] = set()
     for name in names:
         stripped = " ".join(name.split())
         if not stripped:
             continue
-        out.append(stripped)
         words = [word for word in stripped.split() if len(word) >= 3 and word.casefold() not in _TITLES]
+        candidates = [stripped]
         if len(words) > 1 or (words and words[0] != stripped):
-            out.extend(word for word in words if word != stripped)
+            candidates += [word for word in words if word != stripped]
+        for candidate in candidates:
+            if candidate.casefold() not in seen:
+                seen.add(candidate.casefold())
+                out.append(candidate)
     return out
 
 

@@ -31,6 +31,10 @@ class DocumentProjection(Projection[DocumentState, DocumentsTable]):
         return self._document(row)
 
     def pages(self, document_id: str) -> tuple[DocumentPage, ...]:
+        """The document's page links, in reading order; a tombstone has none."""
+        row = self.table.select(document_id)
+        if row is None or row["status"] == "deleted":
+            return ()
         rows = self.pages_table.for_document(document_id)
         return tuple(
             DocumentPage(document_id=row["document_id"], page_id=row["page_id"], ordinal=row["ordinal"]) for row in rows

@@ -106,6 +106,7 @@ def test_a_shorter_group_tombstones_the_dropped_document(store: Any, tmp_path: P
 
     assert [document.document_id for document in store.documents.for_batch(BATCH)] == [f"{BATCH}/doc-1"]
     assert store.documents.get(dropped) is None
+    assert store.documents.pages(dropped) == ()
     assert store.events_for(dropped, entity_kind="document")[-1]["event_type"] == "deleted"
     written = json.loads((tmp_path / "work" / BATCH / "ocr-guess" / "boundaries.json").read_text(encoding="utf-8"))
     assert len(written) == 1

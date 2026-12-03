@@ -17,10 +17,17 @@ from typing import Any
 import pytest
 
 from loft.live.adopt_writes import AdoptWrites
+from loft.live.compat_documents import BoundariesCompatibility
+from loft.live.document_writes import DocumentDecision, DocumentWrites
 from loft.live.stage_writes import StageWrites
 from loft.live.store import LiveStore
+from pipeline.api.sync import record_confirmation
 from pipeline.batch_record import BatchRecord
 from pipeline.boundary import Boundary
+from pipeline.confirmation import Confirmation
+from tools.archive import Archive
+from tools.records import Item
+from tools.store import MemoryStore
 
 BATCH = "adopt-0001"
 PAGES = {"p1.jpg": "hash-1", "p2.jpg": "hash-2", "p3.jpg": "hash-3"}
@@ -94,6 +101,114 @@ def test_a_second_group_is_a_no_op(store: Any, tmp_path: Path) -> None:
         len(store.events_for(document.document_id, entity_kind="document"))
         for document in store.documents.for_batch(BATCH)
     ] == before
+
+
+def _item() -> Item:
+    return Item(
+        {
+            "id": "doc-2026-01-01",
+            "type": "document",
+            "assets": [],
+            "people": [],
+            "places": [],
+            "themes": [],
+            "orgs": [],
+            "items": [],
+            "title": "A letter",
+            "date": "2026-01-01",
+            "date_precision": "exact",
+            "status": "catalogued",
+        }
+    )
+
+
+def test_confirm_writes_the_reviewed_document(store: Any, tmp_path: Path) -> None:
+    _ = AdoptWrites(store).register(BatchRecord(batch_id=BATCH, path=tmp_path / "pile", pages=dict(PAGES)))
+    _stages(store, tmp_path).group(BATCH, _boundaries())
+
+    document = DocumentWrites(store).confirm(
+        BATCH,
+        DocumentDecision(
+            pages=("p1.jpg", "p2.jpg"),
+            status="confirmed",
+            item=_item(),
+            text="the words",
+            confirmed_at="2026-12-03T12:00:00+00:00",
+        ),
+    )
+
+    assert (document.status, document.item_id) == ("confirmed", "doc-2026-01-01")
+    assert (document.title, document.date, document.date_precision) == ("A letter", "2026-01-01", "exact")
+    assert document.text_sha is not None
+    assert document.confirmed_at == "2026-12-03T12:00:00+00:00"
+
+
+def test_a_rejection_clears_the_document(store: Any, tmp_path: Path) -> None:
+    _ = AdoptWrites(store).register(BatchRecord(batch_id=BATCH, path=tmp_path / "pile", pages=dict(PAGES)))
+    _stages(store, tmp_path).group(BATCH, _boundaries())
+
+    document = DocumentWrites(store).confirm(
+        BATCH,
+        DocumentDecision(pages=("p1.jpg", "p2.jpg"), status="rejected", item=None, text=None, confirmed_at=None),
+    )
+
+    assert (document.status, document.item_id, document.text_sha) == ("rejected", None, None)
+
+
+def test_a_confirmation_for_an_unknown_page_set_fails_loudly(store: Any, tmp_path: Path) -> None:
+    _ = AdoptWrites(store).register(BatchRecord(batch_id=BATCH, path=tmp_path / "pile", pages=dict(PAGES)))
+    _stages(store, tmp_path).group(BATCH, _boundaries())
+
+    with pytest.raises(Exception, match="no document for pages"):
+        DocumentWrites(store).confirm(
+            BATCH,
+            DocumentDecision(
+                pages=("p1.jpg",),
+                status="confirmed",
+                item=_item(),
+                text="words",
+                confirmed_at="2026-12-03T12:00:00+00:00",
+            ),
+        )
+
+
+def test_record_confirmation_writes_the_document_and_the_registry(store: Any, tmp_path: Path) -> None:
+    _ = AdoptWrites(store).register(BatchRecord(batch_id=BATCH, path=tmp_path / "pile", pages=dict(PAGES)))
+    _stages(store, tmp_path).group(BATCH, _boundaries())
+    archive = Archive(MemoryStore())
+    export = BoundariesCompatibility(store, tmp_path / "work", tmp_path / "registry")
+    archive.bind_document_service(DocumentWrites(store), export.write_record)
+    boundary = Boundary(
+        pages=["p1.jpg", "p2.jpg"],
+        confirmation=Confirmation(
+            batch_id=BATCH,
+            doc_index=1,
+            text="the words",
+            confirmed_at="2026-12-03T12:00:00+00:00",
+        ),
+    )
+
+    item_id = record_confirmation(
+        BATCH,
+        1,
+        boundary,
+        "the words",
+        archive=archive,
+        title="A letter",
+        date="2026-01-01",
+        date_precision="exact",
+        registry_dir=tmp_path / "registry",
+    )
+
+    document = store.documents.require(f"{BATCH}/doc-1")
+    assert (document.status, document.item_id) == ("confirmed", item_id)
+    assert document.confirmed_at == "2026-12-03T12:00:00+00:00"
+    record = json.loads((tmp_path / "registry" / f"{BATCH}.json").read_text(encoding="utf-8"))
+    confirmed = next(entry for entry in record["boundaries"] if entry["pages"] == ["p1.jpg", "p2.jpg"])
+    assert (confirmed["status"], confirmed["item_id"]) == ("confirmed", item_id)
+    # the old confirmation path never rewrote boundaries.json: the hub merges the record
+    written = json.loads((tmp_path / "work" / BATCH / "ocr-guess" / "boundaries.json").read_text(encoding="utf-8"))
+    assert "status" not in written[0]
 
 
 def test_a_shorter_group_tombstones_the_dropped_document(store: Any, tmp_path: Path) -> None:

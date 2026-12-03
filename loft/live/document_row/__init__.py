@@ -7,10 +7,20 @@ item link and the confirmed text are carried where the boundary has them."""
 from __future__ import annotations
 
 from loft.live.document_row.document_bundle import DocumentBundle
+from loft.live.document_row.document_evidence import DocumentEvidence, evidence_of
 from loft.live.document_row.document_page import DocumentPage
 from loft.live.document_row.document_payload import DocumentPayload
 from loft.live.document_row.document_projection import DocumentProjection
 from loft.live.document_row.document_row import DocumentRow
 from loft.live.document_row.document_state import DocumentState
 
-__all__ = ["DocumentBundle", "DocumentPage", "DocumentPayload", "DocumentProjection", "DocumentRow", "DocumentState"]
+__all__ = [
+    "DocumentBundle",
+    "DocumentEvidence",
+    "DocumentPage",
+    "DocumentPayload",
+    "DocumentProjection",
+    "DocumentRow",
+    "DocumentState",
+    "evidence_of",
+]

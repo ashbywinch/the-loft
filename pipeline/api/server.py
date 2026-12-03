@@ -36,9 +36,11 @@ from document.row_adjustments import RowAdjustments
 from document.stages import PageStatus
 from loft.live.batch_row.page_id_of import page_id_of
 from loft.live.compat import CompatibilityExport, legacy_person
+from loft.live.compat_documents import BoundariesCompatibility
 from loft.live.compat_items import ItemCompatibility
 from loft.live.compat_pages import PageCompatibility
 from loft.live.compat_reviews import ImportsCompatibility
+from loft.live.document_writes import DocumentWrites
 from loft.live.errors import LiveError
 from loft.live.import_identity import sync_from_archive
 from loft.live.import_items import ImportSources, sync_items
@@ -119,7 +121,7 @@ from tools.review_verdict import ReviewVerdict
 from tools.store import FileStore
 
 if TYPE_CHECKING:
-    from loft.live.protocols import PageStore
+    from loft.live.protocols import BatchStore
 
 logger = logging.getLogger(__name__)
 
@@ -138,7 +140,7 @@ class ServerConfig:
     work_dir: Path | None = None
     outbox: Outbox | None = None
     registry_dir: Path | None = None
-    live: PageStore | None = None
+    live: BatchStore | None = None
 
 
 def _review_item_text(archive: Archive, item: Item, person_id: str, needles: tuple[str, ...]) -> str | None:
@@ -318,7 +320,7 @@ class _Routes:
 
     app: FastAPI
     archive: Archive
-    live: PageStore | None
+    live: BatchStore | None
     client: AIClient | None
     data_dir: Path
     work_dir: Path
@@ -1466,6 +1468,8 @@ def build_app(
         archive.bind_page_service(
             PageWrites(live), page_export.write, page_export.write_rotation, page_export.write_jobs
         )
+        document_export = BoundariesCompatibility(live, work_dir, registry_dir)
+        archive.bind_document_service(DocumentWrites(live), document_export.write_record)
         # a previous process's reprocess threads died with it: a live running
         # job is stale, so it demotes to failed and the batch's file follows
         archive.demote_page_jobs(actor="review")

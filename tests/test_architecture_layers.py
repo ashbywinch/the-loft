@@ -134,8 +134,21 @@ def _members() -> tuple[set[Path], set[Path], set[Path], set[Path]]:
 
 def _layers(domain: set[Path], persistence: set[Path], surfaces: set[Path], evals: set[Path]):
     la = project_layers(ROOT)
-    for name, files in (("domain", domain), ("persistence", persistence), ("surfaces", surfaces), ("evals", evals)):
-        for path in sorted(files):
+    # `fnmatch`'s `*` crosses "/", so one absolute folder pattern is the whole
+    # subtree (skill://archunitpython-glob-rules). Only a mixed package needs
+    # its files named one by one.
+    la = la.layer("evals").defined_by(f"{ROOT}/pipeline/evals/*.py")
+    for folder in DOMAIN_DIRS:
+        la = la.layer("domain").defined_by(f"{R / folder}/*.py")
+    folder_files = {p for folder in DOMAIN_DIRS for p in (R / folder).rglob("*.py")}
+    eval_folder = set((R / "pipeline" / "evals").rglob("*.py"))
+    for name, files, covered in (
+        ("domain", domain, folder_files),
+        ("evals", evals, eval_folder),
+        ("persistence", persistence, set()),
+        ("surfaces", surfaces, set()),
+    ):
+        for path in sorted(files - covered):
             la = la.layer(name).defined_by(str(path))
     la = la.where_layer("domain").may_not_depend_on_layers("persistence", "surfaces")
     la = la.where_layer("persistence").may_only_depend_on_layers("domain")

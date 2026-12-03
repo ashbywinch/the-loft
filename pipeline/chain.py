@@ -266,11 +266,13 @@ class BatchRun(Batch):
         the record (the rollback)."""
         store = PipelineStore(self.work_dir)
         rel_classify = f"{self.batch_id}/classify.json"
-        if store.exists(rel_classify) and not reclassify:
+        if self.stages is not None:
+            # bound, the database is the record: a file it does not back is
+            # stale, so the stage fills the rows before it reuses anything
+            classify = self._classify_live(pages, reclassify)
+        elif store.exists(rel_classify) and not reclassify:
             print("classification already present — reusing")
             return self._classified(json.loads(store.read_latest(rel_classify)))
-        if self.stages is not None:
-            classify = self._classify_live(pages, reclassify)
         else:
             run_classify(self.batch_id, registry_dir=self.registry_dir, work_dir=self.work_dir, reclassify=reclassify)
             classify = json.loads(store.read_latest(rel_classify))

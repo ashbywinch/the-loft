@@ -95,6 +95,21 @@ def test_classify_writes_the_models_categories(tmp_path: Path) -> None:
     assert classification.text_pages == ["p1.jpg", "p2.jpg"]
 
 
+def test_the_bound_stage_fills_the_database_before_trusting_the_file(tmp_path: Path) -> None:
+    """A classify file the database does not back is stale: with the surface
+    bound, the stage fills the rows instead of reusing the file alone."""
+    stages = _Stages()
+    run, folder = _run(tmp_path, stages)
+    work = tmp_path / "work" / BATCH
+    work.mkdir(parents=True)
+    _ = (work / "classify.json").write_text(json.dumps({"p1.jpg": {"kind": "printed"}}), encoding="utf-8")
+
+    classification = run.classify_pages([folder / "p1.jpg", folder / "p2.jpg"])
+
+    assert stages.classified == {"p1.jpg": "handwriting", "p2.jpg": "handwriting"}
+    assert classification.classify["p1.jpg"] == {"kind": "handwriting"}
+
+
 def test_a_page_the_database_already_classifies_is_not_asked_again(tmp_path: Path) -> None:
     stages = _Stages({"p1.jpg": "printed"})
     asked: list[str] = []

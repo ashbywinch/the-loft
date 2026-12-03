@@ -25,6 +25,7 @@ server never contacts it, and it never serves HTTP.
 
 from __future__ import annotations
 
+import json
 import os
 import socket
 import time
@@ -32,7 +33,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from watchfiles import Change, watch
 
@@ -45,6 +46,9 @@ from pipeline.registry import RegistryError, list_batches, load_batch, set_statu
 from pipeline.store import VERSION_SUFFIX
 from pipeline.sweep_report import SweepReport
 from tools.loft_paths import LoftPaths
+
+if TYPE_CHECKING:
+    from loft.live.adopt_writes import AdoptWrites
 
 DEFAULT_PATHS = LoftPaths()  # the install's locations; a caller passes its own for a scratch tree
 
@@ -118,6 +122,7 @@ class Worker:
         now: Callable[[], datetime] | None = None,
         reconciler: Reconciler | None = None,
         printed: Callable[[Path], Any] | None = None,
+        writes: AdoptWrites | None = None,
     ) -> None:
         self.paths: LoftPaths = paths
         self.client: Callable[[str, str], str] | None = client
@@ -125,6 +130,10 @@ class Worker:
         self._stale_after: float = self.stale_after_seconds if stale_after is None else stale_after
         self._now: Callable[[], datetime] = now or (lambda: datetime.now(UTC))
         self._host: str = socket.gethostname()
+        # adoption's live write surface (B6a-i): bound, the registry record's
+        # batch, scans and pages follow into the database; unbound, the file
+        # path is the rollback
+        self.writes: AdoptWrites | None = writes
         # the seam, as a parameter: the reconciler plans and runs one batch;
         # this worker owns the batch list, the live-pass rule and the triggers
         self.reconciler: Reconciler = reconciler or Reconciler(
@@ -182,10 +191,23 @@ class Worker:
         ]
         for folder in piles:
             result = register_adopted(folder, registry_dir=self.paths.registry_dir, work_dir=self.paths.work_dir)
+            self._live(result)
             if result.outcome != "already-registered":
                 self.write_line(f"pickup: {folder.name} — {result.outcome}")
             adopted.append(result)
         return tuple(adopted)
+
+    def _live(self, result: AdoptionResult) -> None:
+        """The database's rows follow the record the adoption wrote (B6a-i).
+
+        The record is read back rather than rebuilt from the pile: adoption
+        may have re-associated a moved folder or updated a changed pile, and
+        the record is the one that says where the pile and its hashes are now.
+        Unbound, the file is the whole record and nothing is written."""
+        if self.writes is None:
+            return
+        record = BatchRecord.from_dict(json.loads(result.path.read_text(encoding="utf-8")))
+        _ = self.writes.register(record)
 
     def requeue_dead(self) -> tuple[str, ...]:
         """Put a batch whose processing pass is gone back in the queue.

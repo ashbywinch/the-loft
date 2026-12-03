@@ -22,6 +22,7 @@ from typing import Any
 
 import uvicorn
 
+from loft.live.adopt_writes import AdoptWrites
 from loft.live.build import Repo, app_version
 from loft.live.database import LiveDatabase
 from loft.live.export import ExportError, HumanArchive
@@ -85,15 +86,14 @@ def _command(
     return p
 
 
-def _live_store(path: str) -> LiveStore | None:
-    """The live database the identity surface writes through, or None.
+def _live_store(path: str, *, purpose: str = "serve") -> LiveStore | None:
+    """The live database the surface writes through, or None.
 
-    From B1 the DB is the identity write source; without a database the
-    server keeps the file path (the rollback) and says so, never silently
-    serving a half-flipped surface."""
+    Without a database the surface keeps the file path (the rollback) and says
+    so, never silently serving a half-flipped surface."""
     database = Path(path)
     if not database.is_file():
-        print(f"serve: no live database at {database} — identity writes stay on the file path (run migrate to flip)")
+        print(f"{purpose}: no live database at {database} — the file path only (run migrate to flip)")
         return None
     return LiveStore.open(database, app_version=app_version())
 
@@ -250,16 +250,31 @@ class _WorkCommand:
         return 1 if report.failed else 0
 
 
-def cmd_work(args: argparse.Namespace) -> int:
+def cmd_work(
+    args: argparse.Namespace,
+    *,
+    _paths: LoftPaths | None = None,
+    _live: LiveStore | None = None,
+) -> int:
     """The scan pickup (UR3): requeue when the operator says so, register the
     scan area's piles, and reconcile the machine stages — which stop where a
-    person takes over, at the page's row check."""
-    paths = LoftPaths(scan_area=Path(args.scan_area))
-    command = _WorkCommand(paths, Worker(paths))
-    if args.requeue:
-        return command.requeue(args.requeue)
+    person takes over, at the page's row check.
+
+    ``_paths`` and ``_live`` are the test seams: a scratch tree and a store the
+    caller already opened, instead of the install's locations and the database
+    the argument names."""
+    paths = _paths if _paths is not None else LoftPaths(scan_area=Path(args.scan_area))
+    live = _live if _live is not None else _live_store(args.db, purpose="work")
+    writes = AdoptWrites(live) if live is not None else None
+    command = _WorkCommand(paths, Worker(paths, writes=writes))
     if args.plan:
         return command.plan(args.batch)
+    if writes is not None:
+        caught_up = writes.sync(paths.registry_dir)
+        if caught_up:
+            print(f"worker: caught up {len(caught_up)} batch(es) in the live database")
+    if args.requeue:
+        return command.requeue(args.requeue)
     if args.batch:
         return command.reconcile(args.batch)
     if args.watch:
@@ -584,6 +599,11 @@ def _work_command(sub: Any) -> None:
     )
     p.add_argument("--scan-area", default=str(LoftPaths.USER_SCAN_AREA), help="the folder the scanner drops piles into")
     p.add_argument("--batch", default="", help="work one batch only (its id, as the registry names it)")
+    p.add_argument(
+        "--db",
+        default=str(default_database_path()),
+        help="the live database the adoption writes through (B6a)",
+    )
     p.add_argument(
         "--plan",
         action="store_true",

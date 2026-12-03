@@ -1,8 +1,9 @@
 # The rewrite plan — the database as the system of record
 
-**Status:** v0.7 — A0–A8, B1, B2, B3a, B3b, B4a, B4b-i (the page rotation)
-and B4b-ii (the page's job state) landed (#206/#207); B5 (story and memory
-capture) is in review. Change a row's State to its PR when it lands.
+**Status:** v0.7 — A0–A8 and B1–B5 landed (#209). B6a is split: B6a-i flips
+adoption (the batch, its scans and its pages), because every later stage needs
+the page row to exist before it can write through it; B6a-ii then flips
+classify and orient. Change a row's State to its PR when it lands.
 **PR:** #89 carries A0/A1 and the boot-path fixes as one review unit (the
 user's call); the ladder's one-increment-per-PR rule applies to later
 increments.
@@ -138,7 +139,8 @@ the new tests; the old and the new pass together before the flip.
 | B4b-i | The reviewer's rotation writes through the service: `pages.rotation` and the remapped reading blob in one change; the exporter writes `<page>.rows.json` and `<page>.words.json` and drops the invalidated correction files | a rotate writes one change (a no-op intent writes none); the exported reading and words equal the old writer's (the revision is the page's, the staleness signal); the review surface works | `08` §19.4 | done (#206) |
 | B4b-ii | The re-read request's page job state writes through the service: a `jobs` row (`running`/`done`/`failed`), the exporter writes the batch's `.jobs.json` | a re-read's start, completion and failure each write one change; the exported `.jobs.json` equals the old writer's; a restart demotes a stale running job to failed | `08` §19.4 | done (#207) |
 | B5 | Story and memory capture writes through the service; the exporter writes `story.txt` | `#/add-memory` assess + save persists; the exported story is the confirmed text; the walk | `docs/PRD/MEMORIES.md` | in review |
-| B6a | Classify and orient write through the service; the exporter writes the work files the next stage reads | a scan runs classify + orient; the DB rows and the work files agree; the review hub sees the page | `04` §17.8.1 | todo |
+| B6a-i | Adoption writes the batch, its scans and its pages through the service, one change per pile; the registry record still carries the boundaries until B6d | a new pile's rows exist before any stage runs; a re-run is a no-op; a changed pile resets only the pages whose bytes changed; `loft work` catches a fresh database up | `04` §17.8.1 | todo |
+| B6a-ii | Classify and orient write through the service; the exporter writes the work files the next stage reads | a scan runs classify + orient; the DB rows and the work files agree; the review hub sees the page | `04` §17.8.1 | todo |
 | B6b | Read, rows and the reading blob write through the service | a page read lands as `readings` + `page_rows` + the blob; the draft rows equal the work file; a re-read resumes | `04` §17.8.1 | todo |
 | B6c | Transcribe writes through the service | every row has text; the draft document equals the old draft; the row surface renders it | `04` §17.8.1 | todo |
 | B6d | Group writes through the service (documents and page links) | the document boundaries equal the registry's; the review hub lists the documents; a re-run is a no-op | `04` §17.8.1 | todo |
@@ -176,7 +178,11 @@ verified rather than newly written — the capture's assess/save already went
 through the service with B2's item writes and B3b's proposed queue — so this
 increment is the end-to-end walk: the assessor reads the account, the draft
 save writes, the confirmed save of the same story supersedes it, and the
-exported `story-2.txt` is the confirmed text.
+exported `story-2.txt` is the confirmed text. B6a-i flips adoption: one `Change`
+writes the batch, a scan per page image and a page row per page, so classify
+has a row to update; a re-run writes nothing, a pile whose bytes changed resets
+only the pages that changed, and `loft work` replays the registry into a fresh
+database. The registry record keeps the grouped boundaries until B6d.
 
 After B7 the DB is the system of record. B8 removes the last reader of the
 work tree.

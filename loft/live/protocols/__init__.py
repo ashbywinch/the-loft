@@ -8,8 +8,9 @@ behaviour in both database modes."""
 
 from __future__ import annotations
 
+from loft.live.protocols.batch_store import BatchStore
 from loft.live.protocols.identity_store import IdentityStore
 from loft.live.protocols.item_store import ItemStore
 from loft.live.protocols.page_store import PageStore
 
-__all__ = ["IdentityStore", "ItemStore", "PageStore"]
+__all__ = ["BatchStore", "IdentityStore", "ItemStore", "PageStore"]

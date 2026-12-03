@@ -22,6 +22,8 @@ from typing import override
 import pytest
 from watchfiles import Change
 
+from loft.live.adopt_writes import AdoptWrites
+from loft.live.store import LiveStore
 from pipeline.batch_record import BatchRecord
 from pipeline.reconcile import Plan, Reconciler
 from pipeline.registry import RegistryError, load_batch
@@ -97,12 +99,19 @@ def _paths(tmp_path: Path) -> LoftPaths:
     )
 
 
-def _worker(tmp_path: Path, *, fail: tuple[str, ...] = (), now: Callable[[], datetime] | None = None) -> Worker:
+def _worker(
+    tmp_path: Path,
+    *,
+    fail: tuple[str, ...] = (),
+    now: Callable[[], datetime] | None = None,
+    writes: AdoptWrites | None = None,
+) -> Worker:
     paths = _paths(tmp_path)
     return Worker(
         paths,
         write_line=lambda line: None,
         now=now,
+        writes=writes,
         reconciler=_RecordingReconciler(paths, fail=fail),
     )
 
@@ -126,6 +135,21 @@ def test_a_dropped_pile_is_registered_and_run(tmp_path: Path) -> None:
     assert record.path == pile
     assert sorted(record.pages) == ["scan-20261027-1200-01.jpg", "scan-20261027-1200-02.jpg"]
     assert report.failed == ()
+
+
+def test_a_dropped_pile_writes_the_live_rows(tmp_path: Path) -> None:
+    """B6a-i: the sweep's adoption writes the batch, its scans and its pages,
+    so the next stage finds a row to write through."""
+    store = LiveStore.in_memory(app_version="test")
+    try:
+        worker = _worker(tmp_path, writes=AdoptWrites(store))
+        _ = _pile(tmp_path / "scans")
+        _ = worker.sweep()
+        [batch] = store.batches.all()
+        assert len(store.batches.scans(batch.batch_id)) == 2
+        assert store.pages.get(f"{batch.batch_id}/scan-20261027-1200-01.jpg") is not None
+    finally:
+        store.close()
 
 
 def test_an_already_registered_pile_is_a_no_op(tmp_path: Path) -> None:

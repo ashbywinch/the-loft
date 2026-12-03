@@ -4,11 +4,15 @@ the archive."""
 
 from __future__ import annotations
 
+import argparse
+import json
 from pathlib import Path
 
 import pytest
 
-from tools.cli import build_parser, main
+from loft.live.store import LiveStore
+from tools.cli import build_parser, cmd_work, main
+from tools.loft_paths import LoftPaths
 
 
 def test_capture_memory_keeps_its_full_argument_surface() -> None:
@@ -33,6 +37,34 @@ def test_serve_can_bind_the_live_database() -> None:
     assert args.db == "/tmp/loft.db"
 
 
+def test_plan_writes_nothing(tmp_path: Path) -> None:
+    """`loft work --plan` answers what each batch needs and writes nothing: the
+    live sync must not run before the plan returns."""
+    paths = LoftPaths(
+        scan_area=tmp_path / "scans",
+        registry_dir=tmp_path / "registry",
+        work_dir=tmp_path / "work",
+        archive_dir=tmp_path / "archive",
+    )
+    paths.registry_dir.mkdir(parents=True)
+    record = {
+        "batch_id": "adopt-0001",
+        "path": str(tmp_path / "pile"),
+        "status": "pending",
+        "arrived_at": "2026-12-03T10:00:00+00:00",
+        "pages": {"p1.jpg": "hash-1"},
+        "fingerprint": ["hash-1"],
+    }
+    _ = (paths.registry_dir / "adopt-0001.json").write_text(json.dumps(record), encoding="utf-8")
+    store = LiveStore.in_memory(app_version="test")
+    try:
+        args = argparse.Namespace(scan_area=str(paths.scan_area), db="", plan=True, batch="", requeue="", watch=0.0)
+        assert cmd_work(args, _paths=paths, _live=store) == 0
+        assert store.batches.get("adopt-0001") is None
+    finally:
+        store.close()
+
+
 def test_gedcom_subcommands_are_wired() -> None:
     """The island commands parse into the gedcom action and its paths."""
     args = build_parser().parse_args(["gedcom", "import", "in.ged", "folder"])
@@ -52,6 +84,8 @@ def test_work_is_wired_to_the_scan_pickup() -> None:
     args = build_parser().parse_args(["work", "--scan-area", "/tmp/scans", "--watch", "30"])
     assert args.scan_area == "/tmp/scans"
     assert args.watch == 30.0
+    args = build_parser().parse_args(["work", "--db", "/tmp/loft.db"])
+    assert args.db == "/tmp/loft.db"
 
 
 def test_work_can_requeue_one_batch_by_id() -> None:

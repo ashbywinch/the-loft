@@ -24,9 +24,10 @@ surface. The E1 move relocates files; it does not change the layers.
 - **evals** — the standalone evaluation harnesses; nothing outside them may
   import one.
 
-Every production module under `document/`, `pipeline/`, `tools/` and `loft/`
-must belong to exactly one layer; a new file defaults to **surfaces**, so a new
-domain record has to be declared here deliberately.
+Every production module under `document/`, `pipeline/`, `tools/`, `loft/` and
+`scripts/` must belong to exactly one layer; a new file defaults to
+**surfaces**, so a new domain record has to be declared here deliberately.
+`tests/` and `research/` are outside the production layers.
 """
 
 import re
@@ -98,6 +99,9 @@ LIVE_SURFACE = {
 }
 
 EVAL_FILES = ("tools/affected_evals.py", "tools/eval_memory.py")
+# The production roots the layers cover, and the ones outside them by design:
+# the test suites and the research experiments are not production code.
+ROOTS = ("document", "pipeline", "tools", "loft", "scripts")
 
 
 def _is_live_surface(path: Path) -> bool:
@@ -119,11 +123,9 @@ def _members() -> tuple[set[Path], set[Path], set[Path], set[Path]]:
     live = set((R / "loft" / "live").rglob("*.py"))
     persistence = {p for p in live if not _is_live_surface(p)}
     surfaces: set[Path] = set()
-    for base in (R / "pipeline", R / "tools"):
+    for base in (R / "pipeline", R / "tools", R / "scripts"):
         for path in base.rglob("*.py"):
             if path in domain or path in evals:
-                continue
-            if any(folder in path.parents for folder in (R / folder for folder in DOMAIN_DIRS)):
                 continue
             surfaces.add(path)
     surfaces |= {p for p in live if _is_live_surface(p)}
@@ -144,9 +146,7 @@ def _layers(domain: set[Path], persistence: set[Path], surfaces: set[Path], eval
 def test_every_production_module_belongs_to_one_layer() -> None:
     """No module escapes the layer rules, and none is claimed by two layers."""
     domain, persistence, surfaces, evals = _members()
-    production = {
-        path for base in (R / "document", R / "pipeline", R / "tools", R / "loft") for path in base.rglob("*.py")
-    }
+    production = {path for base in ROOTS for path in (R / base).rglob("*.py")}
     layers = {
         "domain": domain,
         "persistence": persistence,

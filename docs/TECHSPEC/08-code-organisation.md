@@ -219,8 +219,9 @@ blob.
   the domain's records live where they were written — `document/`, and the
   record/vocabulary and pure path modules in `pipeline/` and `tools/` — so the
   test names that interim home and the move only relocates it. A coverage test
-  asserts every production module under `document/`, `pipeline/`, `tools/` and
-  `loft/` belongs to exactly one layer; a new file defaults to a surface, and a
+  asserts every production module under `document/`, `pipeline/`, `tools/`,
+  `loft/` and `scripts/` belongs to exactly one layer; `tests/` and `research/`
+  are outside the production layers. A new file defaults to a surface, and a
   new domain record is a deliberate declaration. `sqlite3` appears only under
   `loft/live/`.
 

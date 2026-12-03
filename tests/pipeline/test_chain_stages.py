@@ -17,9 +17,12 @@ from typing import Any, override
 import pytest
 from PIL import Image
 
+from document.word import Word
 from loft.live.protocols import StageSurface
 from pipeline.chain import BatchRun
+from pipeline.detect.reader import Reading
 from pipeline.page_classification import PageClassification
+from pipeline.rows_reading import RowsReading
 
 BATCH = "adopt-0001"
 
@@ -30,6 +33,7 @@ class _Stages(StageSurface):
     def __init__(self, categories: dict[str, str] | None = None) -> None:
         self.classified: dict[str, str] = dict(categories or {})
         self.oriented: dict[str, int] = {}
+        self.reads: list[tuple[str, RowsReading]] = []
 
     @override
     def categories(self, batch_id: str) -> dict[str, str]:
@@ -43,6 +47,10 @@ class _Stages(StageSurface):
     @override
     def orient(self, batch_id: str, rotations: Mapping[str, int]) -> None:
         self.oriented.update(rotations)
+
+    @override
+    def read(self, batch_id: str, page: str, reading: RowsReading) -> None:
+        self.reads.append((page, reading))
 
 
 def _pile(tmp_path: Path) -> tuple[Path, Path]:
@@ -125,6 +133,35 @@ def test_a_page_the_database_already_classifies_is_not_asked_again(tmp_path: Pat
     assert asked == ["p2.jpg"]
     assert stages.classified == {"p1.jpg": "printed", "p2.jpg": "handwriting"}
     assert classification.classify["p1.jpg"] == {"kind": "printed"}
+
+
+def _page_reading() -> Reading:
+    """A one-row page as the reader hands it over."""
+    return Reading(
+        lines=[{"index": 0, "text": "", "box": [0, 0, 40, 10], "orientation": 0, "box_source": "reader", "words": [0]}],
+        words=[Word(1.0, 1.0, 9.0, 9.0, line=0, baseline=9.0, waistline=1.0)],
+        width=40,
+        height=40,
+    )
+
+
+def test_a_page_read_writes_through_the_surface(tmp_path: Path) -> None:
+    stages = _Stages()
+    run, folder = _run(tmp_path, stages)
+    oriented = tmp_path / "work" / BATCH / "oriented"
+    oriented.mkdir(parents=True)
+    Image.new("L", (40, 40), 255).save(oriented / "p1.jpg")
+
+    run.read_pages(
+        ["p1.jpg"],
+        _reading=lambda _image: _page_reading(),
+        _rows_text=lambda _image, _out: {1: "the model read this row"},
+    )
+
+    [(page, reading)] = stages.reads
+    assert page == "p1.jpg"
+    assert reading.lines[0]["text"] == "the model read this row"
+    assert not (tmp_path / "work" / BATCH / "ocr-guess" / "p1.rows.json").exists()
 
 
 def test_orient_writes_the_rotations_before_the_images(tmp_path: Path) -> None:

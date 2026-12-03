@@ -996,6 +996,77 @@ def test_a_live_save_writes_one_change_and_the_compat_sidecar(live_server: Serve
     assert {"kind": "story", "file": "story.txt", "caption": "The story, verbatim"} in sidecar["assets"]
 
 
+def test_a_live_capture_assesses_and_saves_the_confirmed_story(tmp_path: Path) -> None:
+    """B5: the #/add-memory walk end to end — the assessor reads the account,
+    the reviewed save writes one item through the service (a draft first, then
+    the confirmed save supersedes it), and the compatibility exporter writes
+    the story the app reads: the confirmed text is `story-2.txt`."""
+
+    class CaptureChat:
+        """The assessor's passes: content, questions, review."""
+
+        def chat(self, system: str, user: str, *, reasoning: bool = False) -> str:  # noqa: ARG002 — the signature mirrors AIClient.chat so a protocol change fails here
+            if "review pass" in system:
+                return '{"violations": []}'
+            if "pass produces the questions" in system:
+                return '{"questions": []}'
+            return json.dumps(
+                {
+                    "title": "The trips",
+                    "extractions": [
+                        {
+                            "kind": "place",
+                            "name": "Marlock",
+                            "match": "pl-marlock",
+                            "bucket": "proposed",
+                            "reason": "about it",
+                        }
+                    ],
+                    "facts": [{"kind": "event_date", "text": "May 1963", "value": "1963-05", "precision": "month"}],
+                }
+            )
+
+    live = LiveStore.in_memory(app_version="test")
+    capture = ServerFixture(make_app_data(tmp_path), MemoryStore(), client=CaptureChat(), live=live)
+    try:
+        sync_from_archive(live, capture.archive)
+        anchor = {"kind": "place", "id": "pl-marlock", "name": "Marlock"}
+        account = "We went to Marlock in May 1963."
+        status, assessment = capture.post("/api/assess", {"anchor": anchor, "account": account})
+        assert status == 200, assessment
+        payload = {
+            "anchor": anchor,
+            "title": assessment["title"],
+            "account": account,
+            "extractions": assessment["extractions"],
+            "facts": assessment["facts"],
+            "status": "draft",
+        }
+        status, draft = capture.post("/api/save", payload)
+        assert status == 200, draft
+        story_id = draft["id"]
+        assert live.items.require(story_id).version == 1
+        # the narrator reviewed the guesses and saved as told: the same draft
+        # supersedes in place (one append-only chain, the newest wins)
+        status, saved = capture.post("/api/save", {**payload, "id": story_id, "status": "catalogued"})
+        assert status == 200, saved
+        assert live.items.require(story_id).version == 2
+        assert [event["event_type"] for event in live.events_for(story_id, entity_kind="item")] == [
+            "created",
+            "superseded",
+        ]
+        assert live.items.content(story_id, "story") == account.encode()
+        assert capture.store.read(f"assets/{story_id}/story.txt") == account
+        assert capture.store.read(f"assets/{story_id}/story-2.txt") == account
+        sidecar = json.loads(capture.store.read(f"assets/{story_id}/item-2.json"))
+        assert sidecar["status"] == "catalogued"
+        assert {"id": "pl-marlock", "status": "confirmed"} in sidecar["places"]
+        assert "story" not in sidecar  # the text is the content file, never a sidecar field
+    finally:
+        capture.close()
+        live.close()
+
+
 def test_a_live_save_queues_a_new_person_through_the_service(live_server: ServerFixture) -> None:
     """B3b: the capture surface's new person is one `Change` (a `proposed` row)
     and the old queue file the projection and the old readers list."""

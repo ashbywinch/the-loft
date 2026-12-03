@@ -44,7 +44,7 @@ def _completion(content: str) -> bytes:
     return json.dumps(body).encode()
 
 
-def test_classify_pages_records_kind_and_confidences(tmp_path: Path) -> None:
+def test_classify_pages_records_the_kind(tmp_path: Path) -> None:
     root = tmp_path / "pile"
     root.mkdir()
     pages = [root / "a.jpg", root / "b.jpg"]
@@ -52,11 +52,11 @@ def test_classify_pages_records_kind_and_confidences(tmp_path: Path) -> None:
         p.write_bytes(b"x")
 
     def fake(_page: Path) -> PageClassification:
-        return PageClassification("photo", {"photo": 0.9, "text": 0.05, "drawing": 0.05})
+        return PageClassification("photo")
 
     result = classify_pages(pages, fake, root)
     assert result["a.jpg"].kind == "photo"
-    assert result["b.jpg"].confidences["photo"] == 0.9
+    assert result["b.jpg"].kind == "photo"
 
 
 def test_classify_pages_keys_by_relative_path_for_nested_piles(tmp_path: Path) -> None:
@@ -67,7 +67,7 @@ def test_classify_pages_keys_by_relative_path_for_nested_piles(tmp_path: Path) -
         p.write_bytes(b"x")
 
     def fake(_page: Path) -> PageClassification:
-        return PageClassification("text", {"text": 0.9, "photo": 0.05, "drawing": 0.05})
+        return PageClassification("text")
 
     result = classify_pages(pages, fake, root)
     assert sorted(result) == ["sub/nested.png", "top.JPG"]  # relative keys, no basename collision
@@ -89,7 +89,7 @@ def test_run_classify_is_idempotent(tmp_path: Path) -> None:
 
     def fake(_page: Path) -> PageClassification:
         calls["n"] += 1
-        return PageClassification("photo", {"photo": 0.9, "text": 0.05, "drawing": 0.05})
+        return PageClassification("photo")
 
     first = run_classify(batch, registry_dir=registry, work_dir=tmp_path / "work", classifier=fake)
     second = run_classify(batch, registry_dir=registry, work_dir=tmp_path / "work", classifier=fake)
@@ -97,7 +97,7 @@ def test_run_classify_is_idempotent(tmp_path: Path) -> None:
     assert calls["n"] == 1  # the classifier ran once — the stage is a cache
     written = json.loads((tmp_path / "work" / batch / "classify.json").read_text(encoding="utf-8"))
     assert written["a.jpg"]["kind"] == "photo"
-    assert list(written["a.jpg"]) == ["kind", "confidences"]  # the wire record, key order included
+    assert list(written["a.jpg"]) == ["kind"]  # the wire record is the kind alone
 
 
 def test_classify_page_reads_the_models_kind(tmp_path: Path) -> None:
@@ -108,14 +108,13 @@ def test_classify_page_reads_the_models_kind(tmp_path: Path) -> None:
     image.write_bytes(b"\x89PNG fake bytes")
 
     def good(request: object, timeout: float | None = None) -> _BytesResponse:
-        return _BytesResponse(_completion('{"kind": "photograph", "confidence": 0.93}'))
+        return _BytesResponse(_completion('{"kind": "photograph"}'))
 
     result = PageClassifier(api_key=KEY, urlopen=good).classify(image)
     assert result.kind == "photograph"
-    assert result.confidences["photograph"] == 0.93
 
     def unknown_kind(request: object, timeout: float | None = None) -> _BytesResponse:
-        return _BytesResponse(_completion('{"kind": "postcard", "confidence": 0.5}'))
+        return _BytesResponse(_completion('{"kind": "postcard"}'))
 
     with pytest.raises(VlmError):
         PageClassifier(api_key=KEY, urlopen=unknown_kind).classify(image)
@@ -127,45 +126,38 @@ def test_classify_page_reads_the_models_kind(tmp_path: Path) -> None:
         PageClassifier(api_key=KEY, urlopen=garbage).classify(image)
 
 
-def test_the_classifier_names_the_medium_of_a_text_page(tmp_path: Path) -> None:
-    """Printed vs handwritten is a CATEGORY the classifier answers — the same
-    call that names the kind — not a status and not an operator flag."""
+def test_the_classification_record_is_the_kind(tmp_path: Path) -> None:
+    """The classifier's answer is one thing: the category. It is the routing
+    decision, so it is the whole record — `{"kind": ...}` on the wire. An OLD
+    record on disk may carry fields the record no longer has; the reader ignores
+    them rather than refusing a page that was classified under the old shape."""
     image = tmp_path / "p.png"
     image.write_bytes(b"\x89PNG fake bytes")
 
     def printed(request: object, timeout: float | None = None) -> _BytesResponse:
-        return _BytesResponse(_completion('{"kind": "printed", "confidence": 0.97}'))
+        return _BytesResponse(_completion('{"kind": "printed"}'))
 
     result = PageClassifier(api_key=KEY, urlopen=printed).classify(image)
-    assert result.kind == "printed" and result.medium is None
+    assert result == PageClassification("printed")
+    assert result.to_dict() == {"kind": "printed"}
     assert PageClassification.from_dict(result.to_dict()) == result
-
-    def photo(request: object, timeout: float | None = None) -> _BytesResponse:
-        return _BytesResponse(_completion('{"kind": "photograph", "confidence": 0.9, "medium": null}'))
-
-    assert PageClassifier(api_key=KEY, urlopen=photo).classify(image).medium is None
-
-    def scrawl(request: object, timeout: float | None = None) -> _BytesResponse:
-        return _BytesResponse(_completion('{"kind": "form", "confidence": 0.9, "medium": "scrawl"}'))
-
-    with pytest.raises(VlmError):
-        PageClassifier(api_key=KEY, urlopen=scrawl).classify(image)
+    assert PageClassification.from_dict({"kind": "form", "confidences": {"form": 0.8}, "medium": "handwritten"}) == (
+        PageClassification("form")
+    )
 
 
 def test_the_read_route_is_the_category_table() -> None:
     """The category decides how the page is read (docs/PLAN/page-categories.md):
-    a photograph or a drawing is not read; printed writing is one direct read;
-    handwriting and a postcard face take the row pipeline; a form is structured.
-    A record written in the old vocabulary routes by what it named."""
+    a photograph, a drawing or a postcard's picture side is not read; printed
+    writing is one direct read; handwriting takes the row pipeline; a form is
+    structured. A record written in the old vocabulary routes by what it named."""
 
     assert PageClassification.read_route({"kind": "photograph"}) == "none"
     assert PageClassification.read_route({"kind": "drawing"}) == "none"
+    assert PageClassification.read_route({"kind": "postcard_face"}) == "none"
     assert PageClassification.read_route({"kind": "printed"}) == "direct"
     assert PageClassification.read_route({"kind": "handwriting"}) == "rows"
-    assert PageClassification.read_route({"kind": "postcard_face", "medium": "printed"}) == "direct"
-    assert PageClassification.read_route({"kind": "postcard_face", "medium": "handwritten"}) == "rows"
-    assert PageClassification.read_route({"kind": "postcard_face"}) == "rows"
-    assert PageClassification.read_route({"kind": "form", "medium": "handwritten"}) == "structured"
+    assert PageClassification.read_route({"kind": "form"}) == "structured"
     # the pre-2026-11-02 records
     assert PageClassification.read_route({"kind": "text"}) == "rows"
     assert PageClassification.read_route({"kind": "photo"}) == "none"

@@ -42,7 +42,7 @@ def _one_document(_system: str, _user: str) -> str:
 
 
 def test_the_process_pass_routes_a_printed_page_by_its_category(tmp_path: Path) -> None:
-    """The medium is the CLASSIFIER's category (classify.json): a page it calls
+    """The category is the CLASSIFIER's answer (classify.json): a page it calls
     printed is transcribed by the ordinary process pass — no manual command, no
     rows."""
     import json

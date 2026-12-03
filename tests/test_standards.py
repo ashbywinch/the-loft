@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import ast
 import json
+import os
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
@@ -42,9 +43,19 @@ def test_no_runtime_dependencies() -> None:
     assert "dependencies" not in package, "runtime dependencies are a standards change — discuss first"
 
 
-def _own_modules() -> list[Path]:
-    """The repo's own Python files — every tree a house rule applies to."""
-    return [path for path in sorted(REPO.rglob("*.py")) if not SKIP_DIRS.intersection(path.relative_to(REPO).parts)]
+def _own_modules(root: Path = REPO) -> list[Path]:
+    """The repo's own Python files — every tree a house rule applies to.
+
+    A nested checkout (a harness worktree, a vendored repo) is its own tree:
+    the walk stops at its root instead of policing another repository's files.
+    A worktree marks the root with a `.git` file, a clone with a `.git`
+    directory, so both are recognised."""
+    own: list[Path] = []
+    for directory, subdirs, files in os.walk(root):
+        here = Path(directory)
+        subdirs[:] = sorted(name for name in subdirs if name not in SKIP_DIRS and not (here / name / ".git").exists())
+        own.extend(here / name for name in files if name.endswith(".py"))
+    return sorted(own)
 
 
 def test_no_docstring_is_displaced_by_a_statement() -> None:
@@ -67,3 +78,17 @@ def test_no_docstring_is_displaced_by_a_statement() -> None:
                 ):
                     displaced.append(f"{path.relative_to(REPO)}:{statement.lineno}")
     assert not displaced, f"a docstring displaced by a statement — move it to the head: {displaced}"
+
+
+def test_a_nested_checkout_is_not_this_repos_tree(tmp_path: Path) -> None:
+    """A harness worktree under the repo is its own tree: a rule broken inside
+    another checkout must not fail this repo's gate (a `.kilo/worktrees` copy
+    of the repo did exactly that). A worktree marks its root with a `.git`
+    file, which is what the walk recognises."""
+    (tmp_path / "own.py").write_text('"""This repo\'s module."""\n', encoding="utf-8")
+    nested = tmp_path / "vendor" / "copy"
+    (nested / "pkg").mkdir(parents=True)
+    (nested / ".git").write_text("gitdir: /elsewhere/.git/worktrees/copy\n", encoding="utf-8")
+    (nested / "pkg" / "bad.py").write_text("x = 1\n'displaced'\n", encoding="utf-8")
+
+    assert _own_modules(tmp_path) == [tmp_path / "own.py"]

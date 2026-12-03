@@ -381,7 +381,7 @@ flowchart TB
 | Phase | What it does | Output |
 |---|---|---|
 | adopt / scan | register the pages | `batches`, `scans`, `pages` |
-| classify | the page's category and, for a postcard face or a form, its medium (vision model) | `pages.category` |
+| classify | the page's category (vision model) | `pages.category` |
 | orient | the initial rotation that puts the page's writing upright (vision model); the reviewer's ↻ overrides it | `pages.rotation` + the oriented derivative |
 | read (direct) | printed text, line for line, in one VLM call | `readings`, `page_rows` |
 | read (structured) | a form's labels and values, as a markdown table, in one VLM call | `readings`, `page_rows` |

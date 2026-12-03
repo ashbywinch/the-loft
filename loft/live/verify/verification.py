@@ -6,6 +6,7 @@ import hashlib
 from pathlib import Path
 from typing import Any
 
+from loft.live import tables as gateways
 from loft.live.batch_row import page_id_of
 from loft.live.store import LiveStore
 from loft.live.verify.identity_sources import IdentitySources
@@ -101,24 +102,22 @@ class Verification:
 
     def _store_counts(self) -> dict[str, int]:
         tables = (
-            "people",
-            "places",
-            "orgs",
-            "themes",
-            "relationships",
-            "items",
-            "review_sessions",
-            "review_messages",
-            "review_decisions",
-            "batches",
-            "scans",
-            "pages",
-            "documents",
-            "document_pages",
+            gateways.PeopleTable,
+            gateways.PlacesTable,
+            gateways.OrgsTable,
+            gateways.ThemesTable,
+            gateways.RelationshipsTable,
+            gateways.ItemsTable,
+            gateways.ReviewSessionsTable,
+            gateways.ReviewMessagesTable,
+            gateways.ReviewDecisionsTable,
+            gateways.BatchesTable,
+            gateways.ScansTable,
+            gateways.PagesTable,
+            gateways.DocumentsTable,
+            gateways.DocumentPagesTable,
         )
-        return {
-            table: int(self.store.connection.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]) for table in tables
-        }
+        return {table.TABLE: table(self.store.connection).count() for table in tables}
 
     def _identity_tables(self) -> IdentitySources:
         def table(name: str, kind: type) -> Any:
@@ -145,7 +144,7 @@ class Verification:
         return value
 
     def _versions(self) -> None:
-        for row in self.store.connection.execute("SELECT item_id, version FROM items"):
+        for row in gateways.ItemsTable(self.store.connection).versions():
             versions = self.archive.item_versions(row["item_id"])
             if not versions:
                 self.findings.append(f"item {row['item_id']} is in the store but not the archive")
@@ -155,12 +154,12 @@ class Verification:
                 )
 
     def _bytes(self) -> None:
-        for row in self.store.connection.execute("SELECT sha256, bytes FROM content"):
+        for row in gateways.ContentTable(self.store.connection).with_bytes():
             if row["bytes"] is None:
                 continue
             if hashlib.sha256(bytes(row["bytes"])).hexdigest() != row["sha256"]:
                 self.findings.append(f"content {row['sha256']} does not match its bytes")
-        for row in self.store.connection.execute("SELECT sha256, path FROM assets"):
+        for row in gateways.AssetsTable(self.store.connection).paths():
             path = self.archive_dir / row["path"]
             if not path.is_file():
                 self.findings.append(f"asset {row['path']} is missing")
@@ -168,9 +167,7 @@ class Verification:
                 self.findings.append(f"asset {row['path']} does not match its sha")
 
     def _sample(self) -> None:
-        for row in self.store.connection.execute(
-            "SELECT item_id FROM items WHERE status <> 'deleted' ORDER BY item_id LIMIT 10"
-        ):
+        for row in gateways.ItemsTable(self.store.connection).non_deleted_ids(10):
             item = self.store.items.require(row["item_id"])
             old = self.archive.get_item(row["item_id"])
             if old is None:

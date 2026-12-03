@@ -15,6 +15,7 @@ from loft.live.operational.backup_verification import BackupVerification
 from loft.live.path_overlap import paths_overlap
 from loft.live.schema import Schema
 from loft.live.store import LiveStore
+from loft.live.tables import AssetsTable, ContentTable, EventsTable, SchemaMigrationsTable, Tables
 from loft.live.verify import Projections
 from tools.dated_fact import PRECISIONS
 from tools.loft_paths import LoftPaths
@@ -103,7 +104,7 @@ class OperationalBackup:
         self._write_vocabulary()
         self._write_readme()
         counts = {table: self.row_count(table) for table in self.CONTRACT_TABLES}
-        exported_through = int(self.store.connection.execute("SELECT COALESCE(MAX(seq), 0) FROM events").fetchone()[0])
+        exported_through = EventsTable(self.store.connection).max_seq()
         self._write_manifest(counts, exported_through)
         return BackupReport(
             out=self.out,
@@ -164,7 +165,7 @@ class OperationalBackup:
         (self.out / "db.sql").write_text(dump, encoding="utf-8")
 
     def _write_content(self) -> None:
-        for row in self.store.connection.execute("SELECT sha256, bytes, path FROM content ORDER BY sha256"):
+        for row in ContentTable(self.store.connection).all_by_sha():
             data = bytes(row["bytes"]) if row["bytes"] is not None else Path(row["path"]).read_bytes()
             directory = self.out / "content" / row["sha256"][:2]
             directory.mkdir(parents=True, exist_ok=True)
@@ -172,7 +173,7 @@ class OperationalBackup:
 
     def _write_events(self) -> None:
         by_year: dict[str, list[dict[str, Any]]] = {}
-        for row in self.store.connection.execute("SELECT * FROM events ORDER BY seq"):
+        for row in EventsTable(self.store.connection).all_by_seq():
             event = dict(row)
             by_year.setdefault(str(event["recorded_at"])[:4], []).append(event)
         directory = self.out / "events"
@@ -184,10 +185,10 @@ class OperationalBackup:
     def _write_catalogs(self) -> None:
         content = [
             {key: row[key] for key in ("sha256", "mime", "size", "created_at")}
-            for row in self.store.connection.execute("SELECT * FROM content ORDER BY sha256")
+            for row in ContentTable(self.store.connection).all_by_sha()
         ]
         self._write_json("content.json", content)
-        assets = [dict(row) for row in self.store.connection.execute("SELECT * FROM assets ORDER BY asset_id")]
+        assets = [dict(row) for row in AssetsTable(self.store.connection).all_by_id()]
         self._write_json("assets.json", assets)
 
     def _write_schema(self) -> None:
@@ -196,9 +197,7 @@ class OperationalBackup:
         projections = Schema.PROJECTIONS.read_text(encoding="utf-8")
         (self.out / "schema" / "truth.sql").write_text(truth, encoding="utf-8")
         (self.out / "schema" / "projections.sql").write_text(projections, encoding="utf-8")
-        migrations = [
-            dict(row) for row in self.store.connection.execute("SELECT * FROM schema_migrations ORDER BY version")
-        ]
+        migrations = [dict(row) for row in SchemaMigrationsTable(self.store.connection).all_by_version()]
         self._write_json("migrations.json", migrations)
         (self.out / "migrations").mkdir(parents=True, exist_ok=True)
         (self.out / self.SCHEMA_FILE).write_text(truth + "\n" + projections, encoding="utf-8")
@@ -254,7 +253,7 @@ class OperationalBackup:
     def _write_manifest(self, counts: dict[str, int], exported_through: int) -> None:
         heads: dict[str, str] = {
             f"{row['entity_kind']}/{row['entity_id']}": row["hash"]
-            for row in self.store.connection.execute("SELECT entity_kind, entity_id, hash FROM events ORDER BY seq")
+            for row in EventsTable(self.store.connection).hash_rows()
         }
         files = {
             path.relative_to(self.out).as_posix(): _file_sha(path)
@@ -298,7 +297,7 @@ class OperationalBackup:
                 findings.append(f"content file {row['sha256']} is missing")
             elif _file_sha(path) != row["sha256"]:
                 findings.append(f"content file {row['sha256']} does not match its sha")
-            stored = restored.execute("SELECT bytes FROM content WHERE sha256 = ?", (row["sha256"],)).fetchone()
+            stored = ContentTable(restored).select(row["sha256"])
             if (
                 stored is not None
                 and stored["bytes"] is not None
@@ -313,4 +312,4 @@ def _file_sha(path: Path) -> str:
 
 
 def _row_count(connection: sqlite3.Connection, table: str) -> int:
-    return int(connection.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0])
+    return Tables.by_name(table)(connection).count()

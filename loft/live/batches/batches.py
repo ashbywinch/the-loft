@@ -9,6 +9,7 @@ from loft.live.batches.batch_payload import batch_payload
 from loft.live.errors import Conflict, NotFound, StaleVersion
 from loft.live.person_row import RowPosition
 from loft.live.repository import Repository
+from loft.live.tables import BatchesTable
 
 
 class Batches(Repository[BatchState]):
@@ -20,8 +21,7 @@ class Batches(Repository[BatchState]):
     # -- reads -------------------------------------------------------------
 
     def all(self) -> tuple[BatchState, ...]:
-        rows = self.projection.connection.execute("SELECT batch_id FROM batches ORDER BY batch_id").fetchall()
-        return tuple(self.require(row["batch_id"]) for row in rows)
+        return tuple(self.require(batch_id) for batch_id in BatchesTable(self.connection).ids())
 
     def scans(self, batch_id: str) -> tuple[ScanState, ...]:
         return self.projection.scans(batch_id)

@@ -35,6 +35,34 @@ from loft.live.people import People
 from loft.live.person_row import RowPosition
 from loft.live.review_row import ReviewProjection, ReviewRow, SessionPayload
 from loft.live.reviews import Reviews
+from loft.live.tables import (
+    AliasesTable,
+    AssetsTable,
+    BatchesTable,
+    DocumentPagesTable,
+    DocumentsTable,
+    EventsTable,
+    ItemAssetsTable,
+    ItemContentTable,
+    ItemRefsTable,
+    ItemsTable,
+    JobsTable,
+    OrgsTable,
+    PageRowsTable,
+    PagesTable,
+    PeopleTable,
+    PersonResidencesTable,
+    PlacesTable,
+    ReadingsTable,
+    RelationshipsTable,
+    ReviewDecisionsTable,
+    ReviewMessagesTable,
+    ReviewSessionsTable,
+    RowAdjustmentsTable,
+    ScansTable,
+    ThemeItemsTable,
+    ThemesTable,
+)
 from tools.records import Person
 
 
@@ -95,17 +123,14 @@ class LiveStore:
 
     # lucidlint: ignore record-shape the event row wire; the events table is the contract
     def events_for(self, entity_id: str, *, entity_kind: str = "person") -> list[dict]:
-        rows = self.connection.execute(
-            "SELECT * FROM events WHERE entity_kind = ? AND entity_id = ? ORDER BY seq",
-            (entity_kind, entity_id),
-        ).fetchall()
+        rows = EventsTable(self.connection).for_entity(entity_kind, entity_id)
         return [dict(row) for row in rows]
 
     def verify_chain(self) -> tuple[str, ...]:
         """Recompute every event's hash and its per-entity previous link."""
         findings: list[str] = []
         heads: dict[tuple[str, str], str] = {}
-        for row in self.connection.execute("SELECT * FROM events ORDER BY seq"):
+        for row in EventsTable(self.connection).all_by_seq():
             event = dict(row)
             key = (event["entity_kind"], event["entity_id"])
             if event["hash"] != event_hash(event):
@@ -117,11 +142,12 @@ class LiveStore:
 
     def rebuild_people(self) -> None:
         """Drop the person projection (and the person aliases) and replay its events in seq order."""
-        self.connection.execute("DELETE FROM person_residences")
-        self.connection.execute("DELETE FROM people")
-        self.connection.execute("DELETE FROM aliases WHERE loser_kind = 'person'")
+        PersonResidencesTable(self.connection).clear()
+        PeopleTable(self.connection).clear()
+        aliases = AliasesTable(self.connection)
+        aliases.delete_kind("person")
         projection = person_row.PersonProjection(self.connection)
-        for row in self.connection.execute("SELECT * FROM events WHERE entity_kind = 'person' ORDER BY seq").fetchall():
+        for row in EventsTable(self.connection).for_kind("person"):
             event = dict(row)
             if event["entity_version"] is None:
                 continue
@@ -131,14 +157,8 @@ class LiveStore:
             payload = json.loads(event["payload"])
             if event["event_type"] == "merged":
                 person = Person.from_dict(payload["person"])
-                self.connection.execute(
-                    """INSERT INTO aliases (loser_kind, loser_id, survivor_kind, survivor_id, event_seq)
-                       VALUES (?, ?, ?, ?, ?)
-                       ON CONFLICT (loser_kind, loser_id) DO UPDATE SET
-                         survivor_kind = excluded.survivor_kind,
-                         survivor_id = excluded.survivor_id,
-                         event_seq = excluded.event_seq""",
-                    ("person", event["entity_id"], "person", str(payload["merged_into"]), int(event["seq"])),
+                aliases.replace(
+                    ("person", event["entity_id"], "person", str(payload["merged_into"]), int(event["seq"]))
                 )
             else:
                 person = Person.from_dict(payload)
@@ -156,10 +176,16 @@ class LiveStore:
 
     def rebuild_items(self) -> None:
         """Drop the item projections (and the asset catalog) and replay their events."""
-        for table in ("item_refs", "item_assets", "item_content", "items", "assets"):
-            self.connection.execute(f"DELETE FROM {table}")
+        for table in (
+            ItemRefsTable(self.connection),
+            ItemAssetsTable(self.connection),
+            ItemContentTable(self.connection),
+            ItemsTable(self.connection),
+            AssetsTable(self.connection),
+        ):
+            table.clear()
         projection = item_row.ItemProjection(self.connection)
-        for row in self.connection.execute("SELECT * FROM events WHERE entity_kind = 'item' ORDER BY seq").fetchall():
+        for row in EventsTable(self.connection).for_kind("item"):
             event = dict(row)
             if event["entity_version"] is None:
                 continue
@@ -185,12 +211,14 @@ class LiveStore:
 
     def rebuild_reviews(self) -> None:
         """Drop the review projections and replay the session events."""
-        for table in ("review_messages", "review_decisions", "review_sessions"):
-            self.connection.execute(f"DELETE FROM {table}")
+        for table in (
+            ReviewMessagesTable(self.connection),
+            ReviewDecisionsTable(self.connection),
+            ReviewSessionsTable(self.connection),
+        ):
+            table.clear()
         projection = ReviewProjection(self.connection)
-        for row in self.connection.execute(
-            "SELECT * FROM events WHERE entity_kind = 'review_session' ORDER BY seq"
-        ).fetchall():
+        for row in EventsTable(self.connection).for_kind("review_session"):
             event = dict(row)
             if event["entity_version"] is None:
                 continue
@@ -210,23 +238,20 @@ class LiveStore:
     def rebuild_pipeline(self) -> None:
         """Drop the pipeline projections and replay the batch/page/document events."""
         for table in (
-            "document_pages",
-            "documents",
-            "row_adjustments",
-            "page_rows",
-            "readings",
-            "pages",
-            "scans",
-            "batches",
+            DocumentPagesTable(self.connection),
+            DocumentsTable(self.connection),
+            RowAdjustmentsTable(self.connection),
+            PageRowsTable(self.connection),
+            ReadingsTable(self.connection),
+            PagesTable(self.connection),
+            ScansTable(self.connection),
+            BatchesTable(self.connection),
         ):
-            self.connection.execute(f"DELETE FROM {table}")
+            table.clear()
         batches = BatchProjection(self.connection)
         pages = PageProjection(self.connection)
         documents = DocumentProjection(self.connection)
-        for row in self.connection.execute(
-            """SELECT * FROM events
-               WHERE entity_kind IN ('batch', 'page', 'document') ORDER BY seq"""
-        ).fetchall():
+        for row in EventsTable(self.connection).for_kinds("batch", "page", "document"):
             event = dict(row)
             if event["entity_version"] is None:
                 continue
@@ -257,13 +282,16 @@ class LiveStore:
 
     def rebuild_identities(self) -> None:
         """Drop places/orgs/themes/relationships (and theme items) and replay them."""
-        for table in ("theme_items", "places", "orgs", "themes", "relationships"):
-            self.connection.execute(f"DELETE FROM {table}")
+        for table in (
+            ThemeItemsTable(self.connection),
+            PlacesTable(self.connection),
+            OrgsTable(self.connection),
+            ThemesTable(self.connection),
+            RelationshipsTable(self.connection),
+        ):
+            table.clear()
         kinds = {kind.entity_kind: kind for kind in self.IDENTITY_KINDS}
-        for row in self.connection.execute(
-            """SELECT * FROM events
-               WHERE entity_kind IN ('place', 'org', 'theme', 'relationship') ORDER BY seq"""
-        ).fetchall():
+        for row in EventsTable(self.connection).for_kinds("place", "org", "theme", "relationship"):
             event = dict(row)
             if event["entity_version"] is None:
                 continue
@@ -286,9 +314,9 @@ class LiveStore:
 
     def rebuild_jobs(self) -> None:
         """Drop the operational jobs projection and replay its events."""
-        self.connection.execute("DELETE FROM jobs")
+        JobsTable(self.connection).clear()
         projection = JobProjection(self.connection)
-        for row in self.connection.execute("SELECT * FROM events WHERE entity_kind = 'job' ORDER BY seq").fetchall():
+        for row in EventsTable(self.connection).for_kind("job"):
             event = dict(row)
             job = JobState.from_dict(json.loads(event["payload"]))
             projection.write(

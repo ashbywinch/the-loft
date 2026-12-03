@@ -7,6 +7,8 @@ import json
 import sqlite3
 from typing import ClassVar
 
+from loft.live.tables import Tables
+
 
 class Projections:
     """The projection tables the rebuild replays and the digest covers."""
@@ -51,6 +53,6 @@ class Projections:
         digest = hashlib.sha256()
         for table in cls.TABLES:
             digest.update(table.encode("utf-8"))
-            for row in connection.execute(f"SELECT * FROM {table} ORDER BY rowid"):
+            for row in Tables.by_name(table)(connection).all_in_rowid_order():
                 digest.update(json.dumps(dict(row), sort_keys=True, default=str).encode("utf-8"))
         return digest.hexdigest()

@@ -15,6 +15,7 @@ from typing import Any
 from loft.live.identity.json_column import json_column
 from loft.live.identity.kind import Kind
 from loft.live.person_row import RowPosition
+from loft.live.tables import RelationshipsTable
 from tools.records import Relationship
 
 
@@ -61,25 +62,7 @@ def _row(row: sqlite3.Row) -> Relationship:
 
 RELATIONSHIP = Kind(
     name="relationships",
-    table="relationships",
-    id_column="relationship_id",
-    columns=(
-        "relationship_id",
-        "a_kind",
-        "a_id",
-        "b_kind",
-        "b_id",
-        "kind",
-        "label_a",
-        "label_b",
-        "date_json",
-        "basis_json",
-        "status",
-        "version",
-        "event_no",
-        "event_seq",
-        "updated_at",
-    ),
+    gateway=RelationshipsTable,
     id_of=relationship_id,
     to_values=_values,
     from_row=_row,

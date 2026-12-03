@@ -13,19 +13,25 @@ from loft.live.identity_map import date_value
 from loft.live.person_row.from_row import from_row
 from loft.live.person_row.row_position import RowPosition
 from loft.live.person_row.to_row import to_row
+from loft.live.projection import Projection
+from loft.live.tables import PeopleTable, PersonResidencesTable
 from tools.records import Person
 
 
-class PersonProjection:
+class PersonProjection(Projection[Person, PeopleTable]):
     """One connection's person rows: the reader, the guarded writer and the
     delete — the items' and pages' projection shape."""
 
+    TABLE_CLASS = PeopleTable
+    residences: PersonResidencesTable
+
     def __init__(self, connection: sqlite3.Connection) -> None:
-        self.connection: sqlite3.Connection = connection
+        super().__init__(connection)
+        self.residences = PersonResidencesTable(connection)
 
     def get(self, person_id: str) -> Person | None:
         """The person a projection row holds, or None."""
-        row = self.connection.execute("SELECT * FROM people WHERE person_id = ?", (person_id,)).fetchone()
+        row = self.table.select(person_id)
         if row is None:
             return None
         return from_row(row, self._residences(person_id))
@@ -40,23 +46,7 @@ class PersonProjection:
         changed underneath it.
         """
         with _one_transaction(self.connection):
-            cursor = self.connection.execute(
-                """INSERT INTO people (person_id, name, years, relation, bio, email, pronouns, hue, status,
-                                       dob_json, dod_json, aliases_json, occupations_json, basis_json,
-                                       version, event_no, event_seq, updated_at)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                   ON CONFLICT (person_id) DO UPDATE SET
-                     name = excluded.name, years = excluded.years, relation = excluded.relation,
-                     bio = excluded.bio, email = excluded.email, pronouns = excluded.pronouns,
-                     hue = excluded.hue, status = excluded.status, dob_json = excluded.dob_json,
-                     dod_json = excluded.dod_json, aliases_json = excluded.aliases_json,
-                     occupations_json = excluded.occupations_json, basis_json = excluded.basis_json,
-                     version = excluded.version, event_no = excluded.event_no,
-                     event_seq = excluded.event_seq, updated_at = excluded.updated_at
-                   WHERE people.version IS ?""",
-                (*to_row(person, position), base),
-            )
-            if cursor.rowcount == 0:
+            if not self.table.upsert(to_row(person, position), base=base):
                 raise StaleVersion(current=self.get(person.id), base=base)
             self._replace_residences(person)
 
@@ -65,15 +55,15 @@ class PersonProjection:
         one unit: a refused person delete keeps the residences it would have
         orphaned."""
         with _one_transaction(self.connection):
-            self.connection.execute("DELETE FROM person_residences WHERE person_id = ?", (person_id,))
-            self.connection.execute("DELETE FROM people WHERE person_id = ?", (person_id,))
+            self.residences.clear_for_person(person_id)
+            self.table.delete(person_id)
 
     def _replace_residences(self, person: Person) -> None:
         """Make the stored rows match the record's tuple: the record is the
         truth, so a residence it no longer lists is removed rather than left
         behind, and one it lists is written with the basis the record carries.
         """
-        self.connection.execute("DELETE FROM person_residences WHERE person_id = ?", (person.id,))
+        self.residences.clear_for_person(person.id)
         for residence in person.residence:
             place = str(residence.get("place", ""))
             start = str(residence.get("from", ""))
@@ -82,10 +72,7 @@ class PersonProjection:
             # The residence's own basis, when its record carries one — writing
             # None unconditionally would drop provenance on every update.
             basis = residence.get("basis")
-            self.connection.execute(
-                """INSERT INTO person_residences (person_id, place_id, date_json, from_date, to_date,
-                                                  from_precision, to_precision, status, basis_json)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            self.residences.insert(
                 (
                     person.id,
                     place,
@@ -96,7 +83,7 @@ class PersonProjection:
                     _precision_of(end) if end else None,
                     status,
                     json.dumps(basis, sort_keys=True) if basis else None,
-                ),
+                )
             )
 
     # lucidlint: ignore record-shape the _residences row wire; the identity table's columns
@@ -106,11 +93,7 @@ class PersonProjection:
         A residence's basis round-trips: the column is written from the record
         and read back here, so an update neither invents nor loses provenance.
         """
-        rows = self.connection.execute(
-            "SELECT place_id, from_date, to_date, status, basis_json"
-            " FROM person_residences WHERE person_id = ? ORDER BY rowid",
-            (person_id,),
-        ).fetchall()
+        rows = self.residences.for_person(person_id)
         residences: list[dict[str, Any]] = []
         for row in rows:
             # lucidlint: ignore record-shape the _residences row wire; the keys are the table's columns

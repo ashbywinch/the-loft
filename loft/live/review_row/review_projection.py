@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from typing import ClassVar
+import sqlite3
 
 from loft.live.errors import StaleVersion
 from loft.live.person_row import RowPosition
@@ -12,31 +12,23 @@ from loft.live.review_row.review_decision_row import ReviewDecisionRow
 from loft.live.review_row.review_message_row import ReviewMessageRow
 from loft.live.review_row.review_rows import ReviewRows
 from loft.live.review_row.review_session_row import ReviewSessionRow
+from loft.live.tables import ReviewDecisionsTable, ReviewMessagesTable, ReviewSessionsTable
 
 
-class ReviewProjection(Projection[ReviewSessionRow]):
+class ReviewProjection(Projection[ReviewSessionRow, ReviewSessionsTable]):
     """One connection's review rows: the reader and the guarded writer."""
 
-    TABLE = "review_sessions"
-    ID_COLUMN = "session_id"
+    TABLE_CLASS = ReviewSessionsTable
+    messages_table: ReviewMessagesTable
+    decisions_table: ReviewDecisionsTable
 
-    COLUMNS: ClassVar[tuple[str, ...]] = (
-        "session_id",
-        "kind",
-        "subject_kind",
-        "subject_id",
-        "actor_person_id",
-        "status",
-        "current_attempt",
-        "closed_at",
-        "version",
-        "event_no",
-        "event_seq",
-        "updated_at",
-    )
+    def __init__(self, connection: sqlite3.Connection) -> None:
+        super().__init__(connection)
+        self.messages_table = ReviewMessagesTable(connection)
+        self.decisions_table = ReviewDecisionsTable(connection)
 
     def get(self, session_id: str) -> ReviewSessionRow | None:
-        row = self.connection.execute("SELECT * FROM review_sessions WHERE session_id = ?", (session_id,)).fetchone()
+        row = self.table.select(session_id)
         if row is None:
             return None
         return ReviewSessionRow(
@@ -52,11 +44,7 @@ class ReviewProjection(Projection[ReviewSessionRow]):
         )
 
     def messages(self, session_id: str) -> tuple[ReviewMessageRow, ...]:
-        rows = self.connection.execute(
-            """SELECT session_id, ordinal, role, actor_person_id, text, thinking_sha, at, event_seq
-               FROM review_messages WHERE session_id = ? ORDER BY ordinal""",
-            (session_id,),
-        ).fetchall()
+        rows = self.messages_table.for_session(session_id)
         return tuple(
             ReviewMessageRow(
                 session_id=row["session_id"],
@@ -72,12 +60,7 @@ class ReviewProjection(Projection[ReviewSessionRow]):
         )
 
     def decisions(self, session_id: str) -> tuple[ReviewDecisionRow, ...]:
-        rows = self.connection.execute(
-            """SELECT session_id, ordinal, subject_kind, subject_id, decision, basis_json,
-                      actor_person_id, at, event_seq
-               FROM review_decisions WHERE session_id = ? ORDER BY ordinal""",
-            (session_id,),
-        ).fetchall()
+        rows = self.decisions_table.for_session(session_id)
         return tuple(
             ReviewDecisionRow(
                 session_id=row["session_id"],
@@ -94,11 +77,7 @@ class ReviewProjection(Projection[ReviewSessionRow]):
         )
 
     def thinking_sha(self, session_id: str, ordinal: int) -> str | None:
-        row = self.connection.execute(
-            "SELECT thinking_sha FROM review_messages WHERE session_id = ? AND ordinal = ?",
-            (session_id, ordinal),
-        ).fetchone()
-        return None if row is None else row["thinking_sha"]
+        return self.messages_table.thinking_sha(session_id, ordinal)
 
     def write(self, rows: ReviewRows, position: RowPosition, *, base: int | None) -> None:
         """Upsert the session and replace its transcript and decisions."""
@@ -116,26 +95,15 @@ class ReviewProjection(Projection[ReviewSessionRow]):
             position.event_seq,
             position.updated_at,
         )
-        placeholders = ", ".join("?" for _ in values)
-        assignments = ", ".join(f"{column} = excluded.{column}" for column in self.COLUMNS if column != "session_id")
-        cursor = self.connection.execute(
-            f"""INSERT INTO review_sessions ({", ".join(self.COLUMNS)}) VALUES ({placeholders})
-                ON CONFLICT (session_id) DO UPDATE SET {assignments}
-                WHERE review_sessions.version IS ?""",
-            (*values, base),
-        )
-        if cursor.rowcount == 0:
+        if not self.table.upsert(values, base=base):
             raise StaleVersion(current=self.get(rows.session.session_id), base=base)
         self._write_messages(rows.session.session_id, rows.messages, position.event_seq)
         self._write_decisions(rows.session.session_id, rows.decisions, position.event_seq)
 
     def _write_messages(self, session_id: str, messages: tuple[ReviewMessageRow, ...], event_seq: int) -> None:
-        self.connection.execute("DELETE FROM review_messages WHERE session_id = ?", (session_id,))
+        self.messages_table.clear_for_session(session_id)
         for message in messages:
-            self.connection.execute(
-                """INSERT INTO review_messages (session_id, ordinal, role, actor_person_id, text,
-                                                thinking_sha, at, event_seq)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+            self.messages_table.insert(
                 (
                     message.session_id,
                     message.ordinal,
@@ -145,16 +113,13 @@ class ReviewProjection(Projection[ReviewSessionRow]):
                     message.thinking_sha,
                     message.at,
                     event_seq,
-                ),
+                )
             )
 
     def _write_decisions(self, session_id: str, decisions: tuple[ReviewDecisionRow, ...], event_seq: int) -> None:
-        self.connection.execute("DELETE FROM review_decisions WHERE session_id = ?", (session_id,))
+        self.decisions_table.clear_for_session(session_id)
         for decision in decisions:
-            self.connection.execute(
-                """INSERT INTO review_decisions (session_id, ordinal, subject_kind, subject_id,
-                                                 decision, basis_json, actor_person_id, at, event_seq)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            self.decisions_table.insert(
                 (
                     decision.session_id,
                     decision.ordinal,
@@ -165,5 +130,5 @@ class ReviewProjection(Projection[ReviewSessionRow]):
                     decision.actor_person_id,
                     decision.at,
                     event_seq,
-                ),
+                )
             )

@@ -1,6 +1,6 @@
 """One identity collection's description — the rules its four kinds carry.
 
-A `Kind` names one collection's table, columns, record mapping and — where the
+A `Kind` names one collection's gateway, record mapping and — where the
 collection owns child rows — the entries that belong to one of its records.
 The rules every kind needs are methods here rather than repeated per
 collection: the id a record is stored under, and what deleting a record removes.
@@ -15,16 +15,15 @@ from typing import Any
 
 from loft.live.identity.child_rows import ChildRows
 from loft.live.person_row import RowPosition
+from loft.live.tables import Table
 
 
 @dataclass(frozen=True)
 class Kind:
-    """One identity collection's table, columns, record mapping and child rows."""
+    """One identity collection's gateway, record mapping and child rows."""
 
     name: str
-    table: str
-    id_column: str
-    columns: tuple[str, ...]
+    gateway: type[Table]
     to_values: Callable[[Any, RowPosition], tuple[Any, ...]]
     from_row: Callable[[sqlite3.Row], Any]
     entity_kind: str
@@ -40,6 +39,6 @@ class Kind:
     def delete(self, connection: sqlite3.Connection, entity_id: str) -> None:
         """Remove one record's projection rows — the row itself, then the child
         rows this kind owns. The event log keeps the history."""
-        connection.execute(f"DELETE FROM {self.table} WHERE {self.id_column} = ?", (entity_id,))
+        self.gateway(connection).delete(entity_id)
         if self.children is not None:
             self.children.clear(connection, entity_id)

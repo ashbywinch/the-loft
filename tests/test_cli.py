@@ -52,6 +52,8 @@ def test_work_is_wired_to_the_scan_pickup() -> None:
     args = build_parser().parse_args(["work", "--scan-area", "/tmp/scans", "--watch", "30"])
     assert args.scan_area == "/tmp/scans"
     assert args.watch == 30.0
+    args = build_parser().parse_args(["work", "--db", "/tmp/loft.db"])
+    assert args.db == "/tmp/loft.db"
 
 
 def test_work_can_requeue_one_batch_by_id() -> None:

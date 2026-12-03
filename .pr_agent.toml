@@ -79,15 +79,20 @@ extra_instructions = """
 
 
 [pr_code_suggestions]
-# DISABLED for the auto run (2026-11-12). The suggestions generator uses the
-# global [config] model chain and, on this PR's 150k-token numbered diff, the
-# model returns empty content (finish_reason: length) after ~30 minutes; the
-# action then fails the whole review run for an advisory tool. /improve stays
-# available as a deliberate comment-triggered command (we do not auto-run it).
+# Off. The suggestions generator uses the global [config] model chain and, on a
+# large numbered diff, the model returns empty content (finish_reason: length)
+# after ~30 minutes; the action then fails the whole review run for an advisory
+# tool. It is disabled by `github_action_config.auto_improve = false` below —
+# `push_commands` alone did not stop it, because the automatic open/ready run
+# uses its own command list.
 persistent_comment = true
 
 [github_action_config]
 handle_push_trigger = true
+# No automatic /improve: it is advisory, it has no incremental mode, and its
+# summary comment lands as an issue comment rather than a review finding. The
+# reviewer's findings are the inline ones (`[pr_reviewer] inline_key_issues`).
+auto_improve = false
 # The agent harness pushes as omp-harness[bot]; the action's default bot-skip
 # would silently never review its pushes (the fail-loud verify job caught it:
 # "Skipping synchronize: bot commit detected"). Review every push.

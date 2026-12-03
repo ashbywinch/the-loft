@@ -8,6 +8,7 @@ never a bare tuple whose two strings can be read the wrong way round.
 
 from __future__ import annotations
 
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
 
@@ -17,3 +18,9 @@ class PageText:
 
     page: str
     text: str
+
+
+def text_of_lines(lines: Sequence[Mapping[str, object]]) -> str:
+    """The page's text as its rows read it: each line's own reading, in the
+    reading's order, blank lines dropped."""
+    return "\n".join(str(line.get("text", "")).strip() for line in lines if str(line.get("text", "")).strip())

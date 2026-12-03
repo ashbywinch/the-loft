@@ -15,12 +15,13 @@ from pathlib import Path
 from typing import Any
 
 from loft.live.batch_row import page_id_of
-from loft.live.compat_pages import ClassifyCompatibility
+from loft.live.compat_pages import ClassifyCompatibility, PageCompatibility
 from loft.live.page_writes import PageWrites
 from loft.live.protocols import BatchStore
 from pipeline.artefacts import BatchArtefacts
 from pipeline.page_classification import PageClassification
 from pipeline.registry import list_batches
+from pipeline.rows_reading import RowsReading
 
 
 class StageWrites:
@@ -31,6 +32,7 @@ class StageWrites:
         self.work_dir: Path = work_dir
         self.pages: PageWrites = PageWrites(store)
         self.classify_file: ClassifyCompatibility = ClassifyCompatibility(store, work_dir)
+        self.reading_file: PageCompatibility = PageCompatibility(store, work_dir)
 
     def categories(self, batch_id: str) -> dict[str, str]:
         """The categories the pages already carry, keyed by page name."""
@@ -53,6 +55,12 @@ class StageWrites:
     def orient(self, batch_id: str, rotations: Mapping[str, int], *, actor: str = "pipeline") -> None:
         """Record the pages' upright orientation — one change."""
         self.pages.orient({page_id_of(batch_id, name): degrees for name, degrees in rotations.items()}, actor=actor)
+
+    def read(self, batch_id: str, page: str, reading: RowsReading, *, actor: str = "pipeline") -> None:
+        """Record one page's reading and write its three work files."""
+        page_id = page_id_of(batch_id, page)
+        self.pages.read(page_id, reading, actor=actor)
+        _ = self.reading_file.write_reading(page_id)
 
 
 def import_classes(store: BatchStore, work_dir: Path, registry_dir: Path) -> tuple[str, ...]:

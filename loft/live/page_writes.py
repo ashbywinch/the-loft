@@ -87,6 +87,14 @@ class PageWrites:
                 saved.append(change.pages.save(replace(current, rotation=rotation), base=current.revision))
             return tuple(saved)
 
+    def read(self, page_id: str, reading: RowsReading, *, actor: str) -> PageState:
+        """Record the page's reading — one change: its blob, its rows and the
+        page's revision. The store sets the blob's rotation and revision from
+        the page; the corrected sha travels with the blob."""
+        with self.store.change(actor=actor, note=f"read {page_id}") as change:
+            current = change.pages.require(page_id)
+            return change.pages.save(current, reading=reading, base=current.revision)
+
     def start_job(self, page_id: str, kind: str, *, actor: str) -> JobState:
         """Open one running job for the page — one change."""
         with self.store.change(actor=actor, note=f"start {kind} {page_id}") as change:

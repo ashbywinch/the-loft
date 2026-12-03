@@ -6,9 +6,11 @@ import json
 from dataclasses import replace
 from pathlib import Path
 
+from document.words import Words
 from loft.live.compat_pages.adjusted_rows import adjusted_rows
 from loft.live.protocols import PageStore
 from pipeline.api.sync import BatchReadings
+from pipeline.page_text import text_of_lines
 from pipeline.rows.rows import Rows
 from tools.atomic import atomic_write
 
@@ -38,6 +40,31 @@ class PageCompatibility:
             rows_path, json.dumps(Rows.to_dict(adjusted_rows(reading, drawn)), ensure_ascii=False, indent=1) + "\n"
         )
         return (str(adjustments_path), str(rows_path))
+
+    def write_reading(self, page_id: str) -> tuple[str, ...]:
+        """Write the page's reading into the old work tree: its rows, the words
+        (always written, so a page that produced none still has the empty file
+        the old writer left) and the page text. The readers that parse the work
+        files see what the old writer left."""
+        page = self.store.pages.get(page_id)
+        reading = self.store.pages.reading_blob(page_id)
+        if page is None or reading is None:
+            return ()
+        batch_id, page_name = page_id.split("/", 1)
+        readings = BatchReadings(self.work_dir, batch_id)
+        rows_path = readings.rows_path(page_name)
+        atomic_write(
+            rows_path,
+            json.dumps(replace(reading, page=page_name, words=()).to_dict(), ensure_ascii=False, indent=1) + "\n",
+        )
+        written = [str(rows_path)]
+        left = readings.words_path(page_name)
+        atomic_write(left, json.dumps(Words(list(reading.words)).to_dict(), ensure_ascii=False, indent=1) + "\n")
+        written.append(str(left))
+        text_path = readings.artefacts.text(page_name)
+        atomic_write(text_path, text_of_lines(reading.lines) + "\n")
+        written.append(str(text_path))
+        return tuple(written)
 
     def write_rotation(self, page_id: str) -> tuple[str, ...]:
         """Write the rotated reading and its words from the stored blob, and

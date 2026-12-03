@@ -16,10 +16,12 @@ from typing import Any
 
 import pytest
 
+from document.word import Word
 from loft.live.adopt_writes import AdoptWrites
 from loft.live.stage_writes import StageWrites, import_classes
 from loft.live.store import LiveStore
 from pipeline.batch_record import BatchRecord
+from pipeline.rows_reading import RowsReading
 
 BATCH = "adopt-0001"
 PAGES = {"p1.jpg": "hash-1", "p2.jpg": "hash-2"}
@@ -118,6 +120,61 @@ def _registry(record: BatchRecord, tmp_path: Path) -> Path:
     registry.mkdir(exist_ok=True)
     _ = (registry / f"{record.batch_id}.json").write_text(json.dumps(record.to_dict()), encoding="utf-8")
     return registry
+
+
+def test_a_read_writes_the_reading_its_rows_its_words_and_its_text(store: Any, tmp_path: Path) -> None:
+    _batch(store)
+    stages = StageWrites(store, tmp_path / "work")
+    reading = RowsReading(
+        page="p1.jpg",
+        width=100,
+        height=200,
+        lines=[
+            {"index": 0, "text": "Hello", "box": [1, 2, 3, 4], "orientation": 0, "box_source": "reader", "words": []},
+            {"index": 1, "text": "World", "box": [5, 6, 7, 8], "orientation": 0, "box_source": "reader", "words": []},
+        ],
+        words=(Word(1.0, 1.0, 9.0, 9.0, line=0, baseline=9.0, waistline=1.0),),
+    )
+
+    stages.read(BATCH, "p1.jpg", reading)
+
+    page = store.pages.require(_page_id("p1.jpg"))
+    assert page.revision == 2  # adopted, then read
+    blob = store.pages.reading_blob(_page_id("p1.jpg"))
+    assert blob is not None
+    assert [line["text"] for line in blob.lines] == ["Hello", "World"]
+    assert len(store.pages.rows(_page_id("p1.jpg"))) == 2
+    guess = tmp_path / "work" / BATCH / "ocr-guess"
+    assert json.loads((guess / "p1.rows.json").read_text(encoding="utf-8"))["lines"][1]["text"] == "World"
+    assert json.loads((guess / "p1.words.json").read_text(encoding="utf-8"))["words"][0]["line"] == 0
+    assert (guess / "p1.txt").read_text(encoding="utf-8") == "Hello\nWorld\n"
+
+
+def test_a_re_read_supersedes_the_page_and_rewrites_the_files(store: Any, tmp_path: Path) -> None:
+    _batch(store)
+    stages = StageWrites(store, tmp_path / "work")
+    first = RowsReading(
+        page="p1.jpg",
+        width=100,
+        height=200,
+        lines=[{"index": 0, "text": "draft", "box": [1, 2, 3, 4], "orientation": 0, "box_source": "reader"}],
+    )
+    stages.read(BATCH, "p1.jpg", first)
+    second = RowsReading(
+        page="p1.jpg",
+        width=100,
+        height=200,
+        lines=[{"index": 0, "text": "corrected", "box": [1, 2, 3, 4], "orientation": 0, "box_source": "rows-adjusted"}],
+    )
+
+    stages.read(BATCH, "p1.jpg", second)
+
+    assert store.pages.require(_page_id("p1.jpg")).revision == 3
+    guess = tmp_path / "work" / BATCH / "ocr-guess"
+    assert json.loads((guess / "p1.rows.json").read_text(encoding="utf-8"))["lines"][0]["text"] == "corrected"
+    assert (guess / "p1.txt").read_text(encoding="utf-8") == "corrected\n"
+    # a reading with no words still leaves the empty file the old writer left
+    assert json.loads((guess / "p1.words.json").read_text(encoding="utf-8")) == {"words": []}
 
 
 def test_the_opening_import_fills_the_pages_with_no_category(store: Any, tmp_path: Path) -> None:

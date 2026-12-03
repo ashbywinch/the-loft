@@ -24,7 +24,7 @@ import os
 import shutil
 import socket
 import sys
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
@@ -51,7 +51,7 @@ from pipeline.orient import PageOrientation
 from pipeline.page_classification import PageClassification
 from pipeline.page_classifier import PageClassifier
 from pipeline.page_flag import PageFlag
-from pipeline.page_text import PageText
+from pipeline.page_text import PageText, text_of_lines
 from pipeline.registry import RegistryError as PipelineError
 from pipeline.registry import load_batch, record_path
 from pipeline.rows.rows import Rows
@@ -584,28 +584,27 @@ class BatchRun(Batch):
                 index = _reader_line(row)
                 if index is not None and 0 <= index < len(reading.lines):
                     reading.lines[index]["text"] = transcripts.get(row.number, "")
-            store.write(
-                self.artefacts.relative(self.artefacts.marker(page, "rows")),
-                json.dumps(
-                    RowsReading(
-                        page=page,
-                        width=reading.width,
-                        height=reading.height,
-                        lines=reading.lines,
-                    ).to_dict(),
-                    indent=1,
-                    ensure_ascii=False,
+            page_reading = RowsReading(
+                page=page,
+                width=reading.width,
+                height=reading.height,
+                lines=reading.lines,
+            )
+            if self.stages is not None:
+                self.stages.read(self.batch_id, page, page_reading)
+            else:
+                store.write(
+                    self.artefacts.relative(self.artefacts.marker(page, "rows")),
+                    json.dumps(page_reading.to_dict(), indent=1, ensure_ascii=False) + "\n",
                 )
-                + "\n",
-            )
-            store.write(
-                self.artefacts.relative(self.artefacts.marker(page, "words")),
-                json.dumps(Words(reading.words).to_dict(), indent=1, ensure_ascii=False) + "\n",
-            )
-            # the page's TEXT is its rows' reading, in order — the review
-            # surface's drafts read this file (the guess stage, which used to
-            # write it, is gone)
-            store.write(self.artefacts.relative(self.artefacts.text(page)), _page_text(reading.lines) + "\n")
+                store.write(
+                    self.artefacts.relative(self.artefacts.marker(page, "words")),
+                    json.dumps(Words(reading.words).to_dict(), indent=1, ensure_ascii=False) + "\n",
+                )
+                # the page's TEXT is its rows' reading, in order — the review
+                # surface's drafts read this file (the guess stage, which used
+                # to write it, is gone)
+                store.write(self.artefacts.relative(self.artefacts.text(page)), text_of_lines(reading.lines) + "\n")
             print(f"read: {page} -> {len(reading.lines)} rows, {len(reading.words)} words, {len(transcripts)} read")
 
     def _pending_correction(self, page: str, reading: RowsReading | None) -> RowAdjustments | None:
@@ -665,13 +664,17 @@ class BatchRun(Batch):
             revision=revision,
             corrected=_file_sha(readings.adjustments_path(page)),
             lines=[_row_line(index, row) for index, row in enumerate(filled)],
+            words=tuple(words),
         )
-        store = PipelineStore(self.work_dir)
-        store.write(
-            self.artefacts.relative(self.artefacts.marker(page, "rows")),
-            json.dumps(reading.to_dict(), indent=1, ensure_ascii=False) + "\n",
-        )
-        store.write(self.artefacts.relative(self.artefacts.text(page)), _page_text(reading.lines) + "\n")
+        if self.stages is not None:
+            self.stages.read(self.batch_id, page, reading)
+        else:
+            store = PipelineStore(self.work_dir)
+            store.write(
+                self.artefacts.relative(self.artefacts.marker(page, "rows")),
+                json.dumps(reading.to_dict(), indent=1, ensure_ascii=False) + "\n",
+            )
+            store.write(self.artefacts.relative(self.artefacts.text(page)), text_of_lines(reading.lines) + "\n")
         atomic_write(
             readings.adjusted_rows_path(page),
             json.dumps(Rows.to_dict(filled), ensure_ascii=False, indent=1) + "\n",
@@ -750,12 +753,6 @@ def process(
     """Classify → orient → read (the category decides: direct read, structured
     read, or the page's rows) → review."""
     BatchRun(batch_id, work_dir=work_dir, registry_dir=registry_dir, archive_dir=archive_dir).process(client)
-
-
-def _page_text(lines: Sequence[Mapping[str, Any]]) -> str:
-    """The page's text as its rows read it: each line's own reading, in the
-    reading's order, blank lines dropped."""
-    return "\n".join(str(line.get("text", "")).strip() for line in lines if str(line.get("text", "")).strip())
 
 
 def _reader_line(row: Row) -> int | None:

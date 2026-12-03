@@ -9,9 +9,11 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any, Protocol
 
+from pipeline.rows_reading import RowsReading
+
 
 class StageSurface(Protocol):
-    """The pipeline's classify/orient write surface."""
+    """The pipeline's classify/orient/read write surface."""
 
     def categories(self, batch_id: str) -> dict[str, str]: ...
 
@@ -19,3 +21,5 @@ class StageSurface(Protocol):
     def classify(self, batch_id: str, categories: Mapping[str, str]) -> dict[str, Any]: ...
 
     def orient(self, batch_id: str, rotations: Mapping[str, int]) -> None: ...
+
+    def read(self, batch_id: str, page: str, reading: RowsReading) -> None: ...

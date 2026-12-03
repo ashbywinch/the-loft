@@ -30,6 +30,7 @@ from loft.live.migrate import VerificationInputs, migrate, verify
 from loft.live.operational import BackupError, OperationalBackup
 from loft.live.paths import default_database_path
 from loft.live.schema import SchemaError
+from loft.live.stage_writes import StageWrites, import_classes
 from loft.live.store import LiveStore
 from loft.live.verify import Projections, tree_digest
 from pipeline.api.server import Server, ServerConfig, build_app, lan_addresses
@@ -266,13 +267,17 @@ def cmd_work(
     paths = _paths if _paths is not None else LoftPaths(scan_area=Path(args.scan_area))
     live = _live if _live is not None else _live_store(args.db, purpose="work")
     writes = AdoptWrites(live) if live is not None else None
-    command = _WorkCommand(paths, Worker(paths, writes=writes))
+    stages = StageWrites(live, paths.work_dir) if live is not None else None
+    command = _WorkCommand(paths, Worker(paths, writes=writes, stages=stages))
     if args.plan:
         return command.plan(args.batch)
-    if writes is not None:
+    if writes is not None and live is not None:
         caught_up = writes.sync(paths.registry_dir)
         if caught_up:
             print(f"worker: caught up {len(caught_up)} batch(es) in the live database")
+        filled = import_classes(live, paths.work_dir, paths.registry_dir)
+        if filled:
+            print(f"worker: imported the classification of {len(filled)} batch(es)")
     if args.requeue:
         return command.requeue(args.requeue)
     if args.batch:

@@ -6,7 +6,7 @@ import json
 from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from pipeline.batch_record import BatchRecord
 from pipeline.chain import BatchRun
@@ -16,6 +16,9 @@ from pipeline.reconcile.plan_for import plan_for
 from pipeline.registry import list_batches, load_batch
 from pipeline.stage_table import StageInputs, run_plan
 from tools.loft_paths import LoftPaths
+
+if TYPE_CHECKING:
+    from loft.live.protocols import StageSurface
 
 
 class Reconciler:
@@ -32,11 +35,13 @@ class Reconciler:
         write_line: Callable[[str], None] = print,
         client: Callable[[str, str], str] | None = None,
         printed: Callable[[Path], Any] | None = None,
+        stages: StageSurface | None = None,
     ) -> None:
         self.paths: LoftPaths = paths
         self.write_line: Callable[[str], None] = write_line
         self.client: Callable[[str, str], str] | None = client
         self.printed: Callable[[Path], Any] | None = printed  # the vision read's seam (page → (text, answer))
+        self.stages: StageSurface | None = stages  # the classify/orient write surface (B6a-ii)
 
     # ---- planning -------------------------------------------------------
     def plan(self) -> list[Plan]:
@@ -63,6 +68,7 @@ class Reconciler:
             work_dir=self.paths.work_dir,
             registry_dir=self.paths.registry_dir,
             archive_dir=self.paths.archive_dir,
+            stages=self.stages,
         )
         run.update_status(record, BatchRecord.STATUS_PROCESSING)  # stamps the pass (pid, host, time)
         started = datetime.now(UTC)

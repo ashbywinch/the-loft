@@ -12,5 +12,6 @@ from loft.live.protocols.batch_store import BatchStore
 from loft.live.protocols.identity_store import IdentityStore
 from loft.live.protocols.item_store import ItemStore
 from loft.live.protocols.page_store import PageStore
+from loft.live.protocols.stage_store import StageSurface
 
-__all__ = ["BatchStore", "IdentityStore", "ItemStore", "PageStore"]
+__all__ = ["BatchStore", "IdentityStore", "ItemStore", "PageStore", "StageSurface"]

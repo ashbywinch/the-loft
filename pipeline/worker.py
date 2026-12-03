@@ -49,6 +49,7 @@ from tools.loft_paths import LoftPaths
 
 if TYPE_CHECKING:
     from loft.live.adopt_writes import AdoptWrites
+    from loft.live.protocols import StageSurface
 
 DEFAULT_PATHS = LoftPaths()  # the install's locations; a caller passes its own for a scratch tree
 
@@ -123,6 +124,7 @@ class Worker:
         reconciler: Reconciler | None = None,
         printed: Callable[[Path], Any] | None = None,
         writes: AdoptWrites | None = None,
+        stages: StageSurface | None = None,
     ) -> None:
         self.paths: LoftPaths = paths
         self.client: Callable[[str, str], str] | None = client
@@ -134,10 +136,13 @@ class Worker:
         # batch, scans and pages follow into the database; unbound, the file
         # path is the rollback
         self.writes: AdoptWrites | None = writes
+        # the classify/orient write surface (B6a-ii): bound, the stages write
+        # the page rows and the classify exporter writes the work file
+        self.stages: StageSurface | None = stages
         # the seam, as a parameter: the reconciler plans and runs one batch;
         # this worker owns the batch list, the live-pass rule and the triggers
         self.reconciler: Reconciler = reconciler or Reconciler(
-            paths, write_line=write_line, client=client, printed=printed
+            paths, write_line=write_line, client=client, printed=printed, stages=stages
         )
         self._inflight: set[str] = set()
 

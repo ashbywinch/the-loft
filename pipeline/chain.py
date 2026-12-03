@@ -42,13 +42,14 @@ from pipeline.api.sync import BatchReadings, record_confirmation
 from pipeline.artefacts import BatchArtefacts
 from pipeline.batch_record import BatchRecord
 from pipeline.boundary import Boundary
-from pipeline.classify import run_classify
+from pipeline.classify import classify_pages, run_classify
 from pipeline.detect.reader import Reading, reading_for_page
 from pipeline.grouping import score_boundaries
 from pipeline.model.ai_client import AIClient, AIClientError
 from pipeline.model.config import ModelConfig
 from pipeline.orient import PageOrientation
 from pipeline.page_classification import PageClassification
+from pipeline.page_classifier import PageClassifier
 from pipeline.page_flag import PageFlag
 from pipeline.page_text import PageText
 from pipeline.registry import RegistryError as PipelineError
@@ -61,6 +62,7 @@ from pipeline.store import PipelineStore
 from pipeline.transcribe.printed import printed_transcript, structured_transcript
 
 if TYPE_CHECKING:
+    from loft.live.protocols import StageSurface
     from pipeline.transcribe.printed import TranscriptRead
 from pipeline.transcribe.transcripts import Transcriber, row_transcripts
 from tools.archive import Archive
@@ -167,6 +169,7 @@ class Batch:
 
     PAGE_LIMIT = 30  # one boundary call per batch; beyond this the context is too big
 
+    # lucidlint: ignore long-param-list the constructor is the stage's seams' home
     def __init__(
         self,
         batch_id: str,
@@ -174,12 +177,20 @@ class Batch:
         work_dir: Path = LoftPaths.WORK_DIR,
         registry_dir: Path = LoftPaths.REGISTRY_DIR,
         archive_dir: Path = LoftPaths.ARCHIVE_DIR,
+        stages: StageSurface | None = None,
+        classifier: Callable[[Path], PageClassification] | None = None,
+        rotation: Callable[[Path], int] | None = None,
     ) -> None:
         self.batch_id: str = batch_id
         self.work_dir: Path = work_dir
         self.registry_dir: Path = registry_dir
         self.archive_dir: Path = archive_dir
         self.artefacts: BatchArtefacts = BatchArtefacts(work_dir, batch_id)
+        # B6a-ii: the live write surface (the classify/orient flip) and the two
+        # model seams the stages' tests replace without a network
+        self.stages: StageSurface | None = stages
+        self.classifier: Callable[[Path], PageClassification] | None = classifier
+        self.rotation: Callable[[Path], int] | None = rotation
 
     def update_status(self, record: BatchRecord, status: str) -> None:
         """Stamp the registry record's status and persist it. A processing pass
@@ -248,15 +259,47 @@ class BatchRun(Batch):
     def classify_pages(self, pages: list[Path], *, reclassify: Sequence[str] = ()) -> Classification:
         """The per-page category classification — run when absent, and for the
         named pages whose record is stale (a pre-category spelling); a pile's
-        photos/drawings skip orientation and the read entirely."""
+        photos/drawings skip orientation and the read entirely.
+
+        With the live surface bound the categories are read and written through
+        the service and `classify.json` is the exporter's; unbound, the file is
+        the record (the rollback)."""
         store = PipelineStore(self.work_dir)
         rel_classify = f"{self.batch_id}/classify.json"
         if store.exists(rel_classify) and not reclassify:
             print("classification already present — reusing")
+            return self._classified(json.loads(store.read_latest(rel_classify)))
+        if self.stages is not None:
+            classify = self._classify_live(pages, reclassify)
         else:
             run_classify(self.batch_id, registry_dir=self.registry_dir, work_dir=self.work_dir, reclassify=reclassify)
-            print(f"classified {len(pages)} page(s) -> {self.artefacts.classify}")
-        classify = json.loads(store.read_latest(rel_classify))
+            classify = json.loads(store.read_latest(rel_classify))
+        print(f"classified {len(pages)} page(s) -> {self.artefacts.classify}")
+        return self._classified(classify)
+
+    # lucidlint: ignore record-shape the classification wire; PageClassification is the record
+    def _classify_live(self, pages: list[Path], reclassify: Sequence[str]) -> dict[str, Any]:
+        """Classify the pages the database has no current category for, write
+        them through the service, and return the exported file's map."""
+        stages = self.stages
+        assert stages is not None  # the caller checked
+        folder = load_batch(self.batch_id, self.registry_dir).path
+        existing = stages.categories(self.batch_id)
+        stale = set(reclassify)
+        todo = [
+            page
+            for page in pages
+            if str(page.relative_to(folder)) not in existing or str(page.relative_to(folder)) in stale
+        ]
+        kinds: dict[str, str] = {}
+        if todo:
+            ask = self.classifier if self.classifier is not None else PageClassifier().classify
+            kinds = {name: result.kind for name, result in classify_pages(todo, ask, folder).items()}
+        return stages.classify(self.batch_id, kinds)
+
+    # lucidlint: ignore record-shape the classification wire; PageClassification is the record
+    def _classified(self, classify: dict[str, Any]) -> Classification:
+        """The page lists the classification implies."""
         text_pages = [
             name
             for name, entry in classify.items()
@@ -285,13 +328,21 @@ class BatchRun(Batch):
         ]
 
     def orient_pages(self, text_pages: list[str], folder: Path) -> None:
-        """Turn the text pages' writing upright into ``oriented/`` — the vision
-        model names each page's rotation (pipeline/orient.py). Nothing else is
-        measured here: the reader is the VLM's."""
+        """Turn the text pages' writing upright into ``oriented/``.
+
+        The rotation is the vision model's answer per page, written through the
+        service *before* the turned image: the image is the stage's completion
+        marker, so a crash between the two re-runs the stage instead of leaving
+        a done-looking page with no rotation row."""
         if all((self.artefacts.oriented_dir / name).is_file() for name in text_pages):
             print("orientation already present — reusing")
             return
-        written = PageOrientation().pages([folder / name for name in text_pages], self.artefacts.oriented_dir)
+        ask = self.rotation if self.rotation is not None else PageOrientation().rotation
+        targets = [folder / name for name in text_pages]
+        rotations = {page: ask(page) for page in targets}
+        if self.stages is not None:
+            self.stages.orient(self.batch_id, {page.name: degrees for page, degrees in rotations.items()})
+        written = PageOrientation().write(targets, self.artefacts.oriented_dir, rotations)
         print(f"oriented: {len(written)} page(s) -> {self.artefacts.oriented_dir}")
 
     def read_all(

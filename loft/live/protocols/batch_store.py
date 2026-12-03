@@ -4,12 +4,11 @@ from __future__ import annotations
 
 from typing import Any, Protocol
 
-from loft.live.protocols.identity_store import IdentityStore
+from loft.live.protocols.page_store import PageStore
 
 
-class BatchStore(IdentityStore, Protocol):
-    """What an adoption write needs beyond the identity surface (B6a): the
-    batch and scan rows, and the page rows the adoption creates."""
+class BatchStore(PageStore, Protocol):
+    """What a batch-level write needs beyond the page surface (B6a): the batch
+    and scan rows the adoption and the stage writes read."""
 
     batches: Any
-    pages: Any

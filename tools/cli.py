@@ -250,12 +250,21 @@ class _WorkCommand:
         return 1 if report.failed else 0
 
 
-def cmd_work(args: argparse.Namespace) -> int:
+def cmd_work(
+    args: argparse.Namespace,
+    *,
+    _paths: LoftPaths | None = None,
+    _live: LiveStore | None = None,
+) -> int:
     """The scan pickup (UR3): requeue when the operator says so, register the
     scan area's piles, and reconcile the machine stages — which stop where a
-    person takes over, at the page's row check."""
-    paths = LoftPaths(scan_area=Path(args.scan_area))
-    live = _live_store(args.db, purpose="work")
+    person takes over, at the page's row check.
+
+    ``_paths`` and ``_live`` are the test seams: a scratch tree and a store the
+    caller already opened, instead of the install's locations and the database
+    the argument names."""
+    paths = _paths if _paths is not None else LoftPaths(scan_area=Path(args.scan_area))
+    live = _live if _live is not None else _live_store(args.db, purpose="work")
     writes = AdoptWrites(live) if live is not None else None
     command = _WorkCommand(paths, Worker(paths, writes=writes))
     if args.plan:
@@ -266,8 +275,6 @@ def cmd_work(args: argparse.Namespace) -> int:
             print(f"worker: caught up {len(caught_up)} batch(es) in the live database")
     if args.requeue:
         return command.requeue(args.requeue)
-    if args.plan:
-        return command.plan(args.batch)
     if args.batch:
         return command.reconcile(args.batch)
     if args.watch:

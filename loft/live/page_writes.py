@@ -1,4 +1,5 @@
-"""The page work write surface — the reviewer's row correction (B4a).
+"""The page work write surface — the reviewer's row correction (B4a) and the
+pipeline's classification and orientation (B6a-ii).
 
 TECHSPEC/08 §19.4 and REWRITE-PLAN B4a: the drawn row lines are one `Change`.
 The correction is a blob (`row_adjustments`), and the page's rows derive from
@@ -6,10 +7,15 @@ the reading plus that blob — the write records what the reviewer drew and
 never rebuilds the rows, so a re-read's newer rows are not silently replaced
 by an older correction (TECHSPEC/05 §18.4). The page's revision advances, the
 optimistic token the review's other writes check against.
+
+B6a-ii: the classifier's category and the orient pass's rotation are one
+`Change` each — a batch of pages, one event per page, and a page already at
+the answer keeps its row so a re-run writes nothing.
 """
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import replace
 from datetime import UTC, datetime
 
@@ -20,8 +26,8 @@ from pipeline.rows_reading import RowsReading
 
 
 class PageWrites:
-    """The page's write surface: the review's row correction and the
-    reviewer's rotation, one change each."""
+    """The page's write surface: the review's row correction and rotation, and
+    the pipeline's classify and orient — one change each."""
 
     def __init__(self, store: PageStore) -> None:
         self.store: PageStore = store
@@ -41,6 +47,45 @@ class PageWrites:
             if current.rotation == rotation:
                 return current
             return change.pages.save(replace(current, rotation=rotation), reading=reading, base=current.revision)
+
+    def classify(self, categories: Mapping[str, str], *, actor: str) -> tuple[PageState, ...]:
+        """Record the classifier's category for each page — one change.
+
+        A page whose category is already the answer keeps its row, so a re-run
+        of the stage writes nothing. The page's status stays the import's until
+        the read stage owns it (B6b)."""
+        changed: dict[str, str] = {}
+        for page_id, category in categories.items():
+            if self.store.pages.require(page_id).category != category:
+                changed[page_id] = category
+        if not changed:
+            return ()
+        with self.store.change(actor=actor, note="classify") as change:
+            saved: list[PageState] = []
+            for page_id, category in sorted(changed.items()):
+                current = change.pages.require(page_id)
+                saved.append(change.pages.save(replace(current, category=category), base=current.revision))
+            return tuple(saved)
+
+    def orient(self, rotations: Mapping[str, int], *, actor: str) -> tuple[PageState, ...]:
+        """Record the page's upright orientation — one change.
+
+        A page already at its rotation keeps its row, so a re-run writes
+        nothing. The turned image is the stage's own derivative and is written
+        by the caller after this change, so a crash leaves the row (the retry
+        is a no-op) rather than an image with no rotation."""
+        changed: dict[str, int] = {}
+        for page_id, rotation in rotations.items():
+            if self.store.pages.require(page_id).rotation != rotation:
+                changed[page_id] = rotation
+        if not changed:
+            return ()
+        with self.store.change(actor=actor, note="orient") as change:
+            saved: list[PageState] = []
+            for page_id, rotation in sorted(changed.items()):
+                current = change.pages.require(page_id)
+                saved.append(change.pages.save(replace(current, rotation=rotation), base=current.revision))
+            return tuple(saved)
 
     def start_job(self, page_id: str, kind: str, *, actor: str) -> JobState:
         """Open one running job for the page — one change."""

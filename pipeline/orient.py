@@ -13,7 +13,7 @@ route, and both are gone.)
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, ClassVar
@@ -64,6 +64,21 @@ class PageOrientation:
             raise VlmError(f"unusable rotation: {answer.answer[:120]!r}")
         return rotate
 
+    def write(self, pages: list[Path], out_dir: Path, rotations: Mapping[Path, int]) -> list[Path]:
+        """Write each page into ``out_dir`` turned by its recorded rotation, and
+        return the written paths, in the input order. A page with no recorded
+        rotation fails loudly rather than being written un-turned."""
+        out_dir.mkdir(parents=True, exist_ok=True)
+        written: list[Path] = []
+        for page in pages:
+            degrees = rotations[page]
+            with Image.open(page) as image:
+                turned = image.rotate(-degrees, expand=True) if degrees else image.copy()
+            target = out_dir / page.name
+            turned.save(target, quality=92)
+            written.append(target)
+        return written
+
     def pages(
         self,
         pages: list[Path],
@@ -71,20 +86,10 @@ class PageOrientation:
         *,
         rotation: Callable[[Path], int] | None = None,
     ) -> list[Path]:
-        """Write each page into ``out_dir`` with its text upright, and return the
-        written paths, in the input order.
+        """Ask for each page's rotation, then write the turned pages.
 
         ``rotation`` is the test seam (a callable page → degrees); the default asks
         the vision model. An unanswerable page is an error, never a guess: a wrong
         rotation is worse than a stopped pass."""
         ask = rotation if rotation is not None else self.rotation
-        out_dir.mkdir(parents=True, exist_ok=True)
-        written: list[Path] = []
-        for page in pages:
-            degrees = ask(page)
-            with Image.open(page) as image:
-                turned = image.rotate(-degrees, expand=True) if degrees else image.copy()
-            target = out_dir / page.name
-            turned.save(target, quality=92)
-            written.append(target)
-        return written
+        return self.write(pages, out_dir, {page: ask(page) for page in pages})

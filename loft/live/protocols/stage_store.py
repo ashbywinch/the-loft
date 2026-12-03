@@ -1,0 +1,21 @@
+"""StageSurface — what the chain's classify and orient stages write through.
+
+The concrete implementation is `loft.live.stage_writes.StageWrites`; the chain
+is typed against this contract so a test can hand it a recording surface with no
+database (TECHSPEC/08 §19.7)."""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from typing import Any, Protocol
+
+
+class StageSurface(Protocol):
+    """The pipeline's classify/orient write surface."""
+
+    def categories(self, batch_id: str) -> dict[str, str]: ...
+
+    # lucidlint: ignore record-shape the classification wire; PageClassification is the record
+    def classify(self, batch_id: str, categories: Mapping[str, str]) -> dict[str, Any]: ...
+
+    def orient(self, batch_id: str, rotations: Mapping[str, int]) -> None: ...

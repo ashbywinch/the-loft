@@ -64,9 +64,11 @@ def test_the_real_reading_exports_the_real_files(tmp_path: Path) -> None:
             PageWrites(store).read(page_id, page_reading, actor="pipeline")
             assert PageCompatibility(store, scratch).write_reading(page_id)
             exported = scratch / BATCH / "ocr-guess"
-            assert (
-                json.loads((exported / f"{page}.rows.json").read_text(encoding="utf-8"))["lines"] == (reading["lines"])
-            ), f"{page}: the draft rows differ from the real reading"
+            exported_rows = json.loads((exported / f"{page}.rows.json").read_text(encoding="utf-8"))
+            assert exported_rows["lines"] == reading["lines"], f"{page}: the draft rows differ from the real reading"
+            assert exported_rows["revision"] == store.pages.require(page_id).revision, (
+                f"{page}: the reading's revision is the page's version"
+            )
             assert (exported / f"{page}.words.json").read_bytes() == (GUESS / f"{page}.words.json").read_bytes(), (
                 f"{page}: the words differ from the real file"
             )

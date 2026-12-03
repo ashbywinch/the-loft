@@ -43,8 +43,9 @@ class PageCompatibility:
 
     def write_reading(self, page_id: str) -> tuple[str, ...]:
         """Write the page's reading into the old work tree: its rows, the words
-        (the blob's words, in `words.json`) and the page text. The readers that
-        parse the work files see what the old writer left."""
+        (always written, so a page that produced none still has the empty file
+        the old writer left) and the page text. The readers that parse the work
+        files see what the old writer left."""
         page = self.store.pages.get(page_id)
         reading = self.store.pages.reading_blob(page_id)
         if page is None or reading is None:
@@ -57,12 +58,9 @@ class PageCompatibility:
             json.dumps(replace(reading, page=page_name, words=()).to_dict(), ensure_ascii=False, indent=1) + "\n",
         )
         written = [str(rows_path)]
-        if reading.words:
-            words_path = readings.words_path(page_name)
-            atomic_write(
-                words_path, json.dumps(Words(list(reading.words)).to_dict(), ensure_ascii=False, indent=1) + "\n"
-            )
-            written.append(str(words_path))
+        left = readings.words_path(page_name)
+        atomic_write(left, json.dumps(Words(list(reading.words)).to_dict(), ensure_ascii=False, indent=1) + "\n")
+        written.append(str(left))
         text_path = readings.artefacts.text(page_name)
         atomic_write(text_path, text_of_lines(reading.lines) + "\n")
         written.append(str(text_path))

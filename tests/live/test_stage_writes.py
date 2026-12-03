@@ -173,6 +173,8 @@ def test_a_re_read_supersedes_the_page_and_rewrites_the_files(store: Any, tmp_pa
     guess = tmp_path / "work" / BATCH / "ocr-guess"
     assert json.loads((guess / "p1.rows.json").read_text(encoding="utf-8"))["lines"][0]["text"] == "corrected"
     assert (guess / "p1.txt").read_text(encoding="utf-8") == "corrected\n"
+    # a reading with no words still leaves the empty file the old writer left
+    assert json.loads((guess / "p1.words.json").read_text(encoding="utf-8")) == {"words": []}
 
 
 def test_the_opening_import_fills_the_pages_with_no_category(store: Any, tmp_path: Path) -> None:

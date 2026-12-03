@@ -211,14 +211,19 @@ blob.
   generated create/version-guard/delete behaviour.
 - **Domain tests.** No database at all; `Item`, `Person`, `Document` and
   `Page` are pure.
-- **The architecture test.** The repo already enforces layers with
-  ArchUnitPython in `tests/test_architecture_layers.py` (foundation,
-  pipeline, server, evals). When the `loft/` layout lands, the same file
-  gains `domain`, `persistence` and `surfaces`: `persistence` may depend
-  only on `domain`, and `domain` may not depend on `persistence` or
-  `surfaces`. `sqlite3` appears only under `loft/live/`; no surface
-  imports the private modules. The new rule lands with the package, never as
-  a skipped placeholder.
+- **The architecture test.** The layers are enforced with ArchUnitPython in
+  `tests/test_architecture_layers.py` (§19.1's `domain`, `persistence`,
+  `surfaces`, and the standalone `evals`): `persistence` may depend only on
+  `domain`, `domain` may not depend on `persistence` or `surfaces`, and no
+  surface imports an eval harness. Until the `loft/` move (REWRITE-PLAN E1),
+  the domain's records live where they were written — `document/`, and the
+  record/vocabulary and pure path modules in `pipeline/` and `tools/` — so the
+  test names that interim home and the move only relocates it. A coverage test
+  asserts every production module under `document/`, `pipeline/`, `tools/`,
+  `loft/` and `scripts/` belongs to exactly one layer; `tests/` and `research/`
+  are outside the production layers. A new file defaults to a surface, and a
+  new domain record is a deliberate declaration. `sqlite3` appears only under
+  `loft/live/`.
 
 ### 19.8 What moves in the current code
 

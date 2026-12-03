@@ -21,9 +21,8 @@ from document.word import Word
 from document.words import Words
 from loft.live.backup import check_marker
 from loft.live.batch_row import BatchState, ScanState, page_id_of
-from loft.live.document_row import DocumentPage, DocumentState
+from loft.live.document_row import DocumentPage, DocumentState, evidence_of
 from loft.live.errors import LiveError
-from loft.live.identity_map import date_value
 from loft.live.page_row import PageRow, PageState, reading_rows
 from loft.live.store import LiveStore
 from pipeline.api.sync import BatchReadings
@@ -237,41 +236,9 @@ class WorkPage:
         )
 
 
-@dataclass(frozen=True)
-class DocumentEvidence:
-    """The item facts a boundary's document inherits (empty when it has no item)."""
-
-    title: str | None = None
-    date_json: str | None = None
-    date: str | None = None
-    date2: str | None = None
-    date_precision: str | None = None
-
-
-def _evidence(item: Any) -> DocumentEvidence:
-    if item is None:
-        return DocumentEvidence()
-    return DocumentEvidence(
-        title=item.title,
-        date_json=(
-            json.dumps(
-                date_value(item.date, item.date_precision, item.raw.get("date2")).to_dict(),
-                sort_keys=True,
-                separators=(",", ":"),
-                ensure_ascii=False,
-            )
-            if item.date
-            else None
-        ),
-        date=item.date or None,
-        date2=str(item.raw.get("date2") or "") or None,
-        date_precision=item.date_precision or None,
-    )
-
-
 def _document_state(store: LiveStore, batch_id: str, index: int, boundary: Any) -> DocumentPlan:
     item = store.items.get(boundary.item_id) if boundary.item_id else None
-    evidence = _evidence(item)
+    evidence = evidence_of(item)
     text = boundary.confirmation.text if boundary.confirmation else None
     document = DocumentState(
         document_id=f"{batch_id}/doc-{index + 1}",

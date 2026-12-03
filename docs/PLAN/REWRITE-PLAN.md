@@ -145,7 +145,8 @@ the new tests; the old and the new pass together before the flip.
 | B6a-ii | Classify and orient write through the service; the exporter writes the work files the next stage reads | a scan runs classify + orient; the DB rows and the work files agree; the review hub sees the page | `04` §17.8.1 | todo |
 | B6b | Read, rows and the reading blob write through the service | a page read lands as `readings` + `page_rows` + the blob; the draft rows equal the work file; a re-read resumes | `04` §17.8.1 | todo |
 | B6c | Transcribe writes through the service | every row has text; the draft document equals the old draft; the row surface renders it | `04` §17.8.1 | covered by B6b (#214) |
-| B6d | Group writes through the service (documents and page links) | the document boundaries equal the registry's; the review hub lists the documents; a re-run is a no-op | `04` §17.8.1 | todo |
+| B6d | Group writes through the service (documents and page links) | the document boundaries equal the registry's; the review hub lists the documents; a re-run is a no-op | `04` §17.8.1 | done (#216) |
+| B6e | The review's document confirmation writes through the service: the confirmed/rejected document (status, item, text, facts) is one `Change`; the exporter writes the registry record from the documents | an agreed document's row matches its item and the registry boundary; a rejection clears the item and text; the hub reads the same status | `08` §19.4 | in review |
 | B7 | **Milestone C — read parity and the flip.** The service reads the DB behind a read flag; a parity command diffs every read route and the published JSON against the file implementation on the real archive; then flip | parity reports zero differences; the walk on the DB; the published JSON is semantically equal; rollback is the flag; `publish` reads the DB; the exporter writes the new human archive; the old-shape tree is frozen read-only as the rollback | 19.10.4–6 | todo |
 | B8 | The pipeline reads its stage state from the DB; the work tree becomes export-only; `loft work` resumes from rows | a killed pass resumes from the rows; no stage reads a work file; the reconciler's completion is the row; the pipeline run is unchanged from outside | 18.12.10; spike 31 | todo |
 
@@ -184,7 +185,18 @@ exported `story-2.txt` is the confirmed text. B6a-i flips adoption: one `Change`
 writes the batch, a scan per page image and a page row per page, so classify
 has a row to update; a re-run writes nothing, a pile whose bytes changed resets
 only the pages that changed, and `loft work` replays the registry into a fresh
-database. The registry record keeps the grouped boundaries until B6d.
+database. B6a-ii writes the classifier's category and the orient pass's
+rotation through the service, with `classify.json` exported from the rows and
+the rotation recorded before the turned image. B6b writes the read's blob, its
+rows and its revision, and exports `rows.json`, `words.json` and the page text;
+B6c has no work of its own — the row text lands with the read. B6d flips the
+grouping: the scorer's plan is one `Change`, a dropped document is tombstoned
+(a `deleted` event and a row every read filters), and `boundaries.json` plus the
+registry record are exported from the live documents. B6e flips the review's
+confirmation: the confirmed or rejected document (status, item, text, facts) is
+one `Change`, and the registry record follows from the documents. The B6 flips
+now run from adoption to the agreed item for row-read pages; the direct reads
+(printed, forms) keep their file path until those pages are read as rows.
 
 After B7 the DB is the system of record. B8 removes the last reader of the
 work tree.

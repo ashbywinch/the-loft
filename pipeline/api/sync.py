@@ -33,6 +33,7 @@ from document.stages import PageStatus
 from document.traces import Traces
 from document.words import Words
 from loft.live.batch_row import page_id_of
+from loft.live.document_writes import DocumentDecision
 from pipeline.api.row_correction import RowCorrection
 from pipeline.artefacts import BatchArtefacts
 from pipeline.batch_record import BatchRecord
@@ -422,6 +423,7 @@ def record_confirmation(
     previous = next((b for b in record.boundaries or [] if b.pages == document.pages), None)
     document.item_id = previous.item_id if previous is not None else ""
     item_id = ""
+    item = None
     if text is not None:
         item = archive.agree_document(
             title=title,
@@ -436,10 +438,25 @@ def record_confirmation(
         document.reviewed(Document.AGREED)
     else:
         document.reviewed(Document.REJECTED)
-    boundaries = [b for b in record.boundaries or [] if b.pages != document.pages]
-    boundaries.append(document)
-    record.boundaries = boundaries
-    atomic_write(record_path(batch_id, registry_dir), json.dumps(record.to_dict(), indent=1, ensure_ascii=False) + "\n")
+    if archive.document_writes is not None:
+        archive.confirm_document(
+            batch_id,
+            DocumentDecision(
+                pages=tuple(document.pages),
+                status=str(document.status),
+                item=item,
+                text=text,
+                confirmed_at=document.confirmation.confirmed_at if document.confirmation else None,
+            ),
+            actor=actor,
+        )
+    else:
+        boundaries = [b for b in record.boundaries or [] if b.pages != document.pages]
+        boundaries.append(document)
+        record.boundaries = boundaries
+        atomic_write(
+            record_path(batch_id, registry_dir), json.dumps(record.to_dict(), indent=1, ensure_ascii=False) + "\n"
+        )
     return item_id
 
 

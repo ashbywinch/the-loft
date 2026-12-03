@@ -11,12 +11,26 @@ the change, so the review hub keeps reading the file it always did.
 from __future__ import annotations
 
 from collections.abc import Sequence
-from dataclasses import replace
+from dataclasses import dataclass, replace
+from typing import Any
 
 from loft.live.batch_row import page_id_of
-from loft.live.document_row import DocumentPage, DocumentState
+from loft.live.document_row import DocumentPage, DocumentState, evidence_of
+from loft.live.errors import NotFound
 from loft.live.protocols import BatchStore
 from pipeline.boundary import Boundary
+
+
+@dataclass(frozen=True)
+class DocumentDecision:
+    """The review's decision on one document: the boundary it identified by its
+    pages, what it became (item, text, time) and its status."""
+
+    pages: tuple[str, ...]
+    status: str
+    item: Any
+    text: str | None
+    confirmed_at: str | None
 
 
 class DocumentWrites:
@@ -46,6 +60,42 @@ class DocumentWrites:
                 _ = change.documents.save(state, pages, base=base)
             for document_id in removed:
                 _ = change.documents.tombstone(document_id)
+
+    def confirm(self, batch_id: str, decision: DocumentDecision, *, actor: str = "import") -> DocumentState:
+        """Record the review's decision on the document with this page set — one
+        change. The item's facts become the document's (the import maps them the
+        same way); the text is a content blob and a rejection clears it."""
+        document = self.document_for_pages(batch_id, decision.pages)
+        evidence = evidence_of(decision.item)
+        state = replace(
+            document,
+            status=decision.status,
+            item_id=decision.item.id if decision.item is not None else None,
+            title=evidence.title,
+            date_json=evidence.date_json,
+            date=evidence.date,
+            date2=evidence.date2,
+            date_precision=evidence.date_precision,
+            text_sha=None,
+            confirmed_at=decision.confirmed_at,
+        )
+        with self.store.change(actor=actor, note=f"confirm {document.document_id}") as change:
+            current = change.documents.require(document.document_id)
+            return change.documents.save(
+                state,
+                tuple(page_id_of(batch_id, page) for page in decision.pages),
+                base=current.version,
+                text=decision.text,
+            )
+
+    def document_for_pages(self, batch_id: str, pages: Sequence[str]) -> DocumentState:
+        """The live document the review's page set names — the boundary's identity."""
+        wanted = [page_id_of(batch_id, page) for page in pages]
+        for document in self.store.documents.for_batch(batch_id):
+            linked = [page.page_id for page in self.store.documents.pages(document.document_id)]
+            if linked == wanted:
+                return document
+        raise NotFound(f"batch {batch_id} has no document for pages {list(pages)}")
 
     def _is_current(self, document_id: str, state: DocumentState, pages: tuple[str, ...]) -> bool:
         """Whether the live document already says exactly this plan."""

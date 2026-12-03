@@ -52,6 +52,7 @@ from tools.ref import Ref
 from tools.store import FileStore
 
 if TYPE_CHECKING:
+    from loft.live.document_writes import DocumentDecision, DocumentWrites
     from loft.live.identities import Identities
     from loft.live.item_writes import ItemWrites
     from loft.live.page_writes import PageWrites
@@ -205,6 +206,8 @@ class Archive:
         self._after_page_write: Callable[[str], Any] | None = None
         self._after_page_rotate: Callable[[str], Any] | None = None
         self._after_page_job: Callable[[str], Any] | None = None
+        self.document_writes: DocumentWrites | None = None
+        self._after_document_write: Callable[[str], Any] | None = None
 
     def bind_identity_service(self, identities: Identities, after_write: Callable[[], Any]) -> None:
         """Flip the identity write path to the live store (B1).
@@ -269,6 +272,26 @@ class Archive:
         self._after_page_write = after_write
         self._after_page_rotate = after_rotate
         self._after_page_job = after_job
+
+    def bind_document_service(self, writes: DocumentWrites, after_write: Callable[[str], Any]) -> None:
+        """Flip the review's document confirmation to the live store (B6e).
+
+        The confirmation writes one `Change` (the reviewed document's status,
+        item, text and facts) and the compatibility exporter follows with the
+        registry record, so the hub's status read is the same as before.
+        Unbound, `record_confirmation` keeps the file write (the CLI's path).
+        """
+        self.document_writes = writes
+        self._after_document_write = after_write
+
+    def confirm_document(self, batch_id: str, decision: DocumentDecision, *, actor: str) -> None:
+        """The review's decision on one document — one change, then the record."""
+        writes = self.document_writes
+        if writes is None:
+            raise ArchiveError("no document service bound")
+        writes.confirm(batch_id, decision, actor=actor)
+        if self._after_document_write is not None:
+            self._after_document_write(batch_id)
 
     def correct_page_rows(self, page_id: str, adjustments: bytes, *, actor: str) -> None:
         """The reviewer's drawn row lines — one change, then the old work

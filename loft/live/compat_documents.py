@@ -33,18 +33,32 @@ class BoundariesCompatibility:
 
     def write(self, batch_id: str) -> tuple[str, ...]:
         """Rewrite `boundaries.json` and the record's boundaries; their paths."""
-        boundaries = [self._boundary(document) for document in self.store.documents.for_batch(batch_id)]
+        boundaries = self._boundaries(batch_id)
         path = BatchArtefacts(self.work_dir, batch_id).boundaries
         path.parent.mkdir(parents=True, exist_ok=True)
         text = json.dumps([boundary.to_dict() for boundary in boundaries], indent=1, ensure_ascii=False) + "\n"
         _ = PipelineStore(self.work_dir).write(str(path.relative_to(self.work_dir)), text)
+        self._write_record(batch_id, boundaries)
+        return (str(path),)
+
+    def write_record(self, batch_id: str) -> None:
+        """Rewrite the registry record only — the confirmation path's export.
+
+        The old confirmation never touched `boundaries.json`; the hub merges the
+        record's status, so the file keeps the grouping's draft and the record
+        carries the review."""
+        self._write_record(batch_id, self._boundaries(batch_id))
+
+    def _boundaries(self, batch_id: str) -> list[Boundary]:
+        return [self._boundary(document) for document in self.store.documents.for_batch(batch_id)]
+
+    def _write_record(self, batch_id: str, boundaries: list[Boundary]) -> None:
         record = load_batch(batch_id, self.registry_dir)
         record.boundaries = boundaries
         _ = PipelineStore(self.registry_dir).write(
             record_path(batch_id, self.registry_dir).name,
             json.dumps(record.to_dict(), indent=1, ensure_ascii=False) + "\n",
         )
-        return (str(path),)
 
     def _boundary(self, document: DocumentState) -> Boundary:
         """One document as the boundary the review flow parses."""

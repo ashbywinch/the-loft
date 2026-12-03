@@ -59,7 +59,7 @@ def _page_id(page: str) -> str:
 
 def test_classify_writes_the_categories_and_exports_the_file(store: Any, tmp_path: Path) -> None:
     _batch(store)
-    stages = StageWrites(store, tmp_path / "work")
+    stages = StageWrites(store, tmp_path / "work", tmp_path / "registry")
 
     written = stages.classify(BATCH, {"p1.jpg": "handwriting", "p2.jpg": "photograph"})
 
@@ -75,7 +75,7 @@ def test_classify_writes_the_categories_and_exports_the_file(store: Any, tmp_pat
 
 def test_a_second_classify_writes_nothing(store: Any, tmp_path: Path) -> None:
     _batch(store)
-    stages = StageWrites(store, tmp_path / "work")
+    stages = StageWrites(store, tmp_path / "work", tmp_path / "registry")
     categories = {"p1.jpg": "handwriting", "p2.jpg": "photograph"}
     _ = stages.classify(BATCH, categories)
     before = len(store.events_for(_page_id("p1.jpg"), entity_kind="page"))
@@ -86,7 +86,7 @@ def test_a_second_classify_writes_nothing(store: Any, tmp_path: Path) -> None:
 
 def test_classify_leaves_an_unnamed_page_out_of_the_file(store: Any, tmp_path: Path) -> None:
     _batch(store)
-    stages = StageWrites(store, tmp_path / "work")
+    stages = StageWrites(store, tmp_path / "work", tmp_path / "registry")
 
     assert stages.classify(BATCH, {"p1.jpg": "printed"}) == {"p1.jpg": {"kind": "printed"}}
     assert store.pages.require(_page_id("p2.jpg")).category == ""
@@ -94,7 +94,7 @@ def test_classify_leaves_an_unnamed_page_out_of_the_file(store: Any, tmp_path: P
 
 def test_orient_records_the_rotations(store: Any, tmp_path: Path) -> None:
     _batch(store)
-    stages = StageWrites(store, tmp_path / "work")
+    stages = StageWrites(store, tmp_path / "work", tmp_path / "registry")
 
     stages.orient(BATCH, {"p1.jpg": 90, "p2.jpg": 0})
 
@@ -106,7 +106,7 @@ def test_orient_records_the_rotations(store: Any, tmp_path: Path) -> None:
 
 def test_a_second_orient_writes_nothing(store: Any, tmp_path: Path) -> None:
     _batch(store)
-    stages = StageWrites(store, tmp_path / "work")
+    stages = StageWrites(store, tmp_path / "work", tmp_path / "registry")
     stages.orient(BATCH, {"p1.jpg": 90})
     before = len(store.events_for(_page_id("p1.jpg"), entity_kind="page"))
 
@@ -124,7 +124,7 @@ def _registry(record: BatchRecord, tmp_path: Path) -> Path:
 
 def test_a_read_writes_the_reading_its_rows_its_words_and_its_text(store: Any, tmp_path: Path) -> None:
     _batch(store)
-    stages = StageWrites(store, tmp_path / "work")
+    stages = StageWrites(store, tmp_path / "work", tmp_path / "registry")
     reading = RowsReading(
         page="p1.jpg",
         width=100,
@@ -152,7 +152,7 @@ def test_a_read_writes_the_reading_its_rows_its_words_and_its_text(store: Any, t
 
 def test_a_re_read_supersedes_the_page_and_rewrites_the_files(store: Any, tmp_path: Path) -> None:
     _batch(store)
-    stages = StageWrites(store, tmp_path / "work")
+    stages = StageWrites(store, tmp_path / "work", tmp_path / "registry")
     first = RowsReading(
         page="p1.jpg",
         width=100,

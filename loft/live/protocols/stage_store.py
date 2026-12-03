@@ -6,14 +6,15 @@ database (TECHSPEC/08 §19.7)."""
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import Any, Protocol
 
+from pipeline.boundary import Boundary
 from pipeline.rows_reading import RowsReading
 
 
 class StageSurface(Protocol):
-    """The pipeline's classify/orient/read write surface."""
+    """The pipeline's classify/orient/read/group write surface."""
 
     def categories(self, batch_id: str) -> dict[str, str]: ...
 
@@ -23,3 +24,5 @@ class StageSurface(Protocol):
     def orient(self, batch_id: str, rotations: Mapping[str, int]) -> None: ...
 
     def read(self, batch_id: str, page: str, reading: RowsReading) -> None: ...
+
+    def group(self, batch_id: str, boundaries: Sequence[Boundary]) -> None: ...

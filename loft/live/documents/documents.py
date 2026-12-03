@@ -48,17 +48,18 @@ class Documents(Repository[DocumentState]):
         if change is None:
             raise Conflict("documents.save needs a change")
         current = self.get(document.document_id)
+        deleted = document.status == "deleted"
         if base is None:
             if current is not None:
                 raise Conflict(f"document {document.document_id} exists")
-            event_type = "created"
+            event_type = "deleted" if deleted else "created"
             version = 1
         else:
             if current is None:
                 raise NotFound(f"no document {document.document_id}")
             if current.version != base:
                 raise StaleVersion(current=current, base=base)
-            event_type = "superseded"
+            event_type = "deleted" if deleted else "superseded"
             version = base + 1
         if document.status == "confirmed" and not document.item_id:
             raise Conflict(f"document {document.document_id} is confirmed without an item")
@@ -89,3 +90,11 @@ class Documents(Repository[DocumentState]):
             base=base,
         )
         return saved
+
+    def tombstone(self, document_id: str) -> DocumentState:
+        """Mark the document deleted — one change, its page links gone with it.
+
+        The row stays (append-only): every read filters the tombstone, and a
+        rebuild replays the `deleted` event to the same state."""
+        current = self.require(document_id)
+        return self.save(replace(current, status="deleted"), (), base=current.version)

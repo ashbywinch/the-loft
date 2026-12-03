@@ -23,7 +23,7 @@ from typing import Any, ClassVar, Literal
 
 from document.word import Word
 
-DocumentStatus = Literal["review", "confirmed", "rejected"]
+DocumentStatus = Literal["review", "confirmed", "rejected", "deleted"]
 
 
 @dataclass(frozen=True)
@@ -104,7 +104,10 @@ class Document:
     DRAFT: ClassVar[DocumentStatus] = "review"
     AGREED: ClassVar[DocumentStatus] = "confirmed"
     REJECTED: ClassVar[DocumentStatus] = "rejected"
-    STATUSES: ClassVar[tuple[DocumentStatus, ...]] = (DRAFT, AGREED, REJECTED)
+    # the tombstone state: a document the grouping removed, kept as a row so the
+    # event log explains where it went
+    DELETED: ClassVar[DocumentStatus] = "deleted"
+    STATUSES: ClassVar[tuple[DocumentStatus, ...]] = (DRAFT, AGREED, REJECTED, DELETED)
 
     pages: list[str]
     greeting: str | None = None

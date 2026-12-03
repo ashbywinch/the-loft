@@ -10,29 +10,35 @@ stages that run before the read, so the chain never handles the store itself.
 from __future__ import annotations
 
 import json
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
 from loft.live.batch_row import page_id_of
+from loft.live.compat_documents import BoundariesCompatibility
 from loft.live.compat_pages import ClassifyCompatibility, PageCompatibility
+from loft.live.document_writes import DocumentWrites
 from loft.live.page_writes import PageWrites
 from loft.live.protocols import BatchStore
 from pipeline.artefacts import BatchArtefacts
+from pipeline.boundary import Boundary
 from pipeline.page_classification import PageClassification
 from pipeline.registry import list_batches
 from pipeline.rows_reading import RowsReading
 
 
 class StageWrites:
-    """Classify and orient through the service; classify also exports its file."""
+    """Classify, orient and read through the service; grouping too."""
 
-    def __init__(self, store: BatchStore, work_dir: Path) -> None:
+    def __init__(self, store: BatchStore, work_dir: Path, registry_dir: Path) -> None:
         self.store: BatchStore = store
         self.work_dir: Path = work_dir
+        self.registry_dir: Path = registry_dir
         self.pages: PageWrites = PageWrites(store)
+        self.documents: DocumentWrites = DocumentWrites(store)
         self.classify_file: ClassifyCompatibility = ClassifyCompatibility(store, work_dir)
         self.reading_file: PageCompatibility = PageCompatibility(store, work_dir)
+        self.boundaries_file: BoundariesCompatibility = BoundariesCompatibility(store, work_dir, registry_dir)
 
     def categories(self, batch_id: str) -> dict[str, str]:
         """The categories the pages already carry, keyed by page name."""
@@ -62,6 +68,11 @@ class StageWrites:
         self.pages.read(page_id, reading, actor=actor)
         _ = self.reading_file.write_reading(page_id)
 
+    def group(self, batch_id: str, boundaries: Sequence[Boundary], *, actor: str = "pipeline") -> None:
+        """Write the grouping's documents and export the boundaries they make."""
+        self.documents.group(batch_id, boundaries, actor=actor)
+        _ = self.boundaries_file.write(batch_id)
+
 
 def import_classes(store: BatchStore, work_dir: Path, registry_dir: Path) -> tuple[str, ...]:
     """The flip's opening import: every batch's `classify.json` into the pages
@@ -71,7 +82,7 @@ def import_classes(store: BatchStore, work_dir: Path, registry_dir: Path) -> tup
     empty, so a batch classified after the flip is left alone. An unreadable
     file is the stage's to rewrite (the gap check treats it as absent), not an
     import failure."""
-    stages = StageWrites(store, work_dir)
+    stages = StageWrites(store, work_dir, registry_dir)
     filled: list[str] = []
     for record in list_batches(registry_dir):
         path = BatchArtefacts(work_dir, record.batch_id).classify

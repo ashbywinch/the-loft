@@ -439,13 +439,16 @@ class BatchRun(Batch):
             texts,
             {flag.page: flag for flag in known_flags},
         )
-        self.artefacts.guess_dir.mkdir(parents=True, exist_ok=True)
-        store.write(
-            self.artefacts.relative(self.artefacts.boundaries),
-            json.dumps([boundary.to_dict() for boundary in boundaries], indent=1, ensure_ascii=False) + "\n",
-        )
-        record.boundaries = boundaries
-        reg_store.write(f"{self.batch_id}.json", json.dumps(record.to_dict(), indent=1, ensure_ascii=False) + "\n")
+        if self.stages is not None:
+            self.stages.group(self.batch_id, boundaries)
+        else:
+            self.artefacts.guess_dir.mkdir(parents=True, exist_ok=True)
+            store.write(
+                self.artefacts.relative(self.artefacts.boundaries),
+                json.dumps([boundary.to_dict() for boundary in boundaries], indent=1, ensure_ascii=False) + "\n",
+            )
+            record.boundaries = boundaries
+            reg_store.write(f"{self.batch_id}.json", json.dumps(record.to_dict(), indent=1, ensure_ascii=False) + "\n")
         print(f"boundaries: {len(boundaries)} document(s) from {len(record.pages)} page(s)")
 
     def printed_pages(

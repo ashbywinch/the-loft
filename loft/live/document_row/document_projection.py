@@ -26,7 +26,9 @@ class DocumentProjection(Projection[DocumentState, DocumentsTable]):
 
     def get(self, document_id: str) -> DocumentState | None:
         row = self.table.select(document_id)
-        return None if row is None else self._document(row)
+        if row is None or row["status"] == "deleted":
+            return None
+        return self._document(row)
 
     def pages(self, document_id: str) -> tuple[DocumentPage, ...]:
         rows = self.pages_table.for_document(document_id)
@@ -35,7 +37,8 @@ class DocumentProjection(Projection[DocumentState, DocumentsTable]):
         )
 
     def for_batch(self, batch_id: str) -> tuple[DocumentState, ...]:
-        return tuple(self._document(row) for row in self.table.for_batch(batch_id))
+        """The batch's live documents, in document order; a tombstone is not a document."""
+        return tuple(self._document(row) for row in self.table.for_batch(batch_id) if row["status"] != "deleted")
 
     def all(self) -> tuple[DocumentState, ...]:
         return tuple(document for batch_id in self.table.batch_ids() for document in self.for_batch(batch_id))

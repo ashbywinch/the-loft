@@ -10,7 +10,7 @@ and that the rotation row is written before the turned image.
 from __future__ import annotations
 
 import json
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any, override
 
@@ -19,9 +19,11 @@ from PIL import Image
 
 from document.word import Word
 from loft.live.protocols import StageSurface
-from pipeline.chain import BatchRun
+from pipeline.boundary import Boundary
+from pipeline.chain import BatchRun, Classification
 from pipeline.detect.reader import Reading
 from pipeline.page_classification import PageClassification
+from pipeline.registry import load_batch
 from pipeline.rows_reading import RowsReading
 
 BATCH = "adopt-0001"
@@ -34,6 +36,7 @@ class _Stages(StageSurface):
         self.classified: dict[str, str] = dict(categories or {})
         self.oriented: dict[str, int] = {}
         self.reads: list[tuple[str, RowsReading]] = []
+        self.groups: list[tuple[str, list[Boundary]]] = []
 
     @override
     def categories(self, batch_id: str) -> dict[str, str]:
@@ -51,6 +54,10 @@ class _Stages(StageSurface):
     @override
     def read(self, batch_id: str, page: str, reading: RowsReading) -> None:
         self.reads.append((page, reading))
+
+    @override
+    def group(self, batch_id: str, boundaries: Sequence[Boundary]) -> None:
+        self.groups.append((batch_id, list(boundaries)))
 
 
 def _pile(tmp_path: Path) -> tuple[Path, Path]:
@@ -162,6 +169,37 @@ def test_a_page_read_writes_through_the_surface(tmp_path: Path) -> None:
     assert page == "p1.jpg"
     assert reading.lines[0]["text"] == "the model read this row"
     assert not (tmp_path / "work" / BATCH / "ocr-guess" / "p1.rows.json").exists()
+
+
+def test_grouping_writes_through_the_surface(tmp_path: Path) -> None:
+    stages = _Stages()
+    run, _folder = _run(tmp_path, stages)
+    record = load_batch(BATCH, tmp_path / "registry")
+    classification = Classification({"p1.jpg": {"kind": "handwriting"}}, ["p1.jpg"], [])
+
+    def client(_system: str, _user: str) -> str:
+        return json.dumps(
+            {
+                "pages": [
+                    {
+                        "page": "p1.jpg",
+                        "text": "",
+                        "starts_document": True,
+                        "ends_document": True,
+                        "greeting": "Dear Mum",
+                        "signoff": "Yours",
+                    }
+                ]
+            }
+        )
+
+    run.write_boundaries(classification, record, client)
+
+    [(batch_id, boundaries)] = stages.groups
+    assert batch_id == BATCH
+    assert boundaries[0].pages[0] == "p1.jpg"
+    assert boundaries[0].greeting == "Dear Mum"
+    assert not (tmp_path / "work" / BATCH / "ocr-guess" / "boundaries.json").exists()
 
 
 def test_orient_writes_the_rotations_before_the_images(tmp_path: Path) -> None:

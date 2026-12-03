@@ -83,6 +83,7 @@ DOMAIN_DIRS = ("document", "pipeline/registry", "pipeline/rows/render", "pipelin
 # `loft/archive/` yet; the rest of `loft/live/` is persistence.
 LIVE_SURFACE = {
     "compat",
+    "compat_documents.py",
     "compat_items.py",
     "compat_pages",
     "compat_proposed.py",

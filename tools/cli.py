@@ -267,7 +267,7 @@ def cmd_work(
     paths = _paths if _paths is not None else LoftPaths(scan_area=Path(args.scan_area))
     live = _live if _live is not None else _live_store(args.db, purpose="work")
     writes = AdoptWrites(live) if live is not None else None
-    stages = StageWrites(live, paths.work_dir) if live is not None else None
+    stages = StageWrites(live, paths.work_dir, paths.registry_dir) if live is not None else None
     command = _WorkCommand(paths, Worker(paths, writes=writes, stages=stages))
     if args.plan:
         return command.plan(args.batch)

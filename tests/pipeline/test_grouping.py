@@ -46,9 +46,9 @@ def test_duplex_pairs_a_photo_with_its_text_side() -> None:
 
 def test_duplex_pairs_the_current_picture_kinds_with_their_text_side() -> None:
     """The classifier writes the CURRENT vocabulary — "photograph", and
-    "postcard_face" for a picture side with a printed caption. The duplex cue
-    must read both, or no postcard's sides ever pair and each side becomes its
-    own document (the light-kind tuple knew only the legacy "photo")."""
+    "postcard_face" for a postcard's picture side. The duplex cue must read
+    both, or no postcard's sides ever pair and each side becomes its own
+    document (the light-kind tuple knew only the legacy "photo")."""
     pages = ["back.jpg", "front.jpg"]
     for front in ("photograph", "postcard_face"):
         docs = score_boundaries(

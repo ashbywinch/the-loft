@@ -21,21 +21,16 @@ class PageClassifier:
 
     PROMPT: ClassVar[str] = (
         "What does this scanned page SHOW? Reply with JSON only: "
-        '{"kind": "photograph"|"printed"|"handwriting"|"postcard_face"|"form"|"drawing", '
-        '"confidence": <0.0-1.0>, "medium": "printed"|"handwritten"|null}. '
+        '{"kind": "photograph"|"printed"|"handwriting"|"postcard_face"|"form"|"drawing"}. '
         '"photograph": a picture of people, places or things — a snapshot, however it was scanned; '
         '"printed": writing made by type, print or typescript — a typed letter, a newspaper, a caption; '
         '"handwriting": writing made by hand — pen or pencil, however neat; '
-        '"postcard_face": the PICTURE side of a postcard — a photograph or '
-        "illustration, with or without a printed caption or a handwritten note. "
+        '"postcard_face": the PICTURE side of a postcard — a photograph or illustration. '
         'Its reverse (the message and the address) is "handwriting", never "postcard_face"; '
         '"form": a form — printed labels and the entries filled against them; '
         '"drawing": an illustration or sketch, not a photograph. '
-        'For "postcard_face" and "form", "medium" names the writing ON THE PICTURE SIDE: '
-        '"printed" for type or print, "handwritten" for pen or pencil, null when it carries none. '
-        "It is null for every other kind. "
         'Judge the page\'s content, never its paper: a scanned printed letter is "printed" '
-        "even though the scan is photographic. The confidence is your own."
+        "even though the scan is photographic."
     )
 
     max_tokens: int = 1000
@@ -44,7 +39,7 @@ class PageClassifier:
     urlopen: Any = None
 
     def classify(self, image: Path) -> PageClassification:
-        """The page's content kind, named by the vision model that reads the
+        """The page's content category, named by the vision model that reads the
         image itself — one small call per raw page, thinking off, so the answer
         is a reading and not a deliberation."""
         answer = transcribe_image_vlm(
@@ -61,12 +56,8 @@ class PageClassifier:
             raise VlmError(f"no classification in the model's answer: {answer.answer[:120]!r}")
         try:
             kind = str(raw["kind"]).strip().lower()
-            confidence = float(raw["confidence"])
-            medium = None if raw.get("medium") is None else str(raw["medium"]).strip().lower()
-        except (KeyError, TypeError, ValueError) as e:
+        except (KeyError, TypeError) as e:
             raise VlmError(f"unusable classification: {answer.answer[:120]!r}") from e
-        if kind not in PageClassification.CONTENT_KINDS or not 0.0 <= confidence <= 1.0:
+        if kind not in PageClassification.CONTENT_KINDS:
             raise VlmError(f"unusable classification: {answer.answer[:120]!r}")
-        if kind in PageClassification.MEDIUM_SHAPES and medium is not None and medium not in PageClassification.MEDIUMS:
-            raise VlmError(f"unusable medium: {answer.answer[:120]!r}")
-        return PageClassification.from_confidences({kind: confidence}, medium)
+        return PageClassification(kind)

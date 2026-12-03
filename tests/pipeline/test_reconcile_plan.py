@@ -140,8 +140,9 @@ def test_a_printed_page_needs_no_row_read(tmp_path: Path) -> None:
 
 
 def test_an_old_vocabulary_record_is_reclassified(tmp_path: Path) -> None:
-    """A `text` classification cannot route a read (the medium is unknown): the
-    reconciler classifies the page again rather than guessing its route."""
+    """A `text` classification cannot say whether the page is printed or
+    handwritten, so it cannot route the read (direct or rows): the reconciler
+    classifies the page again rather than guessing."""
     work = tmp_path / "work"
     record = _record(work)
     batch = record.batch_id

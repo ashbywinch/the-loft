@@ -1,8 +1,9 @@
-"""StageSurface — what the chain's classify and orient stages write through.
+"""StageSurface — what the chain's stages read and write through.
 
 The concrete implementation is `loft.live.stage_writes.StageWrites`; the chain
-is typed against this contract so a test can hand it a recording surface with no
-database (TECHSPEC/08 §19.7)."""
+and the stage table are typed against this contract so a test can hand them a
+recording surface with no database (TECHSPEC/08 §19.7). The reads are the live
+rows the gap checks plan from; the writes are the stages' one change each."""
 
 from __future__ import annotations
 
@@ -10,13 +11,23 @@ from collections.abc import Mapping, Sequence
 from typing import Any, Protocol
 
 from pipeline.boundary import Boundary
-from pipeline.rows_reading import RowsReading
+from pipeline.rows_reading import Correction, RowsReading
 
 
 class StageSurface(Protocol):
-    """The pipeline's classify/orient/read/group write surface."""
+    """The pipeline's classify/orient/read/group read-and-write surface."""
 
     def categories(self, batch_id: str) -> dict[str, str]: ...
+
+    def rotations(self, batch_id: str) -> dict[str, int]: ...
+
+    def reading(self, batch_id: str, page: str) -> RowsReading | None: ...
+
+    def correction(self, batch_id: str, page: str) -> Correction | None: ...
+
+    def page_text(self, batch_id: str, page: str) -> str | None: ...
+
+    def grouped(self, batch_id: str) -> bool: ...
 
     # lucidlint: ignore record-shape the classification wire; PageClassification is the record
     def classify(self, batch_id: str, categories: Mapping[str, str]) -> dict[str, Any]: ...

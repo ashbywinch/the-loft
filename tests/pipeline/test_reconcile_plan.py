@@ -1,22 +1,27 @@
 """The reconciler's plan: the missing stages, computed from the artefacts.
 
-The markers are the truth, so the plan is a pure filesystem question — these
-tests build a batch's stage artefacts by hand and assert exactly which stages
-the reconciler would run, and why. No model, no images.
+Unbound, the markers are the truth and the plan is a pure filesystem question;
+bound, the live rows are. These tests build a batch's stage state by hand — the
+work files, or the rows the stage surface reports — and assert exactly which
+stages the reconciler would run, and why. No model, no images.
 """
 
 from __future__ import annotations
 
 import hashlib
 import json
+from collections.abc import Mapping, Sequence
 from pathlib import Path
-from typing import Any
+from typing import Any, override
 
 import pytest
 from PIL import Image
 
+from loft.live.protocols import StageSurface
 from pipeline.batch_record import BatchRecord
+from pipeline.boundary import Boundary
 from pipeline.reconcile import Reconciler, plan_for
+from pipeline.rows_reading import Correction, RowsReading
 from tools.loft_paths import LoftPaths
 
 
@@ -39,6 +44,92 @@ def _artefact(work: Path, batch_id: str, rel: str, content: str = "") -> None:
     path = work / batch_id / rel
     path.parent.mkdir(parents=True, exist_ok=True)
     _ = path.write_text(content, encoding="utf-8")
+
+
+class _Rows(StageSurface):
+    """The bound surface as the planner sees it: the live rows' answers."""
+
+    def __init__(
+        self,
+        categories: dict[str, str],
+        *,
+        rotations: dict[str, int] | None = None,
+        readings: dict[str, RowsReading] | None = None,
+        corrections: dict[str, Correction] | None = None,
+        documents: bool = False,
+    ) -> None:
+        self._categories: dict[str, str] = dict(categories)
+        self._rotations: dict[str, int] = dict(rotations) if rotations is not None else dict.fromkeys(categories, 0)
+        self._readings: dict[str, RowsReading] = dict(readings or {})
+        self._corrections: dict[str, Correction] = dict(corrections or {})
+        self._documents: bool = documents
+
+    @override
+    def categories(self, batch_id: str) -> dict[str, str]:
+        return dict(self._categories)
+
+    @override
+    def rotations(self, batch_id: str) -> dict[str, int]:
+        return dict(self._rotations)
+
+    @override
+    def reading(self, batch_id: str, page: str) -> RowsReading | None:
+        return self._readings.get(page)
+
+    @override
+    def correction(self, batch_id: str, page: str) -> Correction | None:
+        return self._corrections.get(page)
+
+    @override
+    def page_text(self, batch_id: str, page: str) -> str | None:
+        reading = self._readings.get(page)
+        if reading is None:
+            return None
+        return "\n".join(str(line.get("text", "")) for line in reading.lines)
+
+    @override
+    def grouped(self, batch_id: str) -> bool:
+        return self._documents
+
+    @override
+    def classify(self, batch_id: str, categories: Mapping[str, str]) -> dict[str, Any]:
+        raise AssertionError("planning never writes")
+
+    @override
+    def orient(self, batch_id: str, rotations: Mapping[str, int]) -> None:
+        raise AssertionError("planning never writes")
+
+    @override
+    def read(self, batch_id: str, page: str, reading: RowsReading) -> None:
+        raise AssertionError("planning never writes")
+
+    @override
+    def group(self, batch_id: str, boundaries: Sequence[Boundary]) -> None:
+        raise AssertionError("planning never writes")
+
+    @override
+    def direct(self, batch_id: str, page: str, reading: RowsReading, *, kind: str) -> None:
+        raise AssertionError("planning never writes")
+
+
+def _live_reading(page: str, *, corrected: str = "") -> RowsReading:
+    """A page's reading as the live rows already hold it."""
+    return RowsReading(
+        page=page,
+        width=10,
+        height=10,
+        corrected=corrected,
+        lines=[
+            {
+                "index": 0,
+                "text": "dear mum",
+                "box": [0, 0, 10, 5],
+                "orientation": 0,
+                "box_source": "reader",
+                "words": [],
+            }
+        ],
+    )
 
 
 def test_a_complete_batch_needs_nothing(tmp_path: Path) -> None:
@@ -227,6 +318,118 @@ def test_a_batch_with_nothing_missing_is_left_alone(tmp_path: Path) -> None:
     assert plan.stages == ()
     assert lines == [f"reconcile: {batch} — nothing to do"]
     assert not (paths.work_dir / batch / "events.jsonl").exists()
+
+
+def test_a_current_batch_plans_nothing_from_the_rows_without_work_files(tmp_path: Path) -> None:
+    """Bound, the plan is the rows' answer: no classify.json, rows.json or page
+    text anywhere — only the oriented derivative, which stays a file by design."""
+    work = tmp_path / "work"
+    record = _record(work)
+    _artefact(work, record.batch_id, "oriented/p1.jpg", "upright")
+    rows = _Rows(
+        {"p1.jpg": "handwriting"},
+        readings={"p1.jpg": _live_reading("p1.jpg")},
+        documents=True,
+    )
+
+    plan = plan_for(record, work, rows)
+
+    assert plan.stages == ()
+    assert plan.reasons == ()
+    assert not (work / record.batch_id / "classify.json").exists()
+    assert not (work / record.batch_id / "ocr-guess").exists()
+
+
+def test_a_gap_in_the_rows_plans_only_that_stage(tmp_path: Path) -> None:
+    """One missing row plans its one stage: an absent reading the read, an
+    absent grouping the group."""
+    work = tmp_path / "work"
+    record = _record(work)
+    _artefact(work, record.batch_id, "oriented/p1.jpg", "upright")
+
+    unread = _Rows({"p1.jpg": "handwriting"}, documents=True)
+    assert plan_for(record, work, unread).stages == ("read",)
+
+    ungrouped = _Rows({"p1.jpg": "handwriting"}, readings={"p1.jpg": _live_reading("p1.jpg")})
+    plan = plan_for(record, work, ungrouped)
+    assert plan.stages == ("group",)
+    assert "not grouped" in plan.reasons[0]
+
+
+def test_a_live_correction_outdates_the_reading(tmp_path: Path) -> None:
+    """The correction's sha comes from the `row_adjustments` row: a reading
+    that does not carry it is a page to re-read."""
+    work = tmp_path / "work"
+    record = _record(work)
+    _artefact(work, record.batch_id, "oriented/p1.jpg", "upright")
+    drawn = b'{"lines": [[[0.1, 0.1], [0.9, 0.1]]]}'
+    rows = _Rows(
+        {"p1.jpg": "handwriting"},
+        readings={"p1.jpg": _live_reading("p1.jpg")},
+        corrections={"p1.jpg": Correction(hashlib.sha256(drawn).hexdigest(), drawn)},
+        documents=True,
+    )
+
+    plan = plan_for(record, work, rows)
+
+    assert plan.stages == ("read",)
+    assert "re-read" in plan.reasons[0]
+
+
+def test_a_reading_that_carries_the_live_correction_is_current(tmp_path: Path) -> None:
+    work = tmp_path / "work"
+    record = _record(work)
+    _artefact(work, record.batch_id, "oriented/p1.jpg", "upright")
+    drawn = b'{"lines": [[[0.1, 0.1], [0.9, 0.1]]]}'
+    sha = hashlib.sha256(drawn).hexdigest()
+    rows = _Rows(
+        {"p1.jpg": "handwriting"},
+        readings={"p1.jpg": _live_reading("p1.jpg", corrected=sha)},
+        corrections={"p1.jpg": Correction(sha, drawn)},
+        documents=True,
+    )
+
+    assert plan_for(record, work, rows).stages == ()
+
+
+def test_an_empty_live_correction_is_not_a_re_read(tmp_path: Path) -> None:
+    """ "Rows are right" records the check with nothing to read again."""
+    work = tmp_path / "work"
+    record = _record(work)
+    _artefact(work, record.batch_id, "oriented/p1.jpg", "upright")
+    drawn = b'{"lines": []}'
+    rows = _Rows(
+        {"p1.jpg": "handwriting"},
+        readings={"p1.jpg": _live_reading("p1.jpg")},
+        corrections={"p1.jpg": Correction(hashlib.sha256(drawn).hexdigest(), drawn)},
+        documents=True,
+    )
+
+    assert plan_for(record, work, rows).stages == ()
+
+
+def test_the_reconciler_resumes_from_the_rows(tmp_path: Path) -> None:
+    """A restarted pass plans from the rows: a current batch does nothing, and
+    the surface reaches the plan through the reconciler."""
+    paths = LoftPaths(
+        scan_area=tmp_path / "scans",
+        registry_dir=tmp_path / "registry",
+        work_dir=tmp_path / "work",
+        archive_dir=tmp_path / "archive",
+    )
+    record = _record(paths.work_dir)
+    _artefact(paths.work_dir, record.batch_id, "oriented/p1.jpg", "upright")
+    rows = _Rows(
+        {"p1.jpg": "handwriting"},
+        readings={"p1.jpg": _live_reading("p1.jpg")},
+        documents=True,
+    )
+    lines: list[str] = []
+
+    plan = Reconciler(paths, write_line=lines.append, stages=rows).run(record)
+
+    assert plan.stages == ()
+    assert lines == [f"reconcile: {record.batch_id} — nothing to do"]
 
 
 def test_the_reconciler_runs_only_the_gap(tmp_path: Path) -> None:

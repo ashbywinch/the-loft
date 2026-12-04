@@ -22,6 +22,16 @@ from document.word import Word
 LineRecords = list[dict[str, Any]]
 
 
+@dataclass(frozen=True)
+class Correction:
+    """The reviewer's drawn row lines as the live store keeps them: the blob
+    (the row-adjustments wire) and its content sha — the same sha a reading
+    built from these lines carries in ``corrected``."""
+
+    sha256: str
+    blob: bytes
+
+
 @dataclass
 class RowsReading:
     """One page's reading: its page name, pixel size, rotation and lines.

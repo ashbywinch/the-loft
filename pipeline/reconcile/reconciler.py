@@ -46,12 +46,12 @@ class Reconciler:
     # ---- planning -------------------------------------------------------
     def plan(self) -> list[Plan]:
         """Every batch's gap, the registry being the list of batches."""
-        return [plan_for(record, self.paths.work_dir) for record in list_batches(self.paths.registry_dir)]
+        return [plan_for(record, self.paths.work_dir, self.stages) for record in list_batches(self.paths.registry_dir)]
 
     def plan_batch(self, record: BatchRecord) -> Plan:
         """The stages this batch still needs, with the reason for each. Never
         writes and never calls a model."""
-        return plan_for(record, self.paths.work_dir)
+        return plan_for(record, self.paths.work_dir, self.stages)
 
     # ---- running --------------------------------------------------------
     def run(self, record: BatchRecord) -> Plan:

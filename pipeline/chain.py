@@ -37,6 +37,7 @@ from document.page_size import PageSize
 from document.reading_line import ReadingLine
 from document.row import Row
 from document.row_adjustments import RowAdjustments
+from document.word import Word
 from document.words import Words
 from pipeline.api.sync import BatchReadings, record_confirmation
 from pipeline.artefacts import BatchArtefacts
@@ -90,6 +91,15 @@ class BoundaryPrompt:
 
     system: str
     user: str
+
+
+@dataclass(frozen=True)
+class _PendingCorrection:
+    """The drawn lines a page's reading does not carry yet, and their sha —
+    the reading's `corrected` once it is built from them."""
+
+    adjustments: RowAdjustments
+    sha256: str
 
 
 def _boundary_prompt(page_texts: list[PageText], label: str, people: list[str], places: list[str]) -> BoundaryPrompt:
@@ -397,6 +407,10 @@ class BatchRun(Batch):
             if name not in classification.text_pages:
                 texts[name] = None
                 continue
+            if self.stages is not None:
+                # the rows are the text: the reading's lines, blank lines kept
+                texts[name] = self.stages.page_text(self.batch_id, name) or ""
+                continue
             rel = self.artefacts.relative(self.artefacts.text(name))
             # a marker without its text is a damaged read, not a reason to
             # crash the pass: the grouping works from what is there
@@ -570,23 +584,20 @@ class BatchRun(Batch):
         in order, which put a sentence one row out wherever the page's rows and its
         text lines ran differently.
 
-        **A page the reviewer corrected is re-read.** The drawn lines persist in
-        ``<page>.row-adjustments.json``; when the reading does not carry their
-        sha, the page's rows are rebuilt from them, read row by row again, and
-        written as the reading's lines — so the transcript gate shows the text
-        the corrected rows produce, not the draft the geometry proposed. A page
-        whose reading is current is skipped; an empty correction ("rows are
-        right") is not a re-read. A page the reading returns NOTHING for is left
-        unwritten (its marker absent) and named on stderr: the marker rule — an
-        artifact that looks done but is empty is worse than a page to re-run."""
-        store = PipelineStore(self.work_dir)
+        **A page the reviewer corrected is re-read.** The drawn lines persist as
+        the page's `row_adjustments` row (the work file unbound); when the
+        reading does not carry their sha, the page's rows are rebuilt from them,
+        read row by row again, and written as the reading's lines — so the
+        transcript gate shows the text the corrected rows produce, not the draft
+        the geometry proposed. A page whose reading is current is skipped; an
+        empty correction ("rows are right") is not a re-read. A page the reading
+        returns NOTHING for is left unwritten (its rows absent) and named on
+        stderr: the marker rule — an artifact that looks done but is empty is
+        worse than a page to re-run."""
+        store = None if self.stages is not None else PipelineStore(self.work_dir)
         corrected_text = _corrected_text or _transcribe_rows
         for page in text_pages:
-            stem = Path(page).stem
-            rows_path = self.artefacts.guess_dir / f"{stem}.rows.json"
-            existing = (
-                RowsReading.from_dict(json.loads(rows_path.read_text(encoding="utf-8"))) if rows_path.exists() else None
-            )
+            existing = self._existing_reading(page)
             image_path = self.artefacts.oriented_dir / page
             if not image_path.is_file():
                 continue
@@ -616,6 +627,7 @@ class BatchRun(Batch):
             if self.stages is not None:
                 self.stages.read(self.batch_id, page, page_reading)
             else:
+                assert store is not None
                 store.write(
                     self.artefacts.relative(self.artefacts.marker(page, "rows")),
                     json.dumps(page_reading.to_dict(), indent=1, ensure_ascii=False) + "\n",
@@ -630,32 +642,39 @@ class BatchRun(Batch):
                 store.write(self.artefacts.relative(self.artefacts.text(page)), text_of_lines(reading.lines) + "\n")
             print(f"read: {page} -> {len(reading.lines)} rows, {len(reading.words)} words, {len(transcripts)} read")
 
-    def _pending_correction(self, page: str, reading: RowsReading | None) -> RowAdjustments | None:
+    def _existing_reading(self, page: str) -> RowsReading | None:
+        """The page's current reading: its `readings` blob bound, its
+        `rows.json` unbound (the rollback)."""
+        if self.stages is not None:
+            return self.stages.reading(self.batch_id, page)
+        rows_path = self.artefacts.marker(page, "rows")
+        if not rows_path.is_file():
+            return None
+        return RowsReading.from_dict(json.loads(rows_path.read_text(encoding="utf-8")))
+
+    def _pending_correction(self, page: str, reading: RowsReading | None) -> _PendingCorrection | None:
         """The drawn lines the page's current reading does not carry yet.
 
         None when there is no correction, when the correction is empty ("rows
         are right" — nothing to re-read), or when the reading already carries
-        the same lines' sha. A corrupt correction file fails loudly: a page
-        silently read against lines nobody can parse is worse than a rerun."""
+        the same lines' sha. A corrupt correction fails loudly: a page silently
+        read against lines nobody can parse is worse than a rerun."""
+        if self.stages is not None:
+            stored = self.stages.correction(self.batch_id, page)
+            if stored is None:
+                return None
+            return _pending_from(page, stored.blob, stored.sha256, reading)
         adjustments_path = BatchReadings(self.work_dir, self.batch_id).adjustments_path(page)
         if not adjustments_path.is_file():
             return None
-        try:
-            adjustments = RowAdjustments.from_dict(json.loads(adjustments_path.read_text(encoding="utf-8")))
-        except ValueError as exc:
-            raise PipelineError(f"{page}: unreadable row-adjustments: {exc}") from exc
-        if not adjustments.lines:
-            return None
-        if reading is not None and reading.corrected == _file_sha(adjustments_path):
-            return None
-        return adjustments
+        return _pending_from(page, adjustments_path.read_bytes(), _file_sha(adjustments_path), reading)
 
     def _read_corrected(
         self,
         page: str,
         image_path: Path,
         existing: RowsReading | None,
-        adjustments: RowAdjustments,
+        correction: _PendingCorrection,
         corrected_text: Callable[[Path, list[Row], Path], dict[int, str]],
     ) -> None:
         """Read the reviewer's corrected rows and make them the page's reading.
@@ -667,16 +686,13 @@ class BatchRun(Batch):
         and the drawn-lines sha, and the reading carries that sha too, so the
         next pass does not read the page again."""
         readings = BatchReadings(self.work_dir, self.batch_id)
-        words_path = readings.words_path(page)
-        if not words_path.is_file():
-            raise PipelineError(f"{page}: no words to re-read against — the read stage must write them first")
-        words = Words.from_dict(json.loads(words_path.read_text(encoding="utf-8")))
+        words = self._correction_words(page, existing, readings)
         image = Image.open(image_path)
         width, height = (existing.width, existing.height) if existing else (image.width, image.height)
         rotation = existing.rotation if existing else 0
         revision = (existing.revision if existing else 0) + 1
-        builder = Rows.from_words(list(words), PageSize(width, height))
-        rows = builder.adjust(adjustments)
+        builder = Rows.from_words(words, PageSize(width, height))
+        rows = builder.adjust(correction.adjustments)
         texts = corrected_text(image_path, rows, self.artefacts.guess_dir)
         filled = [replace(row, text=texts.get(row.number, ""), stage="raw") for row in rows]
         reading = RowsReading(
@@ -685,7 +701,7 @@ class BatchRun(Batch):
             height=height,
             rotation=rotation,
             revision=revision,
-            corrected=_file_sha(readings.adjustments_path(page)),
+            corrected=correction.sha256,
             lines=[_row_line(index, row) for index, row in enumerate(filled)],
             words=tuple(words),
         )
@@ -702,7 +718,21 @@ class BatchRun(Batch):
             readings.adjusted_rows_path(page),
             json.dumps(Rows.to_dict(filled), ensure_ascii=False, indent=1) + "\n",
         )
-        print(f"read: {page} re-read against {len(adjustments.lines)} drawn line(s) -> {len(filled)} rows")
+        print(f"read: {page} re-read against {len(correction.adjustments.lines)} drawn line(s) -> {len(filled)} rows")
+
+    def _correction_words(self, page: str, existing: RowsReading | None, readings: BatchReadings) -> list[Word]:
+        """The words a corrected re-read groups: the reading blob's bound, the
+        words file's unbound. A page with none fails loudly — the correction
+        would silently drop every word."""
+        if self.stages is not None:
+            words = list(existing.words) if existing is not None else []
+            if not words:
+                raise PipelineError(f"{page}: no words to re-read against — the read stage must write them first")
+            return words
+        words_path = readings.words_path(page)
+        if not words_path.is_file():
+            raise PipelineError(f"{page}: no words to re-read against — the read stage must write them first")
+        return list(Words.from_dict(json.loads(words_path.read_text(encoding="utf-8"))))
 
     def process(
         self,
@@ -749,7 +779,7 @@ class BatchRun(Batch):
         # pass runs every stage whose artefact says it is missing, and the
         # reconciler's gap run is the same loop.
         ran = run_plan(self, record, inputs=StageInputs(client=client, printed=_printed))
-        view = EngineView.of(record, self.work_dir)
+        view = EngineView.of(record, self.work_dir, self.stages)
         if not view.text_pages():
             # reload: the stages write the registry record themselves (grouping
             # records the boundaries); a stale object would clobber that write
@@ -790,6 +820,20 @@ def _file_sha(path: Path) -> str:
     """The sha256 of an artefact's bytes — the correction's identity, so a
     reading can say which drawn lines it was built from."""
     return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def _pending_from(page: str, blob: bytes, sha256: str, reading: RowsReading | None) -> _PendingCorrection | None:
+    """The correction a blob holds, when it is non-empty and newer than the
+    reading; a corrupt blob fails loudly."""
+    try:
+        adjustments = RowAdjustments.from_dict(json.loads(blob))
+    except ValueError as exc:
+        raise PipelineError(f"{page}: unreadable row-adjustments: {exc}") from exc
+    if not adjustments.lines:
+        return None
+    if reading is not None and reading.corrected == sha256:
+        return None
+    return _PendingCorrection(adjustments, sha256)
 
 
 # lucidlint: ignore record-shape the caller returns ReadingLine's wire; the class names the shape

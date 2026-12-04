@@ -9,6 +9,7 @@ and that the rotation row is written before the turned image.
 
 from __future__ import annotations
 
+import hashlib
 import json
 from collections.abc import Mapping, Sequence
 from pathlib import Path
@@ -26,14 +27,15 @@ from pipeline.model.token_usage import TokenUsage
 from pipeline.model.vlm_answer import VlmAnswer
 from pipeline.page_classification import PageClassification
 from pipeline.registry import load_batch
-from pipeline.rows_reading import RowsReading
+from pipeline.rows_reading import Correction, RowsReading
 from pipeline.transcribe.printed import TranscriptRead
 
 BATCH = "adopt-0001"
 
 
 class _Stages(StageSurface):
-    """The bound surface's record: what the chain asked it to write."""
+    """The bound surface's record: what the chain asked it to write, and the
+    live rows it reads back."""
 
     def __init__(self, categories: dict[str, str] | None = None) -> None:
         self.classified: dict[str, str] = dict(categories or {})
@@ -41,10 +43,34 @@ class _Stages(StageSurface):
         self.reads: list[tuple[str, RowsReading]] = []
         self.groups: list[tuple[str, list[Boundary]]] = []
         self.directs: list[tuple[str, RowsReading, str]] = []
+        self.readings: dict[str, RowsReading] = {}
+        self.corrections: dict[str, Correction] = {}
+        self.texts: dict[str, str] = {}
+        self.grouped_rows: bool = False
 
     @override
     def categories(self, batch_id: str) -> dict[str, str]:
         return dict(self.classified)
+
+    @override
+    def rotations(self, batch_id: str) -> dict[str, int]:
+        return dict(self.oriented)
+
+    @override
+    def reading(self, batch_id: str, page: str) -> RowsReading | None:
+        return self.readings.get(page)
+
+    @override
+    def correction(self, batch_id: str, page: str) -> Correction | None:
+        return self.corrections.get(page)
+
+    @override
+    def page_text(self, batch_id: str, page: str) -> str | None:
+        return self.texts.get(page)
+
+    @override
+    def grouped(self, batch_id: str) -> bool:
+        return self.grouped_rows
 
     @override
     def classify(self, batch_id: str, categories: Mapping[str, str]) -> dict[str, Any]:
@@ -58,14 +84,44 @@ class _Stages(StageSurface):
     @override
     def read(self, batch_id: str, page: str, reading: RowsReading) -> None:
         self.reads.append((page, reading))
+        self.readings[page] = reading
 
     @override
     def group(self, batch_id: str, boundaries: Sequence[Boundary]) -> None:
         self.groups.append((batch_id, list(boundaries)))
+        self.grouped_rows = True
 
     @override
     def direct(self, batch_id: str, page: str, reading: RowsReading, *, kind: str) -> None:
         self.directs.append((page, reading, kind))
+        self.readings[page] = reading
+
+
+def _stored_reading(page: str, *, corrected: str = "", words: tuple[Word, ...] = ()) -> RowsReading:
+    """A page's reading as the live rows already hold it."""
+    return RowsReading(
+        page=page,
+        width=40,
+        height=40,
+        corrected=corrected,
+        lines=[
+            {
+                "index": 0,
+                "text": "already read",
+                "box": [0, 0, 40, 10],
+                "orientation": 0,
+                "box_source": "reader",
+                "words": [0],
+            }
+        ],
+        words=words,
+    )
+
+
+def _oriented(tmp_path: Path) -> None:
+    oriented = tmp_path / "work" / BATCH / "oriented"
+    oriented.mkdir(parents=True, exist_ok=True)
+    Image.new("L", (40, 40), 255).save(oriented / "p1.jpg")
 
 
 def _pile(tmp_path: Path) -> tuple[Path, Path]:
@@ -237,6 +293,72 @@ def test_orient_writes_the_rotations_before_the_images(tmp_path: Path) -> None:
 
     assert stages.oriented == {"p1.jpg": 90}
     assert (tmp_path / "work" / BATCH / "oriented" / "p1.jpg").is_file()
+
+
+def test_the_bound_read_takes_its_existing_reading_from_the_rows(tmp_path: Path) -> None:
+    """A page whose reading the live store already holds is not read again —
+    the read's input is the reading row, not `rows.json` in the work tree."""
+    stages = _Stages({"p1.jpg": "handwriting"})
+    stages.readings["p1.jpg"] = _stored_reading("p1.jpg")
+    run, _folder = _run(tmp_path, stages)
+    _oriented(tmp_path)
+
+    def vision(_image: Image.Image) -> Reading:
+        raise AssertionError("the page is already read in the rows: the reader must not run again")
+
+    run.read_pages(["p1.jpg"], _reading=vision)
+
+    assert stages.reads == []
+    assert not (tmp_path / "work" / BATCH / "ocr-guess" / "p1.rows.json").exists()
+
+
+def test_a_bound_correction_is_read_against_the_stored_lines(tmp_path: Path) -> None:
+    """The drawn lines come from the page's `row_adjustments` blob, and the
+    re-read carries that blob's sha — not a file's — as the reading's correction."""
+    word = Word(1.0, 1.0, 9.0, 9.0, line=0, baseline=9.0, waistline=1.0)
+    stages = _Stages({"p1.jpg": "handwriting"})
+    stages.readings["p1.jpg"] = _stored_reading("p1.jpg", words=(word,))
+    drawn = json.dumps({"lines": [[[0.0, 0.125], [1.0, 0.125]]]}).encode("utf-8")
+    drawn_sha = hashlib.sha256(drawn).hexdigest()
+    stages.corrections["p1.jpg"] = Correction(drawn_sha, drawn)
+    run, _folder = _run(tmp_path, stages)
+    _oriented(tmp_path)
+    calls: list[int] = []
+
+    def corrected(_image: Path, rows: list[Any], _out: Path) -> dict[int, str]:
+        calls.append(len(rows))
+        return {row.number: f"corrected {row.number}" for row in rows}
+
+    run.read_pages(["p1.jpg"], _corrected_text=corrected)
+
+    assert calls == [1]  # the page was re-read once, against the stored line
+    [(page, reading)] = stages.reads
+    assert page == "p1.jpg"
+    assert reading.corrected == drawn_sha
+    assert reading.revision == 2
+    assert reading.lines[0]["box_source"] == "rows-adjusted"
+    assert reading.lines[0]["text"] == "corrected 1"
+
+
+def test_grouping_reads_the_page_text_from_the_rows(tmp_path: Path) -> None:
+    """The boundary model works from each page's text as the rows hold it,
+    blank lines kept — the work tree's `ocr-guess/*.txt` is not the input."""
+    stages = _Stages({"p1.jpg": "handwriting"})
+    stages.texts["p1.jpg"] = "DEAR MUM"
+    run, _folder = _run(tmp_path, stages)
+    record = load_batch(BATCH, tmp_path / "registry")
+    classification = Classification({"p1.jpg": {"kind": "handwriting"}}, ["p1.jpg"], [])
+    seen: list[str] = []
+
+    def client(_system: str, user: str) -> str:
+        seen.append(user)
+        return json.dumps(
+            {"pages": [{"page": "p1.jpg", "text": "DEAR MUM", "starts_document": True, "ends_document": True}]}
+        )
+
+    run.write_boundaries(classification, record, client)
+
+    assert seen and "DEAR MUM" in seen[0]
 
 
 def test_a_failed_row_write_leaves_no_turned_image(tmp_path: Path) -> None:

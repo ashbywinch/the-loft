@@ -325,6 +325,8 @@ def test_a_restart_clears_the_pages_stage_state_and_the_documents(store: Any, tm
     assert store.events_for(f"{BATCH}/doc-1", entity_kind="document")[-1]["event_type"] == "deleted"
     assert not stages.grouped(BATCH)
     assert len(store.events_for(_page_id("p1.jpg"), entity_kind="page")) == before + 1
+    assert not (tmp_path / "work" / BATCH / "classify.json").exists()
+    assert not (tmp_path / "work" / BATCH / "ocr-guess").exists()
 
     stages.restart(BATCH)  # nothing left to clear: no second event
     assert len(store.events_for(_page_id("p1.jpg"), entity_kind="page")) == before + 1

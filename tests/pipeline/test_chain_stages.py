@@ -179,7 +179,7 @@ def _pile(tmp_path: Path) -> tuple[Path, Path]:
 
 def _run(
     tmp_path: Path,
-    stages: _Stages,
+    stages: _Stages | None,
     *,
     classifier: Any = None,
     rotation: Any = None,
@@ -425,12 +425,25 @@ def test_a_direct_read_in_the_rows_is_not_paid_for_again(tmp_path: Path) -> None
     assert stages.directs == []
 
 
-def test_a_content_changed_pile_restarts_the_rows_and_the_exports(tmp_path: Path) -> None:
-    """A pile whose bytes changed restarts every stage: the rows are cleared
-    through the surface (the flag alone would leave them looking current), and
-    the exports and derivatives go with them."""
+def test_a_content_changed_pile_asks_the_surface_to_restart(tmp_path: Path) -> None:
+    """A pile whose bytes changed restarts every stage: bound, the surface owns
+    the rows and their exports and the chain only consumes the flag."""
     stages = _Stages({"p1.jpg": "handwriting"})
     run, _folder = _run(tmp_path, stages)
+    record = load_batch(BATCH, tmp_path / "registry")
+    record.content_changed = True
+
+    assert run.restart_if_changed(record) is True
+
+    assert stages.restarts == [BATCH]
+    restarted = load_batch(BATCH, tmp_path / "registry")
+    assert restarted.content_changed is False
+    assert run.restart_if_changed(restarted) is False  # an unchanged pile does nothing
+
+
+def test_an_unbound_content_changed_pile_removes_the_work_outputs(tmp_path: Path) -> None:
+    """Unbound, the work files ARE the stage state: removing them is the restart."""
+    run, _folder = _run(tmp_path, None)
     work = tmp_path / "work" / BATCH
     (work / "ocr-guess").mkdir(parents=True)
     (work / "oriented").mkdir()
@@ -441,15 +454,10 @@ def test_a_content_changed_pile_restarts_the_rows_and_the_exports(tmp_path: Path
 
     assert run.restart_if_changed(record) is True
 
-    assert stages.restarts == [BATCH]
-    assert stages.classified == {}
-    assert stages.grouped_rows is False
     assert not (work / "classify.json").exists()
     assert not (work / "oriented").exists()
     assert not (work / "ocr-guess").exists()
-    restarted = load_batch(BATCH, tmp_path / "registry")
-    assert restarted.content_changed is False
-    assert run.restart_if_changed(restarted) is False  # an unchanged pile does nothing
+    assert load_batch(BATCH, tmp_path / "registry").content_changed is False
 
 
 def test_a_failed_row_write_leaves_no_turned_image(tmp_path: Path) -> None:

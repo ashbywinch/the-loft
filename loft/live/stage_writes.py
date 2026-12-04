@@ -100,9 +100,10 @@ class StageWrites:
         One change: every page that carries stage state loses its category,
         rotation, reading and correction, and the batch's draft documents are
         tombstoned, so every stage re-runs from the image. A confirmed document
-        stays (the reviewer's decision is not the grouping's to erase); the
-        caller removes the exports and derivatives. A second restart has
-        nothing left to clear and writes nothing."""
+        stays (the reviewer's decision is not the grouping's to erase). The
+        work tree's exports and derivatives go after the change, so the rows and
+        the files a reader sees cannot disagree. A second restart has nothing
+        left to clear and writes nothing."""
         page_ids = [scan.page_id for scan in self.store.batches.scans(batch_id)]
         restarts = [page_id for page_id in page_ids if self.store.pages.has_stage_state(page_id)]
         # a confirmed document is the reviewer's decision, never the grouping's
@@ -119,6 +120,7 @@ class StageWrites:
                 _ = change.pages.restart_stages(page_id)
             for document_id in documents:
                 _ = change.documents.tombstone(document_id)
+        BatchArtefacts(self.work_dir, batch_id).clear_stage_outputs()
 
     # lucidlint: ignore record-shape the classification wire; PageClassification is the record
     def classify(self, batch_id: str, categories: Mapping[str, str], *, actor: str = "pipeline") -> dict[str, Any]:

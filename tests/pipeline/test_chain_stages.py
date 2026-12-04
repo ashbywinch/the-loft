@@ -22,9 +22,12 @@ from loft.live.protocols import StageSurface
 from pipeline.boundary import Boundary
 from pipeline.chain import BatchRun, Classification
 from pipeline.detect.reader import Reading
+from pipeline.model.token_usage import TokenUsage
+from pipeline.model.vlm_answer import VlmAnswer
 from pipeline.page_classification import PageClassification
 from pipeline.registry import load_batch
 from pipeline.rows_reading import RowsReading
+from pipeline.transcribe.printed import TranscriptRead
 
 BATCH = "adopt-0001"
 
@@ -37,6 +40,7 @@ class _Stages(StageSurface):
         self.oriented: dict[str, int] = {}
         self.reads: list[tuple[str, RowsReading]] = []
         self.groups: list[tuple[str, list[Boundary]]] = []
+        self.directs: list[tuple[str, RowsReading, str]] = []
 
     @override
     def categories(self, batch_id: str) -> dict[str, str]:
@@ -58,6 +62,10 @@ class _Stages(StageSurface):
     @override
     def group(self, batch_id: str, boundaries: Sequence[Boundary]) -> None:
         self.groups.append((batch_id, list(boundaries)))
+
+    @override
+    def direct(self, batch_id: str, page: str, reading: RowsReading, *, kind: str) -> None:
+        self.directs.append((page, reading, kind))
 
 
 def _pile(tmp_path: Path) -> tuple[Path, Path]:
@@ -169,6 +177,25 @@ def test_a_page_read_writes_through_the_surface(tmp_path: Path) -> None:
     assert page == "p1.jpg"
     assert reading.lines[0]["text"] == "the model read this row"
     assert not (tmp_path / "work" / BATCH / "ocr-guess" / "p1.rows.json").exists()
+
+
+def test_a_direct_read_writes_one_row_per_line_without_geometry(tmp_path: Path) -> None:
+    stages = _Stages()
+    run, _folder = _run(tmp_path, stages)
+
+    def fake(_image: Path) -> TranscriptRead:
+        return TranscriptRead(
+            "Line one\n\nLine three",
+            VlmAnswer("raw", TokenUsage(prompt_tokens=1, completion_tokens=1, total_tokens=2)),
+        )
+
+    run.printed_pages(["p1.jpg"], _transcribe=fake)
+
+    [(page, reading, kind)] = stages.directs
+    assert (page, kind) == ("p1.jpg", "printed")
+    assert [line["text"] for line in reading.lines] == ["Line one", "", "Line three"]
+    assert all(line["box"] == [] for line in reading.lines)
+    assert not (tmp_path / "work" / BATCH / "ocr-guess" / "p1.txt").exists()
 
 
 def test_grouping_writes_through_the_surface(tmp_path: Path) -> None:

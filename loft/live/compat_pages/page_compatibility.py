@@ -8,6 +8,7 @@ from pathlib import Path
 
 from document.words import Words
 from loft.live.compat_pages.adjusted_rows import adjusted_rows
+from loft.live.compat_pages.direct_receipt import DirectReceipt
 from loft.live.protocols import PageStore
 from pipeline.api.sync import BatchReadings
 from pipeline.page_text import text_of_lines
@@ -65,6 +66,26 @@ class PageCompatibility:
         atomic_write(text_path, text_of_lines(reading.lines) + "\n")
         written.append(str(text_path))
         return tuple(written)
+
+    def write_direct(self, page_id: str, kind: str) -> tuple[str, ...]:
+        """Write a direct read's text and completion marker from the rows.
+
+        A direct read (printed prose or a form) has one row per line of text and
+        no geometry. The text is the rows' own, blank lines kept — a printed
+        letter's paragraph breaks are content. The marker is the stage's receipt
+        for the readers that check its existence."""
+        page = self.store.pages.get(page_id)
+        reading = self.store.pages.reading_blob(page_id)
+        if page is None or reading is None:
+            return ()
+        batch_id, page_name = page_id.split("/", 1)
+        artefacts = BatchReadings(self.work_dir, batch_id).artefacts
+        text = "\n".join(str(line.get("text", "")) for line in reading.lines)
+        text_path = artefacts.text(page_name)
+        atomic_write(text_path, text + "\n")
+        marker = artefacts.marker(page_name, kind)
+        atomic_write(marker, json.dumps(DirectReceipt(page_name, len(text)).to_dict(), ensure_ascii=False) + "\n")
+        return (str(text_path), str(marker))
 
     def write_rotation(self, page_id: str) -> tuple[str, ...]:
         """Write the rotated reading and its words from the stored blob, and

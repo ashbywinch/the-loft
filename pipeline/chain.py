@@ -510,11 +510,31 @@ class BatchRun(Batch):
                 continue
             read_result = transcribe(image)
             text, answer = read_result.text, read_result.answer
-            store.write(self.artefacts.relative(self.artefacts.text(page)), text + "\n")
-            store.write(
-                self.artefacts.relative(marker),
-                json.dumps({"page": page, "chars": len(text), **answer.to_dict()}, ensure_ascii=False) + "\n",
-            )
+            if self.stages is not None:
+                with Image.open(image) as picture:
+                    page_reading = RowsReading(
+                        page=page,
+                        width=picture.width,
+                        height=picture.height,
+                        lines=[
+                            ReadingLine(
+                                index=index,
+                                text=line,
+                                box=[],
+                                orientation=0,
+                                box_source="direct",
+                                words=[],
+                            ).to_dict()
+                            for index, line in enumerate(text.splitlines())
+                        ],
+                    )
+                self.stages.direct(self.batch_id, page, page_reading, kind=read)
+            else:
+                store.write(self.artefacts.relative(self.artefacts.text(page)), text + "\n")
+                store.write(
+                    self.artefacts.relative(marker),
+                    json.dumps({"page": page, "chars": len(text), **answer.to_dict()}, ensure_ascii=False) + "\n",
+                )
             read_pages.append(page)
             print(f"{read}: {page} -> {len(text)} chars")
         if read_pages and provisional_boundary:

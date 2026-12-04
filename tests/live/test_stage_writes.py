@@ -177,6 +177,38 @@ def test_a_re_read_supersedes_the_page_and_rewrites_the_files(store: Any, tmp_pa
     assert json.loads((guess / "p1.words.json").read_text(encoding="utf-8")) == {"words": []}
 
 
+def test_a_direct_read_writes_a_row_per_line_and_keeps_the_paragraphs(store: Any, tmp_path: Path) -> None:
+    _batch(store)
+    stages = StageWrites(store, tmp_path / "work", tmp_path / "registry")
+    reading = RowsReading(
+        page="p1.jpg",
+        width=100,
+        height=200,
+        lines=[
+            {
+                "index": index,
+                "text": text,
+                "box": None,
+                "orientation": 0,
+                "box_source": "direct",
+                "words": [],
+                "kind": "body",
+            }
+            for index, text in enumerate(["Line one", "", "Line three"])
+        ],
+    )
+
+    stages.direct(BATCH, "p1.jpg", reading, kind="printed")
+
+    assert len(store.pages.rows(_page_id("p1.jpg"))) == 3
+    guess = tmp_path / "work" / BATCH / "ocr-guess"
+    assert (guess / "p1.txt").read_text(encoding="utf-8") == "Line one\n\nLine three\n"
+    assert json.loads((guess / "p1.printed.json").read_text(encoding="utf-8")) == {
+        "page": "p1.jpg",
+        "chars": len("Line one\n\nLine three"),
+    }
+
+
 def test_the_opening_import_fills_the_pages_with_no_category(store: Any, tmp_path: Path) -> None:
     record = _batch(store)
     work = tmp_path / "work"

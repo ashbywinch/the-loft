@@ -68,6 +68,12 @@ class StageWrites:
         self.pages.read(page_id, reading, actor=actor)
         _ = self.reading_file.write_reading(page_id)
 
+    def direct(self, batch_id: str, page: str, reading: RowsReading, *, kind: str, actor: str = "pipeline") -> None:
+        """Record a direct read (printed or structured) and export its files."""
+        page_id = page_id_of(batch_id, page)
+        self.pages.read(page_id, reading, actor=actor)
+        _ = self.reading_file.write_direct(page_id, kind)
+
     def group(self, batch_id: str, boundaries: Sequence[Boundary], *, actor: str = "pipeline") -> None:
         """Write the grouping's documents and export the boundaries they make."""
         self.documents.group(batch_id, boundaries, actor=actor)

@@ -52,13 +52,12 @@ class Documents(Repository[DocumentState]):
         if base is None:
             if current is not None:
                 raise Conflict(f"document {document.document_id} exists")
-            tombstoned = self.projection.current_version(document.document_id)
-            if tombstoned is not None:
-                # the id exists as a tombstone: a grouping that brings the
-                # document back supersedes it, and the version keeps counting
-                base = tombstoned
+            # the id may still be held by a tombstone; bringing it back
+            # supersedes that row
+            base = self._stored_version(document.document_id)
+            if base is not None:
                 event_type = "deleted" if deleted else "superseded"
-                version = tombstoned + 1
+                version = base + 1
             else:
                 event_type = "deleted" if deleted else "created"
                 version = 1
@@ -98,6 +97,15 @@ class Documents(Repository[DocumentState]):
             base=base,
         )
         return saved
+
+    def _stored_version(self, document_id: str) -> int | None:
+        """The id's row version, tombstone included.
+
+        A tombstone keeps its row (append-only), and a projection rebuild
+        replays the `deleted` event, so this version is the same before and
+        after a rebuild: a grouping that brings the document back supersedes it
+        and the version keeps counting instead of starting again at 1."""
+        return self.projection.current_version(document_id)
 
     def tombstone(self, document_id: str) -> DocumentState:
         """Mark the document deleted — one change, its page links gone with it.

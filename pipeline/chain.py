@@ -249,26 +249,26 @@ class BatchRun(Batch):
 
     def restart_if_changed(self, record: BatchRecord) -> bool:
         """Restart a content-changed pile (pages added/removed after adoption)
-        from its images; False when its content is unchanged.
-
-        The stage state is cleared (never the agreed items), the exports and
-        derivatives go with it, and the flag is consumed so this run reprocesses
-        the full current page set. Bound, the stage state is the rows and
-        `StageWrites.restart` clears them in one change; unbound, the work files
-        ARE the state.
-
-        The rows land before the removal and the flag is consumed after both, so
-        a crash between them is recoverable: the next pass restarts (a no-op)
-        and removes again."""
+        from its images; False when its content is unchanged."""
         if not record.content_changed:
             return False
+        self._restart_pile(record)
+        return True
+
+    def _restart_pile(self, record: BatchRecord) -> None:
+        """Clear the pile's stage state and its exports, then consume the flag.
+
+        Bound, the stage state is the rows and `StageWrites.restart` clears them
+        in one change; unbound, the work files ARE the state, and removing them
+        is the restart. The flag is consumed only after both, so a crash between
+        them leaves the next pass to restart (a no-op by then) and remove again —
+        never a pass that sees a cleared state and skips the work."""
         if self.stages is not None:
             self.stages.restart(self.batch_id)
         self._remove_exports()
         record.content_changed = False
         self.update_status(record, BatchRecord.STATUS_PROCESSING)
         print("content changed since adoption — regenerable stages cleared; confirmed transcriptions preserved")
-        return True
 
     def _remove_exports(self) -> None:
         """Remove the work-tree exports and derivatives a changed pile voids:

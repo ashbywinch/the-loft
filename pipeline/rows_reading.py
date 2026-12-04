@@ -62,7 +62,9 @@ class RowsReading:
         """Whether the page was read in one call (printed prose or a form).
 
         A reading has one provenance, so every line carries the same source: a
-        direct read's is ``direct``, the row pipeline's is the reader's."""
+        direct read's is ``direct``, the row pipeline's is the reader's. A line
+        with no source is a partial (or pre-provenance) reading, not a direct
+        one — the stage re-reads it rather than trust an unknown read."""
         return bool(self.lines) and all(line.get("box_source") == self.DIRECT_BOX_SOURCE for line in self.lines)
 
     @classmethod

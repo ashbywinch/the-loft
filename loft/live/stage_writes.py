@@ -104,7 +104,7 @@ class StageWrites:
         caller removes the exports and derivatives. A second restart has
         nothing left to clear and writes nothing."""
         page_ids = [scan.page_id for scan in self.store.batches.scans(batch_id)]
-        restarts = [page_id for page_id in page_ids if self._has_stage_state(page_id)]
+        restarts = [page_id for page_id in page_ids if self.store.pages.has_stage_state(page_id)]
         # a confirmed document is the reviewer's decision, never the grouping's
         # to erase — the same rule the record's content change follows
         documents = [
@@ -119,19 +119,6 @@ class StageWrites:
                 _ = change.pages.restart(page_id)
             for document_id in documents:
                 _ = change.documents.tombstone(document_id)
-
-    def _has_stage_state(self, page_id: str) -> bool:
-        """Whether a stage has written anything for the page (the only pages a
-        restart has to clear)."""
-        page = self.store.pages.get(page_id)
-        if page is None:
-            return False
-        return (
-            bool(page.category)
-            or page.rotation != 0
-            or self.store.pages.reading(page_id) is not None
-            or self.store.pages.adjustment(page_id) is not None
-        )
 
     # lucidlint: ignore record-shape the classification wire; PageClassification is the record
     def classify(self, batch_id: str, categories: Mapping[str, str], *, actor: str = "pipeline") -> dict[str, Any]:

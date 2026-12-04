@@ -731,6 +731,11 @@ def test_a_page_restart_clears_its_reading_rows_and_correction(store: Any) -> No
     assert store.pages.rows("batch-1/page-01.jpg") == ()
     assert store.pages.adjustment("batch-1/page-01.jpg") is None
 
+    events = len(store.events_for("batch-1/page-01.jpg", entity_kind="page"))
+    with store.change(actor="worker") as change:
+        again = change.pages.restart("batch-1/page-01.jpg")
+    assert (again.revision, len(store.events_for("batch-1/page-01.jpg", entity_kind="page"))) == (2, events)
+
     store.rebuild_pipeline()
     assert store.pages.require("batch-1/page-01.jpg").revision == 2
     assert store.pages.reading("batch-1/page-01.jpg") is None

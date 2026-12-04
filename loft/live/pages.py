@@ -134,20 +134,35 @@ class Pages(Repository[PageState]):
         )
         return saved
 
+    def has_stage_state(self, page_id: str) -> bool:
+        """Whether a stage has written anything for the page: its category,
+        rotation, reading or correction. A page with none is already at its
+        image, and a restart has nothing to clear."""
+        page = self.require(page_id)
+        return (
+            bool(page.category)
+            or page.rotation != 0
+            or self.reading(page_id) is not None
+            or self.adjustment(page_id) is not None
+        )
+
     def restart(self, page_id: str) -> PageState:
         """Restart the page's stages from its image — one change.
 
         The image and identity stay; its category, rotation, reading, rows and
         correction go, because the new bytes void everything a stage derived
-        from the old ones. The status returns to `new` — it is a projection of
-        those rows, not a record of its own. The reviewer's confirmed document
-        is separate (its text is the document's and the item's), and
-        `StageWrites.restart` keeps it. The event carries the restart, so a
-        rebuild clears exactly the same rows."""
+        from the old ones. A page already at its image is returned untouched,
+        so a repeated restart writes nothing. The status returns to `new` — it
+        is a projection of those rows, not a record of its own. The reviewer's
+        confirmed document is separate (its text is the document's and the
+        item's), and `StageWrites.restart` keeps it. The event carries the
+        restart, so a rebuild clears exactly the same rows."""
         change = self.change
         if change is None:
             raise Conflict("pages.restart needs a change")
         current = self.require(page_id)
+        if not self.has_stage_state(page_id):
+            return current
         version = current.revision + 1
         page = replace(current, revision=version, rotation=0, category="", status=PageStatus.NEW.value)
         event = change.append(

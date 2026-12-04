@@ -42,11 +42,13 @@ from loft.live.compat_pages import PageCompatibility
 from loft.live.compat_reviews import ImportsCompatibility
 from loft.live.document_writes import DocumentWrites
 from loft.live.errors import LiveError
+from loft.live.export.archive_view import ArchiveView
 from loft.live.import_identity import sync_from_archive
 from loft.live.import_items import ImportSources, sync_items
 from loft.live.import_reviews import sync_reviews
 from loft.live.item_writes import ItemWrites
 from loft.live.page_writes import PageWrites
+from loft.live.paths import read_database_enabled
 from loft.live.review_writes import ReviewWrites
 from pipeline.api import auth
 from pipeline.api.answer_response import AnswerResponse
@@ -115,7 +117,7 @@ from tools.atomic import atomic_write
 from tools.decision_basis import DecisionBasis
 from tools.loft_paths import LoftPaths
 from tools.memory import ElicitationError, Knowledge
-from tools.projection import ProjectionFiles
+from tools.projection import Projection, ProjectionFiles
 from tools.records import Item, Person, Place, ReviewContext, ReviewDecision, split_content
 from tools.review_verdict import ReviewVerdict
 from tools.store import FileStore
@@ -377,6 +379,14 @@ class _Routes:
         ids |= set(self.archive.item_ids()) | self.archive.proposed_ids()
         return ids
 
+    def publish(self) -> None:
+        """Re-publish the projection: from the live store behind the read flag,
+        from the file archive otherwise (the rollback)."""
+        if self.live is not None and read_database_enabled():
+            Projection(ArchiveView(self.live, self.archive), self.data_dir).build()
+        else:
+            self.archive.publish(self.data_dir)
+
     def _register_public_routes(self) -> None:
         """The public surface and the auth flows."""
         app, archive, client, data_dir, session_user, _projection_document = (
@@ -628,11 +638,10 @@ class _Routes:
 
     def _register_review_decide_route(self) -> None:
         """The import-review decision."""
-        app, archive, live, data_dir, narrator = (
+        app, archive, live, narrator = (
             self.app,
             self.archive,
             self.live,
-            self.data_dir,
             self.narrator,
         )
 
@@ -702,7 +711,7 @@ class _Routes:
             )
             archive.record_review_message(session_id, "assistant", message, when)
             archive.refresh_import_status()  # the last pending person completes the session
-            archive.publish(data_dir)
+            self.publish()
             # the accurate remaining count — the server's post-decision truth
             # (the client's projection is stale until reload; the count must
             # always be right, user)
@@ -1197,10 +1206,9 @@ class _Routes:
 
     def _register_sync_decision_routes(self) -> None:
         """The sync agent’s approvals and confirmations."""
-        app, archive, data_dir, narrator, session_user, work_dir, registry_dir = (
+        app, archive, narrator, session_user, work_dir, registry_dir = (
             self.app,
             self.archive,
-            self.data_dir,
             self.narrator,
             self.session_user,
             self.work_dir,
@@ -1231,7 +1239,7 @@ class _Routes:
                 )
             except (KeyError, TypeError, ValueError, RegistryError, ArchiveError) as exc:
                 return JSONResponse({"error": str(exc)}, status_code=400)
-            archive.publish(data_dir)
+            self.publish()
             return ApprovalsAnswer(
                 batch_id=batch_id,
                 page=approval.page,
@@ -1263,16 +1271,15 @@ class _Routes:
                 )
             except (TypeError, ValueError, RegistryError, ArchiveError) as exc:
                 return JSONResponse({"error": str(exc)}, status_code=400)  # client errors are 4xx, never 500
-            archive.publish(data_dir)
+            self.publish()
             return ConfirmationAnswer(batch_id=confirmation.batch_id, doc_index=confirmation.doc_index, item_id=item_id)
 
     def _register_identify_routes(self) -> None:
         """The identification surface: one item, then the decision."""
-        app, archive, client, data_dir, session_user = (
+        app, archive, client, session_user = (
             self.app,
             self.archive,
             self.client,
-            self.data_dir,
             self.session_user,
         )
 
@@ -1326,7 +1333,7 @@ class _Routes:
                     return _refusal(502, str(exc))
                 except ArchiveError as exc:
                     return _refusal(400, str(exc))
-                archive.publish(data_dir)
+                self.publish()
                 item = archive.get_item(item_id) or item
             document_records = _identification_records(item)
             people, places = document_records.people, document_records.places
@@ -1341,10 +1348,9 @@ class _Routes:
 
     def _register_identify_decide_route(self) -> None:
         """The identification decision."""
-        app, archive, data_dir, narrator = (
+        app, archive, narrator = (
             self.app,
             self.archive,
-            self.data_dir,
             self.narrator,
         )
 
@@ -1380,7 +1386,7 @@ class _Routes:
                 return _refusal(400, str(exc))
             if record is None:
                 return _refusal(404, f"no {fields.kind} {fields.entity_id}")
-            archive.publish(data_dir)
+            self.publish()
             item = archive.get_item(fields.item_id)
             pending = item.pending_refs() if item is not None else 0
             return IdentifyDecideAnswer(
@@ -1453,6 +1459,7 @@ def build_app(
     work_dir = Path(config.work_dir) if config.work_dir else LoftPaths.WORK_DIR
     registry_dir = Path(config.registry_dir) if config.registry_dir else LoftPaths.REGISTRY_DIR
     outbox = config.outbox if config.outbox is not None else Outbox(LoftPaths.WORK_DIR.parent / "sync-outbox")
+
     if live is not None:
         archive.bind_identity_service(live.identities, CompatibilityExport(live, archive).write)
         item_export = ItemCompatibility(live, archive)

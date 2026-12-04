@@ -65,6 +65,17 @@ def test_plan_writes_nothing(tmp_path: Path) -> None:
         store.close()
 
 
+def test_publish_can_read_the_live_database() -> None:
+    """B7's flag path: publish parses the database it would read from."""
+    from loft.live.paths import default_database_path
+
+    args = build_parser().parse_args(["publish"])
+    assert args.fn.__name__ == "cmd_publish"
+    assert args.db == str(default_database_path())
+    args = build_parser().parse_args(["publish", "--db", "/tmp/loft.db"])
+    assert args.db == "/tmp/loft.db"
+
+
 def test_parity_is_wired_to_the_database() -> None:
     from loft.live.paths import default_database_path
 

@@ -256,6 +256,10 @@ class BatchRun(Batch):
         them in one change; unbound, the work files ARE the state, and removing
         them is the restart. Both then remove the exports and derivatives."""
         if self.stages is not None:
+            # the rows are the record and the exports follow: a restart that
+            # lands before the removal is still recoverable, because the flag
+            # is consumed only after both, so the next pass restarts (a no-op)
+            # and removes again
             self.stages.restart(self.batch_id)
         self._remove_exports()
         record.content_changed = False

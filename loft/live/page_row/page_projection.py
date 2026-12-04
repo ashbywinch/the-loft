@@ -98,7 +98,8 @@ class PageProjection(Projection[PageState, PagesTable]):
             raise StaleVersion(current=self.get(bundle.page.page_id), base=base)
         if bundle.restart:
             # the image changed: everything derived from it goes — the reading,
-            # its rows and the reviewer's drawn lines — so every stage re-runs
+            # its rows and the reviewer's drawn-lines correction — so every
+            # stage re-runs
             self.readings.clear_for_page(bundle.page.page_id)
             self.rows_table.clear_for_page(bundle.page.page_id)
             self.adjustments.clear_for_page(bundle.page.page_id)

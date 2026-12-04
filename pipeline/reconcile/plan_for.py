@@ -32,5 +32,7 @@ def restart_plan(record: BatchRecord) -> Plan:
     return Plan(
         record.batch_id,
         tuple(spec.name for spec in StageSpec.ALL),
-        tuple(f"{spec.name}: the pile's content changed — the stage re-runs" for spec in StageSpec.ALL),
+        tuple(
+            f"{spec.name}: the pile's content changed — the stage restarts from its new image" for spec in StageSpec.ALL
+        ),
     )

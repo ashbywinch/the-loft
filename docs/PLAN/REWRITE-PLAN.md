@@ -4,8 +4,9 @@
 adoption (the batch, its scans and its pages), because every later stage needs
 the page row to exist before it can write through it; B6a-ii then flips
 classify and orient. B6c has no work of its own: the read writes every row's
-text with its reading, together with the reading blob (B6b). Change a row's
-State to its PR when it lands.
+text with its reading, together with the reading blob (B6b). B7 is split: B7-i
+is the read views and the parity gate over the published JSON; B7-ii is the
+flip. Change a row's State to its PR when it lands.
 **PR:** #89 carries A0/A1 and the boot-path fixes as one review unit (the
 user's call); the ladder's one-increment-per-PR rule applies to later
 increments.
@@ -147,7 +148,8 @@ the new tests; the old and the new pass together before the flip.
 | B6c | Transcribe writes through the service | every row has text; the draft document equals the old draft; the row surface renders it | `04` §17.8.1 | covered by B6b (#214) |
 | B6d | Group writes through the service (documents and page links) | the document boundaries equal the registry's; the review hub lists the documents; a re-run is a no-op | `04` §17.8.1 | done (#216) |
 | B6e | The review's document confirmation writes through the service: the confirmed/rejected document (status, item, text, facts) is one `Change`; the exporter writes the registry record from the documents | an agreed document's row matches its item and the registry boundary; a rejection clears the item and text; the hub reads the same status | `08` §19.4 | in review |
-| B7 | **Milestone C — read parity and the flip.** The service reads the DB behind a read flag; a parity command diffs every read route and the published JSON against the file implementation on the real archive; then flip | parity reports zero differences; the walk on the DB; the published JSON is semantically equal; rollback is the flag; `publish` reads the DB; the exporter writes the new human archive; the old-shape tree is frozen read-only as the rollback | 19.10.4–6 | todo |
+| B7-i | The read views over the live store and the parity command behind a read flag: the published JSON is derived from the database and diffed against the file archive on the real archive | parity reports zero differences; every published file is equal; nothing user-facing changes | 19.10.4 | in review |
+| B7-ii | **Milestone C — the flip.** The service reads the DB behind the flag; every read route and the published JSON switch; `publish` reads the DB; the old-shape tree is frozen read-only as the rollback | the walk on the DB; the published JSON is semantically equal; rollback is the flag; the exporter writes the new human archive | 19.10.4–6 | todo |
 | B8 | The pipeline reads its stage state from the DB; the work tree becomes export-only; `loft work` resumes from rows | a killed pass resumes from the rows; no stage reads a work file; the reconciler's completion is the row; the pipeline run is unchanged from outside | 18.12.10; spike 31 | todo |
 
 B1 flipped the identity **tables** — the review determination, the

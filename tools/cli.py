@@ -26,6 +26,7 @@ from loft.live.adopt_writes import AdoptWrites
 from loft.live.build import Repo, app_version
 from loft.live.database import LiveDatabase
 from loft.live.export import ExportError, HumanArchive
+from loft.live.export.archive_view import ArchiveView
 from loft.live.migrate import VerificationInputs, migrate, verify
 from loft.live.operational import BackupError, OperationalBackup
 from loft.live.paths import default_database_path
@@ -43,6 +44,7 @@ from tools.gedcom_document import GedcomDocument
 from tools.gedcom_shapes import GedcomShapes
 from tools.loft_paths import LoftPaths
 from tools.memory import Assessor
+from tools.projection import projection_json
 from tools.store import DiskStore
 
 
@@ -556,11 +558,47 @@ def _gedcom_export(folder_arg: str, path_arg: str) -> int:
     return 0
 
 
+def cmd_parity(args: argparse.Namespace) -> int:
+    """B7's gate: derive the published JSON from the file archive and the live
+    database and diff them. Zero differences is what lets the reads flip."""
+    archive = _archive(args.archive)
+    database = Path(args.db)
+    if not database.is_file():
+        print(f"parity: no live database at {database} — run migrate first")
+        return 1
+    live = LiveStore.open(database, app_version=app_version())
+    try:
+        from_file = projection_json(archive)
+        from_db = projection_json(ArchiveView(live, archive))
+    finally:
+        live.close()
+    differing = sorted(name for name in from_file if from_file[name] != from_db.get(name))
+    for name in differing:
+        print(f"parity: {name} differs")
+    if differing:
+        print(f"parity: {len(differing)} file(s) differ — the flip is not ready")
+        return 1
+    print(f"parity: {len(from_file)} file(s) equal — the database is ready to read")
+    return 0
+
+
 def _publish_command(sub: Any) -> None:
     """`loft publish` — regenerate the projection from the archive."""
     p = _command(sub, name="publish", help_text="regenerate the projection (app/data) from the archive", fn=cmd_publish)
     p.add_argument("--archive", default=str(LoftPaths.ARCHIVE_DIR))
     p.add_argument("--data", default="app/data")
+
+
+def _parity_command(sub: Any) -> None:
+    """`loft parity` — B7's read-parity gate over the published JSON."""
+    p = _command(
+        sub,
+        name="parity",
+        help_text="diff the published JSON from the database against the file archive",
+        fn=cmd_parity,
+    )
+    p.add_argument("--archive", default=str(LoftPaths.ARCHIVE_DIR))
+    p.add_argument("--db", default=str(default_database_path()))
 
 
 def _serve_command(sub: Any) -> None:
@@ -734,6 +772,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="loft", description="The Loft archive tools — one surface.")
     sub = parser.add_subparsers(dest="command", required=True)
     _publish_command(sub)
+    _parity_command(sub)
     _serve_command(sub)
     _capture_memory_command(sub)
     _work_command(sub)

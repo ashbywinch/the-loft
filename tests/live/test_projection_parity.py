@@ -1,0 +1,48 @@
+"""B7's parity gate: the published JSON from the database equals the archive's.
+
+Runs only under `make verify` (`-m archive`); CI has no archive. The real
+archive is migrated into a scratch database and the projection is derived from
+both sources — the file archive and the live store's view — and every published
+file is compared. Zero differences is what lets the reads flip.
+"""
+
+# lucidlint: ignore-file fakefs the check reads the real archive and writes a real
+# SQLite database — C-level I/O, the testing standard's real-FS exception.
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+
+from loft.live.export.archive_view import ArchiveView
+from loft.live.migrate import migrate
+from loft.live.store import LiveStore
+from tools.archive import Archive
+from tools.loft_paths import LoftPaths
+from tools.projection import projection_json
+from tools.store import DiskStore
+
+
+@pytest.mark.archive
+@pytest.mark.skipif(not (LoftPaths.ARCHIVE_DIR / "people.json").exists(), reason="archive not mounted")
+def test_the_database_projection_equals_the_file_projection(tmp_path: Path) -> None:
+    marker = tmp_path / "backup.json"
+    _ = marker.write_text(json.dumps({"verified": True}), encoding="utf-8")
+    store = LiveStore.create(tmp_path / "loft.db", app_version="test")
+    try:
+        _ = migrate(
+            store,
+            archive_dir=LoftPaths.ARCHIVE_DIR,
+            workspace=LoftPaths.WORKSPACE,
+            backup_marker=marker,
+        )
+        archive = Archive(DiskStore(LoftPaths.ARCHIVE_DIR))
+        from_file = projection_json(archive)
+        from_db = projection_json(ArchiveView(store, archive))
+    finally:
+        store.close()
+
+    differing = sorted(name for name in from_file if from_file[name] != from_db.get(name))
+    assert differing == [], f"the database projection differs: {differing}"

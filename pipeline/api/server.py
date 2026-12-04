@@ -329,6 +329,7 @@ class _Routes:
     registry_dir: Path
     outbox: Outbox
     reprocess: Callable[[str, str], None] | None
+    read_db: bool
 
     @staticmethod
     def session_user(
@@ -382,7 +383,7 @@ class _Routes:
     def publish(self) -> None:
         """Re-publish the projection: from the live store behind the read flag,
         from the file archive otherwise (the rollback)."""
-        if self.live is not None and read_database_enabled():
+        if self.live is not None and self.read_db:
             Projection(ArchiveView(self.live, self.archive), self.data_dir).build()
         else:
             self.archive.publish(self.data_dir)
@@ -1440,6 +1441,38 @@ class _Routes:
             return FileResponse(path)
 
 
+def _bind_live_services(
+    archive: Archive, live: BatchStore, work_dir: Path, registry_dir: Path, *, read_db: bool
+) -> None:
+    """Bind the live write services and their compatibility exporters.
+
+    With the read flag on, the old-shape archive tree is frozen: the services
+    still write rows, but no exporter rewrites that tree (the rollback's
+    snapshot). The work tree's exporters stay bound — the pipeline reads it
+    until B8."""
+    archive.bind_identity_service(
+        live.identities, (lambda: None) if read_db else CompatibilityExport(live, archive).write
+    )
+    item_export = ItemCompatibility(live, archive)
+    archive.bind_item_service(ItemWrites(live), (lambda _item_id: None) if read_db else item_export.write)
+    review_export = ImportsCompatibility(live, archive)
+    archive.bind_review_service(ReviewWrites(live), (lambda: None) if read_db else review_export.write)
+    # each flip's opening import, then any record a crash left unexported
+    sync_items(ImportSources(live, archive))
+    if not read_db:
+        item_export.write_all()
+    sync_reviews(live, archive)
+    if not read_db:
+        review_export.write()
+    page_export = PageCompatibility(live, work_dir)
+    archive.bind_page_service(PageWrites(live), page_export.write, page_export.write_rotation, page_export.write_jobs)
+    document_export = BoundariesCompatibility(live, work_dir, registry_dir)
+    archive.bind_document_service(DocumentWrites(live), document_export.write_record)
+    # a previous process's reprocess threads died with it: a live running
+    # job is stale, so it demotes to failed and the batch's file follows
+    archive.demote_page_jobs(actor="review")
+
+
 def build_app(
     config: ServerConfig,
     _env: Mapping[str, str] | None = None,
@@ -1460,26 +1493,11 @@ def build_app(
     registry_dir = Path(config.registry_dir) if config.registry_dir else LoftPaths.REGISTRY_DIR
     outbox = config.outbox if config.outbox is not None else Outbox(LoftPaths.WORK_DIR.parent / "sync-outbox")
 
+    # B7's read flag: the old-shape archive tree freezes when the reads come
+    # from the database; the work tree's exporters stay bound until B8.
+    read_db = read_database_enabled(_env)
     if live is not None:
-        archive.bind_identity_service(live.identities, CompatibilityExport(live, archive).write)
-        item_export = ItemCompatibility(live, archive)
-        archive.bind_item_service(ItemWrites(live), item_export.write)
-        review_export = ImportsCompatibility(live, archive)
-        archive.bind_review_service(ReviewWrites(live), review_export.write)
-        # each flip's opening import, then any record a crash left unexported
-        sync_items(ImportSources(live, archive))
-        item_export.write_all()
-        sync_reviews(live, archive)
-        review_export.write()
-        page_export = PageCompatibility(live, work_dir)
-        archive.bind_page_service(
-            PageWrites(live), page_export.write, page_export.write_rotation, page_export.write_jobs
-        )
-        document_export = BoundariesCompatibility(live, work_dir, registry_dir)
-        archive.bind_document_service(DocumentWrites(live), document_export.write_record)
-        # a previous process's reprocess threads died with it: a live running
-        # job is stale, so it demotes to failed and the batch's file follows
-        archive.demote_page_jobs(actor="review")
+        _bind_live_services(archive, live, work_dir, registry_dir, read_db=read_db)
     client = config.client
     app = FastAPI(title="The Loft", docs_url=None, redoc_url=None)
 
@@ -1500,6 +1518,7 @@ def build_app(
         registry_dir=registry_dir,
         outbox=outbox,
         reprocess=_reprocess,
+        read_db=read_db,
     )
     if not family_members():
         logger.warning(

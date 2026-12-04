@@ -66,6 +66,7 @@ Instructions for AI agents working in this repo. Humans can read this too.
 | Project plan, slices, urgency | `docs/PLAN/PLAN.md` |
 | The work remaining on the current subset (pipeline, ingest review, layout seams) | `docs/PLAN/WORK-PLAN.md` — the detailed designs are linked per item |
 | The DB rewrite's order, phases and per-increment gates | `docs/PLAN/REWRITE-PLAN.md` |
+| The B7 flip (the read flag, the walk, the freeze, the rollback) | `docs/PLAN/rewrite-flip-runbook.md` |
 | The plans folder's map (plan vs record) | `docs/PLAN/README.md` |
 | The whole-repo review's findings and their fixes (a record) | `docs/PLAN/review-backlog.md` |
 | Code conventions | `docs/coding-standards.md` |

@@ -48,11 +48,11 @@ class Documents(Repository[DocumentState]):
         if change is None:
             raise Conflict("documents.save needs a change")
         current = self.get(document.document_id)
-        stored = self.projection.current_version(document.document_id)
         deleted = document.status == "deleted"
         if base is None:
             if current is not None:
                 raise Conflict(f"document {document.document_id} exists")
+            stored = self.projection.current_version(document.document_id)
             if stored is not None:
                 # the id exists as a tombstone: a grouping that brings the
                 # document back supersedes it, and the version keeps counting

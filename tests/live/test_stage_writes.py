@@ -322,6 +322,7 @@ def test_a_reset_clears_the_pages_stage_state_and_the_documents(store: Any, tmp_
     assert store.pages.rows(_page_id("p1.jpg")) == ()
     assert store.pages.adjustment(_page_id("p1.jpg")) is None
     assert store.documents.for_batch(BATCH) == ()
+    assert store.events_for(f"{BATCH}/doc-1", entity_kind="document")[-1]["event_type"] == "deleted"
     assert not stages.grouped(BATCH)
     assert len(store.events_for(_page_id("p1.jpg"), entity_kind="page")) == before + 1
 

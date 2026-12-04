@@ -122,17 +122,25 @@ class _Rows(StageSurface):
 
 
 class _ResettingRows(_Rows):
-    """A surface whose reset is recorded. It keeps reporting the current rows
-    (the real reset's clearing is pinned in tests/live/test_stage_writes.py);
-    this double pins that the reconciler resets before it plans."""
+    """A surface whose reset is recorded, and whose reads record whether the
+    reset had already happened. It keeps reporting the current rows (the real
+    reset's clearing is pinned in tests/live/test_stage_writes.py); this double
+    pins that the reconciler resets before it plans."""
 
     def __init__(self) -> None:
         super().__init__({"p1.jpg": "photograph"}, documents=True)
         self.resets: list[str] = []
+        self.reads_after_reset: list[str] = []
 
     @override
     def reset(self, batch_id: str) -> None:
         self.resets.append(batch_id)
+
+    @override
+    def categories(self, batch_id: str) -> dict[str, str]:
+        if self.resets:
+            self.reads_after_reset.append("categories")
+        return super().categories(batch_id)
 
 
 def _live_reading(page: str, *, corrected: str = "") -> RowsReading:
@@ -459,6 +467,7 @@ def test_the_reconciler_resets_a_content_changed_pile_before_it_plans(tmp_path: 
     plan = Reconciler(paths, write_line=lines.append, stages=rows).run(record)
 
     assert rows.resets == [record.batch_id]
+    assert rows.reads_after_reset == ["categories"]  # the plan read the rows after the reset
     assert plan.stages == ()
     assert lines == [f"reconcile: {record.batch_id} — nothing to do"]
 

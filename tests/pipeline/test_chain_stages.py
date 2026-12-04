@@ -442,6 +442,8 @@ def test_a_content_changed_pile_resets_the_rows_and_the_exports(tmp_path: Path) 
     run.clear_stale_stages(record)
 
     assert stages.resets == [BATCH]
+    assert stages.classified == {}
+    assert stages.grouped_rows is False
     assert not (work / "classify.json").exists()
     assert not (work / "oriented").exists()
     assert not (work / "ocr-guess").exists()

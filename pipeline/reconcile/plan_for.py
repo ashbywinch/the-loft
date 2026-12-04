@@ -16,14 +16,21 @@ if TYPE_CHECKING:
 def plan_for(record: BatchRecord, work_dir: Path, stages: StageSurface | None = None) -> Plan:
     """The batch's gap, from the one stage table (never calls a model).
 
-    Bound, the stage state is the live rows; unbound, the work tree. A pile
-    whose content changed restarts every stage, and its plan says so (the
-    reset itself is the run's write, not the plan's)."""
+    Bound, the stage state is the live rows; unbound, the work tree."""
     if record.content_changed:
-        return Plan(
-            record.batch_id,
-            tuple(spec.name for spec in StageSpec.ALL),
-            tuple(f"{spec.name}: the pile's content changed — the stage re-runs" for spec in StageSpec.ALL),
-        )
+        return restart_plan(record)
     gaps = plan_stages(EngineView.of(record, work_dir, stages))
     return Plan(record.batch_id, tuple(spec.name for spec, _ in gaps), tuple(reason for _, reason in gaps))
+
+
+def restart_plan(record: BatchRecord) -> Plan:
+    """The plan for a pile whose bytes changed: every stage restarts.
+
+    The run's first write is the restart itself (`StageWrites.restart`); a
+    read-only plan names the work without doing it, so `--plan` shows what the
+    next run will do even before the rows are cleared."""
+    return Plan(
+        record.batch_id,
+        tuple(spec.name for spec in StageSpec.ALL),
+        tuple(f"{spec.name}: the pile's content changed — the stage re-runs" for spec in StageSpec.ALL),
+    )

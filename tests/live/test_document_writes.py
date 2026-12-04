@@ -214,7 +214,7 @@ def test_record_confirmation_writes_the_document_and_the_registry(store: Any, tm
 def test_a_regroup_recreates_a_tombstoned_document(store: Any, tmp_path: Path) -> None:
     """A tombstone is not an id's death: a grouping that brings the document
     back supersedes the tombstoned row, so its version keeps counting (the
-    content-changed pile's reset is the first caller that needs this)."""
+    content-changed pile's restart is the first caller that needs this)."""
     _ = AdoptWrites(store).register(BatchRecord(batch_id=BATCH, path=tmp_path / "pile", pages=dict(PAGES)))
     stages = _stages(store, tmp_path)
     stages.group(BATCH, _boundaries())

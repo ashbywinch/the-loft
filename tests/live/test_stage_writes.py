@@ -289,11 +289,11 @@ def test_the_surface_tells_a_direct_read_from_a_row_read(store: Any, tmp_path: P
         kind="printed",
     )
 
-    assert not stages.direct_read(BATCH, "p1.jpg")
-    assert stages.direct_read(BATCH, "p2.jpg")
+    assert not stages.has_direct_read(BATCH, "p1.jpg")
+    assert stages.has_direct_read(BATCH, "p2.jpg")
 
 
-def test_a_reset_clears_the_pages_stage_state_and_the_documents(store: Any, tmp_path: Path) -> None:
+def test_a_restart_clears_the_pages_stage_state_and_the_documents(store: Any, tmp_path: Path) -> None:
     """A content-changed pile restarts from the image: one change clears every
     page's category, rotation, reading and correction and tombstones the
     documents, and the same state replays from the event log."""
@@ -314,7 +314,7 @@ def test_a_reset_clears_the_pages_stage_state_and_the_documents(store: Any, tmp_
     stages.group(BATCH, [Boundary(pages=["p1.jpg"], greeting="Dear Mum")])
     before = len(store.events_for(_page_id("p1.jpg"), entity_kind="page"))
 
-    stages.reset(BATCH)
+    stages.restart(BATCH)
 
     page = store.pages.require(_page_id("p1.jpg"))
     assert (page.category, page.rotation, page.status) == ("", 0, "new")
@@ -326,7 +326,7 @@ def test_a_reset_clears_the_pages_stage_state_and_the_documents(store: Any, tmp_
     assert not stages.grouped(BATCH)
     assert len(store.events_for(_page_id("p1.jpg"), entity_kind="page")) == before + 1
 
-    stages.reset(BATCH)  # nothing left to clear: no second event
+    stages.restart(BATCH)  # nothing left to clear: no second event
     assert len(store.events_for(_page_id("p1.jpg"), entity_kind="page")) == before + 1
 
     store.rebuild_pipeline()
@@ -336,8 +336,8 @@ def test_a_reset_clears_the_pages_stage_state_and_the_documents(store: Any, tmp_
     assert store.documents.for_batch(BATCH) == ()
 
 
-def test_a_reset_keeps_a_confirmed_document(store: Any, tmp_path: Path) -> None:
-    """The reviewer's agreement is never the grouping's to erase: a reset
+def test_a_restart_keeps_a_confirmed_document(store: Any, tmp_path: Path) -> None:
+    """The reviewer's agreement is never the grouping's to erase: a restart
     tombstones the draft documents and leaves the confirmed one."""
     record = _batch(store)
     stages = StageWrites(store, tmp_path / "work", _registry(record, tmp_path))
@@ -350,7 +350,7 @@ def test_a_reset_keeps_a_confirmed_document(store: Any, tmp_path: Path) -> None:
             base=current.version,
         )
 
-    stages.reset(BATCH)
+    stages.restart(BATCH)
 
     assert [document.document_id for document in store.documents.for_batch(BATCH)] == [f"{BATCH}/doc-1"]
     assert store.documents.require(f"{BATCH}/doc-1").status == "confirmed"

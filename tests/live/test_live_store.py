@@ -717,16 +717,16 @@ def test_a_status_only_page_save_keeps_its_reading_and_rows(store: Any) -> None:
     assert rows  # the fixture made rows
 
 
-def test_a_page_reset_clears_its_reading_rows_and_correction(store: Any) -> None:
-    """A reset leaves the image but clears the stage state — and a rebuild
+def test_a_page_restart_clears_its_reading_rows_and_correction(store: Any) -> None:
+    """A restart leaves the image but clears the stage state — and a rebuild
     replays the same clear, so the projection cannot disagree with the log."""
     with store.change(actor="import") as change:
         change.pages.save(_page(), reading=_reading(), adjustment=b'{"lines":[]}')
     with store.change(actor="worker") as change:
-        reset = change.pages.reset("batch-1/page-01.jpg")
+        restarted = change.pages.restart("batch-1/page-01.jpg")
 
-    assert reset.revision == 2
-    assert (reset.category, reset.rotation, reset.status) == ("", 0, "new")
+    assert restarted.revision == 2
+    assert (restarted.category, restarted.rotation, restarted.status) == ("", 0, "new")
     assert store.pages.reading("batch-1/page-01.jpg") is None
     assert store.pages.rows("batch-1/page-01.jpg") == ()
     assert store.pages.adjustment("batch-1/page-01.jpg") is None

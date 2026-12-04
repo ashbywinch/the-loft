@@ -203,7 +203,7 @@ now run from adoption to the agreed item for row-read pages; the direct reads
 After B7 the DB is the system of record. B8 removes the last reader of the
 work tree: the stage gap checks and the read stage's inputs come from the rows,
 a direct read's provenance is the reading's `box_source`, and a content-changed
-pile resets its pages' stage state and tombstones the draft documents while the
+pile restarts its pages' stage state and tombstones the draft documents while the
 confirmed ones stay.
 
 ### C — the target's live capabilities

@@ -66,7 +66,7 @@ class Reconciler:
             stages=self.stages,
         )
         if record.content_changed:
-            # a changed pile restarts every stage: the reset is a write, so it
+            # a changed pile restarts every stage: the restart is a write, so it
             # happens here, before the plan (the read-only --plan already shows
             # every stage for the flag)
             run.clear_stale_stages(record)

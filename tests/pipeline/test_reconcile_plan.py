@@ -92,12 +92,12 @@ class _Rows(StageSurface):
         return self._documents
 
     @override
-    def direct_read(self, batch_id: str, page: str) -> bool:
+    def has_direct_read(self, batch_id: str, page: str) -> bool:
         reading = self._readings.get(page)
         return reading is not None and any(line.get("box_source") == "direct" for line in reading.lines)
 
     @override
-    def reset(self, batch_id: str) -> None:
+    def restart(self, batch_id: str) -> None:
         raise AssertionError("planning never writes")
 
     @override
@@ -121,25 +121,25 @@ class _Rows(StageSurface):
         raise AssertionError("planning never writes")
 
 
-class _ResettingRows(_Rows):
-    """A surface whose reset is recorded, and whose reads record whether the
-    reset had already happened. It keeps reporting the current rows (the real
-    reset's clearing is pinned in tests/live/test_stage_writes.py); this double
-    pins that the reconciler resets before it plans."""
+class _RestartingRows(_Rows):
+    """A surface whose restart is recorded, and whose reads record whether the
+    restart had already happened. It keeps reporting the current rows (the real
+    restart's clearing is pinned in tests/live/test_stage_writes.py); this double
+    pins that the reconciler restarts before it plans."""
 
     def __init__(self) -> None:
         super().__init__({"p1.jpg": "photograph"}, documents=True)
-        self.resets: list[str] = []
-        self.reads_after_reset: list[str] = []
+        self.restarts: list[str] = []
+        self.reads_after_restart: list[str] = []
 
     @override
-    def reset(self, batch_id: str) -> None:
-        self.resets.append(batch_id)
+    def restart(self, batch_id: str) -> None:
+        self.restarts.append(batch_id)
 
     @override
     def categories(self, batch_id: str) -> dict[str, str]:
-        if self.resets:
-            self.reads_after_reset.append("categories")
+        if self.restarts:
+            self.reads_after_restart.append("categories")
         return super().categories(batch_id)
 
 
@@ -441,7 +441,7 @@ def test_an_empty_live_correction_is_not_a_re_read(tmp_path: Path) -> None:
 
 def test_a_content_changed_pile_plans_every_stage(tmp_path: Path) -> None:
     """A pile whose bytes changed has no current stage: the read-only plan
-    says so, because the run resets before it plans."""
+    says so, because the run restarts before it plans."""
     work = tmp_path / "work"
     record = _record(work)
     record.content_changed = True
@@ -452,7 +452,7 @@ def test_a_content_changed_pile_plans_every_stage(tmp_path: Path) -> None:
     assert "content changed" in plan.reasons[0]
 
 
-def test_the_reconciler_resets_a_content_changed_pile_before_it_plans(tmp_path: Path) -> None:
+def test_the_reconciler_restarts_a_content_changed_pile_before_it_plans(tmp_path: Path) -> None:
     paths = LoftPaths(
         scan_area=tmp_path / "scans",
         registry_dir=tmp_path / "registry",
@@ -461,13 +461,13 @@ def test_the_reconciler_resets_a_content_changed_pile_before_it_plans(tmp_path: 
     )
     record = _record(paths.work_dir)
     record.content_changed = True
-    rows = _ResettingRows()
+    rows = _RestartingRows()
     lines: list[str] = []
 
     plan = Reconciler(paths, write_line=lines.append, stages=rows).run(record)
 
-    assert rows.resets == [record.batch_id]
-    assert rows.reads_after_reset == ["categories"]  # the plan read the rows after the reset
+    assert rows.restarts == [record.batch_id]
+    assert rows.reads_after_restart == ["categories"]  # the plan read the rows after the restart
     assert plan.stages == ()
     assert lines == [f"reconcile: {record.batch_id} — nothing to do"]
 

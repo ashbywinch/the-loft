@@ -248,15 +248,24 @@ class BatchRun(Batch):
     GUESS_PAGE_CHUNK = 5  # pages per boundary call (the answer echoes each page's flags)
 
     def clear_stale_stages(self, record: BatchRecord) -> None:
-        """A content-changed pile (pages added/removed after adoption): the
-        regenerable stages are stale — clear them (never the agreed items) and
-        consume the flag so this run reprocesses the full current page set.
+        """A content-changed pile (pages added/removed after adoption) restarts
+        from its images: the stage state is cleared (never the agreed items) and
+        the flag is consumed so this run reprocesses the full current page set.
 
-        Bound, the rows are the stage state: the reset is one change (the pages
-        back to their image, the documents tombstoned), and the exports and
-        derivatives go after it. Unbound, the work files are the state."""
+        Bound, the stage state is the rows, and `StageWrites.restart` restarts
+        them in one change; unbound, the work files ARE the state, and removing
+        them is the restart. Both then remove the exports and derivatives."""
         if self.stages is not None:
-            self.stages.reset(self.batch_id)
+            self.stages.restart(self.batch_id)
+        self._remove_exports()
+        record.content_changed = False
+        self.update_status(record, BatchRecord.STATUS_PROCESSING)
+        print("content changed since adoption — regenerable stages cleared; confirmed transcriptions preserved")
+
+    def _remove_exports(self) -> None:
+        """Remove the work-tree exports and derivatives a changed pile voids:
+        the classification, the turned images and the read artefacts, which the
+        stages regenerate from the new images."""
         stale_stages = (
             self.artefacts.classify,
             self.artefacts.oriented_dir,
@@ -268,9 +277,6 @@ class BatchRun(Batch):
                 stale.unlink(missing_ok=True)
             elif stale.is_dir():
                 shutil.rmtree(stale)
-        record.content_changed = False
-        self.update_status(record, BatchRecord.STATUS_PROCESSING)
-        print("content changed since adoption — regenerable stages cleared; confirmed transcriptions preserved")
 
     def classify_pages(self, pages: list[Path], *, reclassify: Sequence[str] = ()) -> Classification:
         """The per-page category classification — run when absent, and for the
@@ -340,14 +346,17 @@ class BatchRun(Batch):
         return [
             name
             for name in classification.text_pages
-            if PageClassification.read_route(classification.classify[name]) == "rows" and not self._read_directly(name)
+            if PageClassification.read_route(classification.classify[name]) == "rows"
+            and not self._has_direct_read(name)
         ]
 
-    def _read_directly(self, page: str) -> bool:
-        """Whether the page already has a direct read: its reading row bound,
-        its printed or structured marker unbound."""
+    def _has_direct_read(self, page: str) -> bool:
+        """Whether the page already carries a one-call read.
+
+        Bound, the answer is the reading row; unbound it is the direct marker
+        the exporter keeps in the work tree (the rollback's own record)."""
         if self.stages is not None:
-            return self.stages.direct_read(self.batch_id, page)
+            return self.stages.has_direct_read(self.batch_id, page)
         return (self.artefacts.guess_dir / f"{Path(page).stem}.printed.json").is_file() or (
             self.artefacts.guess_dir / f"{Path(page).stem}.structured.json"
         ).is_file()
@@ -526,7 +535,7 @@ class BatchRun(Batch):
         read_pages: list[str] = []
         for page in work_pages:
             marker = self.artefacts.marker(page, read)
-            if self._read_directly(page):
+            if self._has_direct_read(page):
                 print(f"{read}: {page} already read — skipped")
                 continue
             image = self.artefacts.oriented_dir / page
@@ -549,7 +558,7 @@ class BatchRun(Batch):
                                 text=line,
                                 box=[],
                                 orientation=0,
-                                box_source="direct",
+                                box_source=RowsReading.DIRECT_BOX_SOURCE,
                                 words=[],
                             ).to_dict()
                             for index, line in enumerate(text.splitlines())

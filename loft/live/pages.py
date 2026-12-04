@@ -134,16 +134,19 @@ class Pages(Repository[PageState]):
         )
         return saved
 
-    def reset(self, page_id: str) -> PageState:
-        """Clear the page's stage state — one change: the image and identity
-        stay, while its category, rotation, reading, rows and correction go.
+    def restart(self, page_id: str) -> PageState:
+        """Restart the page's stages from its image — one change.
 
-        The record is a content-changed pile's restart: the new bytes invalidate
-        everything a stage derived from the old ones. The event carries the
-        reset, so a rebuild clears exactly the same rows."""
+        The image and identity stay; its category, rotation, reading, rows and
+        correction go, because the new bytes void everything a stage derived
+        from the old ones. The status returns to `new` — it is a projection of
+        those rows, not a record of its own. The reviewer's confirmed document
+        is separate (its text is the document's and the item's), and
+        `StageWrites.restart` keeps it. The event carries the restart, so a
+        rebuild clears exactly the same rows."""
         change = self.change
         if change is None:
-            raise Conflict("pages.reset needs a change")
+            raise Conflict("pages.restart needs a change")
         current = self.require(page_id)
         version = current.revision + 1
         page = replace(current, revision=version, rotation=0, category="", status=PageStatus.NEW.value)
@@ -152,11 +155,11 @@ class Pages(Repository[PageState]):
             entity_id=page_id,
             event_type="superseded",
             entity_version=version,
-            payload=page_payload(page, None, None, reset=True),
+            payload=page_payload(page, None, None, restart=True),
         )
         saved = replace(page, revision=version, event_seq=event["seq"])
         self.projection.write(
-            PageBundle(page=saved, reading=None, rows=(), adjustment=None, reset=True),
+            PageBundle(page=saved, reading=None, rows=(), adjustment=None, restart=True),
             RowPosition(
                 version=version,
                 event_no=event["event_no"],
@@ -214,17 +217,17 @@ def _bytes(value: dict[str, Any]) -> bytes:
 class PagePayload:
     """The page event's payload: the page, its reading and its correction.
 
-    ``reset`` marks a stage reset: the payload carries no reading, and replaying
-    it clears the page's reading, rows and correction."""
+    ``restart`` marks a stage restart: the payload carries no reading, and
+    replaying it clears the page's reading, rows and correction."""
 
     page: PageState
     reading: ReadingState | None
     adjustment: AdjustmentState | None
-    reset: bool = False
+    restart: bool = False
 
     @classmethod
     def from_dict(cls, raw: dict[str, Any]) -> PagePayload:
-        """The page, reading, correction and reset an event carries."""
+        """The page, reading, correction and restart an event carries."""
         page = raw["page"]
         reading_raw = raw.get("reading")
         adjustment_raw = raw.get("adjustment")
@@ -258,7 +261,7 @@ class PagePayload:
                 if adjustment_raw
                 else None
             ),
-            reset=bool(raw.get("reset", False)),
+            restart=bool(raw.get("restart", False)),
         )
 
     def bundle(self, content: ContentStore, version: int) -> PageBundle:
@@ -274,7 +277,7 @@ class PagePayload:
                 revision=version,
                 corrected=bool(self.reading.corrected_sha),
             )
-        return PageBundle(page=page, reading=self.reading, rows=rows, adjustment=self.adjustment, reset=self.reset)
+        return PageBundle(page=page, reading=self.reading, rows=rows, adjustment=self.adjustment, restart=self.restart)
 
     def to_dict(self) -> dict[str, Any]:
         payload: dict[str, Any] = {
@@ -282,8 +285,8 @@ class PagePayload:
             "reading": self.reading.to_dict() if self.reading is not None else None,
             "adjustment": self.adjustment.to_dict() if self.adjustment is not None else None,
         }
-        if self.reset:
-            payload["reset"] = True
+        if self.restart:
+            payload["restart"] = True
         return payload
 
 
@@ -292,12 +295,12 @@ def page_payload(
     reading: ReadingState | None,
     adjustment: AdjustmentState | None,
     *,
-    reset: bool = False,
+    restart: bool = False,
 ) -> str:
     """The event payload: the page's state, its reading, its correction, and
-    whether the event is a stage reset."""
+    whether the event restarts the page's stages."""
     return json.dumps(
-        PagePayload(page, reading, adjustment, reset=reset).to_dict(),
+        PagePayload(page, reading, adjustment, restart=restart).to_dict(),
         sort_keys=True,
         separators=(",", ":"),
         ensure_ascii=False,

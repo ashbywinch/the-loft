@@ -47,7 +47,7 @@ class _Stages(StageSurface):
         self.corrections: dict[str, Correction] = {}
         self.texts: dict[str, str] = {}
         self.grouped_rows: bool = False
-        self.resets: list[str] = []
+        self.restarts: list[str] = []
 
     @override
     def categories(self, batch_id: str) -> dict[str, str]:
@@ -74,13 +74,13 @@ class _Stages(StageSurface):
         return self.grouped_rows
 
     @override
-    def direct_read(self, batch_id: str, page: str) -> bool:
+    def has_direct_read(self, batch_id: str, page: str) -> bool:
         reading = self.readings.get(page)
         return reading is not None and any(line.get("box_source") == "direct" for line in reading.lines)
 
     @override
-    def reset(self, batch_id: str) -> None:
-        self.resets.append(batch_id)
+    def restart(self, batch_id: str) -> None:
+        self.restarts.append(batch_id)
         self.classified = {}
         self.oriented = {}
         self.readings = {}
@@ -425,7 +425,7 @@ def test_a_direct_read_in_the_rows_is_not_paid_for_again(tmp_path: Path) -> None
     assert stages.directs == []
 
 
-def test_a_content_changed_pile_resets_the_rows_and_the_exports(tmp_path: Path) -> None:
+def test_a_content_changed_pile_restarts_the_rows_and_the_exports(tmp_path: Path) -> None:
     """A pile whose bytes changed restarts every stage: the rows are cleared
     through the surface (the flag alone would leave them looking current), and
     the exports and derivatives go with them."""
@@ -441,7 +441,7 @@ def test_a_content_changed_pile_resets_the_rows_and_the_exports(tmp_path: Path) 
 
     run.clear_stale_stages(record)
 
-    assert stages.resets == [BATCH]
+    assert stages.restarts == [BATCH]
     assert stages.classified == {}
     assert stages.grouped_rows is False
     assert not (work / "classify.json").exists()

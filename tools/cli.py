@@ -44,7 +44,7 @@ from tools.gedcom_document import GedcomDocument
 from tools.gedcom_shapes import GedcomShapes
 from tools.loft_paths import LoftPaths
 from tools.memory import Assessor
-from tools.projection import projection_json
+from tools.projection import asset_contents, projection_json, resolved_items
 from tools.store import DiskStore
 
 
@@ -568,18 +568,39 @@ def cmd_parity(args: argparse.Namespace) -> int:
         return 1
     live = LiveStore.open(database, app_version=app_version())
     try:
-        from_file = projection_json(archive)
-        from_db = projection_json(ArchiveView(live, archive))
+        from_db = ArchiveView(live, archive)
+        files_from_file = projection_json(archive)
+        files_from_db = projection_json(from_db)
+        assets_from_file = asset_contents(archive, resolved_items(archive))
+        assets_from_db = asset_contents(from_db, resolved_items(from_db))
     finally:
         live.close()
-    differing = sorted(name for name in from_file if from_file[name] != from_db.get(name))
+    differing = sorted(name for name in files_from_file if files_from_file[name] != files_from_db.get(name))
     for name in differing:
         print(f"parity: {name} differs")
-    if differing:
-        print(f"parity: {len(differing)} file(s) differ — the flip is not ready")
+    asset_diffs = _asset_differences(assets_from_file, assets_from_db)
+    for name in asset_diffs:
+        print(f"parity: {name} differs")
+    if differing or asset_diffs:
+        print(f"parity: {len(differing)} file(s) and {len(asset_diffs)} asset(s) differ — the flip is not ready")
         return 1
-    print(f"parity: {len(from_file)} file(s) equal — the database is ready to read")
+    count = sum(len(assets.files) for assets in assets_from_file)
+    print(f"parity: {len(files_from_file)} file(s) and {count} asset(s) equal — the database is ready to read")
     return 0
+
+
+def _asset_differences(left: Any, right: Any) -> list[str]:
+    """The asset files whose bytes differ between two projections."""
+    by_item = {assets.item_id: assets.files for assets in left}
+    other = {assets.item_id: assets.files for assets in right}
+    differing: list[str] = []
+    for item_id in sorted(set(by_item) | set(other)):
+        mine = by_item.get(item_id, {})
+        theirs = other.get(item_id, {})
+        for name in sorted(set(mine) | set(theirs)):
+            if mine.get(name) != theirs.get(name):
+                differing.append(f"{item_id}/{name}")
+    return differing
 
 
 def _publish_command(sub: Any) -> None:

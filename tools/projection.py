@@ -13,7 +13,7 @@ import shutil
 from collections.abc import Mapping
 from dataclasses import replace
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any, Protocol
 
 from tools.atomic import atomic_write
 from tools.item_assets import ItemAssets
@@ -26,6 +26,7 @@ from tools.records import (
     OrgsTable,
     PeopleTable,
     Person,
+    Place,
     PlacesTable,
     ThemesTable,
 )
@@ -34,11 +35,31 @@ if TYPE_CHECKING:
     from tools.archive import Archive
 
 
+class ProjectionSource(Protocol):
+    """What the projection reads — the file archive, or the live store's view
+    of the same records (B7's parity)."""
+
+    def item_ids(self) -> list[str]: ...
+
+    def get_item(self, item_id: str) -> Item | None: ...
+
+    def read_content(self, item_id: str, filename: str) -> str | None: ...
+
+    def get_identity(self, name: str) -> Any | None: ...
+
+    def proposed_people(self) -> list[Person]: ...
+
+    def proposed_places(self) -> list[Place]: ...
+
+    def read_file_bytes(self, item_id: str, filename: str) -> bytes | None: ...
+
+
 class DeriveError(RuntimeError):
     """Raised when the archive cannot be derived (missing identity table, …)."""
 
 
-def resolved_items(archive: Archive) -> list[Item]:
+# lucidlint: ignore latent-class the source is the injected boundary; these are the engine's steps
+def resolved_items(archive: ProjectionSource) -> list[Item]:
     """Every live item as the projection publishes it: the highest sidecar,
     tombstoned items gone, primary content (story / transcription) embedded
     from its content file and the content asset entries stripped — the
@@ -81,7 +102,7 @@ def resolved_items(archive: Archive) -> list[Item]:
     return items
 
 
-def imports_projection(archive: Archive) -> ImportsTable:
+def imports_projection(archive: ProjectionSource) -> ImportsTable:
     """The import sessions — empty when the archive has none (never
     imported, or the fictional demo); a missing imports table is a
     legitimate archive, not an error (2026-08-07)."""
@@ -103,7 +124,7 @@ def _same_person(a: Person, b: Person) -> bool:
     return a_dob is None or b_dob is None or a_dob == b_dob
 
 
-def people_projection(archive: Archive) -> PeopleTable:
+def people_projection(archive: ProjectionSource) -> PeopleTable:
     """The people projection: the identity table plus any proposed records —
     the propose/confirm seam means a catalogued story's ref to a proposed
     person must resolve in the published projection. A proposed record whose
@@ -135,7 +156,7 @@ def people_projection(archive: Archive) -> PeopleTable:
     return replace(table, people=tuple(people))
 
 
-def places_projection(archive: Archive) -> PlacesTable:
+def places_projection(archive: ProjectionSource) -> PlacesTable:
     """The places projection — the same proposed merge as people, plus a
     name-dedup: a proposed record whose NAME already exists in the table (a
     story mention minted a fresh id) is skipped — the moored-barges ×3 came
@@ -156,7 +177,7 @@ def places_projection(archive: Archive) -> PlacesTable:
     return replace(table, places=tuple(places))
 
 
-def orgs_projection(archive: Archive) -> OrgsTable:
+def orgs_projection(archive: ProjectionSource) -> OrgsTable:
     """The organisations projection — the identity table, or an empty list
     when the archive predates the orgs seam (additive: an archive with no
     orgs table must still publish). No proposed merge yet: an org the family
@@ -171,7 +192,7 @@ def avatar_files(people: tuple[Person, ...]) -> dict[str, str]:
     return {f"avatar-{person.id}.svg": PlaceholderAvatar(person).svg() for person in people}
 
 
-def asset_contents(archive: Archive, items: list[Item]) -> list[ItemAssets]:
+def asset_contents(archive: ProjectionSource, items: list[Item]) -> list[ItemAssets]:
     """Every asset publish writes, one record per item: copied from the
     archive when the scan is there (raw bytes — a scan is binary, never
     decoded as text), else a generated placeholder. A real scan always
@@ -322,7 +343,7 @@ class ProjectionFiles:
     INDEX = "index.json"
 
 
-def projection_json(archive: Archive) -> dict[str, str]:
+def projection_json(archive: ProjectionSource) -> dict[str, str]:
     """Every derived JSON file for the static projection: index, people,
     places, orgs, themes, imports, transcripts — filename -> the text publish
     writes. One call, one shape — publish and the capture server refresh

@@ -65,6 +65,14 @@ def test_plan_writes_nothing(tmp_path: Path) -> None:
         store.close()
 
 
+def test_parity_is_wired_to_the_database() -> None:
+    from loft.live.paths import default_database_path
+
+    args = build_parser().parse_args(["parity"])
+    assert args.fn.__name__ == "cmd_parity"
+    assert args.db == str(default_database_path())
+
+
 def test_gedcom_subcommands_are_wired() -> None:
     """The island commands parse into the gedcom action and its paths."""
     args = build_parser().parse_args(["gedcom", "import", "in.ged", "folder"])

@@ -29,7 +29,7 @@ from loft.live.export import ExportError, HumanArchive
 from loft.live.export.archive_view import ArchiveView
 from loft.live.migrate import VerificationInputs, migrate, verify
 from loft.live.operational import BackupError, OperationalBackup
-from loft.live.paths import default_database_path
+from loft.live.paths import default_database_path, read_database_enabled
 from loft.live.schema import SchemaError
 from loft.live.stage_writes import StageWrites, import_classes
 from loft.live.store import LiveStore
@@ -44,7 +44,7 @@ from tools.gedcom_document import GedcomDocument
 from tools.gedcom_shapes import GedcomShapes
 from tools.loft_paths import LoftPaths
 from tools.memory import Assessor
-from tools.projection import asset_contents, projection_json, resolved_items
+from tools.projection import Projection, asset_contents, projection_json, resolved_items
 from tools.store import DiskStore
 
 
@@ -52,16 +52,24 @@ def _archive(archive_dir: str) -> Archive:
     return Archive(DiskStore(Path(archive_dir)))
 
 
-def _publish_and_report(archive: Archive, archive_dir: str, data_dir: str, verb: str) -> int:
-    """Publish the projection to *data_dir* and print the outcome — the
-    shared publish+print tail of the publish and create-demo commands."""
-    archive.publish(Path(data_dir))
-    print(f"{verb} {archive_dir} -> {data_dir}")
-    return 0
-
-
 def cmd_publish(args: argparse.Namespace) -> int:
-    return _publish_and_report(_archive(args.archive), args.archive, args.data, "published")
+    """Regenerate the projection from the archive, or from the live store when
+    the read flag is on (B7) — the flag off is the rollback."""
+    archive = _archive(args.archive)
+    database = Path(args.db)
+    using_db = read_database_enabled() and database.is_file()
+    if read_database_enabled() and not database.is_file():
+        print(f"publish: no live database at {database} — publishing from the file archive")
+    live = LiveStore.open(database, app_version=app_version()) if using_db else None
+    try:
+        source = ArchiveView(live, archive) if live is not None else archive
+        Projection(source, Path(args.data)).build()
+    finally:
+        if live is not None:
+            live.close()
+    origin = "the live database" if using_db else "the file archive"
+    print(f"published {args.archive} from {origin} -> {args.data}")
+    return 0
 
 
 def _capture_client() -> AIClient | None:
@@ -608,6 +616,11 @@ def _publish_command(sub: Any) -> None:
     p = _command(sub, name="publish", help_text="regenerate the projection (app/data) from the archive", fn=cmd_publish)
     p.add_argument("--archive", default=str(LoftPaths.ARCHIVE_DIR))
     p.add_argument("--data", default="app/data")
+    p.add_argument(
+        "--db",
+        default=str(default_database_path()),
+        help="the live database the read flag publishes from (B7)",
+    )
 
 
 def _parity_command(sub: Any) -> None:

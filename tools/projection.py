@@ -32,7 +32,7 @@ from tools.records import (
 )
 
 if TYPE_CHECKING:
-    from tools.archive import Archive
+    pass
 
 
 class ProjectionSource(Protocol):
@@ -389,8 +389,8 @@ class Projection:
     change is a change to the archive, then re-publish (TECHSPEC §3-5).
     """
 
-    def __init__(self, archive: Archive, out: Path) -> None:
-        self.archive: Archive = archive
+    def __init__(self, archive: ProjectionSource, out: Path) -> None:
+        self.archive: ProjectionSource = archive
         self.out: Path = Path(out)
 
     def build(self) -> None:

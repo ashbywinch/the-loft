@@ -247,24 +247,28 @@ class BatchRun(Batch):
     BOUNDARY_MODEL = ModelConfig.BOUNDARY_MODEL  # judges document boundaries (<provider>/<model>)
     GUESS_PAGE_CHUNK = 5  # pages per boundary call (the answer echoes each page's flags)
 
-    def clear_stale_stages(self, record: BatchRecord) -> None:
-        """A content-changed pile (pages added/removed after adoption) restarts
-        from its images: the stage state is cleared (never the agreed items) and
-        the flag is consumed so this run reprocesses the full current page set.
+    def restart_if_changed(self, record: BatchRecord) -> bool:
+        """Restart a content-changed pile (pages added/removed after adoption)
+        from its images; False when its content is unchanged.
 
-        Bound, the stage state is the rows, and `StageWrites.restart` restarts
-        them in one change; unbound, the work files ARE the state, and removing
-        them is the restart. Both then remove the exports and derivatives."""
+        The stage state is cleared (never the agreed items), the exports and
+        derivatives go with it, and the flag is consumed so this run reprocesses
+        the full current page set. Bound, the stage state is the rows and
+        `StageWrites.restart` clears them in one change; unbound, the work files
+        ARE the state.
+
+        The rows land before the removal and the flag is consumed after both, so
+        a crash between them is recoverable: the next pass restarts (a no-op)
+        and removes again."""
+        if not record.content_changed:
+            return False
         if self.stages is not None:
-            # the rows are the record and the exports follow: a restart that
-            # lands before the removal is still recoverable, because the flag
-            # is consumed only after both, so the next pass restarts (a no-op)
-            # and removes again
             self.stages.restart(self.batch_id)
         self._remove_exports()
         record.content_changed = False
         self.update_status(record, BatchRecord.STATUS_PROCESSING)
         print("content changed since adoption — regenerable stages cleared; confirmed transcriptions preserved")
+        return True
 
     def _remove_exports(self) -> None:
         """Remove the work-tree exports and derivatives a changed pile voids:
@@ -795,11 +799,7 @@ class BatchRun(Batch):
     ) -> None:
         """The machine stages. Stops at the review gate: the draft rows exist
         and each page waits on its row check (the derived `rows_pending`)."""
-        # a content-changed pile (pages added/removed after adoption): the
-        # regenerable stages are stale — clear them (never the agreed items) and
-        # consume the flag so this run reprocesses the full current page set
-        if record.content_changed:
-            self.clear_stale_stages(record)
+        _ = self.restart_if_changed(record)
 
         # the stage order and the gap checks are pipeline/stage_table.py's: this
         # pass runs every stage whose artefact says it is missing, and the

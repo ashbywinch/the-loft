@@ -65,11 +65,10 @@ class Reconciler:
             archive_dir=self.paths.archive_dir,
             stages=self.stages,
         )
-        if record.content_changed:
-            # a changed pile restarts every stage: the restart is a write, so it
-            # happens here, before the plan (the read-only --plan already shows
-            # every stage for the flag)
-            run.clear_stale_stages(record)
+        # a changed pile restarts every stage: the restart is a write, so it
+        # happens here, before the plan (the read-only --plan already shows every
+        # stage for the flag)
+        _ = run.restart_if_changed(record)
         plan = self.plan_batch(record)
         if not plan.stages:
             self.write_line(f"reconcile: {record.batch_id} — nothing to do")

@@ -439,7 +439,7 @@ def test_a_content_changed_pile_restarts_the_rows_and_the_exports(tmp_path: Path
     record = load_batch(BATCH, tmp_path / "registry")
     record.content_changed = True
 
-    run.clear_stale_stages(record)
+    assert run.restart_if_changed(record) is True
 
     assert stages.restarts == [BATCH]
     assert stages.classified == {}
@@ -447,7 +447,9 @@ def test_a_content_changed_pile_restarts_the_rows_and_the_exports(tmp_path: Path
     assert not (work / "classify.json").exists()
     assert not (work / "oriented").exists()
     assert not (work / "ocr-guess").exists()
-    assert load_batch(BATCH, tmp_path / "registry").content_changed is False
+    restarted = load_batch(BATCH, tmp_path / "registry")
+    assert restarted.content_changed is False
+    assert run.restart_if_changed(restarted) is False  # an unchanged pile does nothing
 
 
 def test_a_failed_row_write_leaves_no_turned_image(tmp_path: Path) -> None:

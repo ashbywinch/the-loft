@@ -146,7 +146,7 @@ class Pages(Repository[PageState]):
             or self.adjustment(page_id) is not None
         )
 
-    def restart(self, page_id: str) -> PageState:
+    def restart_stages(self, page_id: str) -> PageState:
         """Restart the page's stages from its image — one change.
 
         The image and identity stay; its category, rotation, reading, rows and
@@ -159,7 +159,7 @@ class Pages(Repository[PageState]):
         restart, so a rebuild clears exactly the same rows."""
         change = self.change
         if change is None:
-            raise Conflict("pages.restart needs a change")
+            raise Conflict("pages.restart_stages needs a change")
         current = self.require(page_id)
         if not self.has_stage_state(page_id):
             return current

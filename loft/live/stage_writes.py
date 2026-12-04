@@ -116,7 +116,7 @@ class StageWrites:
             return
         with self.store.change(actor=actor, note=f"restart stages {batch_id}") as change:
             for page_id in restarts:
-                _ = change.pages.restart(page_id)
+                _ = change.pages.restart_stages(page_id)
             for document_id in documents:
                 _ = change.documents.tombstone(document_id)
 

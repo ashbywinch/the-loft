@@ -717,6 +717,27 @@ def test_a_status_only_page_save_keeps_its_reading_and_rows(store: Any) -> None:
     assert rows  # the fixture made rows
 
 
+def test_a_page_reset_clears_its_reading_rows_and_correction(store: Any) -> None:
+    """A reset leaves the image but clears the stage state — and a rebuild
+    replays the same clear, so the projection cannot disagree with the log."""
+    with store.change(actor="import") as change:
+        change.pages.save(_page(), reading=_reading(), adjustment=b'{"lines":[]}')
+    with store.change(actor="worker") as change:
+        reset = change.pages.reset("batch-1/page-01.jpg")
+
+    assert reset.revision == 2
+    assert (reset.category, reset.rotation, reset.status) == ("", 0, "new")
+    assert store.pages.reading("batch-1/page-01.jpg") is None
+    assert store.pages.rows("batch-1/page-01.jpg") == ()
+    assert store.pages.adjustment("batch-1/page-01.jpg") is None
+
+    store.rebuild_pipeline()
+    assert store.pages.require("batch-1/page-01.jpg").revision == 2
+    assert store.pages.reading("batch-1/page-01.jpg") is None
+    assert store.pages.rows("batch-1/page-01.jpg") == ()
+    assert store.pages.adjustment("batch-1/page-01.jpg") is None
+
+
 def test_a_status_only_batch_save_keeps_its_scans(store: Any) -> None:
     """A status supersede that names no scans keeps the batch's own: the
     manifest's image leg reads them."""

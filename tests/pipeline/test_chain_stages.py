@@ -47,6 +47,7 @@ class _Stages(StageSurface):
         self.corrections: dict[str, Correction] = {}
         self.texts: dict[str, str] = {}
         self.grouped_rows: bool = False
+        self.resets: list[str] = []
 
     @override
     def categories(self, batch_id: str) -> dict[str, str]:
@@ -71,6 +72,20 @@ class _Stages(StageSurface):
     @override
     def grouped(self, batch_id: str) -> bool:
         return self.grouped_rows
+
+    @override
+    def direct_read(self, batch_id: str, page: str) -> bool:
+        reading = self.readings.get(page)
+        return reading is not None and any(line.get("box_source") == "direct" for line in reading.lines)
+
+    @override
+    def reset(self, batch_id: str) -> None:
+        self.resets.append(batch_id)
+        self.classified = {}
+        self.oriented = {}
+        self.readings = {}
+        self.corrections = {}
+        self.grouped_rows = False
 
     @override
     def classify(self, batch_id: str, categories: Mapping[str, str]) -> dict[str, Any]:
@@ -115,6 +130,25 @@ def _stored_reading(page: str, *, corrected: str = "", words: tuple[Word, ...] =
             }
         ],
         words=words,
+    )
+
+
+def _direct_reading(page: str) -> RowsReading:
+    """A page read in one call (printed prose or a form), as the rows hold it."""
+    return RowsReading(
+        page=page,
+        width=40,
+        height=40,
+        lines=[
+            {
+                "index": 0,
+                "text": "printed",
+                "box": [],
+                "orientation": 0,
+                "box_source": "direct",
+                "words": [],
+            }
+        ],
     )
 
 
@@ -359,6 +393,59 @@ def test_grouping_reads_the_page_text_from_the_rows(tmp_path: Path) -> None:
     run.write_boundaries(classification, record, client)
 
     assert seen and "DEAR MUM" in seen[0]
+
+
+def test_rows_pages_takes_a_direct_read_from_the_rows_not_the_marker(tmp_path: Path) -> None:
+    """A page already read directly is not sent through the row chain, and the
+    answer is the reading's `box_source` — no marker file is consulted."""
+    stages = _Stages({"p1.jpg": "handwriting", "p2.jpg": "handwriting"})
+    stages.readings["p1.jpg"] = _direct_reading("p1.jpg")
+    stages.readings["p2.jpg"] = _stored_reading("p2.jpg")
+    run, _folder = _run(tmp_path, stages)
+    classification = Classification(
+        {"p1.jpg": {"kind": "handwriting"}, "p2.jpg": {"kind": "handwriting"}},
+        ["p1.jpg", "p2.jpg"],
+        [],
+    )
+
+    assert run.rows_pages(classification) == ["p2.jpg"]
+    assert not (tmp_path / "work" / BATCH / "ocr-guess").exists()
+
+
+def test_a_direct_read_in_the_rows_is_not_paid_for_again(tmp_path: Path) -> None:
+    stages = _Stages({"p1.jpg": "printed"})
+    stages.readings["p1.jpg"] = _direct_reading("p1.jpg")
+    run, _folder = _run(tmp_path, stages)
+
+    def transcribe(_image: Path) -> TranscriptRead:
+        raise AssertionError("the page is already read directly in the rows: the vision call must not run")
+
+    run.printed_pages(["p1.jpg"], _transcribe=transcribe)
+
+    assert stages.directs == []
+
+
+def test_a_content_changed_pile_resets_the_rows_and_the_exports(tmp_path: Path) -> None:
+    """A pile whose bytes changed restarts every stage: the rows are cleared
+    through the surface (the flag alone would leave them looking current), and
+    the exports and derivatives go with them."""
+    stages = _Stages({"p1.jpg": "handwriting"})
+    run, _folder = _run(tmp_path, stages)
+    work = tmp_path / "work" / BATCH
+    (work / "ocr-guess").mkdir(parents=True)
+    (work / "oriented").mkdir()
+    (work / "oriented" / "p1.jpg").write_bytes(b"stale")
+    (work / "classify.json").write_text("{}", encoding="utf-8")
+    record = load_batch(BATCH, tmp_path / "registry")
+    record.content_changed = True
+
+    run.clear_stale_stages(record)
+
+    assert stages.resets == [BATCH]
+    assert not (work / "classify.json").exists()
+    assert not (work / "oriented").exists()
+    assert not (work / "ocr-guess").exists()
+    assert load_batch(BATCH, tmp_path / "registry").content_changed is False
 
 
 def test_a_failed_row_write_leaves_no_turned_image(tmp_path: Path) -> None:

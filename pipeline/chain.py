@@ -250,7 +250,13 @@ class BatchRun(Batch):
     def clear_stale_stages(self, record: BatchRecord) -> None:
         """A content-changed pile (pages added/removed after adoption): the
         regenerable stages are stale — clear them (never the agreed items) and
-        consume the flag so this run reprocesses the full current page set."""
+        consume the flag so this run reprocesses the full current page set.
+
+        Bound, the rows are the stage state: the reset is one change (the pages
+        back to their image, the documents tombstoned), and the exports and
+        derivatives go after it. Unbound, the work files are the state."""
+        if self.stages is not None:
+            self.stages.reset(self.batch_id)
         stale_stages = (
             self.artefacts.classify,
             self.artefacts.oriented_dir,
@@ -328,16 +334,23 @@ class BatchRun(Batch):
 
     def rows_pages(self, classification: Classification) -> list[str]:
         """The pages that take the row pipeline: the category routes them to
-        rows, and they have not been read directly already (a printed or
-        structured marker is the page's stage-5 completion — re-reading it
-        through the row chain would undo it)."""
+        rows, and they have not been read directly already (a direct read is
+        the page's stage-5 completion — re-reading it through the row chain
+        would undo it)."""
         return [
             name
             for name in classification.text_pages
-            if PageClassification.read_route(classification.classify[name]) == "rows"
-            and not (self.artefacts.guess_dir / f"{Path(name).stem}.printed.json").is_file()
-            and not (self.artefacts.guess_dir / f"{Path(name).stem}.structured.json").is_file()
+            if PageClassification.read_route(classification.classify[name]) == "rows" and not self._read_directly(name)
         ]
+
+    def _read_directly(self, page: str) -> bool:
+        """Whether the page already has a direct read: its reading row bound,
+        its printed or structured marker unbound."""
+        if self.stages is not None:
+            return self.stages.direct_read(self.batch_id, page)
+        return (self.artefacts.guess_dir / f"{Path(page).stem}.printed.json").is_file() or (
+            self.artefacts.guess_dir / f"{Path(page).stem}.structured.json"
+        ).is_file()
 
     def orient_pages(self, text_pages: list[str], folder: Path) -> None:
         """Turn the text pages' writing upright into ``oriented/``.
@@ -513,7 +526,7 @@ class BatchRun(Batch):
         read_pages: list[str] = []
         for page in work_pages:
             marker = self.artefacts.marker(page, read)
-            if self.artefacts.is_read(page, "direct"):
+            if self._read_directly(page):
                 print(f"{read}: {page} already read — skipped")
                 continue
             image = self.artefacts.oriented_dir / page

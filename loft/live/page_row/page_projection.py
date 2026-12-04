@@ -96,6 +96,11 @@ class PageProjection(Projection[PageState, PagesTable]):
         )
         if not self.table.upsert(values, base=base):
             raise StaleVersion(current=self.get(bundle.page.page_id), base=base)
+        if bundle.reset:
+            # a stage reset drops what the old image's read produced: the page
+            # is back to its image, and every stage re-runs
+            self.readings.clear_for_page(bundle.page.page_id)
+            self.rows_table.clear_for_page(bundle.page.page_id)
         if bundle.reading is not None:
             # a save that carries no reading (a status-only supersede) keeps
             # the page's reading and rows: the delete is the replacement's,

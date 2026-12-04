@@ -7,8 +7,10 @@ module is the order: `plan_stages(view)` says what is missing and why, and
 classification decides the read, so a re-plan after `classify` is the rule, not
 a special case).
 
-The gap check is pure: it reads the artefacts and returns a reason, or None
-when the stage is current. The runner is the stage's own code, called on the
+The gap check is pure: it reads the stage state and returns a reason, or None
+when the stage is current. Bound to the live store, that state is the rows
+(`pages.category`, `readings`, `row_adjustments`, `documents`); unbound, it is
+the work tree — the rollback. The runner is the stage's own code, called on the
 `BatchRun` that owns the batch's paths.
 """
 
@@ -30,26 +32,39 @@ from pipeline.registry import load_batch
 from pipeline.transcribe.printed import TranscriptRead
 
 if TYPE_CHECKING:  # the runner is duck-typed: BatchRun supplies it at runtime
+    from loft.live.protocols import StageSurface
     from pipeline.chain import BatchRun
 
 
 @dataclass(frozen=True)
 class EngineView:
-    """One batch as the stages see it: its artefacts, pages and categories."""
+    """One batch as the stages see it: its artefacts, pages and categories.
+
+    With the live surface bound the categories (and every other completion
+    answer) come from the rows; unbound they come from the work tree."""
 
     artefacts: BatchArtefacts
     folder: Path
     pages: tuple[str, ...]
     classify: dict[str, Any]
+    batch_id: str = ""
+    stages: StageSurface | None = None
 
     @classmethod
-    def of(cls, record: BatchRecord, work_dir: Path) -> EngineView:
+    def of(cls, record: BatchRecord, work_dir: Path, stages: StageSurface | None = None) -> EngineView:
         artefacts = BatchArtefacts(work_dir, record.batch_id)
-        return cls(artefacts, record.path, tuple(sorted(record.pages)), classification_of(artefacts))
+        return cls(
+            artefacts,
+            record.path,
+            tuple(sorted(record.pages)),
+            _classification(artefacts, record.batch_id, stages),
+            record.batch_id,
+            stages,
+        )
 
     def fresh(self, record: BatchRecord) -> EngineView:
         """The view after a stage ran (the classification may have changed)."""
-        return EngineView.of(record, self.artefacts.work_dir)
+        return EngineView.of(record, self.artefacts.work_dir, self.stages)
 
     def text_pages(self) -> list[str]:
         """The pages whose category carries writing to read."""
@@ -75,18 +90,28 @@ class EngineView:
 
     def orient_gap(self) -> str | None:
         """A direct or structured read reads the page image itself: only the row
-        pipeline needs the page turned upright first."""
-        unoriented = [name for name in self.row_pages() if not self.artefacts.oriented(name).is_file()]
-        if not unoriented:
-            return None
-        return f"orient: {len(unoriented)} page(s) are not oriented, e.g. {unoriented[0]!r}"
+        pipeline needs the page turned upright first. The derivative stays a
+        file by design; bound, its rotation row is recorded too."""
+        row_pages = self.row_pages()
+        unoriented = [name for name in row_pages if not self.artefacts.oriented(name).is_file()]
+        if unoriented:
+            return f"orient: {len(unoriented)} page(s) are not oriented, e.g. {unoriented[0]!r}"
+        if self.stages is not None:
+            recorded = self.stages.rotations(self.batch_id)
+            unrecorded = [name for name in row_pages if name not in recorded]
+            if unrecorded:
+                return f"orient: {len(unrecorded)} page(s) have no rotation row, e.g. {unrecorded[0]!r}"
+        return None
 
     def read_gap(self) -> str | None:
-        unread = [
-            name
-            for name in self.text_pages()
-            if not self.artefacts.is_read(name, PageClassification.read_route(self.classify[name]))
-        ]
+        if self.stages is not None:
+            unread = [name for name in self.text_pages() if self.stages.reading(self.batch_id, name) is None]
+        else:
+            unread = [
+                name
+                for name in self.text_pages()
+                if not self.artefacts.is_read(name, PageClassification.read_route(self.classify[name]))
+            ]
         if unread:
             return f"read: {len(unread)} page(s) have no text, e.g. {unread[0]!r}"
         stale = [name for name in self.row_pages() if self.correction_pending(name)]
@@ -97,12 +122,14 @@ class EngineView:
     def correction_pending(self, page: str) -> bool:
         """Does the page's reading predate its drawn lines?
 
-        The read marker is the draft read's own receipt, so the marker rule
-        cannot see a correction: the reading names the drawn-lines sha it was
-        built from (`RowsReading.corrected`), and the read stage re-reads the
-        page when the file's sha differs. An empty correction ("rows are
-        right") is never a re-read; an unreadable one is the read stage's own
-        error to raise."""
+        The read row is the draft read's receipt, so the read gap cannot see a
+        correction: the reading names the drawn-lines sha it was built from
+        (`RowsReading.corrected`), and the read stage re-reads the page when the
+        correction's sha differs. An empty correction ("rows are right") is
+        never a re-read; an unreadable one is the read stage's own error to
+        raise."""
+        if self.stages is not None:
+            return self._live_correction_pending(page)
         adjustments = self.artefacts.adjustments(page)
         if not adjustments.is_file():
             return False
@@ -121,10 +148,33 @@ class EngineView:
             return True
         return corrected != hashlib.sha256(adjustments.read_bytes()).hexdigest()
 
+    def _live_correction_pending(self, page: str) -> bool:
+        """The correction check over the rows: the page's `row_adjustments`
+        blob against the reading's `corrected_sha`."""
+        stages = self.stages
+        assert stages is not None  # the caller checked
+        correction = stages.correction(self.batch_id, page)
+        if correction is None:
+            return False
+        try:
+            lines = json.loads(correction.blob).get("lines") or []
+        except (ValueError, AttributeError):
+            return True
+        if not lines:
+            return False
+        reading = stages.reading(self.batch_id, page)
+        if reading is None:
+            return True
+        return reading.corrected != correction.sha256
+
     def group_gap(self) -> str | None:
         """A photograph-only pile has no writing to group a document around."""
         if not self.text_pages():
             return None
+        if self.stages is not None:
+            if self.stages.grouped(self.batch_id):
+                return None
+            return "group: the pile's documents are not grouped"
         boundaries = _boundaries(self.artefacts)
         if boundaries is not None and not any(entry.provisional for entry in boundaries):
             return None  # grouped (an empty list is a grouped pile with no documents)
@@ -229,7 +279,7 @@ def run_plan(
     `on_stage(name, reason)` is the operator's log seam. Returns the stages
     that ran, in order."""
     inputs = inputs or StageInputs()
-    view = EngineView.of(record, batch.work_dir)
+    view = EngineView.of(record, batch.work_dir, batch.stages)
     ran: list[str] = []
     while True:
         gaps = plan_stages(view)
@@ -273,3 +323,12 @@ def classification_of(artefacts: BatchArtefacts) -> dict[str, Any]:
     except (ValueError, OSError):
         return {}
     return entries if isinstance(entries, dict) else {}
+
+
+# lucidlint: ignore record-shape the classification wire; PageClassification names the value
+def _classification(artefacts: BatchArtefacts, batch_id: str, stages: StageSurface | None) -> dict[str, Any]:
+    """The batch's classification: the pages' categories when the live surface
+    is bound, `classify.json` when not."""
+    if stages is None:
+        return classification_of(artefacts)
+    return {name: {"kind": category} for name, category in stages.categories(batch_id).items()}

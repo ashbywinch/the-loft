@@ -1,10 +1,12 @@
-"""The pipeline stages' live write surface — classify and orient (B6a-ii).
+"""The pipeline stages' live surface — their rows and their writes.
 
-TECHSPEC/08 §19.4 and REWRITE-PLAN B6a: the classifier's category and the
-orient pass's rotation are written through the service, and the compatibility
-exporter writes `classify.json` so the readers that still parse the work tree
-see no difference. The facade is what the worker binds: one object for the two
-stages that run before the read, so the chain never handles the store itself.
+TECHSPEC/08 §19.4 and REWRITE-PLAN B6/B8: a stage's completion is its row, and
+the stage writes through the service; the compatibility exporters write the work
+files so the readers that still parse the tree see no difference. The facade is
+what the worker binds: one object for the stages, so the chain and the stage
+table never handle the store itself. B8 adds the read side — the categories,
+rotations, readings, corrections, page text and grouping the gap checks plan
+from.
 """
 
 from __future__ import annotations
@@ -24,11 +26,14 @@ from pipeline.artefacts import BatchArtefacts
 from pipeline.boundary import Boundary
 from pipeline.page_classification import PageClassification
 from pipeline.registry import list_batches
-from pipeline.rows_reading import RowsReading
+from pipeline.rows_reading import Correction, RowsReading
 
 
 class StageWrites:
-    """Classify, orient and read through the service; grouping too."""
+    """Classify, orient and read through the service; grouping too.
+
+    The reads are the live rows as the stages' gap checks see them; the writes
+    are the stages' one change each plus the compatibility export."""
 
     def __init__(self, store: BatchStore, work_dir: Path, registry_dir: Path) -> None:
         self.store: BatchStore = store
@@ -48,6 +53,40 @@ class StageWrites:
             if page is not None and page.category:
                 found[scan.page_id.split("/", 1)[1]] = page.category
         return found
+
+    def rotations(self, batch_id: str) -> dict[str, int]:
+        """The rotations the pages carry, keyed by page name (0 is a rotation
+        the adoption recorded — the orient stage's derivative is its own gap)."""
+        found: dict[str, int] = {}
+        for scan in self.store.batches.scans(batch_id):
+            page = self.store.pages.get(scan.page_id)
+            if page is not None:
+                found[scan.page_id.split("/", 1)[1]] = page.rotation
+        return found
+
+    def reading(self, batch_id: str, page: str) -> RowsReading | None:
+        """The page's stored reading, words included — its `readings` blob."""
+        return self.store.pages.reading_blob(page_id_of(batch_id, page))
+
+    def correction(self, batch_id: str, page: str) -> Correction | None:
+        """The reviewer's drawn lines: the blob and the sha a reading built
+        from them carries in `corrected`."""
+        adjustment = self.store.pages.adjustment(page_id_of(batch_id, page))
+        if adjustment is None:
+            return None
+        return Correction(adjustment.sha256, self.store.content.get(adjustment.sha256))
+
+    def page_text(self, batch_id: str, page: str) -> str | None:
+        """The page's text as its reading's lines hold it, blank lines kept —
+        a direct read's paragraphs are content. None while the page is unread."""
+        reading = self.reading(batch_id, page)
+        if reading is None:
+            return None
+        return "\n".join(str(line.get("text", "")) for line in reading.lines)
+
+    def grouped(self, batch_id: str) -> bool:
+        """Whether the batch has live documents (a grouped pile)."""
+        return bool(self.store.documents.for_batch(batch_id))
 
     # lucidlint: ignore record-shape the classification wire; PageClassification is the record
     def classify(self, batch_id: str, categories: Mapping[str, str], *, actor: str = "pipeline") -> dict[str, Any]:

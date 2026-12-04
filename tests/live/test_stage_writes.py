@@ -18,9 +18,11 @@ import pytest
 
 from document.word import Word
 from loft.live.adopt_writes import AdoptWrites
+from loft.live.page_writes import PageWrites
 from loft.live.stage_writes import StageWrites, import_classes
 from loft.live.store import LiveStore
 from pipeline.batch_record import BatchRecord
+from pipeline.boundary import Boundary
 from pipeline.rows_reading import RowsReading
 
 BATCH = "adopt-0001"
@@ -207,6 +209,56 @@ def test_a_direct_read_writes_a_row_per_line_and_keeps_the_paragraphs(store: Any
         "page": "p1.jpg",
         "chars": len("Line one\n\nLine three"),
     }
+
+
+def test_the_surface_reads_the_batches_stage_state(store: Any, tmp_path: Path) -> None:
+    """The surface the reconciler plans from: the categories, rotations,
+    readings, page text and grouping the rows hold — and nothing for a page
+    the batch does not have."""
+    record = _batch(store)
+    stages = StageWrites(store, tmp_path / "work", _registry(record, tmp_path))
+    stages.classify(BATCH, {"p1.jpg": "handwriting"})
+    stages.orient(BATCH, {"p1.jpg": 90})
+    stages.read(
+        BATCH,
+        "p1.jpg",
+        RowsReading(
+            page="p1.jpg",
+            width=100,
+            height=200,
+            lines=[
+                {"index": 0, "text": "Hello", "box": [1, 2, 3, 4], "orientation": 0, "box_source": "reader"},
+                {"index": 1, "text": "", "box": [5, 6, 7, 8], "orientation": 0, "box_source": "reader"},
+                {"index": 2, "text": "World", "box": [9, 10, 11, 12], "orientation": 0, "box_source": "reader"},
+            ],
+        ),
+    )
+    stages.group(BATCH, [Boundary(pages=["p1.jpg"])])
+
+    assert stages.categories(BATCH) == {"p1.jpg": "handwriting"}
+    assert stages.rotations(BATCH) == {"p1.jpg": 90, "p2.jpg": 0}
+    assert stages.reading(BATCH, "p1.jpg") is not None
+    assert stages.page_text(BATCH, "p1.jpg") == "Hello\n\nWorld"
+    assert stages.reading(BATCH, "p2.jpg") is None
+    assert stages.page_text(BATCH, "p2.jpg") is None
+    assert stages.grouped(BATCH)
+    assert not stages.grouped("adopt-9999")
+
+
+def test_the_surface_reads_the_reviewers_correction(store: Any, tmp_path: Path) -> None:
+    """The drawn lines read back as the blob the reviewer wrote, with the sha a
+    reading built from them must carry."""
+    _batch(store)
+    stages = StageWrites(store, tmp_path / "work", tmp_path / "registry")
+    drawn = b'{"lines": [[[0.1, 0.1], [0.9, 0.1]]]}'
+
+    PageWrites(store).correct_rows(_page_id("p1.jpg"), drawn, actor="test")
+
+    correction = stages.correction(BATCH, "p1.jpg")
+    assert correction is not None
+    assert correction.sha256 == store.pages.adjustment(_page_id("p1.jpg")).sha256
+    assert correction.blob == drawn
+    assert stages.correction(BATCH, "p2.jpg") is None
 
 
 def test_the_opening_import_fills_the_pages_with_no_category(store: Any, tmp_path: Path) -> None:

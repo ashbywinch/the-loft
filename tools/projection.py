@@ -85,8 +85,7 @@ def resolved_items(archive: ProjectionSource) -> list[Item]:
                 # a sidecar referencing a content file the archive doesn't
                 # have is silent data loss — a partial Drive sync is the
                 # realistic trigger (PRD §7); publish fails loudly instead
-                # of shipping a blank story/transcription (2026-08-04
-                # review, raised 3x)
+                # of shipping a blank story/transcription
                 raise DeriveError(f"{item_id}: content file {entry['file']} referenced by its sidecar is missing")
             raw[kind] = text
             assets = [a for a in assets if a is not entry]
@@ -103,9 +102,8 @@ def resolved_items(archive: ProjectionSource) -> list[Item]:
 
 
 def imports_projection(archive: ProjectionSource) -> ImportsTable:
-    """The import sessions — empty when the archive has none (never
-    imported, or the fictional demo); a missing imports table is a
-    legitimate archive, not an error (2026-08-07)."""
+    """The import sessions — empty when the archive has none; a missing imports
+    table is a legitimate archive, not an error."""
     return archive.get_identity("imports") or ImportsTable(imports=())
 
 
@@ -131,9 +129,8 @@ def people_projection(archive: ProjectionSource) -> PeopleTable:
     id is already confirmed was promoted: the table wins, the stale file is
     skipped. The cast never fragments: a proposed record whose NAME already
     exists in the table or in an earlier proposal is skipped when it names
-    the same person — same name AND no contradicting dob (2026-08-05 bot
-    review; refined same day: distinct dobs = distinct people, the record
-    book's repeated names)."""
+    the same person — same name AND no contradicting dob; distinct dobs are
+    distinct people (the record book's repeated names)."""
     table = archive.get_identity("people")
     if table is None:
         raise DeriveError("archive has no people identity table")
@@ -158,9 +155,8 @@ def people_projection(archive: ProjectionSource) -> PeopleTable:
 
 def places_projection(archive: ProjectionSource) -> PlacesTable:
     """The places projection — the same proposed merge as people, plus a
-    name-dedup: a proposed record whose NAME already exists in the table (a
-    story mention minted a fresh id) is skipped — the moored-barges ×3 came
-    from exactly this (2026-08-05)."""
+    name-dedup: a proposed record whose NAME already exists in the table is
+    skipped — a story mention mints a fresh id for a name already held."""
     table = archive.get_identity("places")
     if table is None:
         raise DeriveError("archive has no places identity table")
@@ -179,10 +175,9 @@ def places_projection(archive: ProjectionSource) -> PlacesTable:
 
 def orgs_projection(archive: ProjectionSource) -> OrgsTable:
     """The organisations projection — the identity table, or an empty list
-    when the archive predates the orgs seam (additive: an archive with no
-    orgs table must still publish). No proposed merge yet: an org the family
-    engaged with is confirmed at import review (2026-08-05); a proposed-org
-    seam can join later."""
+    when the archive predates the orgs seam (an archive with no orgs table must
+    still publish). No proposed merge: an org the family engaged with is
+    confirmed at import review; a proposed-org seam can join later."""
     return archive.get_identity("orgs") or OrgsTable(orgs=())
 
 
@@ -249,8 +244,7 @@ class _RefChecker:
     def _check_kind_refs(self, item: Item) -> None:
         """The item's people/places/themes/orgs/items refs — each must resolve
         in the published projection. A confirmed ref to a draft (or missing)
-        target is dangling even though the item exists (2026-08-05:
-        story-2026-08-03-05 confirmed a draft object-sb-mirosa)."""
+        target is dangling even though the item exists."""
         for kind, refs in (
             ("people", item.people_refs),
             ("places", item.place_refs),
@@ -271,8 +265,7 @@ class _RefChecker:
 
     def _check_comment(self, item: Item) -> None:
         """The anchor a story comments on is a link too — a draft or
-        tombstoned target is invisible to every visitor but the owner
-        (2026-08-05 bot review, importance 7)."""
+        tombstoned target is invisible to every visitor but the owner."""
         comment_on = item.raw.get("comment_on")
         if comment_on:
             if not self._ids.holds("items", comment_on):
@@ -287,9 +280,8 @@ class _RefChecker:
     def _check_extractions(self, item: Item) -> None:
         """The item's extraction matches — same promise as a link, so each
         must resolve in the same projection sets; an item match is the same
-        dangling class as a confirmed ref (2026-08-05 review). Extraction
-        kinds use the singular; "org" joined with the story-flow parity
-        (2026-08-05)."""
+        dangling class as a confirmed ref. Extraction kinds use the singular;
+        "org" joins with the story-flow parity."""
         for extraction in (item.raw.get("chat") or {}).get("extractions") or []:
             if extraction.get("on") is False:
                 continue  # the reviewer unticked it — excluded content is not a link
@@ -414,7 +406,7 @@ class Projection:
         # old JSONs serving the old assets, a consistent projection (the
         # alternative — fresh JSONs over a half-written assets/ — serves broken
         # images until the next publish). The swap itself is a millisecond
-        # window; re-running publish always repairs (2026-08-05 bot review).
+        # window; re-running publish always repairs.
         staged = out / "assets.tmp"
         _remove_dir(staged)
         staged.mkdir(parents=True)

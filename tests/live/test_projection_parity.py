@@ -21,7 +21,7 @@ from loft.live.migrate import migrate
 from loft.live.store import LiveStore
 from tools.archive import Archive
 from tools.loft_paths import LoftPaths
-from tools.projection import projection_json
+from tools.projection import asset_contents, projection_json, resolved_items
 from tools.store import DiskStore
 
 
@@ -39,10 +39,16 @@ def test_the_database_projection_equals_the_file_projection(tmp_path: Path) -> N
             backup_marker=marker,
         )
         archive = Archive(DiskStore(LoftPaths.ARCHIVE_DIR))
+        view = ArchiveView(store, archive)
         from_file = projection_json(archive)
-        from_db = projection_json(ArchiveView(store, archive))
+        from_db = projection_json(view)
+        assets_file = asset_contents(archive, resolved_items(archive))
+        assets_db = asset_contents(view, resolved_items(view))
     finally:
         store.close()
 
     differing = sorted(name for name in from_file if from_file[name] != from_db.get(name))
     assert differing == [], f"the database projection differs: {differing}"
+    assert {assets.item_id: assets.files for assets in assets_file} == {
+        assets.item_id: assets.files for assets in assets_db
+    }, "the database's asset catalog differs from the archive's"

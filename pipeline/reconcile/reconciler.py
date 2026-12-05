@@ -15,6 +15,7 @@ from pipeline.chain import BatchRun
 from pipeline.reconcile.journal_event import JournalEvent
 from pipeline.reconcile.plan import Plan
 from pipeline.reconcile.plan_for import plan_for
+from pipeline.registry import RegistryError as PipelineError
 from pipeline.registry import list_batches, load_batch
 from pipeline.stage_table import StageInputs, run_plan
 from tools.loft_paths import LoftPaths
@@ -97,13 +98,21 @@ class Reconciler:
         except Exception as exc:
             if job is not None:
                 assert self.jobs is not None  # a job exists only when the surface is bound
-                _ = self.jobs.fail(job.job_id, owner=owner, error=f"{type(exc).__name__}: {exc}")
+                try:
+                    _ = self.jobs.fail(job.job_id, owner=owner, error=f"{type(exc).__name__}: {exc}")
+                except Exception as close_exc:  # the pass's own failure is the one to raise
+                    self.write_line(f"reconcile: {record.batch_id} — the job's failure was not recorded: {close_exc}")
+                    raise exc from close_exc
             raise
         finally:
             self._pass = None
         if job is not None:
             assert self.jobs is not None
-            _ = self.jobs.finish(job.job_id, owner=owner)
+            if self.jobs.finish(job.job_id, owner=owner) is None:
+                self.write_line(
+                    f"reconcile: {record.batch_id} — finished after losing its lease; "
+                    "the job now belongs to a newer pass"
+                )
         return plan
 
     def _run(self, record: BatchRecord, run: BatchRun) -> Plan:
@@ -145,11 +154,15 @@ class Reconciler:
         return Plan(record.batch_id, tuple(log.done), plan.reasons[: len(log.done)])
 
     def _renew_pass(self) -> None:
-        """Keep the claimed pass's lease fresh while its stages run."""
+        """Keep the claimed pass's lease fresh while its stages run.
+
+        A lease that cannot be renewed has been taken over: continuing would
+        write a second pass's work over the new owner's, so the pass aborts."""
         if self.jobs is None or self._pass is None:
             return
         job_id, owner = self._pass
-        _ = self.jobs.renew(job_id, owner=owner)
+        if self.jobs.renew(job_id, owner=owner) is None:
+            raise PipelineError(f"{owner} lost the lease on {job_id} — another pass took the work over")
 
     def _journal(self, batch_id: str, event: JournalEvent) -> None:
         """Append one event to the batch's journal — the durable log of what

@@ -22,6 +22,7 @@ from loft.live.protocols import JobSurface, StageSurface
 from pipeline.batch_record import BatchRecord
 from pipeline.boundary import Boundary
 from pipeline.reconcile import Reconciler, plan_for
+from pipeline.registry import RegistryError as PipelineError
 from pipeline.rows_reading import Correction, RowsReading
 from tools.loft_paths import LoftPaths
 
@@ -147,8 +148,9 @@ class _RestartingRows(_Rows):
 class _Jobs(JobSurface):
     """The pass lease as the reconciler sees it: claimed, renewed, closed."""
 
-    def __init__(self, claim: bool = True) -> None:
+    def __init__(self, claim: bool = True, renewable: bool = True) -> None:
         self.claimable: bool = claim
+        self.renewable: bool = renewable
         self.begun: list[str] = []
         self.finished: list[str] = []
         self.failed: list[tuple[str, str]] = []
@@ -170,17 +172,19 @@ class _Jobs(JobSurface):
     @override
     def renew(self, job_id: str, *, owner: str, ttl_seconds: int = 0, now: str | None = None) -> JobState | None:
         self.renewed += 1
-        return None
+        if not self.renewable:
+            return None
+        return JobState(job_id=job_id, kind="reconcile", entity_kind="batch", entity_id="batch", status="running")
 
     @override
     def finish(self, job_id: str, *, owner: str) -> JobState | None:
         self.finished.append(job_id)
-        return None
+        return JobState(job_id=job_id, kind="reconcile", entity_kind="batch", entity_id="batch", status="done")
 
     @override
     def fail(self, job_id: str, *, owner: str, error: str) -> JobState | None:
         self.failed.append((job_id, error))
-        return None
+        return JobState(job_id=job_id, kind="reconcile", entity_kind="batch", entity_id="batch", status="failed")
 
     @override
     def expire(self, *, now: str | None = None) -> tuple[str, ...]:
@@ -612,6 +616,32 @@ def test_a_failed_pass_closes_its_job_as_failed(tmp_path: Path) -> None:
     assert "refused" in jobs.failed[0][1]
     assert jobs.finished == []
     assert jobs.renewed == 1  # the stage's announce kept the lease fresh
+
+
+def test_a_lost_lease_aborts_the_pass(tmp_path: Path) -> None:
+    """A pass that cannot renew its lease has been taken over; it must stop
+    rather than write over the new owner's work."""
+    paths = LoftPaths(
+        scan_area=tmp_path / "scans",
+        registry_dir=tmp_path / "registry",
+        work_dir=tmp_path / "work",
+        archive_dir=tmp_path / "archive",
+    )
+    record = _record(paths.work_dir)
+    batch = record.batch_id
+    _artefact(paths.work_dir, batch, "classify.json", json.dumps({"p1.jpg": {"kind": "printed"}}))
+    _artefact(paths.work_dir, batch, "ocr-guess/p1.printed.json", "{}")
+    _artefact(paths.work_dir, batch, "ocr-guess/p1.txt", "TEXT")
+
+    def client(_system: str, _user: str) -> str:
+        raise AssertionError("the pass lost its lease before the model call")
+
+    jobs = _Jobs(renewable=False)
+    reconciler = Reconciler(paths, write_line=lambda _line: None, client=client, jobs=jobs)
+    with pytest.raises(PipelineError, match="lost the lease"):
+        reconciler.run(record)
+
+    assert jobs.failed and jobs.failed[0][0] == "job-1"
 
 
 def test_the_reconciler_runs_only_the_gap(tmp_path: Path) -> None:

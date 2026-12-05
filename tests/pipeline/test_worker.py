@@ -96,6 +96,7 @@ class _Lease(JobSurface):
     def __init__(self, *, alive: bool = False, expired: tuple[str, ...] = ()) -> None:
         self._alive: bool = alive
         self._expired: tuple[str, ...] = expired
+        self.expired_calls: int = 0
 
     @override
     def begin(self, batch_id: str, *, owner: str, ttl_seconds: int = 0, now: str | None = None) -> JobState | None:
@@ -115,6 +116,7 @@ class _Lease(JobSurface):
 
     @override
     def expire(self, *, now: str | None = None) -> tuple[str, ...]:
+        self.expired_calls += 1
         return self._expired
 
     @override
@@ -343,7 +345,8 @@ def test_a_live_lease_holds_a_processing_batch(tmp_path: Path) -> None:
 def test_an_expired_lease_returns_the_batch_to_the_queue(tmp_path: Path) -> None:
     """C2: a killed pass's lease expires; its job returns to pending and the
     next sweep takes the batch over."""
-    worker = _worker(tmp_path, now=lambda: NOW, jobs=_Lease(alive=False, expired=("job-1",)))
+    lease = _Lease(alive=False, expired=("job-1",))
+    worker = _worker(tmp_path, now=lambda: NOW, jobs=lease)
     _record(
         worker.paths.registry_dir,
         "batch-dead",
@@ -356,6 +359,7 @@ def test_an_expired_lease_returns_the_batch_to_the_queue(tmp_path: Path) -> None
 
     report = worker.sweep()
 
+    assert lease.expired_calls == 1  # the sweep expires before it decides liveness
     assert report.requeued == ("batch-dead",)
     assert _ran(worker) == ["batch-dead"]
 

@@ -122,6 +122,33 @@ def test_renew_extends_only_the_owners_lease(store: Any) -> None:
     assert writes.alive(BATCH, now=LATER)
 
 
+def test_a_malformed_lease_is_dead_and_the_next_claim_takes_it(store: Any) -> None:
+    """A lease nobody can parse proves nothing; the next claim takes the work
+    over rather than trusting it (the claim's one change is the guard)."""
+    writes = JobWrites(store)
+    job = _begin(writes, "pass-a")
+    assert job is not None
+    store.connection.execute("UPDATE jobs SET lease_until = 'not-a-time' WHERE job_id = ?", (job.job_id,))
+    store.connection.commit()
+
+    assert not store.jobs.require(job.job_id).is_live(NOW)
+    second = _begin(writes, "pass-b")
+
+    assert second is not None
+    assert (second.job_id, second.lease_owner, second.attempts) == (job.job_id, "pass-b", 2)
+
+
+def test_expire_is_idempotent(store: Any) -> None:
+    writes = JobWrites(store)
+    job = _begin(writes, "pass-a")
+    assert job is not None
+
+    assert writes.expire(now=LATER) == (job.job_id,)
+    events = len(store.events_for(job.job_id, entity_kind="job"))
+    assert writes.expire(now=LATER) == ()
+    assert len(store.events_for(job.job_id, entity_kind="job")) == events
+
+
 def test_the_lease_and_attempts_survive_a_rebuild(store: Any) -> None:
     writes = JobWrites(store)
     job = _begin(writes, "pass-a")

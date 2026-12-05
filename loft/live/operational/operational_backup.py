@@ -4,18 +4,20 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import sqlite3
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, ClassVar
 
+from loft.live.database import LiveDatabase
 from loft.live.operational.backup_error import BackupError
 from loft.live.operational.backup_report import BackupReport
 from loft.live.operational.backup_verification import BackupVerification
 from loft.live.path_overlap import paths_overlap
 from loft.live.schema import Schema
 from loft.live.store import LiveStore
-from loft.live.tables import AssetsTable, ContentTable, EventsTable, SchemaMigrationsTable, Tables
+from loft.live.tables import AssetsTable, ContentTable, EventsTable, SchemaMigrationsTable, SearchTable, Tables
 from loft.live.verify import Projections
 from tools.dated_fact import PRECISIONS
 from tools.loft_paths import LoftPaths
@@ -85,6 +87,10 @@ class OperationalBackup:
         consistent snapshot — a write landing mid-backup must not tear it."""
         self._check_out()
         self.out.mkdir(parents=True, exist_ok=True)
+        # the index is regenerable and not part of the dump, but refreshing it
+        # keeps the source snapshot's search projection current for the
+        # restored comparison (and costs one short transaction)
+        self.store.search.refresh()
         with self.store.lock:
             self.store.connection.execute("BEGIN")
             try:
@@ -141,6 +147,13 @@ class OperationalBackup:
                 findings.append(f"restored database integrity: {integrity}")
             if Projections.digest(restored) != Projections.digest(self.store.connection):
                 findings.append("the restored projections differ from the source")
+            # the dump omits the FTS index; the restore rebuilds it from the
+            # typed rows and compares it with the source's current index
+            restored_store = LiveStore(LiveDatabase(restored), app_version="verify")
+            SearchTable(restored).create()
+            _ = restored_store.search.rebuild()
+            if restored_store.search.digest() != self.store.search.digest():
+                findings.append("the restored search index differs from the source")
             counts = {table: _row_count(restored, table) for table in self.CONTRACT_TABLES}
             if counts != manifest.get("counts"):
                 findings.append("the restored counts differ from the manifest")
@@ -161,8 +174,8 @@ class OperationalBackup:
             raise BackupError(f"{out} is not an empty scratch directory")
 
     def _write_dump(self) -> None:
-        dump = "\n".join(self.store.connection.iterdump()) + "\n"
-        (self.out / "db.sql").write_text(dump, encoding="utf-8")
+        dump = "\n".join(self.store.connection.iterdump())
+        (self.out / "db.sql").write_text(_without_search(dump) + "\n", encoding="utf-8")
 
     def _write_content(self) -> None:
         for row in ContentTable(self.store.connection).all_by_sha():
@@ -309,6 +322,45 @@ class OperationalBackup:
 
 def _file_sha(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def _is_search_statement(statement: str) -> bool:
+    """Whether the dump statement belongs to the FTS index or its shadow
+    tables. The index is regenerable, so the backup never carries it
+    (TECHSPEC/07 §18.8); the restore rebuilds it from the typed rows.
+    `search_docs` is a typed projection row and stays."""
+    if statement.startswith(("CREATE TABLE search_docs", 'INSERT INTO "search_docs"', 'DELETE FROM "search_docs"')):
+        return False
+    search_object = re.compile(
+        r"\b(?:CREATE(?:\s+VIRTUAL)?\s+TABLE|INSERT INTO|DELETE FROM|DROP TABLE)\s+[\"']?"
+        r"search(?:_(?:config|content|data|docsize|idx))?[\"']?\b"
+    )
+    if search_object.search(statement):
+        return True
+    if statement.startswith("INSERT INTO sqlite_master"):
+        virtual = re.compile(r"CREATE VIRTUAL TABLE\s+[\"']?search[\"']?\b")
+        return virtual.search(statement) is not None
+    return False
+
+
+def _dump_statements(dump: str) -> list[str]:
+    """The dump's whole SQL statements — `complete_statement` keeps a table's
+    multi-line `CREATE VIRTUAL TABLE` text in one piece."""
+    statements: list[str] = []
+    buffered = ""
+    for line in dump.splitlines(keepends=True):
+        buffered += line
+        if sqlite3.complete_statement(buffered):
+            statements.append(buffered.strip())
+            buffered = ""
+    if buffered.strip():
+        statements.append(buffered.strip())
+    return statements
+
+
+def _without_search(dump: str) -> str:
+    """The dump minus the regenerable FTS table and its shadow tables."""
+    return "\n".join(statement for statement in _dump_statements(dump) if not _is_search_statement(statement))
 
 
 def _row_count(connection: sqlite3.Connection, table: str) -> int:

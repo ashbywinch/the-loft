@@ -37,6 +37,7 @@ from loft.live.people import People
 from loft.live.person_row import RowPosition
 from loft.live.review_row import ReviewProjection, ReviewRow, SessionPayload
 from loft.live.reviews import Reviews
+from loft.live.search import SearchIndex
 from loft.live.tables import (
     AliasesTable,
     AssetsTable,
@@ -94,6 +95,7 @@ class LiveStore:
         self.aliases: Aliases = Aliases(database.connection)
         self.identities: Identities = Identities(self)
         self.content: ContentStore = content
+        self.search: SearchIndex = SearchIndex(self)
 
     @classmethod
     def create(cls, path: Path, *, app_version: str) -> Self:
@@ -357,6 +359,7 @@ class LiveStore:
                 self.rebuild_pipeline()
                 self.rebuild_claims()
                 self.rebuild_jobs()
+                self.search.rebuild()
                 self.connection.execute("COMMIT")
             except BaseException:
                 self.connection.execute("ROLLBACK")

@@ -3,6 +3,9 @@
 import { el, header, itemCard, emptyState } from "../ui.js";
 import { published } from "../data.js";
 
+/** The in-memory matcher — the fallback for an older projection with no
+ *  published search index. The index carries the same haystack, so the two
+ *  answer a query identically. */
 function matches(item, q, state) {
   const hay = [
     item.title,
@@ -16,6 +19,16 @@ function matches(item, q, state) {
     .join(" ")
     .toLowerCase();
   return hay.includes(q);
+}
+
+/** The published index's item hits, in the index's order (the same order as
+ *  `index.json`). Identity documents are indexed too, but this surface shows
+ *  item cards. */
+function indexedMatches(documents, q, state) {
+  return documents
+    .filter((doc) => doc.kind === "item" && (doc.text ?? "").toLowerCase().includes(q))
+    .map((doc) => state.byId.get(doc.id))
+    .filter(Boolean);
 }
 
 export function render(main, ctx, state) {
@@ -44,7 +57,10 @@ export function render(main, ctx, state) {
     return;
   }
 
-  const results = published(state.items).filter((item) => matches(item, q, state));
+  const documents = state.search?.documents;
+  const results = Array.isArray(documents)
+    ? indexedMatches(documents, q, state)
+    : published(state.items).filter((item) => matches(item, q, state));
   main.append(
     el("h2", { class: "section-title" }, `${results.length} result${results.length === 1 ? "" : "s"} for "${q}"`),
   );

@@ -44,10 +44,13 @@ class Verification:
         self._sample()
         self._tree(tree_before, tree_after)
         before = Projections.digest(self.store.connection)
+        search_before = self.store.search.digest()
         self.store.rebuild_all()
         after = Projections.digest(self.store.connection)
         if before != after:
             self.findings.append("rebuild equality: the projections changed after replaying the event log")
+        if self.store.search.digest() != search_before:
+            self.findings.append("rebuild equality: the search index changed after replaying the event log")
         if self.store.verify_chain() != ():
             self.findings.extend(self.store.verify_chain())
         return VerificationReport(

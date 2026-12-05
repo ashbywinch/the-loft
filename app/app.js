@@ -3,7 +3,7 @@
  * Loads the projection once, then renders views into #app on hash change.
  */
 
-import { loadBootstrap, loadData, loadTranscripts } from "./data.js";
+import { loadBootstrap, loadData, loadSearch, loadTranscripts } from "./data.js";
 import { onRoute, parseHash } from "./router.js";
 import { el } from "./ui.js";
 import { gateScreen } from "./gate.js";
@@ -139,6 +139,23 @@ export async function boot() {
     }
     return transcriptsReady;
   };
+  let searchLoaded = false;
+  let searchError = null;
+  let searchReady = null;
+  const ensureSearch = () => {
+    if (!searchReady) {
+      searchReady = loadSearch()
+        .then((index) => {
+          state.search = index;
+          searchLoaded = true;
+        })
+        .catch((error) => {
+          searchError = error;
+          console.error("boot: failed to load the search index", error);
+        });
+    }
+    return searchReady;
+  };
   if (initial.name === "rows") {
     // The row screen needs its batch's drafts and image, not the archive
     // projection. It asks only who is signed in (the header avatar).
@@ -226,6 +243,17 @@ export async function boot() {
         if (transcriptsError) {
           main.append(el("div", { class: "empty" }, `Could not load the text (${transcriptsError.message}).`));
           return;
+        }
+      }
+      if (name === "search" && !searchLoaded) {
+        main.append(el("div", { class: "empty" }, "Loading the search index…"));
+        await ensureSearch();
+        if (token !== routeToken) return; // a newer navigation won
+        main.replaceChildren();
+        if (searchError) {
+          // the old in-memory matcher still answers; the view says nothing
+          // about the failed index, because the search itself works
+          console.error("boot: the search index did not load; using the in-memory matcher", searchError);
         }
       }
       let view = home;

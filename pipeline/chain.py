@@ -21,7 +21,6 @@ import argparse
 import hashlib
 import json
 import os
-import shutil
 import socket
 import sys
 from collections.abc import Callable, Sequence
@@ -247,21 +246,27 @@ class BatchRun(Batch):
     BOUNDARY_MODEL = ModelConfig.BOUNDARY_MODEL  # judges document boundaries (<provider>/<model>)
     GUESS_PAGE_CHUNK = 5  # pages per boundary call (the answer echoes each page's flags)
 
-    def clear_stale_stages(self, record: BatchRecord) -> None:
-        """A content-changed pile (pages added/removed after adoption): the
-        regenerable stages are stale — clear them (never the agreed items) and
-        consume the flag so this run reprocesses the full current page set."""
-        stale_stages = (
-            self.artefacts.classify,
-            self.artefacts.oriented_dir,
-            self.artefacts.raw_dir,
-            self.artefacts.guess_dir,
-        )
-        for stale in stale_stages:
-            if stale.is_file():
-                stale.unlink(missing_ok=True)
-            elif stale.is_dir():
-                shutil.rmtree(stale)
+    def restart_if_changed(self, record: BatchRecord) -> bool:
+        """Restart a content-changed pile (pages added/removed after adoption)
+        from its images; False when its content is unchanged."""
+        if not record.content_changed:
+            return False
+        self._restart_pile(record)
+        return True
+
+    def _restart_pile(self, record: BatchRecord) -> None:
+        """Clear the pile's stage state and its outputs, then consume the flag.
+
+        Bound, the stage state is the rows and `StageWrites.restart` clears them
+        in one change and removes the exports; unbound, the work files ARE the
+        state, and removing them is the restart. The flag is consumed only after
+        both, so a crash between them leaves the next pass to restart (a no-op
+        by then) and remove again — never a pass that sees a cleared state and
+        skips the work."""
+        if self.stages is not None:
+            self.stages.restart(self.batch_id)
+        else:
+            self.artefacts.clear_stage_outputs()
         record.content_changed = False
         self.update_status(record, BatchRecord.STATUS_PROCESSING)
         print("content changed since adoption — regenerable stages cleared; confirmed transcriptions preserved")
@@ -328,16 +333,26 @@ class BatchRun(Batch):
 
     def rows_pages(self, classification: Classification) -> list[str]:
         """The pages that take the row pipeline: the category routes them to
-        rows, and they have not been read directly already (a printed or
-        structured marker is the page's stage-5 completion — re-reading it
-        through the row chain would undo it)."""
+        rows, and they have not been read directly already (a direct read is
+        the page's stage-5 completion — re-reading it through the row chain
+        would undo it)."""
         return [
             name
             for name in classification.text_pages
             if PageClassification.read_route(classification.classify[name]) == "rows"
-            and not (self.artefacts.guess_dir / f"{Path(name).stem}.printed.json").is_file()
-            and not (self.artefacts.guess_dir / f"{Path(name).stem}.structured.json").is_file()
+            and not self._has_direct_read(name)
         ]
+
+    def _has_direct_read(self, page: str) -> bool:
+        """Whether the page already carries a one-call read.
+
+        Bound, the answer is the reading row; unbound it is the direct marker
+        the exporter keeps in the work tree (the rollback's own record)."""
+        if self.stages is not None:
+            return self.stages.has_direct_read(self.batch_id, page)
+        return (self.artefacts.guess_dir / f"{Path(page).stem}.printed.json").is_file() or (
+            self.artefacts.guess_dir / f"{Path(page).stem}.structured.json"
+        ).is_file()
 
     def orient_pages(self, text_pages: list[str], folder: Path) -> None:
         """Turn the text pages' writing upright into ``oriented/``.
@@ -513,7 +528,7 @@ class BatchRun(Batch):
         read_pages: list[str] = []
         for page in work_pages:
             marker = self.artefacts.marker(page, read)
-            if self.artefacts.is_read(page, "direct"):
+            if self._has_direct_read(page):
                 print(f"{read}: {page} already read — skipped")
                 continue
             image = self.artefacts.oriented_dir / page
@@ -536,7 +551,7 @@ class BatchRun(Batch):
                                 text=line,
                                 box=[],
                                 orientation=0,
-                                box_source="direct",
+                                box_source=RowsReading.DIRECT_BOX_SOURCE,
                                 words=[],
                             ).to_dict()
                             for index, line in enumerate(text.splitlines())
@@ -769,11 +784,7 @@ class BatchRun(Batch):
     ) -> None:
         """The machine stages. Stops at the review gate: the draft rows exist
         and each page waits on its row check (the derived `rows_pending`)."""
-        # a content-changed pile (pages added/removed after adoption): the
-        # regenerable stages are stale — clear them (never the agreed items) and
-        # consume the flag so this run reprocesses the full current page set
-        if record.content_changed:
-            self.clear_stale_stages(record)
+        _ = self.restart_if_changed(record)
 
         # the stage order and the gap checks are pipeline/stage_table.py's: this
         # pass runs every stage whose artefact says it is missing, and the

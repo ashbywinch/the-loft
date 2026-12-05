@@ -17,6 +17,7 @@ from typing import Any, override
 import pytest
 from PIL import Image
 
+from loft.live.claim_row import ClaimOpening
 from loft.live.import_identity import sync_from_archive
 from loft.live.store import LiveStore
 from pipeline.api import auth
@@ -888,6 +889,29 @@ def test_a_live_decision_writes_one_change_and_the_compat_table(live_server: Ser
     assert table is not None
     exported = table.record("p-judith")
     assert exported is not None and exported.status == "confirmed"
+
+
+def test_the_review_queue_reads_the_claims(live_server: ServerFixture) -> None:
+    """C1: the hub's queue is the claims — the counts and the open rows."""
+    live = live_server.live
+    assert live is not None
+    with live.change(actor="test") as change:
+        claim = change.claims.open_claim(
+            ClaimOpening("document", "b1/doc-1", "document", "b1/doc-1", "disposition", "the evidence")
+        )
+
+    status, raw = live_server.get("/api/claims", cookie=live_server.cookie)
+    assert status == 200
+    body = json.loads(raw)
+    assert body["counts"] == {"import": 0, "document": 1, "memory": 0, "integrity": 0}
+    assert body["open"][0]["claim_id"] == claim.claim_id
+
+    with live.change(actor="review") as change:
+        _ = change.claims.resolve(claim.claim_id)
+
+    status, raw = live_server.get("/api/claims", cookie=live_server.cookie)
+    assert json.loads(raw)["open"] == []
+    assert live_server.get("/api/claims")[0] == 401
 
 
 def test_a_live_estimated_decision_exports_the_old_status_and_basis(live_server: ServerFixture) -> None:

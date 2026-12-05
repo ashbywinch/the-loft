@@ -45,6 +45,10 @@ class RowsReading:
     the work ``rows.json`` leaves them in ``words.json``, so ``words`` is
     empty there and the wire omits the key."""
 
+    # the line box source a one-call read (printed prose, a form) carries; the
+    # row pipeline's lines carry the reader's or the corrected rows' source
+    DIRECT_BOX_SOURCE = "direct"
+
     page: str
     width: int
     height: int
@@ -53,6 +57,15 @@ class RowsReading:
     corrected: str = ""
     lines: LineRecords = field(default_factory=list)
     words: tuple[Word, ...] = ()
+
+    def is_direct(self) -> bool:
+        """Whether the page was read in one call (printed prose or a form).
+
+        A reading has one provenance, so every line carries the same source: a
+        direct read's is ``direct``, the row pipeline's is the reader's. A line
+        with no source is a partial (or pre-provenance) reading, not a direct
+        one — the stage re-reads it rather than trust an unknown read."""
+        return bool(self.lines) and all(line.get("box_source") == self.DIRECT_BOX_SOURCE for line in self.lines)
 
     @classmethod
     def from_dict(cls, raw: dict[str, Any]) -> RowsReading:

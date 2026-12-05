@@ -23,6 +23,8 @@ import pytest
 from watchfiles import Change
 
 from loft.live.adopt_writes import AdoptWrites
+from loft.live.job_row import JobState
+from loft.live.protocols import JobSurface
 from loft.live.store import LiveStore
 from pipeline.batch_record import BatchRecord
 from pipeline.reconcile import Plan, Reconciler
@@ -88,6 +90,40 @@ class _RecordingReconciler(Reconciler):
         return plan
 
 
+class _Lease(JobSurface):
+    """The worker's view of a pass lease: alive or not, and its expiries."""
+
+    def __init__(self, *, alive: bool = False, expired: tuple[str, ...] = ()) -> None:
+        self._alive: bool = alive
+        self._expired: tuple[str, ...] = expired
+        self.expired_calls: int = 0
+
+    @override
+    def begin(self, batch_id: str, *, owner: str, ttl_seconds: int = 0, now: str | None = None) -> JobState | None:
+        return None
+
+    @override
+    def renew(self, job_id: str, *, owner: str, ttl_seconds: int = 0, now: str | None = None) -> JobState:
+        return JobState(job_id=job_id, kind="reconcile", entity_kind="batch", entity_id="batch", status="running")
+
+    @override
+    def finish(self, job_id: str, *, owner: str) -> JobState:
+        return JobState(job_id=job_id, kind="reconcile", entity_kind="batch", entity_id="batch", status="done")
+
+    @override
+    def fail(self, job_id: str, *, owner: str, error: str) -> JobState:
+        return JobState(job_id=job_id, kind="reconcile", entity_kind="batch", entity_id="batch", status="failed")
+
+    @override
+    def expire(self, *, now: str | None = None) -> tuple[str, ...]:
+        self.expired_calls += 1
+        return self._expired
+
+    @override
+    def alive(self, batch_id: str, *, now: str | None = None) -> bool:
+        return self._alive
+
+
 def _paths(tmp_path: Path) -> LoftPaths:
     """One scratch tree: the scan area, the registry, the work stages and the
     archive, all under the test's directory."""
@@ -105,6 +141,7 @@ def _worker(
     fail: tuple[str, ...] = (),
     now: Callable[[], datetime] | None = None,
     writes: AdoptWrites | None = None,
+    jobs: JobSurface | None = None,
 ) -> Worker:
     paths = _paths(tmp_path)
     return Worker(
@@ -112,6 +149,7 @@ def _worker(
         write_line=lambda line: None,
         now=now,
         writes=writes,
+        jobs=jobs,
         reconciler=_RecordingReconciler(paths, fail=fail),
     )
 
@@ -282,6 +320,48 @@ def test_a_live_processing_pass_is_left_alone(tmp_path: Path) -> None:
 
     assert report.requeued == ()
     assert _ran(worker) == []
+
+
+def test_a_live_lease_holds_a_processing_batch(tmp_path: Path) -> None:
+    """C2: bound, the job lease decides — a live lease is a live pass, whatever
+    the registry stamp says."""
+    worker = _worker(tmp_path, now=lambda: NOW, jobs=_Lease(alive=True))
+    _record(
+        worker.paths.registry_dir,
+        "batch-live",
+        "importing",
+        "2026-10-29T11:30:00+00:00",
+        started_at="2026-10-29T11:30:00+00:00",
+        started_pid=os.getpid(),
+        started_host=socket.gethostname(),
+    )
+
+    report = worker.sweep()
+
+    assert report.requeued == ()
+    assert _ran(worker) == []
+
+
+def test_an_expired_lease_returns_the_batch_to_the_queue(tmp_path: Path) -> None:
+    """C2: a killed pass's lease expires; its job returns to pending and the
+    next sweep takes the batch over."""
+    lease = _Lease(alive=False, expired=("job-1",))
+    worker = _worker(tmp_path, now=lambda: NOW, jobs=lease)
+    _record(
+        worker.paths.registry_dir,
+        "batch-dead",
+        "importing",
+        "2026-10-29T11:30:00+00:00",
+        started_at="2026-10-29T11:30:00+00:00",
+        started_pid=0,
+        started_host="another-host",
+    )
+
+    report = worker.sweep()
+
+    assert lease.expired_calls == 1  # the sweep expires before it decides liveness
+    assert report.requeued == ("batch-dead",)
+    assert _ran(worker) == ["batch-dead"]
 
 
 def test_a_killed_pass_on_this_host_is_requeued_at_once(tmp_path: Path) -> None:

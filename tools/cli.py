@@ -28,6 +28,7 @@ from loft.live.database import LiveDatabase
 from loft.live.export import ExportError, HumanArchive
 from loft.live.export.archive_view import ArchiveView
 from loft.live.import_claims import import_claims
+from loft.live.job_writes import JobWrites
 from loft.live.migrate import VerificationInputs, migrate, verify
 from loft.live.operational import BackupError, OperationalBackup
 from loft.live.paths import default_database_path, read_database_enabled
@@ -262,6 +263,20 @@ class _WorkCommand:
         return 1 if report.failed else 0
 
 
+def _catch_up(live: LiveStore, paths: LoftPaths, writes: AdoptWrites) -> None:
+    """Bring the database up to the files: the registry, the classifications
+    and today's review queues (the C1 import)."""
+    caught_up = writes.sync(paths.registry_dir)
+    if caught_up:
+        print(f"worker: caught up {len(caught_up)} batch(es) in the live database")
+    filled = import_classes(live, paths.work_dir, paths.registry_dir)
+    if filled:
+        print(f"worker: imported the classification of {len(filled)} batch(es)")
+    claims = import_claims(live)
+    if claims.opened:
+        print(f"worker: opened {len(claims.opened)} review claim(s)")
+
+
 def cmd_work(
     args: argparse.Namespace,
     *,
@@ -279,19 +294,12 @@ def cmd_work(
     live = _live if _live is not None else _live_store(args.db, purpose="work")
     writes = AdoptWrites(live) if live is not None else None
     stages = StageWrites(live, paths.work_dir, paths.registry_dir) if live is not None else None
-    command = _WorkCommand(paths, Worker(paths, writes=writes, stages=stages))
+    jobs = JobWrites(live) if live is not None else None
+    command = _WorkCommand(paths, Worker(paths, writes=writes, stages=stages, jobs=jobs))
     if args.plan:
         return command.plan(args.batch)
     if writes is not None and live is not None:
-        caught_up = writes.sync(paths.registry_dir)
-        if caught_up:
-            print(f"worker: caught up {len(caught_up)} batch(es) in the live database")
-        filled = import_classes(live, paths.work_dir, paths.registry_dir)
-        if filled:
-            print(f"worker: imported the classification of {len(filled)} batch(es)")
-        claims = import_claims(live)
-        if claims.opened:
-            print(f"worker: opened {len(claims.opened)} review claim(s)")
+        _catch_up(live, paths, writes)
     if args.requeue:
         return command.requeue(args.requeue)
     if args.batch:

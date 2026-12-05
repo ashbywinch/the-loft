@@ -17,6 +17,7 @@ word that the read finished.
 from __future__ import annotations
 
 import io
+import shutil
 from dataclasses import dataclass
 from pathlib import Path
 from typing import ClassVar
@@ -27,6 +28,7 @@ from tools.atomic import atomic_write
 
 
 @dataclass(frozen=True)
+# lucidlint: ignore partition one batch's path layout and the rules over it; the paths are the fields
 class BatchArtefacts:
     """One batch's stage paths, and the read-completion rule over them."""
 
@@ -88,6 +90,18 @@ class BatchArtefacts:
     def relative(self, path: Path) -> str:
         """The store-relative name of an artefact (PipelineStore's key space)."""
         return str(path.relative_to(self.work_dir))
+
+    def clear_stage_outputs(self) -> None:
+        """Remove the stage outputs a content-changed pile voids: the
+        classification, the turned images, the raw read artefacts and the read's
+        markers and text, which the stages regenerate from the new images. This
+        is the work tree only — the confirmed items and the human archive are
+        not here."""
+        for output in (self.classify, self.oriented_dir, self.raw_dir, self.guess_dir):
+            if output.is_file():
+                output.unlink(missing_ok=True)
+            elif output.is_dir():
+                shutil.rmtree(output)
 
     def oriented(self, page: str) -> Path:
         return self.oriented_dir / page

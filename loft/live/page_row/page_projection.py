@@ -84,6 +84,11 @@ class PageProjection(Projection[PageState, PagesTable]):
         )
 
     def write(self, bundle: PageBundle, position: RowPosition, *, base: int | None) -> None:
+        """Write the page's aggregate.
+
+        A restart is the other kind of write: the page row moves back to its
+        image and the derived state is cleared (``_clear_stage_state``), with no
+        reading, rows or correction to write."""
         values = (
             bundle.page.page_id,
             bundle.page.image_asset_id,
@@ -96,6 +101,9 @@ class PageProjection(Projection[PageState, PagesTable]):
         )
         if not self.table.upsert(values, base=base):
             raise StaleVersion(current=self.get(bundle.page.page_id), base=base)
+        if bundle.restart:
+            self._clear_stage_state(bundle.page.page_id)
+            return
         if bundle.reading is not None:
             # a save that carries no reading (a status-only supersede) keeps
             # the page's reading and rows: the delete is the replacement's,
@@ -128,6 +136,8 @@ class PageProjection(Projection[PageState, PagesTable]):
                     position.event_seq,
                 )
             )
+        # a save carries the page's whole correction: the one it names replaces
+        # the old, and one it leaves out (a read, a rotation) clears it
         self.adjustments.clear_for_page(bundle.page.page_id)
         if bundle.adjustment is not None:
             self.adjustments.insert(
@@ -138,6 +148,13 @@ class PageProjection(Projection[PageState, PagesTable]):
                     position.event_seq,
                 )
             )
+
+    def _clear_stage_state(self, page_id: str) -> None:
+        """Drop everything a page's stages derived from its old image: the
+        reading, its rows and the reviewer's drawn-lines correction."""
+        self.readings.clear_for_page(page_id)
+        self.rows_table.clear_for_page(page_id)
+        self.adjustments.clear_for_page(page_id)
 
     def write_correction(
         self, page: PageState, adjustment: AdjustmentState, position: RowPosition, *, base: int

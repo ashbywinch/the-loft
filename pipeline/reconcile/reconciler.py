@@ -58,11 +58,6 @@ class Reconciler:
         """Run the batch's missing stages, in order, logging each one. Nothing
         is retried: a failure is journalled and raised to the caller, which
         decides when the batch is looked at again (an event or a resync)."""
-        plan = self.plan_batch(record)
-        if not plan.stages:
-            self.write_line(f"reconcile: {record.batch_id} — nothing to do")
-            return plan
-        self.write_line(f"reconcile: {record.batch_id} — running {', '.join(plan.stages)}")
         run = BatchRun(
             record.batch_id,
             work_dir=self.paths.work_dir,
@@ -70,6 +65,15 @@ class Reconciler:
             archive_dir=self.paths.archive_dir,
             stages=self.stages,
         )
+        # a changed pile restarts every stage: the restart is a write, so it
+        # happens here, before the plan (the read-only --plan already shows every
+        # stage for the flag)
+        _ = run.restart_if_changed(record)
+        plan = self.plan_batch(record)
+        if not plan.stages:
+            self.write_line(f"reconcile: {record.batch_id} — nothing to do")
+            return plan
+        self.write_line(f"reconcile: {record.batch_id} — running {', '.join(plan.stages)}")
         run.update_status(record, BatchRecord.STATUS_PROCESSING)  # stamps the pass (pid, host, time)
         started = datetime.now(UTC)
         log = _RunJournal(self, record.batch_id)

@@ -92,6 +92,15 @@ class _Rows(StageSurface):
         return self._documents
 
     @override
+    def has_direct_read(self, batch_id: str, page: str) -> bool:
+        reading = self._readings.get(page)
+        return reading is not None and any(line.get("box_source") == "direct" for line in reading.lines)
+
+    @override
+    def restart(self, batch_id: str) -> None:
+        raise AssertionError("planning never writes")
+
+    @override
     def classify(self, batch_id: str, categories: Mapping[str, str]) -> dict[str, Any]:
         raise AssertionError("planning never writes")
 
@@ -110,6 +119,28 @@ class _Rows(StageSurface):
     @override
     def direct(self, batch_id: str, page: str, reading: RowsReading, *, kind: str) -> None:
         raise AssertionError("planning never writes")
+
+
+class _RestartingRows(_Rows):
+    """A surface whose restart is recorded, and whose reads record whether the
+    restart had already happened. It keeps reporting the current rows (the real
+    restart's clearing is pinned in tests/live/test_stage_writes.py); this double
+    pins that the reconciler restarts before it plans."""
+
+    def __init__(self) -> None:
+        super().__init__({"p1.jpg": "photograph"}, documents=True)
+        self.restarts: list[str] = []
+        self.reads_after_restart: list[str] = []
+
+    @override
+    def restart(self, batch_id: str) -> None:
+        self.restarts.append(batch_id)
+
+    @override
+    def categories(self, batch_id: str) -> dict[str, str]:
+        if self.restarts:
+            self.reads_after_restart.append("categories")
+        return super().categories(batch_id)
 
 
 def _live_reading(page: str, *, corrected: str = "") -> RowsReading:
@@ -406,6 +437,39 @@ def test_an_empty_live_correction_is_not_a_re_read(tmp_path: Path) -> None:
     )
 
     assert plan_for(record, work, rows).stages == ()
+
+
+def test_a_content_changed_pile_plans_every_stage(tmp_path: Path) -> None:
+    """A pile whose bytes changed has no current stage: the read-only plan
+    says so, because the run restarts before it plans."""
+    work = tmp_path / "work"
+    record = _record(work)
+    record.content_changed = True
+
+    plan = plan_for(record, work)
+
+    assert plan.stages == ("classify", "orient", "read", "group")
+    assert "content changed" in plan.reasons[0]
+
+
+def test_the_reconciler_restarts_a_content_changed_pile_before_it_plans(tmp_path: Path) -> None:
+    paths = LoftPaths(
+        scan_area=tmp_path / "scans",
+        registry_dir=tmp_path / "registry",
+        work_dir=tmp_path / "work",
+        archive_dir=tmp_path / "archive",
+    )
+    record = _record(paths.work_dir)
+    record.content_changed = True
+    rows = _RestartingRows()
+    lines: list[str] = []
+
+    plan = Reconciler(paths, write_line=lines.append, stages=rows).run(record)
+
+    assert rows.restarts == [record.batch_id]
+    assert rows.reads_after_restart == ["categories"]  # the plan read the rows after the restart
+    assert plan.stages == ()
+    assert lines == [f"reconcile: {record.batch_id} — nothing to do"]
 
 
 def test_the_reconciler_resumes_from_the_rows(tmp_path: Path) -> None:

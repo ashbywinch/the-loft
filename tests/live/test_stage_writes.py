@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Iterator
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -259,6 +260,103 @@ def test_the_surface_reads_the_reviewers_correction(store: Any, tmp_path: Path) 
     assert correction.sha256 == store.pages.adjustment(_page_id("p1.jpg")).sha256
     assert correction.blob == drawn
     assert stages.correction(BATCH, "p2.jpg") is None
+
+
+def test_the_surface_tells_a_direct_read_from_a_row_read(store: Any, tmp_path: Path) -> None:
+    """A page's read provenance is the reading's `box_source`, so the read
+    chain knows a direct page without a work-file marker."""
+    _batch(store)
+    stages = StageWrites(store, tmp_path / "work", tmp_path / "registry")
+    stages.read(
+        BATCH,
+        "p1.jpg",
+        RowsReading(
+            page="p1.jpg",
+            width=100,
+            height=200,
+            lines=[{"index": 0, "text": "a row", "box": [1, 2, 3, 4], "orientation": 0, "box_source": "reader"}],
+        ),
+    )
+    stages.direct(
+        BATCH,
+        "p2.jpg",
+        RowsReading(
+            page="p2.jpg",
+            width=100,
+            height=200,
+            lines=[{"index": 0, "text": "printed", "box": [], "orientation": 0, "box_source": "direct"}],
+        ),
+        kind="printed",
+    )
+
+    assert not stages.has_direct_read(BATCH, "p1.jpg")
+    assert stages.has_direct_read(BATCH, "p2.jpg")
+
+
+def test_a_restart_clears_the_pages_stage_state_and_the_documents(store: Any, tmp_path: Path) -> None:
+    """A content-changed pile restarts from the image: one change clears every
+    page's category, rotation, reading and correction and tombstones the
+    documents, and the same state replays from the event log."""
+    record = _batch(store)
+    stages = StageWrites(store, tmp_path / "work", _registry(record, tmp_path))
+    stages.classify(BATCH, {"p1.jpg": "handwriting"})
+    stages.orient(BATCH, {"p1.jpg": 90})
+    stages.read(
+        BATCH,
+        "p1.jpg",
+        RowsReading(
+            page="p1.jpg",
+            width=100,
+            height=200,
+            lines=[{"index": 0, "text": "a row", "box": [1, 2, 3, 4], "orientation": 0, "box_source": "reader"}],
+        ),
+    )
+    stages.group(BATCH, [Boundary(pages=["p1.jpg"], greeting="Dear Mum")])
+    before = len(store.events_for(_page_id("p1.jpg"), entity_kind="page"))
+
+    stages.restart(BATCH)
+
+    page = store.pages.require(_page_id("p1.jpg"))
+    assert (page.category, page.rotation, page.status) == ("", 0, "new")
+    assert store.pages.reading(_page_id("p1.jpg")) is None
+    assert store.pages.rows(_page_id("p1.jpg")) == ()
+    assert store.pages.adjustment(_page_id("p1.jpg")) is None
+    assert store.documents.for_batch(BATCH) == ()
+    assert store.events_for(f"{BATCH}/doc-1", entity_kind="document")[-1]["event_type"] == "deleted"
+    assert not stages.grouped(BATCH)
+    assert len(store.events_for(_page_id("p1.jpg"), entity_kind="page")) == before + 1
+    assert not (tmp_path / "work" / BATCH / "classify.json").exists()
+    assert not (tmp_path / "work" / BATCH / "ocr-guess").exists()
+
+    stages.restart(BATCH)  # nothing left to clear: no second event
+    assert len(store.events_for(_page_id("p1.jpg"), entity_kind="page")) == before + 1
+
+    store.rebuild_pipeline()
+    assert store.pages.require(_page_id("p1.jpg")).category == ""
+    assert store.pages.reading(_page_id("p1.jpg")) is None
+    assert store.pages.rows(_page_id("p1.jpg")) == ()
+    assert store.documents.for_batch(BATCH) == ()
+
+
+def test_a_restart_keeps_a_confirmed_document(store: Any, tmp_path: Path) -> None:
+    """The reviewer's agreement is never the grouping's to erase: a restart
+    tombstones the draft documents and leaves the confirmed one."""
+    record = _batch(store)
+    stages = StageWrites(store, tmp_path / "work", _registry(record, tmp_path))
+    stages.group(BATCH, [Boundary(pages=["p1.jpg"], greeting="Dear Mum"), Boundary(pages=["p2.jpg"])])
+    with store.change(actor="review") as change:
+        current = change.documents.require(f"{BATCH}/doc-1")
+        _ = change.documents.save(
+            replace(current, status="confirmed", item_id="item-1"),
+            (f"{BATCH}/p1.jpg",),
+            base=current.version,
+        )
+
+    stages.restart(BATCH)
+
+    assert [document.document_id for document in store.documents.for_batch(BATCH)] == [f"{BATCH}/doc-1"]
+    assert store.documents.require(f"{BATCH}/doc-1").status == "confirmed"
+    assert stages.grouped(BATCH)
 
 
 def test_the_opening_import_fills_the_pages_with_no_category(store: Any, tmp_path: Path) -> None:

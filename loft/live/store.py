@@ -19,6 +19,8 @@ from loft.live.aliases import Aliases
 from loft.live.batch_row import BatchPayload, BatchProjection
 from loft.live.batches import Batches
 from loft.live.change import Change, ChangeContext
+from loft.live.claim_row import ClaimPayload, ClaimProjection
+from loft.live.claims import Claims
 from loft.live.content import ContentStore
 from loft.live.database import LiveDatabase
 from loft.live.document_row import DocumentPayload, DocumentProjection
@@ -39,6 +41,7 @@ from loft.live.tables import (
     AliasesTable,
     AssetsTable,
     BatchesTable,
+    ClaimsTable,
     DocumentPagesTable,
     DocumentsTable,
     EventsTable,
@@ -82,6 +85,7 @@ class LiveStore:
         self.batches: Batches = Batches(database.connection)
         self.pages: Pages = Pages(database.connection, content)
         self.documents: Documents = Documents(database.connection)
+        self.claims: Claims = Claims(database.connection, content)
         self.jobs: Jobs = Jobs(database.connection)
         self.places: Collection = Collection(database.connection, PLACE)
         self.orgs: Collection = Collection(database.connection, ORG)
@@ -280,6 +284,14 @@ class LiveStore:
                     base=documents.current_version(document_bundle.document.document_id),
                 )
 
+    def rebuild_claims(self) -> None:
+        """Drop the review queue and replay the claim events (C1)."""
+        ClaimsTable(self.connection).clear()
+        claims = ClaimProjection(self.connection)
+        for row in EventsTable(self.connection).for_kinds("claim"):
+            payload = ClaimPayload.from_dict(json.loads(row["payload"]))
+            claims.write(payload.claim, int(row["seq"]))
+
     def rebuild_identities(self) -> None:
         """Drop places/orgs/themes/relationships (and theme items) and replay them."""
         for table in (
@@ -343,6 +355,7 @@ class LiveStore:
                 self.rebuild_items()
                 self.rebuild_reviews()
                 self.rebuild_pipeline()
+                self.rebuild_claims()
                 self.rebuild_jobs()
                 self.connection.execute("COMMIT")
             except BaseException:

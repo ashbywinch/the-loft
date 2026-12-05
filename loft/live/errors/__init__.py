@@ -8,8 +8,9 @@ from __future__ import annotations
 
 from loft.live.errors.busy import Busy
 from loft.live.errors.conflict import Conflict
+from loft.live.errors.lease_lost import LeaseLost
 from loft.live.errors.live_error import LiveError
 from loft.live.errors.not_found import NotFound
 from loft.live.errors.stale_version import StaleVersion
 
-__all__ = ["Busy", "Conflict", "LiveError", "NotFound", "StaleVersion"]
+__all__ = ["Busy", "Conflict", "LeaseLost", "LiveError", "NotFound", "StaleVersion"]

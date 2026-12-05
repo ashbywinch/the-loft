@@ -14,6 +14,6 @@ class JobClaim:
     kind: str
     entity_kind: str
     entity_id: str
-    owner: str = ""
+    owner: str
     ttl_seconds: int = JobState.DEFAULT_LEASE_SECONDS
     now: str | None = None

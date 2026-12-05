@@ -88,6 +88,40 @@ class StageWrites:
         """Whether the batch has live documents (a grouped pile)."""
         return bool(self.store.documents.for_batch(batch_id))
 
+    def has_direct_read(self, batch_id: str, page: str) -> bool:
+        """Whether the page was read in one call (printed prose or a form) —
+        the reading's own provenance, not a work marker."""
+        reading = self.reading(batch_id, page)
+        return reading is not None and reading.is_direct()
+
+    def restart(self, batch_id: str, *, actor: str = "pipeline") -> None:
+        """Restart a content-changed pile's stages from its new images.
+
+        One change: every page that carries stage state loses its category,
+        rotation, reading and correction, and the batch's draft documents are
+        tombstoned, so every stage re-runs from the image. A confirmed document
+        stays (the reviewer's decision is not the grouping's to erase). The
+        work tree's exports and derivatives go after the change, so the rows and
+        the files a reader sees cannot disagree. A second restart has nothing
+        left to clear and writes nothing."""
+        page_ids = [scan.page_id for scan in self.store.batches.scans(batch_id)]
+        restarts = [page_id for page_id in page_ids if self.store.pages.has_stage_state(page_id)]
+        # a confirmed document is the reviewer's decision, never the grouping's
+        # to erase — the same rule the record's content change follows
+        documents = [
+            document.document_id
+            for document in self.store.documents.for_batch(batch_id)
+            if document.status != "confirmed"
+        ]
+        if not restarts and not documents:
+            return
+        with self.store.change(actor=actor, note=f"restart stages {batch_id}") as change:
+            for page_id in restarts:
+                _ = change.pages.restart_stages(page_id)
+            for document_id in documents:
+                _ = change.documents.tombstone(document_id)
+        BatchArtefacts(self.work_dir, batch_id).clear_stage_outputs()
+
     # lucidlint: ignore record-shape the classification wire; PageClassification is the record
     def classify(self, batch_id: str, categories: Mapping[str, str], *, actor: str = "pipeline") -> dict[str, Any]:
         """Write the categories and export the file; returns the file's map."""

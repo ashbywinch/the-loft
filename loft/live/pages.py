@@ -13,6 +13,7 @@ import sqlite3
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any
 
+from document.stages import PageStatus
 from loft.live.content import ContentStore
 from loft.live.errors import Conflict, NotFound, StaleVersion
 from loft.live.page_row import (
@@ -32,6 +33,10 @@ if TYPE_CHECKING:
     from loft.live.change import Change
 
 
+# TECHSPEC/08 §19.6: a repository is one collection — the reads through the
+# store and the writes through the change. Splitting the page's read and write
+# paths would make every caller choose a half.
+# lucidlint: ignore latent-class TECHSPEC §19.6 one repository per entity family
 class Pages(Repository[PageState]):
     """The page collection: read through the store, write through a change."""
 
@@ -129,6 +134,57 @@ class Pages(Repository[PageState]):
         )
         return saved
 
+    def has_stage_state(self, page_id: str) -> bool:
+        """Whether a stage has written anything for the page: its category,
+        rotation, reading or correction. A page with none is already at its
+        image, and a restart has nothing to clear."""
+        page = self.require(page_id)
+        return (
+            bool(page.category)
+            or page.rotation != 0
+            or self.reading(page_id) is not None
+            or self.adjustment(page_id) is not None
+        )
+
+    def restart_stages(self, page_id: str) -> PageState:
+        """Restart the page's stages from its image — one change.
+
+        The image and identity stay; its category, rotation, reading, rows and
+        correction go, because the new bytes void everything a stage derived
+        from the old ones. A page already at its image is returned untouched,
+        so a repeated restart writes nothing. The status returns to `new` — it
+        is a projection of those rows, not a record of its own. The reviewer's
+        confirmed document is separate (its text is the document's and the
+        item's), and `StageWrites.restart` keeps it. The event carries the
+        restart, so a rebuild clears exactly the same rows."""
+        change = self.change
+        if change is None:
+            raise Conflict("pages.restart_stages needs a change")
+        current = self.require(page_id)
+        if not self.has_stage_state(page_id):
+            return current
+        version = current.revision + 1
+        page = replace(current, revision=version, rotation=0, category="", status=PageStatus.NEW.value)
+        event = change.append(
+            entity_kind="page",
+            entity_id=page_id,
+            event_type="superseded",
+            entity_version=version,
+            payload=page_payload(page, None, None, restart=True),
+        )
+        saved = replace(page, revision=version, event_seq=event["seq"])
+        self.projection.write(
+            PageBundle(page=saved, reading=None, rows=(), adjustment=None, restart=True),
+            RowPosition(
+                version=version,
+                event_no=event["event_no"],
+                event_seq=event["seq"],
+                updated_at=event["recorded_at"],
+            ),
+            base=current.revision,
+        )
+        return saved
+
     def correct(self, page_id: str, adjustments: bytes, *, adjustment_at: str) -> PageState:
         """Record the reviewer's drawn lines as the page's current correction —
         one change. The revision advances; the reading and its rows are not
@@ -174,15 +230,19 @@ def _bytes(value: dict[str, Any]) -> bytes:
 
 @dataclass(frozen=True)
 class PagePayload:
-    """The page event's payload: the page, its reading and its correction."""
+    """The page event's payload: the page, its reading and its correction.
+
+    ``restart`` marks a stage restart: the payload carries no reading, and
+    replaying it clears the page's reading, rows and correction."""
 
     page: PageState
     reading: ReadingState | None
     adjustment: AdjustmentState | None
+    restart: bool = False
 
     @classmethod
     def from_dict(cls, raw: dict[str, Any]) -> PagePayload:
-        """The page, reading and correction an event carries."""
+        """The page, reading, correction and restart an event carries."""
         page = raw["page"]
         reading_raw = raw.get("reading")
         adjustment_raw = raw.get("adjustment")
@@ -216,6 +276,7 @@ class PagePayload:
                 if adjustment_raw
                 else None
             ),
+            restart=bool(raw.get("restart", False)),
         )
 
     def bundle(self, content: ContentStore, version: int) -> PageBundle:
@@ -231,20 +292,30 @@ class PagePayload:
                 revision=version,
                 corrected=bool(self.reading.corrected_sha),
             )
-        return PageBundle(page=page, reading=self.reading, rows=rows, adjustment=self.adjustment)
+        return PageBundle(page=page, reading=self.reading, rows=rows, adjustment=self.adjustment, restart=self.restart)
 
     def to_dict(self) -> dict[str, Any]:
-        return {
+        payload: dict[str, Any] = {
             "page": self.page.to_dict(),
             "reading": self.reading.to_dict() if self.reading is not None else None,
             "adjustment": self.adjustment.to_dict() if self.adjustment is not None else None,
         }
+        if self.restart:
+            payload["restart"] = True
+        return payload
 
 
-def page_payload(page: PageState, reading: ReadingState | None, adjustment: AdjustmentState | None) -> str:
-    """The event payload: the page's state, its reading and its correction."""
+def page_payload(
+    page: PageState,
+    reading: ReadingState | None,
+    adjustment: AdjustmentState | None,
+    *,
+    restart: bool = False,
+) -> str:
+    """The event payload: the page's state, its reading, its correction, and
+    whether the event restarts the page's stages."""
     return json.dumps(
-        PagePayload(page, reading, adjustment).to_dict(),
+        PagePayload(page, reading, adjustment, restart=restart).to_dict(),
         sort_keys=True,
         separators=(",", ":"),
         ensure_ascii=False,

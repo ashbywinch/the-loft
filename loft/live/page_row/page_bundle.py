@@ -12,9 +12,14 @@ from loft.live.page_row.reading_state import ReadingState
 
 @dataclass(frozen=True)
 class PageBundle:
-    """One page's aggregate: its state, reading, rows and correction."""
+    """One page's aggregate: its state, reading, rows and correction.
+
+    ``restart`` is a stage restart: the state is written and the reading, rows
+    and correction it carried before are cleared (a content-changed pile
+    restarts from the new image)."""
 
     page: PageState
     reading: ReadingState | None
     rows: tuple[PageRow, ...]
     adjustment: AdjustmentState | None
+    restart: bool = False

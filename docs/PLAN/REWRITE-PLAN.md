@@ -150,7 +150,7 @@ the new tests; the old and the new pass together before the flip.
 | B6e | The review's document confirmation writes through the service: the confirmed/rejected document (status, item, text, facts) is one `Change`; the exporter writes the registry record from the documents | an agreed document's row matches its item and the registry boundary; a rejection clears the item and text; the hub reads the same status | `08` §19.4 | in review |
 | B7-i | The read views over the live store and the parity command behind a read flag: the published JSON is derived from the database and diffed against the file archive on the real archive | parity reports zero differences; every published file is equal; nothing user-facing changes | 19.10.4 | in review |
 | B7-ii | **Milestone C — the flip.** The service reads the DB behind the flag; every read route and the published JSON switch; `publish` reads the DB; the old-shape tree is frozen read-only as the rollback; the order is `rewrite-flip-runbook.md` | the walk on the DB; the published JSON is semantically equal; rollback is the flag; the exporter writes the new human archive | 19.10.4–6 | in review |
-| B8 | The pipeline reads its stage state from the DB; the work tree becomes export-only; `loft work` resumes from rows | a killed pass resumes from the rows; no stage reads a work file; the reconciler's completion is the row; the pipeline run is unchanged from outside | 18.12.10; spike 31 | todo |
+| B8 | The pipeline reads its stage state from the DB; the work tree becomes export-only; `loft work` resumes from rows | a killed pass resumes from the rows; no stage reads a work file; the reconciler's completion is the row; the pipeline run is unchanged from outside | 18.12.10; spike 31 | in review |
 
 B1 flipped the identity **tables** — the review determination, the
 identification pass's proposed records and its stage-8 determinations write
@@ -201,7 +201,10 @@ now run from adoption to the agreed item for row-read pages; the direct reads
 (printed, forms) keep their file path until those pages are read as rows.
 
 After B7 the DB is the system of record. B8 removes the last reader of the
-work tree.
+work tree: the stage gap checks and the read stage's inputs come from the rows,
+a direct read's provenance is the reading's `box_source`, and a content-changed
+pile restarts its pages' stage state and tombstones the draft documents while the
+confirmed ones stay.
 
 ### C — the target's live capabilities
 

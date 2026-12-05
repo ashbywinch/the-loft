@@ -211,6 +211,25 @@ def test_record_confirmation_writes_the_document_and_the_registry(store: Any, tm
     assert "status" not in written[0]
 
 
+def test_a_regroup_recreates_a_tombstoned_document(store: Any, tmp_path: Path) -> None:
+    """A tombstone is not an id's death: a grouping that brings the document
+    back supersedes the tombstoned row, so its version keeps counting (the
+    content-changed pile's restart is the first caller that needs this)."""
+    _ = AdoptWrites(store).register(BatchRecord(batch_id=BATCH, path=tmp_path / "pile", pages=dict(PAGES)))
+    stages = _stages(store, tmp_path)
+    stages.group(BATCH, _boundaries())
+    stages.group(BATCH, [Boundary(pages=["p1.jpg", "p2.jpg"], greeting="Dear Mum")])  # doc-2 dropped, doc-1 unchanged
+
+    stages.group(BATCH, _boundaries())  # the pile's next grouping brings it back
+
+    documents = store.documents.for_batch(BATCH)
+    assert [document.document_id for document in documents] == [f"{BATCH}/doc-1", f"{BATCH}/doc-2"]
+    assert [document.version for document in documents] == [1, 3]  # created, tombstoned, re-created
+    assert [page.page_id for page in store.documents.pages(f"{BATCH}/doc-2")] == [f"{BATCH}/p3.jpg"]
+    written = json.loads((tmp_path / "work" / BATCH / "ocr-guess" / "boundaries.json").read_text(encoding="utf-8"))
+    assert [entry["pages"] for entry in written] == [["p1.jpg", "p2.jpg"], ["p3.jpg"]]
+
+
 def test_a_shorter_group_tombstones_the_dropped_document(store: Any, tmp_path: Path) -> None:
     _ = AdoptWrites(store).register(BatchRecord(batch_id=BATCH, path=tmp_path / "pile", pages=dict(PAGES)))
     stages = _stages(store, tmp_path)

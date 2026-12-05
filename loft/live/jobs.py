@@ -165,7 +165,8 @@ class Jobs(Repository[JobState]):
 
     def _close(self, job_id: str, *, status: JobStatus, event_type: str, error: str, owner: str) -> JobState:
         """Close a running job; a job already closed is a no-op, so a duplicate
-        completion cannot write a second change; a stale owner raises."""
+        completion cannot write a second change. A caller whose owner differs
+        from the stored lease owner raises `LeaseLost`."""
         current = self.get(job_id)
         if current is None:
             raise NotFound(f"no job {job_id}")

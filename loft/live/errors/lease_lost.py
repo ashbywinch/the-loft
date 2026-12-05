@@ -6,13 +6,13 @@ from loft.live.errors.conflict import Conflict
 
 
 class LeaseLost(Conflict):
-    """Another pass took the job's lease over; this caller's write is refused.
+    """The caller no longer holds the job — another pass took it, or it closed.
 
-    A job operation that finds the lease under a different owner raises this
-    rather than returning None, so every caller cannot mistake "I no longer
-    own this work" for a value it may ignore."""
+    A job operation that cannot act under the caller's lease raises this rather
+    than returning None, so no caller can mistake "I no longer own this work"
+    for a value it may ignore."""
 
     def __init__(self, job_id: str, owner: str) -> None:
-        super().__init__(f"job {job_id} is leased by another pass (was {owner})")
+        super().__init__(f"job {job_id} is no longer leased by {owner}")
         self.job_id: str = job_id
         self.owner: str = owner

@@ -645,11 +645,11 @@ def test_a_lost_lease_aborts_the_pass(tmp_path: Path) -> None:
 
     jobs = _Jobs(renewable=False)
     reconciler = Reconciler(paths, write_line=lambda _line: None, client=client, jobs=jobs)
-    with pytest.raises(LeaseLost, match="leased by another pass"):
+    with pytest.raises(LeaseLost, match="no longer leased by"):
         reconciler.run(record)
 
     assert jobs.failed and jobs.failed[0][0] == "job-1"
-    assert "leased by another pass" in jobs.failed[0][1]  # the recorded error is the takeover itself
+    assert "no longer leased by" in jobs.failed[0][1]  # the recorded error is the takeover itself
 
 
 def test_a_finish_after_a_takeover_surfaces(tmp_path: Path) -> None:

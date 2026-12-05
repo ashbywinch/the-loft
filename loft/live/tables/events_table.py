@@ -86,6 +86,13 @@ class EventsTable(Table):
         """The log's high-water mark — the export's `exported_through`."""
         return int(self.connection.execute("SELECT COALESCE(MAX(seq), 0) FROM events").fetchone()[0])
 
+    def after(self, seq: int) -> list[sqlite3.Row]:
+        """The events after a cursor, in sequence order — the projector's queue."""
+        return self.connection.execute(
+            f"SELECT {', '.join(self.COLUMNS)} FROM events WHERE seq > ? ORDER BY seq",
+            (seq,),
+        ).fetchall()
+
     def hash_rows(self) -> list[sqlite3.Row]:
         """Each entity's head hash, in sequence order — the manifest's heads."""
         return self.connection.execute("SELECT entity_kind, entity_id, hash FROM events ORDER BY seq").fetchall()

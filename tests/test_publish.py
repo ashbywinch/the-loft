@@ -55,8 +55,75 @@ def test_publish_writes_every_derived_file(tmp_path: Path) -> None:
     )
     out = tmp_path / "out"
     Projection(archive, out).build()
-    for name in ("index.json", "people.json", "places.json", "themes.json", "transcripts.json"):
+    for name in ("index.json", "people.json", "places.json", "themes.json", "transcripts.json", "search.json"):
         assert (out / name).exists(), name
+
+
+def test_the_published_search_index_is_the_readers_haystack(tmp_path: Path) -> None:
+    """The app's search is unchanged: a published item's document carries the
+    title, description, story, transcription and the names it links, and a
+    draft or a flagged fragment is not a document."""
+    archive = sample_identity(tmp_path)
+    archive.save_identity(
+        "people",
+        validate_identity(
+            "people",
+            {"people": [{"id": "p-mum", "name": "Mum"}, {"id": "p-aria", "name": "Aria Barlow"}]},
+        ),
+    )
+    archive.save_identity("places", validate_identity("places", {"places": [{"id": "pl-town", "name": "Mallowfield"}]}))
+    archive.save_item(
+        Item.from_dict(
+            {
+                "id": "letter-a",
+                "type": "letter",
+                "title": "A letter home",
+                "description": "The clock shop.",
+                "date": "1962-01-01",
+                "date_precision": "exact",
+                "status": "catalogued",
+                "people": [{"id": "p-aria", "status": "confirmed"}],
+                "places": [{"id": "pl-town", "status": "confirmed"}],
+                "assets": [],
+            }
+        ),
+        content={"transcription": "We visited the shop."},
+    )
+    archive.save_item(
+        Item.from_dict(
+            {
+                "id": "story-draft",
+                "type": "story",
+                "title": "A private draft",
+                "date": "2026-08-03",
+                "date_precision": "exact",
+                "status": "draft",
+                "assets": [],
+            }
+        )
+    )
+    archive.save_item(
+        Item.from_dict(
+            {
+                "id": "story-fragment",
+                "type": "story",
+                "title": "A clarification",
+                "date": "2026-08-04",
+                "date_precision": "exact",
+                "status": "catalogued",
+                "clarification": True,
+                "people": [{"id": "p-mum", "status": "confirmed"}],
+                "assets": [],
+            }
+        )
+    )
+
+    documents = json.loads(projection_json(archive)["search.json"])["documents"]
+    items = {document["id"]: document for document in documents if document["kind"] == "item"}
+
+    assert set(items) == {"letter-a"}
+    assert items["letter-a"]["text"] == ("A letter home The clock shop. We visited the shop. Aria Barlow Mallowfield")
+    assert {document["kind"] for document in documents} == {"item", "person", "place", "theme"}
 
 
 def test_publish_embeds_story_from_content_file_and_strips_the_entry(tmp_path: Path) -> None:

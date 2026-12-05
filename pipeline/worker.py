@@ -49,7 +49,7 @@ from tools.loft_paths import LoftPaths
 
 if TYPE_CHECKING:
     from loft.live.adopt_writes import AdoptWrites
-    from loft.live.protocols import StageSurface
+    from loft.live.protocols import JobSurface, StageSurface
 
 DEFAULT_PATHS = LoftPaths()  # the install's locations; a caller passes its own for a scratch tree
 
@@ -125,6 +125,7 @@ class Worker:
         printed: Callable[[Path], Any] | None = None,
         writes: AdoptWrites | None = None,
         stages: StageSurface | None = None,
+        jobs: JobSurface | None = None,
     ) -> None:
         self.paths: LoftPaths = paths
         self.client: Callable[[str, str], str] | None = client
@@ -139,10 +140,13 @@ class Worker:
         # the classify/orient write surface (B6a-ii): bound, the stages write
         # the page rows and the classify exporter writes the work file
         self.stages: StageSurface | None = stages
+        # the pass lease (C2): bound, a pass's liveness is its job's lease;
+        # unbound, the registry record's pid/host stamp is the rollback
+        self.jobs: JobSurface | None = jobs
         # the seam, as a parameter: the reconciler plans and runs one batch;
         # this worker owns the batch list, the live-pass rule and the triggers
         self.reconciler: Reconciler = reconciler or Reconciler(
-            paths, write_line=write_line, client=client, printed=printed, stages=stages
+            paths, write_line=write_line, client=client, printed=printed, stages=stages, jobs=jobs
         )
         self._inflight: set[str] = set()
 
@@ -154,6 +158,10 @@ class Worker:
         it is what corrects a missed event, a restart, or a stage whose marker
         was lost. A batch with nothing missing costs nothing."""
         adoptions = self.pickup()
+        if self.jobs is not None:
+            expired = self.jobs.expire()
+            if expired:
+                self.write_line(f"worker: {len(expired)} killed pass(es) returned to pending")
         requeued = self.requeue_dead()
         now = self._now()
         processed: list[str] = []
@@ -244,11 +252,14 @@ class Worker:
     def _pass_alive(self, record: BatchRecord, now: datetime) -> bool:
         """Whether the record's processing pass may still be running.
 
-        On this host the pass's own process decides: a pid that is gone is a
-        dead pass, however recent the stamp (a killed pass cannot reset its
-        own record, and a real pass can outlive any grace). A pass stamped on
-        another host — or with no host, from before the stamp — is judged by
-        the grace period, since its pid means nothing here."""
+        Bound, the pass's job lease decides: a live lease is a live pass, and
+        an expired one is a killed pass whose job the resync returns to pending.
+        Unbound, the registry record is the fallback: on this host the pass's
+        own process decides (a pid that is gone is a dead pass, however recent
+        the stamp); a stamp from another host — or with no host, from before
+        the stamp — is judged by the grace period."""
+        if self.jobs is not None:
+            return self.jobs.alive(record.batch_id, now=now.isoformat())
         if not record.started_at:
             return False  # no stamp: no live pass wrote it
         if record.started_host == self._host:

@@ -17,7 +17,8 @@ from typing import Any, override
 import pytest
 from PIL import Image
 
-from loft.live.protocols import StageSurface
+from loft.live.job_row import JobState
+from loft.live.protocols import JobSurface, StageSurface
 from pipeline.batch_record import BatchRecord
 from pipeline.boundary import Boundary
 from pipeline.reconcile import Reconciler, plan_for
@@ -141,6 +142,53 @@ class _RestartingRows(_Rows):
         if self.restarts:
             self.reads_after_restart.append("categories")
         return super().categories(batch_id)
+
+
+class _Jobs(JobSurface):
+    """The pass lease as the reconciler sees it: claimed, renewed, closed."""
+
+    def __init__(self, claim: bool = True) -> None:
+        self.claimable: bool = claim
+        self.begun: list[str] = []
+        self.finished: list[str] = []
+        self.failed: list[tuple[str, str]] = []
+        self.renewed: int = 0
+
+    @override
+    def begin(self, batch_id: str, *, owner: str, ttl_seconds: int = 0, now: str | None = None) -> JobState | None:
+        self.begun.append(batch_id)
+        if not self.claimable:
+            return None
+        return JobState(
+            job_id="job-1",
+            kind="reconcile",
+            entity_kind="batch",
+            entity_id=batch_id,
+            status="running",
+        )
+
+    @override
+    def renew(self, job_id: str, *, owner: str, ttl_seconds: int = 0, now: str | None = None) -> JobState | None:
+        self.renewed += 1
+        return None
+
+    @override
+    def finish(self, job_id: str, *, owner: str) -> JobState | None:
+        self.finished.append(job_id)
+        return None
+
+    @override
+    def fail(self, job_id: str, *, owner: str, error: str) -> JobState | None:
+        self.failed.append((job_id, error))
+        return None
+
+    @override
+    def expire(self, *, now: str | None = None) -> tuple[str, ...]:
+        return ()
+
+    @override
+    def alive(self, batch_id: str, *, now: str | None = None) -> bool:
+        return self.claimable
 
 
 def _live_reading(page: str, *, corrected: str = "") -> RowsReading:
@@ -494,6 +542,76 @@ def test_the_reconciler_resumes_from_the_rows(tmp_path: Path) -> None:
 
     assert plan.stages == ()
     assert lines == [f"reconcile: {record.batch_id} — nothing to do"]
+
+
+def test_a_live_lease_holds_the_pass(tmp_path: Path) -> None:
+    """A live pass's lease decides: the second worker claims nothing and runs
+    no stage."""
+    paths = LoftPaths(
+        scan_area=tmp_path / "scans",
+        registry_dir=tmp_path / "registry",
+        work_dir=tmp_path / "work",
+        archive_dir=tmp_path / "archive",
+    )
+    record = _record(paths.work_dir)
+    jobs = _Jobs(claim=False)
+    lines: list[str] = []
+
+    plan = Reconciler(paths, write_line=lines.append, stages=_Rows({}), jobs=jobs).run(record)
+
+    assert plan.stages == ()
+    assert jobs.begun == [record.batch_id]
+    assert "live pass holds it" in lines[0]
+
+
+def test_a_current_batch_claims_no_job(tmp_path: Path) -> None:
+    """A no-op sweep writes nothing — not even a job row."""
+    paths = LoftPaths(
+        scan_area=tmp_path / "scans",
+        registry_dir=tmp_path / "registry",
+        work_dir=tmp_path / "work",
+        archive_dir=tmp_path / "archive",
+    )
+    record = _record(paths.work_dir)
+    jobs = _Jobs()
+
+    plan = Reconciler(
+        paths,
+        write_line=lambda _line: None,
+        stages=_Rows({"p1.jpg": "photograph"}, documents=True),
+        jobs=jobs,
+    ).run(record)
+
+    assert plan.stages == ()
+    assert jobs.begun == []
+    assert jobs.finished == []
+
+
+def test_a_failed_pass_closes_its_job_as_failed(tmp_path: Path) -> None:
+    paths = LoftPaths(
+        scan_area=tmp_path / "scans",
+        registry_dir=tmp_path / "registry",
+        work_dir=tmp_path / "work",
+        archive_dir=tmp_path / "archive",
+    )
+    record = _record(paths.work_dir)
+    batch = record.batch_id
+    _artefact(paths.work_dir, batch, "classify.json", json.dumps({"p1.jpg": {"kind": "printed"}}))
+    _artefact(paths.work_dir, batch, "ocr-guess/p1.printed.json", "{}")
+    _artefact(paths.work_dir, batch, "ocr-guess/p1.txt", "TEXT")
+
+    def refuse(_system: str, _user: str) -> str:
+        raise RuntimeError("the boundary call refused")
+
+    jobs = _Jobs()
+    reconciler = Reconciler(paths, write_line=lambda _line: None, client=refuse, jobs=jobs)
+    with pytest.raises(RuntimeError, match="refused"):
+        reconciler.run(record)
+
+    assert jobs.failed and jobs.failed[0][0] == "job-1"
+    assert "refused" in jobs.failed[0][1]
+    assert jobs.finished == []
+    assert jobs.renewed == 1  # the stage's announce kept the lease fresh
 
 
 def test_the_reconciler_runs_only_the_gap(tmp_path: Path) -> None:

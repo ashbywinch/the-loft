@@ -9,7 +9,8 @@ closes it. The row is the live record the exporter turns back into the old
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Literal, cast
+from datetime import datetime
+from typing import Any, ClassVar, Literal, cast
 
 JobStatus = Literal["pending", "running", "done", "failed"]
 
@@ -19,6 +20,10 @@ JOB_STATUSES = frozenset({"pending", "running", "done", "failed"})
 @dataclass(frozen=True)
 class JobState:
     """One job's state — its page, its kind and how far it has got."""
+
+    # a pass's lease outlives the longest stage call; the worker renews it as
+    # each stage finishes, so the number only bounds a dead pass's grace
+    DEFAULT_LEASE_SECONDS: ClassVar[int] = 6 * 60 * 60
 
     job_id: str
     kind: str
@@ -37,6 +42,16 @@ class JobState:
             raise ValueError("a job needs an id")
         if self.status not in JOB_STATUSES:
             raise ValueError(f"unknown job status: {self.status!r}")
+
+    def is_live(self, now: str) -> bool:
+        """Whether a running job's lease has not passed; a malformed lease is
+        dead, so a killed pass can never hold the work forever."""
+        if self.status != "running" or not self.lease_until:
+            return False
+        try:
+            return datetime.fromisoformat(self.lease_until) > datetime.fromisoformat(now)
+        except ValueError:
+            return False
 
     def to_dict(self) -> dict[str, Any]:
         """The job as its event payload / projection row (the seq is the

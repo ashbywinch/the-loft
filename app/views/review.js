@@ -454,6 +454,29 @@ function renderError(main, message, backTarget = "home", retry = null) {
   main.replaceChildren(root);
 }
 
+/** The review queue's counts — the claims the live store holds (C1). A
+ *  static host has no API, so the note is simply absent there. */
+async function claimsSummary() {
+  try {
+    const res = await fetch("/api/claims", { headers: { Accept: "application/json" } });
+    if (!res.ok) return null;
+    return await res.json();
+  } catch {
+    return null;
+  }
+}
+
+/** The queue line: how many claims each origin kind holds. */
+function claimsNote(summary) {
+  const counts = summary?.counts ?? {};
+  const total = Object.values(counts).reduce((sum, count) => sum + Number(count || 0), 0);
+  if (!total) return null;
+  const parts = ["import", "document", "memory", "integrity"]
+    .filter((kind) => counts[kind])
+    .map((kind) => `${counts[kind]} ${kind}${counts[kind] === 1 ? "" : "s"}`);
+  return el("div", { class: "rv-note" }, `Review queue: ${parts.join(", ")}.`);
+}
+
 async function renderBatchList(main, state) {
   // Paint the frame synchronously: the batch list reads the registry and
   // work files, and a slow/offline connection must not leave a blank page.
@@ -522,6 +545,8 @@ async function renderBatchList(main, state) {
     return;
   }
   main.append(reviewTopbar());
+  const queue = claimsNote(await claimsSummary());
+  if (queue) main.append(queue);
 
   if (toCheck.length) {
     main.append(el("h2", { class: "rv-section-title" }, "Check the rows — pages the machine has read"));

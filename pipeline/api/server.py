@@ -56,6 +56,7 @@ from pipeline.api.approval import ApprovalContext, DocumentFacts, approve_page
 from pipeline.api.assess_answer import AssessAnswer
 from pipeline.api.assess_request import AssessRequest
 from pipeline.api.batch_drafts_answer import BatchDraftsAnswer
+from pipeline.api.claims_answer import ClaimsAnswer
 from pipeline.api.confirmation_answer import ConfirmationAnswer
 from pipeline.api.confirmation_request import ConfirmationRequest
 from pipeline.api.delete_request import DeleteRequest
@@ -924,6 +925,23 @@ class _Routes:
             except RegistryError as exc:
                 return JSONResponse({"error": str(exc)}, status_code=400)
 
+    def _register_claims_route(self) -> None:
+        """The review queue — the open claims and their counts by origin (C1).
+
+        The queue is a view over `claims`: resolving every claim empties it,
+        and a reopened item appears as a new claim beside the resolved one."""
+        app, session_user = self.app, self.session_user
+
+        @app.get("/api/claims")
+        def claims(request: Request) -> Any:
+            _require_signed_in(session_user, request, message="sign in to read the review queue")
+            if self.live is None:
+                return ClaimsAnswer({}, []).to_dict()
+            return ClaimsAnswer(
+                self.live.claims.counts(),
+                [claim.to_dict() for claim in self.live.claims.open_claims()],
+            ).to_dict()
+
     def _register_sync_drafts_route(self) -> None:
         """The sync agent’s drafts."""
         app, session_user, work_dir, registry_dir = (
@@ -1544,6 +1562,7 @@ def build_app(
         routes._register_review_text_route,
         routes._register_middleware,
         routes._register_sync_batches_route,
+        routes._register_claims_route,
         routes._register_sync_drafts_route,
         routes._register_sync_page_routes,
         routes._register_row_adjustment_route,

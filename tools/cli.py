@@ -27,6 +27,7 @@ from loft.live.build import Repo, app_version
 from loft.live.database import LiveDatabase
 from loft.live.export import ExportError, HumanArchive
 from loft.live.export.archive_view import ArchiveView
+from loft.live.import_claims import import_claims
 from loft.live.migrate import VerificationInputs, migrate, verify
 from loft.live.operational import BackupError, OperationalBackup
 from loft.live.paths import default_database_path, read_database_enabled
@@ -288,6 +289,9 @@ def cmd_work(
         filled = import_classes(live, paths.work_dir, paths.registry_dir)
         if filled:
             print(f"worker: imported the classification of {len(filled)} batch(es)")
+        claims = import_claims(live)
+        if claims.opened:
+            print(f"worker: opened {len(claims.opened)} review claim(s)")
     if args.requeue:
         return command.requeue(args.requeue)
     if args.batch:

@@ -150,7 +150,7 @@ the new tests; the old and the new pass together before the flip.
 | B6e | The review's document confirmation writes through the service: the confirmed/rejected document (status, item, text, facts) is one `Change`; the exporter writes the registry record from the documents | an agreed document's row matches its item and the registry boundary; a rejection clears the item and text; the hub reads the same status | `08` §19.4 | in review |
 | B7-i | The read views over the live store and the parity command behind a read flag: the published JSON is derived from the database and diffed against the file archive on the real archive | parity reports zero differences; every published file is equal; nothing user-facing changes | 19.10.4 | in review |
 | B7-ii | **Milestone C — the flip.** The service reads the DB behind the flag; every read route and the published JSON switch; `publish` reads the DB; the old-shape tree is frozen read-only as the rollback; the order is `rewrite-flip-runbook.md` | the walk on the DB; the published JSON is semantically equal; rollback is the flag; the exporter writes the new human archive | 19.10.4–6 | in review |
-| B8 | The pipeline reads its stage state from the DB; the work tree becomes export-only; `loft work` resumes from rows | a killed pass resumes from the rows; no stage reads a work file; the reconciler's completion is the row; the pipeline run is unchanged from outside | 18.12.10; spike 31 | in review |
+| B8 | The pipeline reads its stage state from the DB; the work tree becomes export-only; `loft work` resumes from rows | a killed pass resumes from the rows; no stage reads a work file; the reconciler's completion is the row; the pipeline run is unchanged from outside | 18.12.10; spike 31 | done (#224) |
 
 B1 flipped the identity **tables** — the review determination, the
 identification pass's proposed records and its stage-8 determinations write
@@ -214,7 +214,7 @@ capability it changes first.
 
 | ID | Increment | Acceptance | Gate | State |
 |---|---|---|---|---|
-| C1 | Claims and the review queue: import today's open queues, the hub reads `claims`, reopen creates one, resolving one closes it; an unfinished memory and an integrity finding are claims | every open item in today's queues has a claim; resolving every claim closes the queue; a reopen creates a new one; the hub counts match | 18.12.22 | todo |
+| C1 | Claims and the review queue: import today's open queues, the hub reads `claims`, reopen creates one, resolving one closes it; an unfinished memory and an integrity finding are claims | every open item in today's queues has a claim; resolving every claim closes the queue; a reopen creates a new one; the hub counts match | 18.12.22 | in review |
 | C2 | `jobs` with leases and attempts; the reconciler over rows; fail-loud; a killed pass returns to pending | a job survives a restart; a lease decides a live worker; a failed pass is visible and retried | 18.12.10; 19.10.3; `03` §16.14.2 | todo |
 | C3 | FTS5 search off the write lock; the published search index; parity with today's search | a query set returns the same hits; a write never waits for the index; the index rebuilds | 18.12.9, 18.12.18 | todo |
 | C4 | **Milestone D — the nightly job.** Export + backup + retention tiers + `last_verified_export_at`; the banner after missed nights; the monthly restore drill | the drill restores the newest and the oldest retained dump; the banner appears; an unchanged export writes nothing | 18.12.4–5, 18.12.19; 17.12.5 | todo |

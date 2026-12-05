@@ -49,15 +49,15 @@ class JobWrites:
         owner: str,
         ttl_seconds: int = JobState.DEFAULT_LEASE_SECONDS,
         now: str | None = None,
-    ) -> JobState | None:
+    ) -> JobState:
         with self.store.change(actor="pipeline", note=f"renew pass {job_id}") as change:
             return change.jobs.renew(job_id, owner=owner, ttl_seconds=ttl_seconds, now=now)
 
-    def finish(self, job_id: str, *, owner: str) -> JobState | None:
+    def finish(self, job_id: str, *, owner: str) -> JobState:
         with self.store.change(actor="pipeline", note=f"finish pass {job_id}") as change:
             return change.jobs.finish(job_id, owner=owner)
 
-    def fail(self, job_id: str, *, owner: str, error: str) -> JobState | None:
+    def fail(self, job_id: str, *, owner: str, error: str) -> JobState:
         with self.store.change(actor="pipeline", note=f"fail pass {job_id}") as change:
             return change.jobs.fail(job_id, error, owner=owner)
 

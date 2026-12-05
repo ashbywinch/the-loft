@@ -103,16 +103,16 @@ class _Lease(JobSurface):
         return None
 
     @override
-    def renew(self, job_id: str, *, owner: str, ttl_seconds: int = 0, now: str | None = None) -> JobState | None:
-        return None
+    def renew(self, job_id: str, *, owner: str, ttl_seconds: int = 0, now: str | None = None) -> JobState:
+        return JobState(job_id=job_id, kind="reconcile", entity_kind="batch", entity_id="batch", status="running")
 
     @override
-    def finish(self, job_id: str, *, owner: str) -> JobState | None:
-        return None
+    def finish(self, job_id: str, *, owner: str) -> JobState:
+        return JobState(job_id=job_id, kind="reconcile", entity_kind="batch", entity_id="batch", status="done")
 
     @override
-    def fail(self, job_id: str, *, owner: str, error: str) -> JobState | None:
-        return None
+    def fail(self, job_id: str, *, owner: str, error: str) -> JobState:
+        return JobState(job_id=job_id, kind="reconcile", entity_kind="batch", entity_id="batch", status="failed")
 
     @override
     def expire(self, *, now: str | None = None) -> tuple[str, ...]:

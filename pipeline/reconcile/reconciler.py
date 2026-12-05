@@ -10,12 +10,12 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
+from loft.live.errors import LeaseLost
 from pipeline.batch_record import BatchRecord
 from pipeline.chain import BatchRun
 from pipeline.reconcile.journal_event import JournalEvent
 from pipeline.reconcile.plan import Plan
 from pipeline.reconcile.plan_for import plan_for
-from pipeline.registry import RegistryError as PipelineError
 from pipeline.registry import list_batches, load_batch
 from pipeline.stage_table import StageInputs, run_plan
 from tools.loft_paths import LoftPaths
@@ -108,7 +108,11 @@ class Reconciler:
             self._pass = None
         if job is not None:
             assert self.jobs is not None
-            if self.jobs.finish(job.job_id, owner=owner) is None:
+            try:
+                _ = self.jobs.finish(job.job_id, owner=owner)
+            except LeaseLost:  # lucidlint: ignore swallow the work landed; the rows are the completion
+                # the work landed, but a newer pass owns the job now: the rows
+                # are the completion, so the next plan sees the stages current
                 self.write_line(
                     f"reconcile: {record.batch_id} — finished after losing its lease; "
                     "the job now belongs to a newer pass"
@@ -161,8 +165,7 @@ class Reconciler:
         if self.jobs is None or self._pass is None:
             return
         job_id, owner = self._pass
-        if self.jobs.renew(job_id, owner=owner) is None:
-            raise PipelineError(f"{owner} lost the lease on {job_id} — another pass took the work over")
+        _ = self.jobs.renew(job_id, owner=owner)  # LeaseLost aborts the pass
 
     def _journal(self, batch_id: str, event: JournalEvent) -> None:
         """Append one event to the batch's journal — the durable log of what

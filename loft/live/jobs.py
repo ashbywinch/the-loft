@@ -18,7 +18,7 @@ from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
-from loft.live.errors import Conflict, NotFound
+from loft.live.errors import Conflict, LeaseLost, NotFound
 from loft.live.job_row import JobClaim, JobProjection, JobState, JobStatus
 from loft.live.person_row import RowPosition
 from loft.live.repository import Repository
@@ -115,14 +115,14 @@ class Jobs(Repository[JobState]):
         )
         return self._transition(job, "started")
 
-    def finish(self, job_id: str, *, owner: str | None = None) -> JobState | None:
+    def finish(self, job_id: str, *, owner: str | None = None) -> JobState:
         """Close one running job as done — one change.
 
-        A stale owner's completion is refused (None): the work was taken over
+        A stale owner's completion raises `LeaseLost`: the work was taken over
         by a newer lease, so its result belongs to the old attempt."""
         return self._close(job_id, status="done", event_type="finished", error="", owner=owner)
 
-    def fail(self, job_id: str, error: str, *, owner: str | None = None) -> JobState | None:
+    def fail(self, job_id: str, error: str, *, owner: str | None = None) -> JobState:
         """Close one running job as failed — one change."""
         return self._close(job_id, status="failed", event_type="failed", error=error, owner=owner)
 
@@ -133,11 +133,13 @@ class Jobs(Repository[JobState]):
         owner: str,
         ttl_seconds: int = JobState.DEFAULT_LEASE_SECONDS,
         now: str | None = None,
-    ) -> JobState | None:
-        """Extend the live pass's lease; a stale owner renews nothing."""
+    ) -> JobState:
+        """Extend the live pass's lease; a stale owner raises `LeaseLost`."""
         current = self.get(job_id)
-        if current is None or current.status != "running" or current.lease_owner != owner:
-            return None
+        if current is None:
+            raise NotFound(f"no job {job_id}")
+        if current.status != "running" or current.lease_owner != owner:
+            raise LeaseLost(job_id, owner)
         at = now or _now()
         return self._transition(
             replace(current, lease_until=_expiry(at, ttl_seconds), updated_at=at),
@@ -161,18 +163,16 @@ class Jobs(Repository[JobState]):
             expired.append(job.job_id)
         return tuple(expired)
 
-    def _close(
-        self, job_id: str, *, status: JobStatus, event_type: str, error: str, owner: str | None
-    ) -> JobState | None:
+    def _close(self, job_id: str, *, status: JobStatus, event_type: str, error: str, owner: str | None) -> JobState:
         """Close a running job; a job already closed is a no-op, so a duplicate
-        completion cannot write a second change; a stale owner is refused."""
+        completion cannot write a second change; a stale owner raises."""
         current = self.get(job_id)
         if current is None:
             raise NotFound(f"no job {job_id}")
         if current.status in ("done", "failed"):
             return current
         if owner is not None and current.lease_owner and current.lease_owner != owner:
-            return None
+            raise LeaseLost(job_id, owner)
         return self._transition(
             replace(
                 current,

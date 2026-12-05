@@ -12,7 +12,10 @@ from loft.live.job_row import JobState
 
 
 class JobSurface(Protocol):
-    """One machine pass's lease: claim, renew, close, expire, ask."""
+    """One machine pass's lease: claim, renew, close, expire, ask.
+
+    A renew or close whose job is no longer the caller's raises
+    `loft.live.errors.LeaseLost` — never returns a value a caller can ignore."""
 
     def begin(
         self,
@@ -30,11 +33,11 @@ class JobSurface(Protocol):
         owner: str,
         ttl_seconds: int = JobState.DEFAULT_LEASE_SECONDS,
         now: str | None = None,
-    ) -> JobState | None: ...
+    ) -> JobState: ...
 
-    def finish(self, job_id: str, *, owner: str) -> JobState | None: ...
+    def finish(self, job_id: str, *, owner: str) -> JobState: ...
 
-    def fail(self, job_id: str, *, owner: str, error: str) -> JobState | None: ...
+    def fail(self, job_id: str, *, owner: str, error: str) -> JobState: ...
 
     def expire(self, *, now: str | None = None) -> tuple[str, ...]: ...
 

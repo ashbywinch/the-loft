@@ -14,6 +14,7 @@ from typing import Any
 
 import pytest
 
+from loft.live.errors import LeaseLost
 from loft.live.job_writes import JobWrites
 from loft.live.store import LiveStore
 
@@ -70,7 +71,8 @@ def test_a_killed_pass_returns_to_pending_and_the_next_attempt_takes_it(store: A
     assert second is not None
     assert second.job_id == first.job_id  # the work, not a new row
     assert (second.status, second.attempts, second.lease_owner) == ("running", 2, "pass-b")
-    assert writes.finish(first.job_id, owner="pass-a") is None  # the killed pass cannot close it
+    with pytest.raises(LeaseLost):
+        _ = writes.finish(first.job_id, owner="pass-a")  # the killed pass cannot close it
     done = writes.finish(second.job_id, owner="pass-b")
     assert done is not None and done.status == "done"
 
@@ -114,7 +116,8 @@ def test_renew_extends_only_the_owners_lease(store: Any) -> None:
     job = _begin(writes, "pass-a")
     assert job is not None
 
-    assert writes.renew(job.job_id, owner="pass-b", now=NOW) is None
+    with pytest.raises(LeaseLost):
+        _ = writes.renew(job.job_id, owner="pass-b", now=NOW)
     renewed = writes.renew(job.job_id, owner="pass-a", ttl_seconds=600, now=LATER)
 
     assert renewed is not None

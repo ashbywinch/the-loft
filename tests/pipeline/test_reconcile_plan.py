@@ -17,12 +17,12 @@ from typing import Any, override
 import pytest
 from PIL import Image
 
+from loft.live.errors import LeaseLost
 from loft.live.job_row import JobState
 from loft.live.protocols import JobSurface, StageSurface
 from pipeline.batch_record import BatchRecord
 from pipeline.boundary import Boundary
 from pipeline.reconcile import Reconciler, plan_for
-from pipeline.registry import RegistryError as PipelineError
 from pipeline.rows_reading import Correction, RowsReading
 from tools.loft_paths import LoftPaths
 
@@ -157,7 +157,9 @@ class _Jobs(JobSurface):
         self.renewed: int = 0
 
     @override
-    def begin(self, batch_id: str, *, owner: str, ttl_seconds: int = 0, now: str | None = None) -> JobState | None:
+    def begin(
+        self, batch_id: str, *, owner: str, ttl_seconds: int = JobState.DEFAULT_LEASE_SECONDS, now: str | None = None
+    ) -> JobState | None:
         self.begun.append(batch_id)
         if not self.claimable:
             return None
@@ -170,19 +172,21 @@ class _Jobs(JobSurface):
         )
 
     @override
-    def renew(self, job_id: str, *, owner: str, ttl_seconds: int = 0, now: str | None = None) -> JobState | None:
+    def renew(
+        self, job_id: str, *, owner: str, ttl_seconds: int = JobState.DEFAULT_LEASE_SECONDS, now: str | None = None
+    ) -> JobState:
         self.renewed += 1
         if not self.renewable:
-            return None
+            raise LeaseLost(job_id, owner)
         return JobState(job_id=job_id, kind="reconcile", entity_kind="batch", entity_id="batch", status="running")
 
     @override
-    def finish(self, job_id: str, *, owner: str) -> JobState | None:
+    def finish(self, job_id: str, *, owner: str) -> JobState:
         self.finished.append(job_id)
         return JobState(job_id=job_id, kind="reconcile", entity_kind="batch", entity_id="batch", status="done")
 
     @override
-    def fail(self, job_id: str, *, owner: str, error: str) -> JobState | None:
+    def fail(self, job_id: str, *, owner: str, error: str) -> JobState:
         self.failed.append((job_id, error))
         return JobState(job_id=job_id, kind="reconcile", entity_kind="batch", entity_id="batch", status="failed")
 
@@ -638,11 +642,11 @@ def test_a_lost_lease_aborts_the_pass(tmp_path: Path) -> None:
 
     jobs = _Jobs(renewable=False)
     reconciler = Reconciler(paths, write_line=lambda _line: None, client=client, jobs=jobs)
-    with pytest.raises(PipelineError, match="lost the lease"):
+    with pytest.raises(LeaseLost, match="leased by another pass"):
         reconciler.run(record)
 
     assert jobs.failed and jobs.failed[0][0] == "job-1"
-    assert "lost the lease" in jobs.failed[0][1]  # the recorded error is the takeover itself
+    assert "leased by another pass" in jobs.failed[0][1]  # the recorded error is the takeover itself
 
 
 def test_the_reconciler_runs_only_the_gap(tmp_path: Path) -> None:

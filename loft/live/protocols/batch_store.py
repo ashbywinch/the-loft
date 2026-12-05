@@ -14,3 +14,4 @@ class BatchStore(PageStore, Protocol):
 
     batches: Any
     documents: Any
+    claims: Any

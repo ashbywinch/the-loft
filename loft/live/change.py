@@ -16,6 +16,7 @@ from datetime import UTC, datetime
 from typing import Any, Self
 
 from loft.live.batches import Batches
+from loft.live.claims import Claims
 from loft.live.content import ContentStore
 from loft.live.documents import Documents
 from loft.live.errors import Busy, Conflict
@@ -71,6 +72,7 @@ class Change:
         self.pages: Pages = Pages(connection, self.content, change=self)
         self.jobs: Jobs = Jobs(connection, change=self)
         self.documents: Documents = Documents(connection, change=self)
+        self.claims: Claims = Claims(connection, self.content, change=self)
         self.people: People = People(connection, change=self)
         self.places: Collection = Collection(connection, PLACE, change=self)
         self.orgs: Collection = Collection(connection, ORG, change=self)

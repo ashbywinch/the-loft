@@ -330,6 +330,33 @@ describe("the batch list renders the real batches", () => {
     vi.unstubAllGlobals();
   });
 
+  it("names the review queue the claims hold", async () => {
+    const batch = {
+      batch_id: "b-partly",
+      label: "Half-checked pile",
+      status: "review",
+      pages: { a: 1, b: 2 },
+      boundaries: [{ pages: ["a", "b"], status: null }],
+      documents_ready: [],
+      documents_partial: [0],
+      pages_pending: ["b"],
+    };
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((url) =>
+        Promise.resolve(
+          String(url).includes("/api/claims")
+            ? { ok: true, status: 200, json: async () => ({ counts: { document: 2, memory: 1 }, open: [] }) }
+            : { ok: true, status: 200, json: async () => ({ batches: [batch] }) },
+        ),
+      ),
+    );
+    const main = document.createElement("main");
+    render(main, { name: "review" });
+    await vi.waitFor(() => expect(main.textContent).toContain("Review queue: 2 documents, 1 memory."));
+    vi.unstubAllGlobals();
+  });
+
   it("offers the sign-in gate on a 401", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: false, status: 401 }));
     const main = document.createElement("main");

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import sqlite3
 from datetime import UTC, datetime
 from pathlib import Path
@@ -330,15 +331,16 @@ def _is_search_statement(statement: str) -> bool:
     `search_docs` is a typed projection row and stays."""
     if statement.startswith(("CREATE TABLE search_docs", 'INSERT INTO "search_docs"', 'DELETE FROM "search_docs"')):
         return False
-    prefixes = (
-        "CREATE TABLE 'search",
-        'INSERT INTO "search',
-        'DELETE FROM "search',
-        "DROP TABLE 'search",
+    search_object = re.compile(
+        r"\b(?:CREATE(?:\s+VIRTUAL)?\s+TABLE|INSERT INTO|DELETE FROM|DROP TABLE)\s+[\"']?"
+        r"search(?:_(?:config|content|data|docsize|idx))?[\"']?\b"
     )
-    if statement.startswith(prefixes):
+    if search_object.search(statement):
         return True
-    return statement.startswith("INSERT INTO sqlite_master") and "CREATE VIRTUAL TABLE search" in statement
+    if statement.startswith("INSERT INTO sqlite_master"):
+        virtual = re.compile(r"CREATE VIRTUAL TABLE\s+[\"']?search[\"']?\b")
+        return virtual.search(statement) is not None
+    return False
 
 
 def _dump_statements(dump: str) -> list[str]:

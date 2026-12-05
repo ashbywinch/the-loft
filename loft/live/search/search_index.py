@@ -1,4 +1,4 @@
-"""The FTS5 search projection — a cache rebuilt from the typed rows.
+"""The FTS5 search index — cursor, refresh, query and rebuild.
 
 The index lives in the live database (`search_docs` + `search`) and is a
 projection: `refresh` applies the events since `sync_state('search')`, and
@@ -6,11 +6,10 @@ projection: `refresh` applies the events since `sync_state('search')`, and
 never touches it — `Change` commits the event and the typed rows only, so a
 write never waits for a full-text update (TECHSPEC/05 §18.4).
 
-Two objects: `SearchSource` reads the rows and builds the documents (the
-expensive half, outside the writer's lock), and `SearchIndex` owns the cursor,
-the index write and the query. Only the short delete-and-insert of the changed
-documents is inside the transaction. A rebuild is recovery, not the happy
-path, so it runs inside the rebuild's one transaction.
+`SearchSource` reads the rows and builds the documents outside the writer's
+lock; only the short delete-and-insert of the changed documents is inside the
+transaction. A rebuild is recovery, not the happy path, so it runs inside the
+rebuild's one transaction.
 """
 
 from __future__ import annotations
@@ -18,152 +17,25 @@ from __future__ import annotations
 import hashlib
 import json
 import sqlite3
-from dataclasses import asdict, dataclass, replace
+from dataclasses import asdict
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, ClassVar
 
-from loft.live.search_hit import SearchHit
+from loft.live.search.search_hit import SearchHit
+from loft.live.search.search_source import SearchSource
 from loft.live.tables import (
     EventsTable,
     ItemRefsTable,
-    ItemsTable,
     SearchDocsTable,
     SearchTable,
     SyncStateTable,
 )
-from tools.records import Item, Org, Person, Place
-from tools.search_documents import (
-    IdentityNames,
-    SearchDocument,
-    identity_names,
-    item_document,
-    org_document,
-    person_document,
-    place_document,
-    query_terms,
-    search_documents,
-    theme_document,
-)
-from tools.theme import Theme
+from tools.search_documents import SearchDocument, query_terms
 
 if TYPE_CHECKING:
     from loft.live.store import LiveStore
 
 IDENTITY_KINDS = frozenset({"person", "place", "org", "theme"})
-
-
-@dataclass(frozen=True)
-class SearchRecords:
-    """The identity records one refresh reads — the item documents' names and
-    the identity documents' own text."""
-
-    people: tuple[Person, ...]
-    places: tuple[Place, ...]
-    orgs: tuple[Org, ...]
-    themes: tuple[Theme, ...]
-
-    def names(self) -> IdentityNames:
-        return identity_names(people=self.people, places=self.places, orgs=self.orgs, themes=self.themes)
-
-    def person(self, entity_id: str) -> Person | None:
-        return next((person for person in self.people if person.id == entity_id), None)
-
-    def place(self, entity_id: str) -> Place | None:
-        return next((place for place in self.places if place.id == entity_id), None)
-
-    def org(self, entity_id: str) -> Org | None:
-        return next((org for org in self.orgs if org.id == entity_id), None)
-
-    def theme(self, entity_id: str) -> Theme | None:
-        return next((theme for theme in self.themes if theme.id == entity_id), None)
-
-
-class SearchSource:
-    """The row reads and document building — the projector's expensive half."""
-
-    def __init__(self, store: LiveStore) -> None:
-        self.store: LiveStore = store
-
-    @property
-    def connection(self) -> sqlite3.Connection:
-        return self.store.connection
-
-    def records(self) -> SearchRecords:
-        """The current identity records, rejected and merged-away records gone."""
-        losers = self.store.aliases.losers("person")
-        return SearchRecords(
-            people=tuple(
-                person for person in self.store.people.all() if person.status != "rejected" and person.id not in losers
-            ),
-            places=tuple(place for place in self.store.places.all() if place.status != "rejected"),
-            orgs=tuple(org for org in self.store.orgs.all() if org.status != "rejected"),
-            themes=tuple(self.store.themes.all()),
-        )
-
-    def item(self, entity_id: str) -> Item | None:
-        """The item with its text embedded — the shape the publisher sees."""
-        item = self.store.items.get(entity_id)
-        if item is None or item.status == "deleted":
-            return None
-        raw = dict(item.raw)
-        for kind in ("story", "transcription"):
-            data = self.store.items.content(entity_id, kind)
-            if data is not None:
-                raw[kind] = data.decode("utf-8")
-        return replace(item, raw=raw)
-
-    def items(self) -> list[Item]:
-        """Every current item, in the store's order."""
-        return [item for item_id in ItemsTable(self.connection).ids() if (item := self.item(item_id)) is not None]
-
-    def build(self, dirty: set[tuple[str, str]]) -> list[SearchDocument]:
-        """Build the documents for the dirty entities."""
-        records = self.records()
-        names = records.names()
-        documents: list[SearchDocument] = []
-        for kind, entity_id in sorted(dirty):
-            document = self._document(kind, entity_id, records=records, names=names)
-            if document is not None:
-                documents.append(document)
-        return documents
-
-    def all_documents(self) -> tuple[SearchDocument, ...]:
-        """Every current document — the rebuild's list, through the same
-        builder the published projection uses."""
-        records = self.records()
-        return search_documents(
-            items=self.items(),
-            people=records.people,
-            places=records.places,
-            orgs=records.orgs,
-            themes=records.themes,
-        )
-
-    def _document(
-        self,
-        kind: str,
-        entity_id: str,
-        *,
-        records: SearchRecords,
-        names: IdentityNames,
-    ) -> SearchDocument | None:
-        """One entity's document, or None when it is gone or unpublished."""
-        if kind == "item":
-            item = self.item(entity_id)
-            return None if item is None else item_document(item, names=names)
-        if kind == "person":
-            person = records.person(entity_id)
-            return None if person is None else person_document(person)
-        if kind == "place":
-            place = records.place(entity_id)
-            return None if place is None else place_document(place)
-        if kind == "org":
-            org = records.org(entity_id)
-            return None if org is None else org_document(org)
-        if kind == "theme":
-            theme = records.theme(entity_id)
-            return None if theme is None else theme_document(theme)
-        return None
 
 
 class SearchIndex:
@@ -314,6 +186,3 @@ class SearchIndex:
     def _insert(self, document: SearchDocument) -> None:
         doc_id = self.docs.add(document.kind, document.entity_id)
         self.index.insert_doc(doc_id, document.title, document.body)
-
-
-__all__ = ["SearchIndex", "SearchHit", "SearchSource", "SearchRecords"]

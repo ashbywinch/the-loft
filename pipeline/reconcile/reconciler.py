@@ -110,7 +110,7 @@ class Reconciler:
             assert self.jobs is not None
             try:
                 _ = self.jobs.finish(job.job_id, owner=owner)
-            except LeaseLost:  # lucidlint: ignore swallow the work landed; the rows are the completion
+            except LeaseLost:  # lucidlint: ignore swallow the rows are the completion; a newer pass re-plans from them
                 # the work landed, but a newer pass owns the job now: the rows
                 # are the completion, so the next plan sees the stages current
                 self.write_line(

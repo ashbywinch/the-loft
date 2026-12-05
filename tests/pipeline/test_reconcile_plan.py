@@ -642,7 +642,7 @@ def test_a_lost_lease_aborts_the_pass(tmp_path: Path) -> None:
         reconciler.run(record)
 
     assert jobs.failed and jobs.failed[0][0] == "job-1"
-    assert "lost the lease" in jobs.failed[0][1]  # the job records the takeover, not a stage error
+    assert "lost the lease" in jobs.failed[0][1]  # the recorded error is the takeover itself
 
 
 def test_the_reconciler_runs_only_the_gap(tmp_path: Path) -> None:

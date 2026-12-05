@@ -90,7 +90,7 @@ jobs:
         # failed eval is fixed from this run; re-running it to see is prohibited
         # (docs/testing-standards.md).
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: eval-runs
           path: eval-runs/

@@ -115,14 +115,14 @@ class Jobs(Repository[JobState]):
         )
         return self._transition(job, "started")
 
-    def finish(self, job_id: str, *, owner: str | None = None) -> JobState:
+    def finish(self, job_id: str, *, owner: str) -> JobState:
         """Close one running job as done — one change.
 
         A stale owner's completion raises `LeaseLost`: the work was taken over
         by a newer lease, so its result belongs to the old attempt."""
         return self._close(job_id, status="done", event_type="finished", error="", owner=owner)
 
-    def fail(self, job_id: str, error: str, *, owner: str | None = None) -> JobState:
+    def fail(self, job_id: str, error: str, *, owner: str) -> JobState:
         """Close one running job as failed — one change."""
         return self._close(job_id, status="failed", event_type="failed", error=error, owner=owner)
 
@@ -163,7 +163,7 @@ class Jobs(Repository[JobState]):
             expired.append(job.job_id)
         return tuple(expired)
 
-    def _close(self, job_id: str, *, status: JobStatus, event_type: str, error: str, owner: str | None) -> JobState:
+    def _close(self, job_id: str, *, status: JobStatus, event_type: str, error: str, owner: str) -> JobState:
         """Close a running job; a job already closed is a no-op, so a duplicate
         completion cannot write a second change; a stale owner raises."""
         current = self.get(job_id)
@@ -171,7 +171,7 @@ class Jobs(Repository[JobState]):
             raise NotFound(f"no job {job_id}")
         if current.status in ("done", "failed"):
             return current
-        if owner is not None and current.lease_owner and current.lease_owner != owner:
+        if current.lease_owner and current.lease_owner != owner:
             raise LeaseLost(job_id, owner)
         return self._transition(
             replace(

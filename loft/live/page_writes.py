@@ -125,4 +125,4 @@ class PageWrites:
         if not running:
             return ()
         with self.store.change(actor=actor, note="demote running jobs") as change:
-            return tuple(change.jobs.fail(job.job_id, "server restart") for job in running)
+            return tuple(change.jobs.fail(job.job_id, "server restart", owner=job.lease_owner) for job in running)

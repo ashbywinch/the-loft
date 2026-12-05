@@ -669,7 +669,10 @@ def test_a_finish_after_a_takeover_surfaces(tmp_path: Path) -> None:
     _artefact(paths.work_dir, batch, "ocr-guess/p1.printed.json", "{}")
     _artefact(paths.work_dir, batch, "ocr-guess/p1.txt", "TEXT")
 
+    calls: list[str] = []
+
     def chat(_system: str, _user: str) -> str:
+        calls.append("the stage ran")
         return json.dumps(
             {"pages": [{"page": "p1.jpg", "text": "TEXT", "starts_document": True, "ends_document": True}]}
         )
@@ -680,7 +683,7 @@ def test_a_finish_after_a_takeover_surfaces(tmp_path: Path) -> None:
     with pytest.raises(LeaseLost):
         reconciler.run(record)
 
-    assert jobs.finished == []
+    assert calls == ["the stage ran"]  # the work landed; the close is what surfaced
 
 
 def test_the_reconciler_runs_only_the_gap(tmp_path: Path) -> None:

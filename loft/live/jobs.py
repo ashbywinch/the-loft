@@ -172,7 +172,9 @@ class Jobs(Repository[JobState]):
             raise NotFound(f"no job {job_id}")
         if current.status in ("done", "failed"):
             return current
-        if current.lease_owner and current.lease_owner != owner:
+        if current.lease_owner != owner:
+            # the restart demotion names the dead pass's own owner; a legacy
+            # ownerless row is closed by the demotion naming its empty owner too
             raise LeaseLost(job_id, owner)
         return self._transition(
             replace(

@@ -10,7 +10,6 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
-from loft.live.errors import LeaseLost
 from pipeline.batch_record import BatchRecord
 from pipeline.chain import BatchRun
 from pipeline.reconcile.journal_event import JournalEvent
@@ -108,15 +107,9 @@ class Reconciler:
             self._pass = None
         if job is not None:
             assert self.jobs is not None
-            try:
-                _ = self.jobs.finish(job.job_id, owner=owner)
-            except LeaseLost:  # lucidlint: ignore swallow the rows are the completion; a newer pass re-plans from them
-                # the work landed, but a newer pass owns the job now: the rows
-                # are the completion, so the next plan sees the stages current
-                self.write_line(
-                    f"reconcile: {record.batch_id} — finished after losing its lease; "
-                    "the job now belongs to a newer pass"
-                )
+            # a takeover before the close surfaces: the work is in the rows, so
+            # the caller's retry re-plans from them and pays nothing twice
+            _ = self.jobs.finish(job.job_id, owner=owner)
         return plan
 
     def _run(self, record: BatchRecord, run: BatchRun) -> Plan:

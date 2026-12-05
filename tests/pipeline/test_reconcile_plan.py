@@ -148,9 +148,10 @@ class _RestartingRows(_Rows):
 class _Jobs(JobSurface):
     """The pass lease as the reconciler sees it: claimed, renewed, closed."""
 
-    def __init__(self, claim: bool = True, renewable: bool = True) -> None:
+    def __init__(self, claim: bool = True, renewable: bool = True, finish_lost: bool = False) -> None:
         self.claimable: bool = claim
         self.renewable: bool = renewable
+        self.finish_lost: bool = finish_lost
         self.begun: list[str] = []
         self.finished: list[str] = []
         self.failed: list[tuple[str, str]] = []
@@ -182,6 +183,8 @@ class _Jobs(JobSurface):
 
     @override
     def finish(self, job_id: str, *, owner: str) -> JobState:
+        if self.finish_lost:
+            raise LeaseLost(job_id, owner)
         self.finished.append(job_id)
         return JobState(job_id=job_id, kind="reconcile", entity_kind="batch", entity_id="batch", status="done")
 
@@ -647,6 +650,37 @@ def test_a_lost_lease_aborts_the_pass(tmp_path: Path) -> None:
 
     assert jobs.failed and jobs.failed[0][0] == "job-1"
     assert "leased by another pass" in jobs.failed[0][1]  # the recorded error is the takeover itself
+
+
+def test_a_finish_after_a_takeover_surfaces(tmp_path: Path) -> None:
+    """The work is in the rows, but a pass that cannot close its job says so
+    rather than hiding the takeover; the caller's next plan re-plans from the
+    rows and pays for nothing twice."""
+    paths = LoftPaths(
+        scan_area=tmp_path / "scans",
+        registry_dir=tmp_path / "registry",
+        work_dir=tmp_path / "work",
+        archive_dir=tmp_path / "archive",
+    )
+    record = _record(paths.work_dir)
+    batch = record.batch_id
+    Image.new("RGB", (10, 12), "white").save(record.path / "p1.jpg")  # the grouping measures a real page
+    _artefact(paths.work_dir, batch, "classify.json", json.dumps({"p1.jpg": {"kind": "printed"}}))
+    _artefact(paths.work_dir, batch, "ocr-guess/p1.printed.json", "{}")
+    _artefact(paths.work_dir, batch, "ocr-guess/p1.txt", "TEXT")
+
+    def chat(_system: str, _user: str) -> str:
+        return json.dumps(
+            {"pages": [{"page": "p1.jpg", "text": "TEXT", "starts_document": True, "ends_document": True}]}
+        )
+
+    jobs = _Jobs(finish_lost=True)
+    reconciler = Reconciler(paths, write_line=lambda _line: None, client=chat, jobs=jobs)
+
+    with pytest.raises(LeaseLost):
+        reconciler.run(record)
+
+    assert jobs.finished == []
 
 
 def test_the_reconciler_runs_only_the_gap(tmp_path: Path) -> None:

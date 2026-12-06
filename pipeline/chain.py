@@ -273,7 +273,7 @@ class BatchRun(Batch):
 
     def classify_pages(self, pages: list[Path], *, reclassify: Sequence[str] = ()) -> Classification:
         """The per-page category classification — run when absent, and for the
-        named pages whose record is stale (a pre-category spelling); a pile's
+        named pages whose record is stale (an unknown category); a pile's
         photos/drawings skip orientation and the read entirely.
 
         With the live surface bound the categories are read and written through
@@ -791,7 +791,7 @@ class BatchRun(Batch):
         # reconciler's gap run is the same loop.
         ran = run_plan(self, record, inputs=StageInputs(client=client, printed=_printed))
         view = EngineView.of(record, self.work_dir, self.stages)
-        if not view.text_pages():
+        if not view.classified.text_pages():
             # reload: the stages write the registry record themselves (grouping
             # records the boundaries); a stale object would clobber that write
             self.update_status(load_batch(self.batch_id, self.registry_dir), BatchRecord.STATUS_REVIEW)

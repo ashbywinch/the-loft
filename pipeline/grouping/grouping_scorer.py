@@ -5,6 +5,7 @@ from __future__ import annotations
 from document.page_size import PageSize
 from pipeline.boundary import Boundary
 from pipeline.grouping.first_page_number import first_page_number
+from pipeline.page_classification import PageClassification
 from pipeline.page_flag import PageFlag
 
 
@@ -24,9 +25,9 @@ class GroupingScorer:
     # while the two sides of one sheet match.
     PAPER_TOLERANCE = 0.12
     # the light sides, in the classifier's own vocabulary: a picture page and
-    # the picture side of a postcard (whatever its printed caption), plus the
-    # legacy spelling an older record on disk carries
-    _LIGHT_KINDS = ("photograph", "photo", "postcard_face", "drawing")
+    # the picture side of a postcard
+    _LIGHT_KINDS = ("photograph", "postcard_face", "drawing")
+    _TEXT_KINDS = PageClassification.TEXT_KINDS
 
     @staticmethod
     def paper_aspect(width: int, height: int) -> float:
@@ -100,17 +101,20 @@ class GroupingScorer:
         claimed: set[str] = set()
         prev: str | None = None
         for page in pages:
-            kind = str(self._kinds.get(page, "text"))
+            kind = str(self._kinds.get(page, ""))
             if current is None:
                 current = self._open_boundary(boundaries, page)
                 prev = page
                 continue
             assert prev is not None  # the first iteration set it — pyrefly's narrowing needs the explicit fact
-            prev_kind = str(self._kinds.get(prev, "text"))
+            prev_kind = str(self._kinds.get(prev, ""))
             # 1. the duplex cue (strongest): one light side + one text side,
             # the same paper — the two sides of one sheet, same document.
             if (
-                GroupingScorer._is_light(kind) != GroupingScorer._is_light(prev_kind)
+                (
+                    (GroupingScorer._is_light(kind) and prev_kind in GroupingScorer._TEXT_KINDS)
+                    or (GroupingScorer._is_light(prev_kind) and kind in GroupingScorer._TEXT_KINDS)
+                )
                 and GroupingScorer.same_paper(self._dims[prev], self._dims[page])
                 and page not in claimed
                 and prev not in claimed
@@ -125,7 +129,7 @@ class GroupingScorer:
                 else:
                     current.add(page)
                 current.carry(self._flag(page))
-            elif kind == "text" and prev_kind == "text":
+            elif kind in GroupingScorer._TEXT_KINDS and prev_kind in GroupingScorer._TEXT_KINDS:
                 if self._text_pair_decision(prev, page):
                     current.add(page)
                 else:

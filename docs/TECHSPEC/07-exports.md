@@ -7,7 +7,8 @@ Status: **normative**; this is the one nightly/export/backup procedure.
 The nightly job runs on the laptop at a fixed local time (the installed
 systemd timer is 02:00 with `Persistent=true`, so a missed run happens on the
 next boot/login; there is no backlog of runs). `loft nightly` is the command
-the timer runs; `scripts/install-nightly.sh` installs the user timer.
+the timer runs; `make install` installs the user timer (the script is
+`scripts/install-nightly.sh`).
 
 1. **Snapshot the DB** with `VACUUM INTO` (or `sqlite3 .backup`) to a
    temp file; run `PRAGMA integrity_check`; keep it only if it passes.

@@ -36,13 +36,18 @@ def _files(root: Path) -> set[str]:
     return {path.relative_to(root).as_posix() for path in root.rglob("*") if path.is_file()}
 
 
-def sync_tree(staging: Path, live: Path) -> TreeSyncReport:
+def sync_tree(
+    staging: Path,
+    live: Path,
+    *,
+    required: tuple[str, ...] = ("manifest.json", "manifest.sha256"),
+) -> TreeSyncReport:
     """Make *live* match *staging*, writing and removing only the differences.
 
-    A staging tree without both human-archive manifests is not a complete
+    A staging tree without the caller's required manifests is not a complete
     publication; the function writes nothing and removes nothing from it."""
     staged = _files(staging)
-    if not {"manifest.json", "manifest.sha256"} <= staged:
+    if not set(required) <= staged:
         return TreeSyncReport(written=(), removed=())
     manifests = ("manifest.json", "manifest.sha256", "db-manifest.json")
     live.mkdir(parents=True, exist_ok=True)

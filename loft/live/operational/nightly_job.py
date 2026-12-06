@@ -193,8 +193,14 @@ class NightlyJob:
             os.replace(stage, target)
         else:
             # a configured staging area on another filesystem cannot rename;
-            # copy instead (the staging dir is removed once the copy is whole)
-            shutil.copytree(stage, target)
+            # copy to a temp sibling in the target root, then rename atomically
+            temporary = root / f".{target.name}.{os.urandom(4).hex()}.tmp"
+            try:
+                shutil.copytree(stage, temporary)
+                os.replace(temporary, target)
+            except BaseException:
+                shutil.rmtree(temporary, ignore_errors=True)
+                raise
             shutil.rmtree(stage, ignore_errors=True)
         current = retention.latest(root)
         if current is None:

@@ -320,19 +320,23 @@ def test_a_printed_page_needs_no_row_read(tmp_path: Path) -> None:
     assert plan.stages == ("group",)  # read is done; only the pile's grouping remains
 
 
-def test_an_old_vocabulary_record_is_reclassified(tmp_path: Path) -> None:
-    """A `text` classification cannot say whether the page is printed or
-    handwritten, so it cannot route the read (direct or rows): the reconciler
+def test_an_unknown_category_is_reclassified(tmp_path: Path) -> None:
+    """A category outside the vocabulary cannot route the read: the reconciler
     classifies the page again rather than guessing."""
     work = tmp_path / "work"
     record = _record(work)
     batch = record.batch_id
-    _artefact(work, batch, "classify.json", json.dumps({"p1.jpg": {"kind": "text", "confidences": {"text": 0.9}}}))
+    _artefact(
+        work,
+        batch,
+        "classify.json",
+        json.dumps({"p1.jpg": {"kind": "postcard", "confidences": {"postcard": 0.9}}}),
+    )
     _artefact(work, batch, "oriented/p1.jpg", "upright")
     _artefact(work, batch, "ocr-guess/p1.txt", "text")
     plan = plan_for(record, work)
     assert plan.stages[0] == "classify"
-    assert "old category" in plan.reasons[0]
+    assert "unknown category" in plan.reasons[0]
 
 
 def test_a_direct_read_needs_no_orientation(tmp_path: Path) -> None:

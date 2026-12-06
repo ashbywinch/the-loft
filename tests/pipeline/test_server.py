@@ -2049,7 +2049,7 @@ def test_a_categorised_page_that_no_later_stage_has_touched_is_classified(server
 
     _seed_row_page(server)
     (server.work_dir / "adopt-0001" / "classify.json").write_text(
-        _json.dumps({"p1.jpg": {"kind": "photo", "confidences": {"photo": 0.9}}}), encoding="utf-8"
+        _json.dumps({"p1.jpg": {"kind": "photograph", "confidences": {"photograph": 0.9}}}), encoding="utf-8"
     )
     (server.work_dir / "adopt-0001" / "ocr-guess" / "p1.rows.json").unlink()  # no reading: nothing later ran
     (server.work_dir / "adopt-0001" / "ocr-guess" / "p1.words.json").unlink()

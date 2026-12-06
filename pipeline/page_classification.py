@@ -23,8 +23,6 @@ class PageClassification:
     CONTENT_KINDS = ("photograph", "printed", "handwriting", "postcard_face", "form", "drawing")
     # the categories that carry writing to read; the rest carry none
     TEXT_KINDS = ("printed", "handwriting", "form")
-    # what the categories were called before 2026-11-02 — a record is never rewritten
-    LEGACY_KINDS = {"text": "handwriting", "photo": "photograph"}
     READ_ROUTES = ("none", "direct", "rows", "structured")
 
     kind: str
@@ -42,9 +40,8 @@ class PageClassification:
     @staticmethod
     # lucidlint: ignore record-shape the classification wire; PageClassification is the record
     def category_of(entry: dict[str, Any]) -> str:
-        """A classify record's category, old spellings included."""
-        kind = str(entry.get("kind", "")).strip().lower()
-        return PageClassification.LEGACY_KINDS.get(kind, kind)
+        """A classify record's category."""
+        return str(entry.get("kind", "")).strip().lower()
 
     @staticmethod
     # lucidlint: ignore record-shape the classification wire; PageClassification is the record
@@ -61,9 +58,7 @@ class PageClassification:
 
     @classmethod
     def from_dict(cls, raw: dict[str, Any]) -> PageClassification:
-        """The classification a ``classify.json`` record states. A record written
-        under an older shape may carry fields the record no longer has; they are
-        ignored, never a reason to refuse the page."""
+        """The classification a ``classify.json`` record states."""
         return cls(str(raw["kind"]))
 
     def to_dict(self) -> dict[str, Any]:

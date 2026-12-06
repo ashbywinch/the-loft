@@ -93,7 +93,7 @@ def _fixture(root: Path) -> tuple[Path, Path, Path]:
             "boundaries": [{"pages": ["page-01.jpg"], "greeting": "Dear", "signoff": None}],
         },
     )
-    _write(workspace / "work" / "batch-1" / "classify.json", {"page-01.jpg": {"kind": "text"}})
+    _write(workspace / "work" / "batch-1" / "classify.json", {"page-01.jpg": {"kind": "handwriting"}})
     _write(
         workspace / "work" / "batch-1" / "oriented" / "rotations.json",
         {"page-01.jpg": {"degrees": 0}},

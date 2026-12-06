@@ -61,7 +61,7 @@ def _batch() -> dict[str, Any]:
 
 def _workspace(root: Path) -> Path:
     _write(root / "registry" / "batch-1.json", _batch())
-    _write(root / "work" / "batch-1" / "classify.json", {"page-01.jpg": {"kind": "text"}})
+    _write(root / "work" / "batch-1" / "classify.json", {"page-01.jpg": {"kind": "handwriting"}})
     _write(
         root / "work" / "batch-1" / "oriented" / "rotations.json",
         {"page-01.jpg": {"degrees": 180, "strong": 42, "scores": {"180": 42}}},
@@ -161,7 +161,12 @@ def test_the_batch_pages_and_scans_read_back(tmp_path: Path) -> None:
         assert (batch.label, batch.status, batch.content_changed) == ("A pile", "review", False)
         assert [scan.ordinal for scan in store.batches.scans("batch-1")] == [0, 1]
         page = store.pages.require("batch-1/page-01.jpg")
-        assert (page.rotation, page.category, page.status, page.revision) == (180, "text", "rows_adjusted", 1)
+        assert (page.rotation, page.category, page.status, page.revision) == (
+            180,
+            "handwriting",
+            "rows_adjusted",
+            1,
+        )
         other = store.pages.require("batch-1/page-02.jpg")
         assert (other.category, other.status) == ("", "new")
         assert store.pages.reading("batch-1/page-02.jpg") is None

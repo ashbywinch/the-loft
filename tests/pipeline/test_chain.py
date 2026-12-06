@@ -289,7 +289,7 @@ def test_review_photo_only_batch_confirms_nothing(tmp_path: Path) -> None:
     work = tmp_path / "work" / batch
     classify = work / "classify.json"
     classify.parent.mkdir(parents=True)
-    classify.write_text(_json.dumps({"p1.jpg": {"kind": "photo"}}), encoding="utf-8")
+    classify.write_text(_json.dumps({"p1.jpg": {"kind": "photograph"}}), encoding="utf-8")
 
     lines: list[str] = []
     review(

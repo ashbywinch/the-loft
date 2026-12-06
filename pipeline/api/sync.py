@@ -208,7 +208,7 @@ class BatchReadings:
         image's size, so the boxes never misalign with the pixels."""
         layout = _as_layout(reading)
         detections = rotate_detections(layout.detections(), steps, image.width, image.height)
-        selfreport_path = self.guess_dir / Path(page).with_suffix(".selfreport.json")
+        selfreport_path = self.artefacts.sidecar(page, ".selfreport.json")
         selfreport = (
             [UnsureWord.from_dict(entry) for entry in json.loads(selfreport_path.read_text(encoding="utf-8"))]
             if selfreport_path.exists()
@@ -236,7 +236,7 @@ class BatchReadings:
         layout recovery abandons logged and the stale layout stands (the
         caller computes the delta from it)."""
         rows_path = self.rows_path(page)
-        layout_path = self.guess_dir / Path(page).with_suffix(Layout.SUFFIX)
+        layout_path = self.artefacts.sidecar(page, Layout.SUFFIX)
         if rows_path.is_file():
             reading = RowsReading.from_dict(json.loads(rows_path.read_text(encoding="utf-8")))
             if journal_path.exists() and not _recover_crashed_rows(journal_path, reading, image_path, rows_path):
@@ -271,11 +271,13 @@ logger = logging.getLogger(__name__)
 BATCH_ID = re.compile(r"^[A-Za-z0-9-]+$")
 
 # page names from boundaries.json become path segments in the drafts read —
-# a charset that excludes every separator and "..", so a hostile entry can't
-# read outside the batch's guess dir (defense-in-depth).
-# `~` is allowed: phone export duplicates arrive as "name~2.jpg" — the
-# guard must not reject real scans.
-_PAGE_NAME = re.compile(r"^[A-Za-z0-9._~-]+$")
+# a safe RELATIVE path: one or more plain path segments, so a pile scanned
+# into a dated subfolder (2026-08-17/page-01.jpg) is reviewable. The charset
+# excludes every separator except "/", and the guard rejects "..", absolute
+# paths and empty segments, so a hostile entry cannot read outside the batch.
+# `~` is allowed: phone export duplicates arrive as "name~2.jpg" — the guard
+# must not reject real scans.
+_PAGE_NAME = re.compile(r"^(?:[A-Za-z0-9._~-]+/)*[A-Za-z0-9._~-]+$")
 
 
 class Rotation:
@@ -573,9 +575,11 @@ def apply_row_adjustments(
 
 
 def safe_page_name(page: str) -> bool:
-    """A page name that is safe as a path segment (charset excludes every
-    separator and "..") — the drafts read and the review surface's image
-    route share this one guard (defense-in-depth, review, 2026-08-14)."""
+    """A page name that is a safe relative path (charset excludes every
+    separator except "/"; no absolute path, no "..") — the drafts read and the
+    review surface's image route share this one guard (defense-in-depth,
+    review, 2026-08-14). A pile scanned into a dated subfolder keeps its
+    relative page names."""
     return bool(_PAGE_NAME.match(page)) and ".." not in page
 
 
@@ -605,7 +609,6 @@ def _page_review_state(readings: BatchReadings, pages: list[str]) -> PageReviewS
     The tints are the rows the screen shows, as `RowTint` records: the
     correction's rows when one was drawn, else the reading's rows. The screen
     paints those rectangles; it never re-derives the colour or the geometry."""
-    guess_dir = readings.guess_dir
     layouts: dict[str, Any] = {}
     layout_errors: dict[str, Any] = {}
     adjustments: dict[str, Any] = {}
@@ -627,7 +630,7 @@ def _page_review_state(readings: BatchReadings, pages: list[str]) -> PageReviewS
             continue
         # strip-era fallback: batches read before the rows redirect
         # keep their layout.json, still validated before serving
-        layout_path = guess_dir / Path(page).with_suffix(Layout.SUFFIX)
+        layout_path = readings.artefacts.sidecar(page, Layout.SUFFIX)
         if not layout_path.exists():
             continue
         layout = load_layout_store(PipelineStore(readings.work_dir), str(layout_path.relative_to(readings.work_dir)))
@@ -668,7 +671,6 @@ def draft_payloads(batch_id: str, work_dir: Path) -> list[dict[str, Any]]:
     if not BATCH_ID.match(batch_id):
         raise ValueError(f"invalid batch id: {batch_id!r}")
     readings = BatchReadings(work_dir, batch_id)
-    guess_dir = readings.guess_dir
     boundaries_path = BatchArtefacts(work_dir, batch_id).boundaries
     if not boundaries_path.exists():
         return []
@@ -682,9 +684,9 @@ def draft_payloads(batch_id: str, work_dir: Path) -> list[dict[str, Any]]:
             if not safe_page_name(page):
                 raise ValueError(f"unsafe page name in boundaries: {page!r}")
         texts = {
-            page: (guess_dir / Path(page).with_suffix(".txt")).read_text(encoding="utf-8")
+            page: readings.artefacts.text(page).read_text(encoding="utf-8")
             for page in pages
-            if (guess_dir / Path(page).with_suffix(".txt")).exists()
+            if readings.artefacts.text(page).exists()
         }
         state = _page_review_state(readings, pages)
         # the orientations the pipeline already read on each page (VR15,
@@ -890,7 +892,7 @@ def rotate_page(batch_id: str, page: str, quarters: int, work_dir: Path, *, arch
     readings = BatchReadings(work_dir, batch_id)
     image_path = readings.artefacts.oriented(page)
     rows_path = readings.rows_path(page)
-    layout_path = readings.guess_dir / Path(page).with_suffix(".layout.json")
+    layout_path = readings.artefacts.sidecar(page, ".layout.json")
     if not image_path.is_file():
         raise ValueError(f"no such page: {page}")
     if not rows_path.is_file() and not layout_path.is_file():
@@ -1018,7 +1020,7 @@ def _write_multi_sidecar(
     degrees = OrientationReport.from_dict(report).right_angles() if isinstance(report, dict) else set()
     if len(degrees) >= 2:
         atomic_write(
-            raw_dir / Path(page).with_suffix(".orientation.json"),
+            raw_dir / f"{Path(page).stem}.orientation.json",
             json.dumps(report, ensure_ascii=False) + "\n",
         )
 
@@ -1076,7 +1078,7 @@ def _reread_page(
     for receipt in artefacts.read_receipts(page):
         receipt.unlink(missing_ok=True)
     for suffix in (".selfreport.json", ".vlm.json", ".orientation.json"):
-        (artefacts.guess_dir / Path(page).with_suffix(suffix)).unlink(missing_ok=True)
+        artefacts.sidecar(page, suffix).unlink(missing_ok=True)
     route = PageClassification.read_route(classification_of(artefacts).get(page, {}))
     if route == "direct":
         run.printed_pages([page], _transcribe=transcribe or printed_transcript, provisional_boundary=False)

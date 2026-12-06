@@ -11,7 +11,11 @@ from loft.live.tables import Tables
 
 
 class Projections:
-    """The projection tables the rebuild replays and the digest covers."""
+    """The projection tables the rebuild replays and the digest covers.
+
+    The search index is rebuilt too, but it is a regenerable cache outside the
+    backup contract; `SearchIndex.digest` is its equality check
+    (TECHSPEC/07 §18.8)."""
 
     TABLES: ClassVar[tuple[str, ...]] = (
         "people",
@@ -44,12 +48,15 @@ class Projections:
         "commands",
         "jobs",
         "accounts",
-        "search_docs",
     )
 
     @classmethod
     def digest(cls, connection: sqlite3.Connection) -> str:
-        """A stable sha over every projection row, in rowid order."""
+        """A stable sha over every projection row, in rowid order.
+
+        The search index is not here: it is a regenerable cache outside the
+        backup contract (TECHSPEC/07 §18.8), and the rebuild gate compares it
+        through `SearchIndex.digest` instead."""
         digest = hashlib.sha256()
         for table in cls.TABLES:
             digest.update(table.encode("utf-8"))

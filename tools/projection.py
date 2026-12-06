@@ -11,7 +11,7 @@ from __future__ import annotations
 import json
 import shutil
 from collections.abc import Mapping
-from dataclasses import replace
+from dataclasses import asdict, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol
 
@@ -30,6 +30,7 @@ from tools.records import (
     PlacesTable,
     ThemesTable,
 )
+from tools.search_documents import SearchIndexWire, search_documents
 
 if TYPE_CHECKING:
     pass
@@ -366,13 +367,26 @@ def projection_json(archive: ProjectionSource) -> dict[str, str]:
     if imports.supersedes:
         imports_wire["supersedes"] = imports.supersedes
     files: dict[str, str] = {}
-    files[ProjectionFiles.INDEX] = json.dumps(ProjectionIndex.build(items).to_dict(), indent=1, ensure_ascii=False)
+    index = ProjectionIndex.build(items)
+    files[ProjectionFiles.INDEX] = json.dumps(index.to_dict(), indent=1, ensure_ascii=False)
     files["people.json"] = json.dumps(people.to_dict(), indent=1, ensure_ascii=False)
     files["places.json"] = json.dumps(places.to_dict(), indent=1, ensure_ascii=False)
     files["orgs.json"] = json.dumps(orgs.to_dict(), indent=1, ensure_ascii=False)
     files["themes.json"] = json.dumps(themes.to_dict(), indent=1, ensure_ascii=False)
     files["imports.json"] = json.dumps(imports_wire, indent=1, ensure_ascii=False)
     files["transcripts.json"] = json.dumps(build_transcripts(items), indent=1, ensure_ascii=False)
+    documents = search_documents(
+        items=items,
+        people=people.people,
+        places=places.places,
+        orgs=orgs.orgs,
+        themes=themes.themes,
+    )
+    files["search.json"] = json.dumps(
+        asdict(SearchIndexWire(generated=index.generated, documents=[document.wire() for document in documents])),
+        indent=1,
+        ensure_ascii=False,
+    )
     return files
 
 

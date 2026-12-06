@@ -83,6 +83,18 @@ export async function loadTranscripts() {
   return fetchJson("data/transcripts.json");
 }
 
+/** The published search index — the documents the app searches, derived from
+ *  the database by publish. Missing means an older projection; the Search view
+ *  keeps its in-memory matcher as the fallback. */
+export async function loadSearch() {
+  try {
+    return await fetchJson("data/search.json");
+  } catch (error) {
+    if (String(error.message).includes("-> 404")) return null;
+    throw error;
+  }
+}
+
 export function assetUrl(itemId, file) {
   return `data/assets/${itemId}/${file}`;
 }

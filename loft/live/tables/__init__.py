@@ -46,6 +46,7 @@ from loft.live.tables.row_checks_table import RowChecksTable
 from loft.live.tables.scans_table import ScansTable
 from loft.live.tables.schema_migrations_table import SchemaMigrationsTable
 from loft.live.tables.search_docs_table import SearchDocsTable
+from loft.live.tables.search_table import SearchTable
 from loft.live.tables.sync_state_table import SyncStateTable
 from loft.live.tables.table import Table
 from loft.live.tables.theme_items_table import ThemeItemsTable
@@ -138,6 +139,7 @@ __all__ = [
     "ScansTable",
     "SchemaMigrationsTable",
     "SearchDocsTable",
+    "SearchTable",
     "SyncStateTable",
     "Table",
     "ThemeItemsTable",

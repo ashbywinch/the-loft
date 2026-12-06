@@ -47,6 +47,8 @@ from loft.live.import_identity import sync_from_archive
 from loft.live.import_items import ImportSources, sync_items
 from loft.live.import_reviews import sync_reviews
 from loft.live.item_writes import ItemWrites
+from loft.live.operational.continuity_file import write_continuity
+from loft.live.operational.last_verified import Continuity, ContinuityWire
 from loft.live.page_writes import PageWrites
 from loft.live.paths import read_database_enabled
 from loft.live.review_writes import ReviewWrites
@@ -175,6 +177,7 @@ class BootstrapAnswer:
     places: dict[str, Any]
     themes: dict[str, Any]
     imports: dict[str, Any]
+    continuity: ContinuityWire | None = None
 
 
 @dataclass(frozen=True)
@@ -360,6 +363,13 @@ class _Routes:
             items=self.read_projection(filename=ProjectionFiles.INDEX, key="items"),
         )
 
+    def continuity(self) -> ContinuityWire | None:
+        """The last verified export, or None when no live store is bound."""
+        connection = getattr(self.live, "connection", None)
+        if connection is None:
+            return None
+        return Continuity.read(connection).wire(datetime.now(UTC))
+
     # lucidlint: ignore record-shape the projection's entry wire; Knowledge.from_projection names each entry (#143)
     def read_projection(self, filename: str, key: str) -> list[dict[str, Any]]:
         path = self.data_dir / filename
@@ -388,6 +398,9 @@ class _Routes:
             Projection(ArchiveView(self.live, self.archive), self.data_dir).build()
         else:
             self.archive.publish(self.data_dir)
+        connection = getattr(self.live, "connection", None)
+        if connection is not None:
+            _ = write_continuity(self.data_dir, connection, now=datetime.now(UTC))
 
     def _register_public_routes(self) -> None:
         """The public surface and the auth flows."""
@@ -440,6 +453,7 @@ class _Routes:
                 places=_projection_document("places.json"),
                 themes=_projection_document("themes.json"),
                 imports=_projection_document("imports.json"),
+                continuity=self.continuity(),
             )
 
         @app.post("/api/auth/logout")

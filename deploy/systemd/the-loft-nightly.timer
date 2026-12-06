@@ -1,0 +1,10 @@
+[Unit]
+Description=The Loft — run the nightly export and backup
+
+[Timer]
+OnCalendar=*-*-* 02:00:00
+Persistent=true
+Unit=the-loft-nightly.service
+
+[Install]
+WantedBy=timers.target

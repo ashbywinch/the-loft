@@ -40,8 +40,16 @@ class LoftPaths:
     WORK = "work"
     WORK_DIR = WORKSPACE / WORK
     ARCHIVE_DIR = WORKSPACE / "archive"
+    HUMAN_ARCHIVE = "human-archive"
+    HUMAN_ARCHIVE_DIR = WORKSPACE / HUMAN_ARCHIVE
+    BACKUP = "backup"
+    BACKUP_DIR = WORKSPACE / BACKUP
+    NIGHTLY_STAGING = WORKSPACE / ".nightly"
 
     scan_area: Path = USER_SCAN_AREA
     registry_dir: Path = REGISTRY_DIR
     work_dir: Path = WORK_DIR
     archive_dir: Path = ARCHIVE_DIR
+    human_archive_dir: Path = HUMAN_ARCHIVE_DIR
+    backup_dir: Path = BACKUP_DIR
+    nightly_staging: Path = NIGHTLY_STAGING

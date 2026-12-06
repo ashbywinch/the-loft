@@ -81,6 +81,19 @@ the server above): **name:** `loft-worker` · **application:** `./scripts/loft` 
 **args:** `work --watch 600` · **cwd:** repo root · **detached:** `true` ·
 **ready:** the banner `worker: watching` (the watch reconciles on changes; 600 s is the resync interval).
 
+### Nightly export and backup
+
+`./scripts/loft nightly` writes the human archive and the operational backup,
+verifies both, retains one nightly and two monthly snapshots with distinct
+content, and marks the export verified in `sync_state`. An unchanged archive
+writes no file and creates no new backup. `./scripts/loft drill` restores the
+newest and oldest retained backup and checks each against its own manifest.
+
+Install the user-level systemd timer with `scripts/install-nightly.sh`; it
+runs at 02:00 local and `Persistent=true` catches up a missed run on the next
+boot/login. `loginctl enable-linger "$USER"` lets it run while you are logged
+out. The procedure is in `docs/TECHSPEC/07-exports.md` §17.9.
+
 ## Documents
 
 | Doc | What it is |

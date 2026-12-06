@@ -19,6 +19,7 @@ from loft.live.items import ContentInput
 from loft.live.migrate import migrate
 from loft.live.operational import BackupError, OperationalBackup
 from loft.live.store import LiveStore
+from loft.live.tables import EventsTable
 from loft.live.verify import Projections, tree_digest
 from tests.live.test_migrate import _fixture
 from tools.loft_paths import LoftPaths
@@ -226,5 +227,31 @@ def test_the_backup_refuses_the_live_tree(tmp_path: Path) -> None:
             OperationalBackup(store, LoftPaths.WORKSPACE / "backup").write()
         with pytest.raises(BackupError):
             OperationalBackup(store, LoftPaths.ARCHIVE_DIR).write()
+    finally:
+        store.close()
+
+
+def test_the_manifests_are_content_addressed_not_clock_addressed(tmp_path: Path) -> None:
+    """Two exports of the same archive share a content id and the last event's
+    time; a write changes the id, and an older backup still verifies alone."""
+    store, _archive, _workspace, _marker = _migrated(tmp_path)
+    try:
+        last_event_at = EventsTable(store.connection).all_by_seq()[-1]["recorded_at"]
+        first = tmp_path / "backup-1"
+        OperationalBackup(store, first).write()
+        first_manifest = json.loads((first / "db-manifest.json").read_text(encoding="utf-8"))
+        second = tmp_path / "backup-2"
+        OperationalBackup(store, second).write()
+        second_manifest = json.loads((second / "db-manifest.json").read_text(encoding="utf-8"))
+
+        assert first_manifest["content_id"] == second_manifest["content_id"]
+        assert first_manifest["exported_at"] == second_manifest["exported_at"] == last_event_at
+
+        _add_pending_item(store)
+        changed = tmp_path / "backup-3"
+        OperationalBackup(store, changed).write()
+        changed_manifest = json.loads((changed / "db-manifest.json").read_text(encoding="utf-8"))
+        assert changed_manifest["content_id"] != first_manifest["content_id"]
+        assert OperationalBackup(store, first).verify_standalone().ok
     finally:
         store.close()

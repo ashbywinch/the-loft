@@ -4,16 +4,18 @@ Status: **normative**; this is the one nightly/export/backup procedure.
 
 ### 17.9 The nightly export, dumps, and retention
 
-The nightly job runs on the laptop at a fixed local time; if the laptop
-was off, it runs once on the next start (catch-up, never a backlog of
-runs).
+The nightly job runs on the laptop at a fixed local time (the installed
+systemd timer is 02:00 with `Persistent=true`, so a missed run happens on the
+next boot/login; there is no backlog of runs). `loft nightly` is the command
+the timer runs; `make install` installs the user timer (the script is
+`scripts/install-nightly.sh`).
 
 1. **Snapshot the DB** with `VACUUM INTO` (or `sqlite3 .backup`) to a
    temp file; run `PRAGMA integrity_check`; keep it only if it passes.
 2. **Write the operational backup**: the full SQL dump, the full `content/`
    store and the full event log, to the big disk and one off-site location,
    encrypted. This is the restore source and the 3-2-1 copy; it is never
-   filtered. Keep the tiered set.
+   filtered. Keep one nightly and the monthly snapshots.
 3. **Write the human archive**: the confirmed current state only — one
    `item.json` per catalogued item, the confirmed `.txt`, the JSON identity
    tables (with basis and confidence), the readable views (`INDEX.md`,
@@ -28,19 +30,33 @@ runs).
    confirmed rows; fail loudly on any mismatch.
 5. **Verify the backup**: restore the dump and `content/` into a scratch DB,
    compare the §18.8 backup contract, and check every hash; fail loudly.
-6. **Trim**: keep a tiered set of dumps and manifests (for example 14
-   nightly, 8 weekly, 12 monthly), and trim only after the newest backup
-   verifies. The event log is never trimmed; the human archive is rewritten
-   in place; the dumps are the tiered copies. Keep a monthly readable
+6. **Trim**: keep one nightly (the latest distinct archive) and two monthly
+   snapshots with distinct content. A month whose first run sees the same
+   archive as the previous monthly does not create a new monthly; a run whose
+   archive is unchanged writes no new nightly. The event log is never
+   trimmed; the human archive is rewritten in place (only changed files are
+   written); the dumps are the retained copies. Keep a monthly readable
    snapshot for the annual external-media export.
-7. **Report**: write `sync_state.last_verified_export_at`. Both the LAN
-   and the remote surfaces show the last verified export and raise a
-   banner after N missed nights. A failed nightly is not allowed to fail
-   silently.
+7. **Report**: write `sync_state.last_verified_export_at` only after both
+   artifacts verify. Both the LAN and the remote surfaces show the last
+   verified export and raise a banner after **one missed night** (the
+   threshold is configurable, but the default is 1). A failed nightly is not
+   allowed to fail silently.
 
-**Restore drill.** Monthly, the job restores the backup into a scratch DB,
-and compares every table and hash. It is a gate, not a spike: a longevity
-claim that is tested once is a hope.
+**The content identity is the dedupe rule.** The archive's identity is a
+SHA-256 over the schema version, the hash-chained events in order and the
+content shas. Two runs of the same archive have the same identity however
+different the wall-clock time is; an unchanged run writes no file and creates
+no backup. The generated manifests' `exported_at` is the last event's
+`recorded_at`, not the run time, so a manifest only changes when the content
+does. The `last_verified_export_at` marker is the one operational write a
+no-change run makes.
+
+**Restore drill.** Monthly, `loft drill` restores the **newest and oldest**
+retained dump into scratch DBs and checks each against its own manifest — the
+file hashes, the event heads, the contract counts, the content bytes and the
+hash chain. It is a gate, not a spike: a longevity claim that is tested once
+is a hope.
 
 **Rebuild.** The rebuild reads the **operational backup** — the dump,
 `content/` and the event log — and reconstructs the truth and domain

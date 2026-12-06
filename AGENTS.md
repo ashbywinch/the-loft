@@ -72,6 +72,7 @@ Instructions for AI agents working in this repo. Humans can read this too.
 | Code conventions | `docs/coding-standards.md` |
 | Code organisation, layers and the persistence boundary (`LiveStore`, `Change`, repositories, the per-table gateways in `loft/live/tables/`, import rules) | `docs/TECHSPEC/08-code-organisation.md` §19 |
 | The one-time migration from the file archive to the database | `docs/TECHSPEC/11-migration.md` |
+| The nightly export/backup/retention run, the systemd timer and the restore drill | `docs/TECHSPEC/07-exports.md` §17.9; `loft/live/operational/nightly_job.py`; `make install` (the script is `scripts/install-nightly.sh`); `deploy/systemd/` |
 | The human archive — the dated document tree, the scan image leg, the sha/phash re-find | `docs/TECHSPEC/07-exports.md` §18.8; `docs/object-model.md` (the model summary) |
 | Test conventions | `docs/testing-standards.md` |
 | A real-model eval went red, or a condition is flaky | `docs/testing-standards.md` § "When a real-model eval fails" — the prompt is the fix; never re-run, sample around, or weaken the gate |

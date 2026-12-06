@@ -19,13 +19,14 @@ export async function loadData() {
   if (state) return state;
   // The file-based fallback (a static host with no API) reads every file,
   // transcriptions included; the server boot uses `loadBootstrap` instead.
-  const [index, people, places, themes, transcripts, imports] = await Promise.all([
+  const [index, people, places, themes, transcripts, imports, continuity] = await Promise.all([
     fetchJson("data/index.json"),
     fetchJson("data/people.json"),
     fetchJson("data/places.json"),
     fetchJson("data/themes.json"),
     fetchJson("data/transcripts.json"),
     fetchJson("data/imports.json"),
+    loadContinuity(),
   ]);
   state = {
     items: index.items,
@@ -35,6 +36,7 @@ export async function loadData() {
     relationships: people.relationships ?? [],
     imports: imports.imports ?? [],
     transcripts,
+    continuity,
     byId: new Map(index.items.map((item) => [item.id, item])),
   };
   return state;
@@ -71,6 +73,7 @@ export async function loadBootstrap() {
     relationships: payload.people?.relationships ?? [],
     imports: payload.imports?.imports ?? [],
     transcripts: {},
+    continuity: payload.continuity ?? null,
     byId: new Map(items.map((item) => [item.id, item])),
     me: payload.me?.authenticated ? payload.me : null,
   };
@@ -89,6 +92,17 @@ export async function loadTranscripts() {
 export async function loadSearch() {
   try {
     return await fetchJson("data/search.json");
+  } catch (error) {
+    if (String(error.message).includes("-> 404")) return null;
+    throw error;
+  }
+}
+
+/** The last verified export, for the static app. Missing means an older
+ *  projection; the banner simply does not render. */
+export async function loadContinuity() {
+  try {
+    return await fetchJson("data/continuity.json");
   } catch (error) {
     if (String(error.message).includes("-> 404")) return null;
     throw error;

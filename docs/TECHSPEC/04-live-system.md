@@ -536,7 +536,7 @@ value); the rows are the evidence and the projection is rebuildable.
 | Cloudflare backend lost | LAN works; the static read model and images still load; the laptop's DB remains | Commands not yet pulled | The outbox is exported; the read model and images are rebuilt from the laptop |
 | Laptop lost | The big disk and the off-site dump survive | Up to one night of DB writes; originals if the disk is lost | Restore the newest dump, then replay the outbox from the restored cursor; copy originals from backup |
 | Big disk lost | The DB and the off-site dump survive | Full-resolution originals unless backed up | 3-2-1 backup is still a separate requirement; the DB does not save the originals |
-| Nightly failed or missed | LAN and remote keep working | The archive and its off-site copy age; the DB is still the live truth | Catch-up run on the next start; `last_verified_export_at` and a banner after N missed nights |
+| Nightly failed or missed | LAN and remote keep working | The archive and its off-site copy age; the DB is still the live truth | Catch-up run on the next start; `last_verified_export_at` and a banner after one missed night |
 | Restore to before the cursor | — | Replaying events | The event log is exported and restored, so replay is idempotent; the log records no duplicate |
 | Outbox grows for weeks | Everything | Storage only; the log is tiny | The cursor catches up; the outbox is never trimmed |
 | Stale command | — | The author's edit | Parked; the author sees it in the remote pending list and resolves against the newer version |

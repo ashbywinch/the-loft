@@ -13,7 +13,7 @@
 SHELL := /bin/bash
 .SHELLFLAGS := -eu -o pipefail -c
 
-.PHONY: help setup app-build serve lint lint-github typecheck typecheck-update-baseline test coverage format clean eval evals eval-changed verify no-pii scan-docs scan-photos adopt ingest confirm
+.PHONY: help setup install app-build serve lint lint-github typecheck typecheck-update-baseline test coverage format clean eval evals eval-changed verify no-pii scan-docs scan-photos adopt ingest confirm
 
 PYTHON := .venv/bin/python
 RUFF := .venv/bin/ruff
@@ -29,6 +29,7 @@ help:
 	@echo "The Loft — available commands:"
 	@echo "  ${GREEN}make setup${NC}        Create venv, install deps (Python + JS) + pre-commit hooks"
 	@echo "  ${GREEN}make serve${NC}        Serve app/ on the LAN — open the printed address on any device"
+	@echo "  ${GREEN}make install${NC}      Install the nightly export/backup timer (user systemd)"
 	@echo "  ${GREEN}make lint${NC}         Check code quality (ruff + eslint)"
 	@echo "  ${GREEN}make typecheck${NC}    Static type check (pyrefly, Python tools)"
 	@echo "  ${GREEN}make test${NC}         Run tests (lint + typecheck gate; pytest + vitest)"
@@ -58,6 +59,11 @@ app-build:
 
 serve: setup
 	@set -a; [ -f .env ] && . ./.env; set +a; ./scripts/loft serve --host 0.0.0.0 --port 8000 --reload
+
+# Install the nightly export/backup timer for this checkout (a user systemd
+# unit; `Persistent=true` catches up a missed run on the next boot/login).
+install: setup
+	@./scripts/install-nightly.sh
 
 
 # ruff's scope: every Python package in the tree. The pre-commit hooks check

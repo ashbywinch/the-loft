@@ -6,10 +6,10 @@ import hashlib
 import json
 import re
 import sqlite3
-from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, ClassVar
 
+from loft.live.content_identity import ContentIdentity
 from loft.live.database import LiveDatabase
 from loft.live.operational.backup_error import BackupError
 from loft.live.operational.backup_report import BackupReport
@@ -38,6 +38,7 @@ class OperationalBackup:
         LoftPaths.ARCHIVE_DIR,
         LoftPaths.WORKSPACE / "archive",
         LoftPaths.WORKSPACE / "backup",
+        LoftPaths.HUMAN_ARCHIVE_DIR,
     )
     CONTRACT_TABLES: ClassVar[tuple[str, ...]] = (
         "events",
@@ -110,17 +111,27 @@ class OperationalBackup:
         self._write_vocabulary()
         self._write_readme()
         counts = {table: self.row_count(table) for table in self.CONTRACT_TABLES}
-        exported_through = EventsTable(self.store.connection).max_seq()
-        self._write_manifest(counts, exported_through)
+        identity = ContentIdentity.of(self.store.connection)
+        self._write_manifest(counts, identity)
         return BackupReport(
             out=self.out,
             counts=counts,
             files=len(self._files()),
-            exported_through=exported_through,
+            exported_through=identity.exported_through,
         )
 
     def verify(self) -> BackupVerification:
-        """Restore the dump into a scratch DB and compare the backup contract."""
+        """Restore the dump into a scratch DB and compare the backup with the
+        live source — the nightly job's check that the copy is current."""
+        return self._restore(compare_source=True)
+
+    def verify_standalone(self) -> BackupVerification:
+        """Restore the dump and check it against its own manifest — the drill's
+        check of a retained copy, which may be older than the live source."""
+        return self._restore(compare_source=False)
+
+    def _restore(self, *, compare_source: bool) -> BackupVerification:
+        """Restore the dump into a scratch DB and check the backup contract."""
         findings: list[str] = []
         manifest_path = self.out / "db-manifest.json"
         if not manifest_path.is_file():
@@ -145,18 +156,21 @@ class OperationalBackup:
             integrity = restored.execute("PRAGMA integrity_check").fetchone()[0]
             if integrity != "ok":
                 findings.append(f"restored database integrity: {integrity}")
-            if Projections.digest(restored) != Projections.digest(self.store.connection):
+            restored_store = LiveStore(LiveDatabase(restored), app_version="verify")
+            if compare_source and Projections.digest(restored) != Projections.digest(self.store.connection):
                 findings.append("the restored projections differ from the source")
             # the dump omits the FTS index; the restore rebuilds it from the
-            # typed rows and compares it with the source's current index
-            restored_store = LiveStore(LiveDatabase(restored), app_version="verify")
+            # typed rows
             SearchTable(restored).create()
             _ = restored_store.search.rebuild()
-            if restored_store.search.digest() != self.store.search.digest():
+            if compare_source and restored_store.search.digest() != self.store.search.digest():
                 findings.append("the restored search index differs from the source")
             counts = {table: _row_count(restored, table) for table in self.CONTRACT_TABLES}
             if counts != manifest.get("counts"):
                 findings.append("the restored counts differ from the manifest")
+            if _heads(restored) != manifest.get("heads"):
+                findings.append("the restored event heads differ from the manifest")
+            findings.extend(restored_store.verify_chain())
             findings.extend(self._verify_content(restored))
         finally:
             restored.close()
@@ -263,7 +277,7 @@ class OperationalBackup:
             encoding="utf-8",
         )
 
-    def _write_manifest(self, counts: dict[str, int], exported_through: int) -> None:
+    def _write_manifest(self, counts: dict[str, int], identity: ContentIdentity) -> None:
         heads: dict[str, str] = {
             f"{row['entity_kind']}/{row['entity_id']}": row["hash"]
             for row in EventsTable(self.store.connection).hash_rows()
@@ -278,8 +292,9 @@ class OperationalBackup:
             # lucidlint: ignore record-shape the _write_manifest row wire; the keys are the table's columns
             {
                 "schema": 1,
-                "exported_through": exported_through,
-                "exported_at": datetime.now(UTC).isoformat(),
+                "exported_through": identity.exported_through,
+                "exported_at": identity.last_event_at,
+                "content_id": identity.content_id,
                 "counts": counts,
                 "heads": heads,
                 "files": files,
@@ -322,6 +337,10 @@ class OperationalBackup:
 
 def _file_sha(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def _heads(connection: sqlite3.Connection) -> dict[str, str]:
+    return {f"{row['entity_kind']}/{row['entity_id']}": row["hash"] for row in EventsTable(connection).hash_rows()}
 
 
 def _is_search_statement(statement: str) -> bool:

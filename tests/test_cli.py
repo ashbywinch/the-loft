@@ -200,3 +200,38 @@ def test_export_and_backup_run_from_the_cli(tmp_path: Path, capsys: pytest.Captu
     assert "export:" in capsys.readouterr().out
     assert main(["backup", "--out", str(tmp_path / "backup"), "--path", str(path), "--verify"]) == 0
     assert "verify: ok" in capsys.readouterr().out
+
+
+def test_nightly_and_drill_run_from_the_cli(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    from tests.live.test_migrate import _fixture
+
+    archive, workspace, marker = _fixture(tmp_path)
+    path = tmp_path / "loft.db"
+    assert main(["db", "init", "--path", str(path)]) == 0
+    common = [
+        "--path",
+        str(path),
+        "--archive",
+        str(archive),
+        "--workspace",
+        str(workspace),
+        "--marker",
+        str(marker),
+    ]
+    assert main(["migrate", *common]) == 0
+    capsys.readouterr()
+    paths = [
+        "--path",
+        str(path),
+        "--human",
+        str(tmp_path / "human"),
+        "--backup",
+        str(tmp_path / "backups"),
+        "--staging",
+        str(tmp_path / "staging"),
+    ]
+    assert main(["nightly", *paths]) == 0
+    out = capsys.readouterr().out
+    assert "nightly: content" in out and "verified at" in out
+    assert main(["drill", *paths]) == 0
+    assert "drill: ok" in capsys.readouterr().out

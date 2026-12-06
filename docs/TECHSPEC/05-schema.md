@@ -311,7 +311,15 @@ fails. There is no third authoritative copy.
 **FTS is deferred.** The FTS index is not updated inside the pipeline's
 write transaction; a projector applies `events` since `projected_through` to
 `search_docs`/`search`. The index is a cache; the search lag is seconds, and
-the write lock is not held for a full-text update.
+the write lock is not held for a full-text update. The event log is the dirty
+queue and `sync_state('search')` is the cursor: the projector reads the rows
+and builds the documents *outside* the writer's lock, then takes the lock
+only for the short delete-and-insert. External-content FTS5 with triggers is
+rejected — it would put the tokenization and shadow-table writes in the write
+transaction. `rebuild_all` regenerates the index from the typed rows, and the
+rebuild gate compares `SearchIndex.digest`. The published read model carries
+the same documents as `search.json`, so the client's index is DB-derived and
+the app's hits do not change.
 
 **Reads are current for the domain.** The typed tables are updated in the
 same transaction as the event, so a review read after a write sees it. The

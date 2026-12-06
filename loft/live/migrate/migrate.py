@@ -20,11 +20,15 @@ def migrate(
     backup_marker: Path,
     dry_run: bool = False,
 ) -> MigrationRun:
-    """Run the four importers in the migration's order."""
-    return MigrationRun(
+    """Run the four importers in the migration's order, then build the search
+    projection from the imported rows."""
+    run = MigrationRun(
         identities=import_identities(store, archive_dir, backup_marker=backup_marker, dry_run=dry_run),
         items=import_items(store, archive_dir, backup_marker=backup_marker, dry_run=dry_run),
         reviews=import_reviews(store, archive_dir, backup_marker=backup_marker, dry_run=dry_run),
         pipeline=import_pipeline(store, workspace, backup_marker=backup_marker, dry_run=dry_run),
         dry_run=dry_run,
     )
+    if not dry_run:
+        store.search.rebuild_now()
+    return run

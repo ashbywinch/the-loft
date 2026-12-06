@@ -35,6 +35,14 @@ class ItemRefsTable(Table):
             (item_id,),
         ).fetchall()
 
+    def for_ref(self, ref_kind: str, ref_id: str) -> tuple[str, ...]:
+        """The item ids that link this record — the search reindex's dirty set."""
+        rows = self.connection.execute(
+            "SELECT item_id FROM item_refs WHERE ref_kind = ? AND ref_id = ? ORDER BY item_id",
+            (ref_kind, ref_id),
+        ).fetchall()
+        return tuple(str(row["item_id"]) for row in rows)
+
     def clear_for_item(self, item_id: str) -> None:
         """Remove the item's references before its replacement writes."""
         self._clear("item_id", item_id)

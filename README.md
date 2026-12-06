@@ -89,7 +89,7 @@ content, and marks the export verified in `sync_state`. An unchanged archive
 writes no file and creates no new backup. `./scripts/loft drill` restores the
 newest and oldest retained backup and checks each against its own manifest.
 
-Install the user-level systemd timer with `scripts/install-nightly.sh`; it
+Install the user-level systemd timer with `make install`; it
 runs at 02:00 local and `Persistent=true` catches up a missed run on the next
 boot/login. `loginctl enable-linger "$USER"` lets it run while you are logged
 out. The procedure is in `docs/TECHSPEC/07-exports.md` §17.9.

@@ -1263,6 +1263,16 @@ summary:focus-visible {
   padding: 1.4rem 0.4rem;
 }
 
+.continuity-banner {
+  margin: 0.5rem 0 0;
+  padding: 0.7rem 0.9rem;
+  border: 1px solid color-mix(in srgb, var(--accent) 40%, var(--line));
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--accent) 10%, var(--paper));
+  color: var(--ink);
+  font-size: 0.9rem;
+}
+
 .band-more {
   display: block;
   color: var(--accent);

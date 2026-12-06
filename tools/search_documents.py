@@ -62,9 +62,9 @@ class SearchDocumentWire:
 
 @dataclass(frozen=True)
 class SearchIndexWire:
-    """The published index file — the generation day and its documents."""
+    """The published index file — its documents; no run-time stamp, so an
+    unchanged archive publishes an identical file."""
 
-    generated: str
     documents: list[SearchDocumentWire]
 
 

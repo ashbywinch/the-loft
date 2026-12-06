@@ -17,6 +17,7 @@ import logging
 import os
 import sys
 from collections.abc import Callable, Mapping
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -30,7 +31,13 @@ from loft.live.export.archive_view import ArchiveView
 from loft.live.import_claims import import_claims
 from loft.live.job_writes import JobWrites
 from loft.live.migrate import VerificationInputs, migrate, verify
-from loft.live.operational import BackupError, OperationalBackup
+from loft.live.operational import (
+    BackupError,
+    NightlyError,
+    NightlyJob,
+    OperationalBackup,
+    write_continuity,
+)
 from loft.live.paths import default_database_path, read_database_enabled
 from loft.live.schema import SchemaError
 from loft.live.stage_writes import StageWrites, import_classes
@@ -66,6 +73,8 @@ def cmd_publish(args: argparse.Namespace) -> int:
     try:
         source = ArchiveView(live, archive) if live is not None else archive
         Projection(source, Path(args.data)).build()
+        if live is not None:
+            _ = write_continuity(Path(args.data), live.connection, now=datetime.now(UTC))
     finally:
         if live is not None:
             live.close()
@@ -448,6 +457,62 @@ def cmd_rebuild(args: argparse.Namespace) -> int:
         store.close()
 
 
+def cmd_nightly(args: argparse.Namespace) -> int:
+    """Run the nightly export, backup, retention and marker."""
+    try:
+        store = LiveStore.open(Path(args.path), app_version=app_version())
+    except SchemaError as error:
+        print(f"nightly: {error}")
+        return 1
+    try:
+        paths = LoftPaths(
+            human_archive_dir=Path(args.human),
+            backup_dir=Path(args.backup),
+            nightly_staging=Path(args.staging),
+        )
+        report = NightlyJob(store, paths, monthly_keep=args.monthly_keep).run()
+    except (NightlyError, OSError) as error:
+        print(f"nightly: {error}")
+        return 1
+    finally:
+        store.close()
+    print(f"nightly: content {report.content_id[:12]} through event {report.exported_through}")
+    print(f"human: {'written' if report.human_written else 'unchanged'} ({len(report.human_changed)} file(s))")
+    print(f"backup: {'written' if report.backup_written else 'unchanged'} at {report.nightly}")
+    if report.monthly is not None:
+        print(f"monthly: {report.monthly}")
+    print(f"retained: {len(report.retained_nightly)} nightly, {len(report.retained_monthly)} monthly")
+    print(f"nightly: verified at {report.last_verified_export_at}")
+    return 0
+
+
+def cmd_drill(args: argparse.Namespace) -> int:
+    """Restore the newest and oldest retained backups and check each alone."""
+    try:
+        store = LiveStore.open(Path(args.path), app_version=app_version())
+    except SchemaError as error:
+        print(f"drill: {error}")
+        return 1
+    try:
+        paths = LoftPaths(
+            human_archive_dir=Path(args.human),
+            backup_dir=Path(args.backup),
+            nightly_staging=Path(args.staging),
+        )
+        report = NightlyJob(store, paths).drill()
+    except NightlyError as error:
+        print(f"drill: {error}")
+        return 1
+    finally:
+        store.close()
+    for path in report.restored:
+        print(f"drill: restored {path}")
+    for finding in report.findings:
+        print(f"drill: {finding}")
+    print(f"drill: {'ok' if report.ok else 'FAILED'}")
+    return 0 if report.ok else 1
+
+
 def cmd_export(args: argparse.Namespace) -> int:
     """Write the human archive (the document leg and the views)."""
     try:
@@ -792,6 +857,35 @@ def _backup_command(sub: Any) -> None:
     )
 
 
+def _nightly_command(sub: Any) -> None:
+    """`loft nightly` — the nightly export/backup/retention run."""
+    p = _command(
+        sub,
+        name="nightly",
+        help_text="export, back up, verify and retain — the systemd timer's command",
+        fn=cmd_nightly,
+    )
+    p.add_argument("--path", default=str(default_database_path()))
+    p.add_argument("--human", default=str(LoftPaths.HUMAN_ARCHIVE_DIR))
+    p.add_argument("--backup", default=str(LoftPaths.BACKUP_DIR))
+    p.add_argument("--staging", default=str(LoftPaths.NIGHTLY_STAGING))
+    p.add_argument("--monthly-keep", type=int, default=2)
+
+
+def _drill_command(sub: Any) -> None:
+    """`loft drill` — restore the newest and oldest retained backups."""
+    p = _command(
+        sub,
+        name="drill",
+        help_text="restore the newest and oldest retained backup and verify each",
+        fn=cmd_drill,
+    )
+    p.add_argument("--path", default=str(default_database_path()))
+    p.add_argument("--human", default=str(LoftPaths.HUMAN_ARCHIVE_DIR))
+    p.add_argument("--backup", default=str(LoftPaths.BACKUP_DIR))
+    p.add_argument("--staging", default=str(LoftPaths.NIGHTLY_STAGING))
+
+
 def _gedcom_command(sub: Any) -> None:
     """`loft gedcom` — the interchange format's import and export."""
     p = sub.add_parser(
@@ -828,6 +922,8 @@ def build_parser() -> argparse.ArgumentParser:
     _rebuild_command(sub)
     _export_command(sub)
     _backup_command(sub)
+    _nightly_command(sub)
+    _drill_command(sub)
     _gedcom_command(sub)
     return parser
 

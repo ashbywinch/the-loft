@@ -1,0 +1,9 @@
+[Unit]
+Description=The Loft — nightly export, backup and retention
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=@REPO@
+ExecStart=@REPO@/scripts/loft nightly

@@ -49,7 +49,7 @@ def sync_tree(
     staged = _files(staging)
     if not set(required) <= staged:
         return TreeSyncReport(written=(), removed=())
-    manifests = tuple(dict.fromkeys((*required, "db-manifest.json")))
+    manifests = required
     live.mkdir(parents=True, exist_ok=True)
     order = sorted(staged, key=lambda name: (name in manifests, name))
     written: list[str] = []

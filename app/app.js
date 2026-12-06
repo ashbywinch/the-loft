@@ -5,7 +5,7 @@
 
 import { loadBootstrap, loadData, loadSearch, loadTranscripts } from "./data.js";
 import { onRoute, parseHash } from "./router.js";
-import { el } from "./ui.js";
+import { continuityBanner, el } from "./ui.js";
 import { gateScreen } from "./gate.js";
 import { loadLeaflet } from "./leaflet.js";
 import { render as home } from "./views/home.js";
@@ -88,6 +88,7 @@ export async function boot() {
     relationships: [],
     imports: [],
     transcripts: {},
+    continuity: null,
     byId: new Map(),
     me,
   });
@@ -266,6 +267,8 @@ export async function boot() {
         view = module[VIEW_EXPORT[name] ?? "render"];
       }
       view(main, ctx, state);
+      const banner = continuityBanner(state);
+      if (banner) root.insertBefore(banner, main);
     } catch (error) {
       // Two-tier failure (docs/coding-standards.md): a plain line for the
       // visitor, the root cause in the log — a view crash is never a blank page.

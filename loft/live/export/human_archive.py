@@ -11,10 +11,10 @@ from __future__ import annotations
 
 import hashlib
 import json
-from datetime import UTC, datetime
 from pathlib import Path
 from typing import ClassVar
 
+from loft.live.content_identity import ContentIdentity
 from loft.live.export.asset_json import AssetJson
 from loft.live.export.counts import Counts
 from loft.live.export.date_tree import DateTree, date_text
@@ -34,7 +34,6 @@ from loft.live.identity_map import date_value
 from loft.live.items import ItemContent
 from loft.live.path_overlap import paths_overlap
 from loft.live.store import LiveStore
-from loft.live.tables import EventsTable
 from tools.loft_paths import LoftPaths
 from tools.records import Item, Org, Person, Place, Relationship
 from tools.theme import Theme
@@ -48,6 +47,7 @@ class HumanArchive:
         LoftPaths.ARCHIVE_DIR,
         LoftPaths.WORKSPACE / "archive",
         LoftPaths.WORKSPACE / "backup",
+        LoftPaths.HUMAN_ARCHIVE_DIR,
     )
     VIEWER_EXTRA: ClassVar[tuple[str, ...]] = (
         "told_by",
@@ -481,11 +481,12 @@ class HumanArchive:
         pages = self._manifest_pages()
         assets = self._manifest_assets()
         counts = self._counts(pages, assets)
-        exported_through = EventsTable(self.store.connection).max_seq()
+        identity = ContentIdentity.of(self.store.connection)
         return Manifest(
             schema=self.SCHEMA,
-            exported_through=exported_through,
-            exported_at=datetime.now(UTC).isoformat(),
+            exported_through=identity.exported_through,
+            exported_at=identity.last_event_at,
+            content_id=identity.content_id,
             counts=counts,
             pages=pages,
             assets=assets,

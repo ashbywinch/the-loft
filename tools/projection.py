@@ -383,7 +383,7 @@ def projection_json(archive: ProjectionSource) -> dict[str, str]:
         themes=themes.themes,
     )
     files["search.json"] = json.dumps(
-        asdict(SearchIndexWire(generated=index.generated, documents=[document.wire() for document in documents])),
+        asdict(SearchIndexWire(documents=[document.wire() for document in documents])),
         indent=1,
         ensure_ascii=False,
     )

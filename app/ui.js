@@ -66,6 +66,24 @@ export function header(title, state = null, back = false) {
   return bar;
 }
 
+export function continuityBanner(state = null) {
+  // The nightly job's view: a banner only when the last verified export is
+  // older than the threshold (1 missed night). A missing marker means the
+  // archive has never been backed up, which is louder, not quieter.
+  const continuity = state?.continuity;
+  if (!continuity) return null;
+  const missed = continuity.missed_nights;
+  const threshold = continuity.threshold_nights ?? 1;
+  const never = missed === null || missed === undefined;
+  if (!never && missed < threshold) return null;
+  const last = continuity.last_verified_export_at;
+  const text =
+    never || !last
+      ? "The archive has not been backed up yet. Run the nightly job and check its result."
+      : `The archive's last verified backup was ${missed} night${missed === 1 ? "" : "s"} ago (${last.slice(0, 10)}). Check the nightly job.`;
+  return el("div", { class: "continuity-banner", role: "status" }, text);
+}
+
 export function chip(text, href = null) {
   // A real anchor when it has an href: focusable, keyboard-activatable,
   // exposed to screen readers (WCAG AA) — a plain span otherwise.

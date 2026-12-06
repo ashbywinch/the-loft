@@ -36,11 +36,14 @@ def _retained(path: Path) -> RetainedBackup | None:
     content_id = str(data.get("content_id") or "")
     if not content_id:
         return None
+    exported = data.get("exported_through")
+    if not isinstance(exported, int) or exported < 0:
+        return None
     return RetainedBackup(
         path=path,
         label=path.name,
         content_id=content_id,
-        exported_through=int(data.get("exported_through") or 0),
+        exported_through=exported,
     )
 
 
@@ -77,7 +80,11 @@ def distinct(found: tuple[RetainedBackup, ...]) -> tuple[RetainedBackup, ...]:
 
 
 def prune_nightly(root: Path, keep: Path) -> tuple[RetainedBackup, ...]:
-    """Keep only the current nightly; remove every other complete nightly."""
+    """Keep only the current nightly; remove every other complete nightly.
+
+    If *keep* is not itself a readable backup, nothing is removed."""
+    if _retained(keep) is None:
+        return ()
     removed: list[RetainedBackup] = []
     for backup in backups(root):
         if backup.path == keep:
@@ -98,17 +105,28 @@ def promote_monthly(source: Path, root: Path, label: str) -> Path | None:
         return None
     root.mkdir(parents=True, exist_ok=True)
     temporary = root / f".{label}.{os.urandom(4).hex()}.tmp"
-    shutil.copytree(source, temporary)
-    os.replace(temporary, target)
+    try:
+        shutil.copytree(source, temporary)
+        os.replace(temporary, target)
+    except BaseException:
+        shutil.rmtree(temporary, ignore_errors=True)
+        raise
     return target
 
 
 def prune_monthly(root: Path, *, keep: int = 2) -> tuple[RetainedBackup, ...]:
-    """Keep the newest *keep* months with distinct archive content."""
-    retained = distinct(backups(root))
+    """Keep the newest *keep* months with distinct archive content.
+
+    If no complete backup is readable, nothing is removed."""
+    if keep < 1:
+        return ()
+    found = backups(root)
+    if not found:
+        return ()
+    retained = distinct(found)
     keep_paths = {backup.path for backup in retained[:keep]}
     removed: list[RetainedBackup] = []
-    for backup in backups(root):
+    for backup in found:
         if backup.path in keep_paths:
             continue
         shutil.rmtree(backup.path)

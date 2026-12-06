@@ -105,7 +105,7 @@ class NightlyJob:
             self._mark(now, identity)
             nightly_root = self.paths.backup_dir / "nightly"
             monthly_root = self.paths.backup_dir / "monthly"
-            return NightlyReport(
+            report = NightlyReport(
                 content_id=identity.content_id,
                 exported_through=identity.exported_through,
                 human_written=human.written,
@@ -117,8 +117,12 @@ class NightlyJob:
                 retained_monthly=tuple(retained.path for retained in retention.backups(monthly_root)),
                 last_verified_export_at=now.isoformat(),
             )
-        finally:
+        except BaseException:
+            # leave the staging tree for inspection; the next run clears it
+            raise
+        else:
             shutil.rmtree(staging, ignore_errors=True)
+        return report
 
     def drill(self) -> DrillReport:
         """Restore the newest and oldest retained dump and check each alone."""
@@ -185,7 +189,13 @@ class NightlyJob:
         if target.exists():
             shutil.rmtree(target)
         root.mkdir(parents=True, exist_ok=True)
-        os.replace(stage, target)
+        if os.stat(stage).st_dev == os.stat(root).st_dev:
+            os.replace(stage, target)
+        else:
+            # a configured staging area on another filesystem cannot rename;
+            # copy instead (the staging dir is removed once the copy is whole)
+            shutil.copytree(stage, target)
+            shutil.rmtree(stage, ignore_errors=True)
         current = retention.latest(root)
         if current is None:
             raise NightlyError("the new nightly backup is not readable")

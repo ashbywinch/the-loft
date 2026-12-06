@@ -25,7 +25,11 @@ class TreeSyncReport:
 
 
 def _sha(path: Path) -> str:
-    return hashlib.sha256(path.read_bytes()).hexdigest()
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
 
 
 def _files(root: Path) -> set[str]:
@@ -33,10 +37,15 @@ def _files(root: Path) -> set[str]:
 
 
 def sync_tree(staging: Path, live: Path) -> TreeSyncReport:
-    """Make *live* match *staging*, writing and removing only the differences."""
+    """Make *live* match *staging*, writing and removing only the differences.
+
+    A staging tree without both human-archive manifests is not a complete
+    publication; the function writes nothing and removes nothing from it."""
+    staged = _files(staging)
+    if not {"manifest.json", "manifest.sha256"} <= staged:
+        return TreeSyncReport(written=(), removed=())
     manifests = ("manifest.json", "manifest.sha256", "db-manifest.json")
     live.mkdir(parents=True, exist_ok=True)
-    staged = _files(staging)
     order = sorted(staged, key=lambda name: (name in manifests, name))
     written: list[str] = []
     for name in order:

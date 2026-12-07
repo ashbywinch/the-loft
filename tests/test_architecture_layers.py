@@ -48,6 +48,7 @@ DOMAIN_MODULES = (
     "pipeline/artefacts.py",
     "pipeline/batch_record.py",
     "pipeline/boundary.py",
+    "pipeline/classified_pages.py",
     "pipeline/confirmation.py",
     "pipeline/detect/column_run.py",
     "pipeline/detect/mark.py",

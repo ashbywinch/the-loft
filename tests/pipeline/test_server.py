@@ -1713,6 +1713,23 @@ def test_sync_page_serves_the_view_image(server: ServerFixture) -> None:
         assert view.size == (2600, 4000)
 
 
+def test_sync_page_serves_a_nested_page_name(server: ServerFixture) -> None:
+    """A pile scanned into a dated subfolder keeps its relative page name; the
+    page route serves it whether the slash is written raw or percent-encoded
+    (the app encodes it)."""
+    _seed_sync_batch(server)
+    nested = server.data_dir / "2026-08-17"
+    nested.mkdir(parents=True)
+    Image.new("RGB", (2600, 4000), (200, 180, 150)).save(nested / "p1.jpg", "JPEG")
+    for path in (
+        "/api/sync/batch/adopt-0001/page/2026-08-17/p1.jpg",
+        "/api/sync/batch/adopt-0001/page/2026-08-17%2Fp1.jpg",
+    ):
+        status, raw = server.get(path, cookie=server.cookie)
+        assert status == 200, path
+        assert raw[:4] == b"RIFF" and raw[8:12] == b"WEBP", path
+
+
 def test_sync_page_rejects_unknown_and_unsafe_names(server: ServerFixture) -> None:
     _seed_sync_batch(server)
     status, _ = server.get("/api/sync/batch/adopt-0001/page/nope.jpg", cookie=server.cookie)
@@ -2049,7 +2066,7 @@ def test_a_categorised_page_that_no_later_stage_has_touched_is_classified(server
 
     _seed_row_page(server)
     (server.work_dir / "adopt-0001" / "classify.json").write_text(
-        _json.dumps({"p1.jpg": {"kind": "photo", "confidences": {"photo": 0.9}}}), encoding="utf-8"
+        _json.dumps({"p1.jpg": {"kind": "photograph", "confidences": {"photograph": 0.9}}}), encoding="utf-8"
     )
     (server.work_dir / "adopt-0001" / "ocr-guess" / "p1.rows.json").unlink()  # no reading: nothing later ran
     (server.work_dir / "adopt-0001" / "ocr-guess" / "p1.words.json").unlink()

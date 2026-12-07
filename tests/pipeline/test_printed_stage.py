@@ -99,7 +99,7 @@ def test_a_printed_page_is_transcribed_directly_and_the_marker_makes_it_idempote
 
 
 def test_the_row_pipeline_skips_a_page_already_read_directly(tmp_path: Path) -> None:
-    """An old classify record names the page "text" (the row route), but the
+    """A classify record names the page "handwriting" (the row route), but the
     printed marker proves the page was read directly: the row pipeline is not
     applied again — the marker is the page's stage-5 completion."""
     import json
@@ -111,7 +111,7 @@ def test_the_row_pipeline_skips_a_page_already_read_directly(tmp_path: Path) -> 
     guess_dir.mkdir(parents=True, exist_ok=True)
     (guess_dir / "p1.printed.json").write_text(json.dumps({"page": "p1.jpg", "chars": 10}))
     classify = {
-        "p1.jpg": {"kind": "text", "confidences": {"text": 0.99}},
+        "p1.jpg": {"kind": "handwriting", "confidences": {"handwriting": 0.99}},
         "p2.jpg": {"kind": "handwriting", "confidences": {"handwriting": 0.9}},
     }
     rows = run.rows_pages(Classification(classify, ["p1.jpg", "p2.jpg"], []))

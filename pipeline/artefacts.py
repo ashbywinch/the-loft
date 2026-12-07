@@ -139,6 +139,14 @@ class BatchArtefacts:
         """The page's text — the review's draft, whatever read wrote it."""
         return self.guess_dir / f"{Path(page).stem}.txt"
 
+    def sidecar(self, page: str, suffix: str) -> Path:
+        """A page's sidecar beside its reading, named by the page's stem.
+
+        The work tree flattens every page artefact by stem, so a page in a
+        dated subfolder keeps its relative registry name while its text,
+        markers and sidecars sit flat in `ocr-guess/`."""
+        return self.guess_dir / f"{Path(page).stem}{suffix}"
+
     def marker(self, page: str, kind: str) -> Path:
         """One read marker (``printed``, ``structured``, ``rows``, ``words``)."""
         return self.guess_dir / f"{Path(page).stem}.{kind}.json"

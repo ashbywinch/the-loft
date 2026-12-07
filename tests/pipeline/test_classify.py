@@ -52,11 +52,11 @@ def test_classify_pages_records_the_kind(tmp_path: Path) -> None:
         p.write_bytes(b"x")
 
     def fake(_page: Path) -> PageClassification:
-        return PageClassification("photo")
+        return PageClassification("photograph")
 
     result = classify_pages(pages, fake, root)
-    assert result["a.jpg"].kind == "photo"
-    assert result["b.jpg"].kind == "photo"
+    assert result["a.jpg"].kind == "photograph"
+    assert result["b.jpg"].kind == "photograph"
 
 
 def test_classify_pages_keys_by_relative_path_for_nested_piles(tmp_path: Path) -> None:
@@ -67,7 +67,7 @@ def test_classify_pages_keys_by_relative_path_for_nested_piles(tmp_path: Path) -
         p.write_bytes(b"x")
 
     def fake(_page: Path) -> PageClassification:
-        return PageClassification("text")
+        return PageClassification("handwriting")
 
     result = classify_pages(pages, fake, root)
     assert sorted(result) == ["sub/nested.png", "top.JPG"]  # relative keys, no basename collision
@@ -89,14 +89,14 @@ def test_run_classify_is_idempotent(tmp_path: Path) -> None:
 
     def fake(_page: Path) -> PageClassification:
         calls["n"] += 1
-        return PageClassification("photo")
+        return PageClassification("photograph")
 
     first = run_classify(batch, registry_dir=registry, work_dir=tmp_path / "work", classifier=fake)
     second = run_classify(batch, registry_dir=registry, work_dir=tmp_path / "work", classifier=fake)
     assert first == second
     assert calls["n"] == 1  # the classifier ran once — the stage is a cache
     written = json.loads((tmp_path / "work" / batch / "classify.json").read_text(encoding="utf-8"))
-    assert written["a.jpg"]["kind"] == "photo"
+    assert written["a.jpg"]["kind"] == "photograph"
     assert list(written["a.jpg"]) == ["kind"]  # the wire record is the kind alone
 
 
@@ -150,7 +150,7 @@ def test_the_read_route_is_the_category_table() -> None:
     """The category decides how the page is read (docs/PLAN/page-categories.md):
     a photograph, a drawing or a postcard's picture side is not read; printed
     writing is one direct read; handwriting takes the row pipeline; a form is
-    structured. A record written in the old vocabulary routes by what it named."""
+    structured."""
 
     assert PageClassification.read_route({"kind": "photograph"}) == "none"
     assert PageClassification.read_route({"kind": "drawing"}) == "none"
@@ -158,6 +158,3 @@ def test_the_read_route_is_the_category_table() -> None:
     assert PageClassification.read_route({"kind": "printed"}) == "direct"
     assert PageClassification.read_route({"kind": "handwriting"}) == "rows"
     assert PageClassification.read_route({"kind": "form"}) == "structured"
-    # the pre-2026-11-02 records
-    assert PageClassification.read_route({"kind": "text"}) == "rows"
-    assert PageClassification.read_route({"kind": "photo"}) == "none"

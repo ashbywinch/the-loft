@@ -64,14 +64,20 @@ def test_validate_confirmation_rejects_bad_shapes() -> None:
 
 
 def test_validate_confirmation_rejects_a_page_that_is_not_a_name() -> None:
-    """A page name becomes a path segment in the drafts read. A name carrying a
-    separator or ".." would fail that read, making /drafts refuse the batch."""
-    for bad in ("../p1.jpg", "sub/p1.jpg", "..", "p1.jpg\u0000", ""):
+    """A page name is a safe relative path: a pile scanned into a dated
+    subfolder keeps its nested name, while traversal, absolute paths and empty
+    segments fail the read."""
+    for bad in ("../p1.jpg", "/p1.jpg", "sub//p1.jpg", "sub/../p1.jpg", "..", "p1.jpg\u0000", ""):
         with pytest.raises(ValueError, match="pages"):
             ConfirmationPayload.validate(_confirmation(pages=["p1.jpg", bad]))
     # a non-string is no name at all
     with pytest.raises(ValueError, match="pages"):
         ConfirmationPayload.validate(_confirmation(pages=["p1.jpg", 7]))
+
+
+def test_validate_confirmation_accepts_a_nested_page_name() -> None:
+    """A pile scanned into a dated subfolder keeps its relative page names."""
+    assert ConfirmationPayload.validate(_confirmation(pages=["2026-08-17/p1.jpg"]))["pages"] == ["2026-08-17/p1.jpg"]
 
 
 def test_validate_confirmation_keeps_the_phone_export_spelling() -> None:
@@ -370,14 +376,18 @@ def test_record_confirmation_rejects_unknown_batch_without_writing(tmp_path: Pat
     assert not (tmp_path / "archive").exists()  # nothing minted for the unknown batch
 
 
-def test_safe_page_name_allows_phone_duplicate_suffixes(tmp_path: Path) -> None:
-    """Phone export duplicates arrive as "name~2.jpg" — the guard must not
-    reject real scans. Traversal stays blocked."""
+def test_safe_page_name_allows_phone_suffixes_and_nested_piles(tmp_path: Path) -> None:
+    """Phone export duplicates arrive as "name~2.jpg", and a pile scanned into
+    a dated subfolder keeps its relative page name. Traversal stays blocked."""
     from pipeline.api.sync import safe_page_name
 
     assert safe_page_name("1782635795946-5f7905a9~2.jpg")
     assert safe_page_name("plain-name.jpg")
+    assert safe_page_name("2026-08-17/2026-08-17-01.jpg")
     assert not safe_page_name("../etc/passwd")
+    assert not safe_page_name("2026-08-17/../etc/passwd")
+    assert not safe_page_name("/etc/passwd")
+    assert not safe_page_name("a//b.jpg")
     assert not safe_page_name("..")
 
 
@@ -392,6 +402,18 @@ def test_draft_payloads_rejects_unsafe_page_names(tmp_path: Path) -> None:
     (guess / "boundaries.json").write_text(json.dumps([{"pages": [".."]}]), encoding="utf-8")
     with pytest.raises(ValueError):
         draft_payloads("adopt-0001", tmp_path)
+
+
+def test_draft_payloads_serves_a_nested_page_name(tmp_path: Path) -> None:
+    """A pile scanned into a dated subfolder keeps its relative page name; the
+    drafts read finds the text beside it and the review surface can render it."""
+    guess = tmp_path / "adopt-0001" / "ocr-guess"
+    guess.mkdir(parents=True)
+    (guess / "p1.txt").write_text("Dear Mum", encoding="utf-8")
+    (guess / "boundaries.json").write_text(json.dumps([{"pages": ["2026-08-17/p1.jpg"]}]), encoding="utf-8")
+    drafts = draft_payloads("adopt-0001", tmp_path)
+    assert drafts[0]["pages"] == ["2026-08-17/p1.jpg"]
+    assert drafts[0]["texts"] == {"2026-08-17/p1.jpg": "Dear Mum"}
 
 
 def test_rotate_page_remaps_the_words(tmp_path: Path) -> None:

@@ -28,27 +28,11 @@ def _flag(page: str, starts: bool = False, ends: bool = False, greeting: str | N
     return PageFlag(page=page, text="", starts_document=starts, ends_document=ends, greeting=greeting)
 
 
-def test_duplex_pairs_a_photo_with_its_text_side() -> None:
-    """A photo page adjacent to a text page of the same paper is the two
-    sides of one sheet — one document, the picture side first (VR15,
-    acceptance 21)."""
-    pages = ["p1.jpg", "p2.jpg"]
-    docs = score_boundaries(
-        pages,
-        _kinds(("p1.jpg", "photo"), ("p2.jpg", "text")),
-        _dims(("p1.jpg", 3500, 2333), ("p2.jpg", 3500, 2215)),  # aspects 0.667 vs 0.633
-        {"p1.jpg": None, "p2.jpg": "POST CARD"},
-        {},
-    )
-    assert len(docs) == 1
-    assert docs[0].pages == ["p1.jpg", "p2.jpg"]
-
-
 def test_duplex_pairs_the_current_picture_kinds_with_their_text_side() -> None:
-    """The classifier writes the CURRENT vocabulary — "photograph", and
+    """The classifier writes the current vocabulary — "photograph", and
     "postcard_face" for a postcard's picture side. The duplex cue must read
     both, or no postcard's sides ever pair and each side becomes its own
-    document (the light-kind tuple knew only the legacy "photo")."""
+    document."""
     pages = ["back.jpg", "front.jpg"]
     for front in ("photograph", "postcard_face"):
         docs = score_boundaries(
@@ -69,7 +53,7 @@ def test_duplex_reorders_a_text_side_scanned_first() -> None:
     pages = ["back.jpg", "front.jpg"]
     docs = score_boundaries(
         pages,
-        _kinds(("back.jpg", "text"), ("front.jpg", "photo")),
+        _kinds(("back.jpg", "handwriting"), ("front.jpg", "photograph")),
         _dims(("back.jpg", 3500, 2215), ("front.jpg", 2333, 3500)),
         {"back.jpg": "POST CARD", "front.jpg": None},
         {},
@@ -84,7 +68,7 @@ def test_duplex_never_fires_across_different_papers() -> None:
     pages = ["photo.jpg", "letter.jpg"]
     docs = score_boundaries(
         pages,
-        _kinds(("photo.jpg", "photo"), ("letter.jpg", "text")),
+        _kinds(("photo.jpg", "photograph"), ("letter.jpg", "handwriting")),
         _dims(("photo.jpg", 2000, 3000), ("letter.jpg", 3500, 1500)),  # 0.667 vs 0.429
         {"photo.jpg": None, "letter.jpg": "Dear X"},
         {},
@@ -99,7 +83,12 @@ def test_duplex_greedy_consumes_disjoint_pairs() -> None:
     pages = ["b1.jpg", "f1.jpg", "b2.jpg", "f2.jpg"]
     docs = score_boundaries(
         pages,
-        _kinds(("b1.jpg", "text"), ("f1.jpg", "photo"), ("b2.jpg", "text"), ("f2.jpg", "photo")),
+        _kinds(
+            ("b1.jpg", "handwriting"),
+            ("f1.jpg", "photograph"),
+            ("b2.jpg", "handwriting"),
+            ("f2.jpg", "photograph"),
+        ),
         {p: PageSize(3500, 2215) for p in pages},
         {p: f"text {p}" if "b" in p else None for p in pages},
         {},
@@ -115,7 +104,7 @@ def test_text_pages_of_different_papers_split() -> None:
     pages = ["a4.jpg", "postcard.jpg"]
     docs = score_boundaries(
         pages,
-        _kinds(("a4.jpg", "text"), ("postcard.jpg", "text")),
+        _kinds(("a4.jpg", "handwriting"), ("postcard.jpg", "handwriting")),
         _dims(("a4.jpg", 2480, 3508), ("postcard.jpg", 3500, 1500)),  # 0.707 vs 0.429
         {"a4.jpg": "page one", "postcard.jpg": "POST CARD"},
         {},
@@ -129,7 +118,7 @@ def test_page_number_two_continues_despite_a_model_start_flag() -> None:
     pages = ["p1.jpg", "p2.jpg"]
     docs = score_boundaries(
         pages,
-        _kinds(("p1.jpg", "text"), ("p2.jpg", "text")),
+        _kinds(("p1.jpg", "handwriting"), ("p2.jpg", "handwriting")),
         {p: PageSize(2480, 3508) for p in pages},
         {"p1.jpg": "Dear X", "p2.jpg": "2"},
         {"p2.jpg": _flag("p2.jpg", starts=True)},  # the model misread it
@@ -143,7 +132,7 @@ def test_page_number_one_starts_a_new_document() -> None:
     pages = ["p1.jpg", "p2.jpg"]
     docs = score_boundaries(
         pages,
-        _kinds(("p1.jpg", "text"), ("p2.jpg", "text")),
+        _kinds(("p1.jpg", "handwriting"), ("p2.jpg", "handwriting")),
         {p: PageSize(2480, 3508) for p in pages},
         {"p1.jpg": "…mid-letter", "p2.jpg": "1"},
         {},
@@ -157,7 +146,7 @@ def test_model_flags_boundary_without_other_evidence() -> None:
     pages = ["a.jpg", "b.jpg"]
     docs = score_boundaries(
         pages,
-        _kinds(("a.jpg", "text"), ("b.jpg", "text")),
+        _kinds(("a.jpg", "handwriting"), ("b.jpg", "handwriting")),
         {p: PageSize(2480, 3508) for p in pages},
         {"a.jpg": "page one", "b.jpg": "Dear Maman"},
         {"b.jpg": _flag("b.jpg", starts=True, greeting="Chère Maman.")},
@@ -172,7 +161,7 @@ def test_model_flags_join_without_boundary_cues() -> None:
     pages = ["a.jpg", "b.jpg"]
     docs = score_boundaries(
         pages,
-        _kinds(("a.jpg", "text"), ("b.jpg", "text")),
+        _kinds(("a.jpg", "handwriting"), ("b.jpg", "handwriting")),
         {p: PageSize(2480, 3508) for p in pages},
         {"a.jpg": "page one", "b.jpg": "more of the letter"},
         {},
@@ -186,7 +175,7 @@ def test_standalone_photo_is_its_own_document() -> None:
     pages = ["f1.jpg", "f2.jpg"]
     docs = score_boundaries(
         pages,
-        _kinds(("f1.jpg", "photo"), ("f2.jpg", "photo")),
+        _kinds(("f1.jpg", "photograph"), ("f2.jpg", "photograph")),
         {p: PageSize(3500, 2333) for p in pages},
         {p: None for p in pages},
         {},
@@ -212,7 +201,7 @@ def test_greeting_and_signoff_carry_into_duplex_docs() -> None:
     pages = ["front.jpg", "back.jpg"]
     docs = score_boundaries(
         pages,
-        _kinds(("front.jpg", "photo"), ("back.jpg", "text")),
+        _kinds(("front.jpg", "photograph"), ("back.jpg", "handwriting")),
         {p: PageSize(3500, 2215) for p in pages},
         {"front.jpg": None, "back.jpg": "POST CARD"},
         {"back.jpg": _flag("back.jpg", starts=True, greeting="Chère Maman.")},

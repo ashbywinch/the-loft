@@ -27,6 +27,7 @@ from typing import TYPE_CHECKING, Any, ClassVar, NamedTuple
 from pipeline.artefacts import BatchArtefacts
 from pipeline.batch_record import BatchRecord
 from pipeline.boundary import Boundary
+from pipeline.classified_pages import ClassifiedPages
 from pipeline.page_classification import PageClassification
 from pipeline.registry import load_batch
 from pipeline.transcribe.printed import TranscriptRead
@@ -66,33 +67,15 @@ class EngineView:
         """The view after a stage ran (the classification may have changed)."""
         return EngineView.of(record, self.artefacts.work_dir, self.stages)
 
-    def text_pages(self) -> list[str]:
-        """The pages whose category carries writing to read."""
-        return PageClassification.text_pages(self.pages, self.classify)
-
-    def row_pages(self) -> list[str]:
-        """The text pages the row pipeline reads (they need an upright first)."""
-        return [name for name in self.text_pages() if PageClassification.read_route(self.classify[name]) == "rows"]
-
-    def classify_gap(self) -> str | None:
-        """The classification's gap: a page with no record, or a pre-category one."""
-        unclassified = [name for name in self.pages if name not in self.classify]
-        legacy = [
-            name
-            for name in self.pages
-            if name in self.classify and self.classify[name].get("kind") in PageClassification.LEGACY_KINDS
-        ]
-        if unclassified:
-            return f"classify: {len(unclassified)} page(s) have no category, e.g. {unclassified[0]!r}"
-        if legacy:
-            return f"classify: {len(legacy)} page(s) carry the old category, e.g. {legacy[0]!r}"
-        return None
+    @property
+    def classified(self) -> ClassifiedPages:
+        return ClassifiedPages(self.pages, self.classify)
 
     def orient_gap(self) -> str | None:
         """A direct or structured read reads the page image itself: only the row
         pipeline needs the page turned upright first. The derivative stays a
         file by design; bound, its rotation row is recorded too."""
-        row_pages = self.row_pages()
+        row_pages = self.classified.row_pages()
         unoriented = [name for name in row_pages if not self.artefacts.oriented(name).is_file()]
         if unoriented:
             return f"orient: {len(unoriented)} page(s) are not oriented, e.g. {unoriented[0]!r}"
@@ -105,16 +88,16 @@ class EngineView:
 
     def read_gap(self) -> str | None:
         if self.stages is not None:
-            unread = [name for name in self.text_pages() if self.stages.reading(self.batch_id, name) is None]
+            unread = [name for name in self.classified.text_pages() if self.stages.reading(self.batch_id, name) is None]
         else:
             unread = [
                 name
-                for name in self.text_pages()
+                for name in self.classified.text_pages()
                 if not self.artefacts.is_read(name, PageClassification.read_route(self.classify[name]))
             ]
         if unread:
             return f"read: {len(unread)} page(s) have no text, e.g. {unread[0]!r}"
-        stale = [name for name in self.row_pages() if self.correction_pending(name)]
+        stale = [name for name in self.classified.row_pages() if self.correction_pending(name)]
         if stale:
             return f"read: {len(stale)} corrected page(s) await a re-read, e.g. {stale[0]!r}"
         return None
@@ -169,7 +152,7 @@ class EngineView:
 
     def group_gap(self) -> str | None:
         """A photograph-only pile has no writing to group a document around."""
-        if not self.text_pages():
+        if not self.classified.text_pages():
             return None
         if self.stages is not None:
             if self.stages.grouped(self.batch_id):
@@ -179,14 +162,6 @@ class EngineView:
         if boundaries is not None and not any(entry.provisional for entry in boundaries):
             return None  # grouped (an empty list is a grouped pile with no documents)
         return "group: no grouped boundaries.json — the pile's documents are not grouped"
-
-    def stale(self) -> list[str]:
-        """The pages whose classification is missing or pre-category."""
-        return [
-            name
-            for name in self.pages
-            if name not in self.classify or self.classify[name].get("kind") in PageClassification.LEGACY_KINDS
-        ]
 
 
 @dataclass(frozen=True)
@@ -211,11 +186,11 @@ class StageContext:
     def classify(self) -> None:
         self.batch.classify_pages(
             [self.view.folder / name for name in self.view.pages],
-            reclassify=self.view.stale(),
+            reclassify=self.view.classified.stale(),
         )
 
     def orient(self) -> None:
-        self.batch.orient_pages(self.view.row_pages(), self.view.folder)
+        self.batch.orient_pages(self.view.classified.row_pages(), self.view.folder)
 
     def read(self) -> None:
         classification = self.batch.classify_pages([self.view.folder / name for name in self.view.pages])
@@ -241,8 +216,13 @@ class StageSpec:
     run: Callable[[StageContext], None]
 
 
+def _classify_gap(view: EngineView) -> str | None:
+    """The classify stage's gap — the classification view's question."""
+    return view.classified.classify_gap()
+
+
 StageSpec.ALL = (
-    StageSpec("classify", EngineView.classify_gap, StageContext.classify),
+    StageSpec("classify", _classify_gap, StageContext.classify),
     StageSpec("orient", EngineView.orient_gap, StageContext.orient),
     StageSpec("read", EngineView.read_gap, StageContext.read),
     StageSpec("group", EngineView.group_gap, StageContext.group),

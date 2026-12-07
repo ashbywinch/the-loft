@@ -1088,7 +1088,7 @@ class _Routes:
             (_reprocess or _reprocess_page)(batch_id, page)
             return PageProcessingAnswer(batch_id=batch_id, page=page, processing=True)
 
-        @app.get("/api/sync/batch/{batch_id}/page/{page}")
+        @app.get("/api/sync/batch/{batch_id}/page/{page:path}")
         def sync_page(batch_id: str, page: str, request: Request) -> Any:
             """The oriented page image the review surface renders (auth-gated
             like the drafts; batch id and page name become path segments —
@@ -1153,7 +1153,7 @@ class _Routes:
 
             threading.Thread(target=_job, daemon=True).start()
 
-        @app.post("/api/sync/batch/{batch_id}/page/{page}/rotate")
+        @app.post("/api/sync/batch/{batch_id}/page/{page:path}/rotate")
         def sync_rotate_page(batch_id: str, page: str, request: Request, body: Mapping[str, Any] | None = None) -> Any:
             """The reviewer's orientation fix. The intent is the
             DESIRED cumulative rotation in quarter-turns — no image travels, the
@@ -1175,7 +1175,7 @@ class _Routes:
                 return PageProcessingAnswer(batch_id=batch_id, page=page, processing=False)
             return _start_processing(batch_id, page)
 
-        @app.post("/api/sync/batch/{batch_id}/page/{page}/reread")
+        @app.post("/api/sync/batch/{batch_id}/page/{page:path}/reread")
         def sync_reread_page(batch_id: str, page: str, request: Request) -> Any:
             """Retry a page's re-read after its last one failed (the reading
             model was unreachable): clear the failed state, mark transcribing,
@@ -1196,7 +1196,7 @@ class _Routes:
             self.registry_dir,
         )
 
-        @app.post("/api/sync/batch/{batch_id}/page/{page}/row-adjustments")
+        @app.post("/api/sync/batch/{batch_id}/page/{page:path}/row-adjustments")
         def sync_row_adjustments(
             batch_id: str, page: str, request: Request, body: Mapping[str, Any] | None = None
         ) -> Any:

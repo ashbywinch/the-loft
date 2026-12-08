@@ -22,6 +22,7 @@
 
 import { el } from "../ui.js";
 import { navigate } from "../router.js";
+import { paintTints } from "../tints.js";
 import { gateScreen } from "../gate.js";
 import { documentsToIdentify, drafts as draftItems, isMine, me, pendingImports, proposedPeople } from "../data.js";
 
@@ -1531,7 +1532,16 @@ function openViewer(session, imgBox) {
 
   const layer = el("div", { class: "rv-layer" });
   const img = el("img", { class: "rv-page", alt: "" });
-  layer.append(img);
+  // The machine's rows in their own colours — the same RowTint records the
+  // row screen paints. Read-only here: the transcript review shows which
+  // words belong to which row while the reviewer validates the text; row
+  // correction stays on the Rows screen.
+  const tintsSvg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  tintsSvg.setAttribute("class", "rv-tints");
+  const tintGroup = document.createElementNS("http://www.w3.org/2000/svg", "g");
+  tintGroup.setAttribute("class", "rv-tint");
+  tintsSvg.append(tintGroup);
+  layer.append(img, tintsSvg);
   imgBox.append(layer);
   session.layer = layer;
   session.img = img;
@@ -1544,6 +1554,8 @@ function openViewer(session, imgBox) {
     // at pane×scale px, a 5× sliver pushed off-pane.
     layer.style.width = `${img.naturalWidth}px`;
     layer.style.height = `${img.naturalHeight}px`;
+    tintsSvg.setAttribute("viewBox", `0 0 ${img.naturalWidth} ${img.naturalHeight}`);
+    paintTints(tintGroup, doc.tints?.[page] || []);
     if (layout) {
       layout.lines.forEach((line) => {
         if (!line.box) return;

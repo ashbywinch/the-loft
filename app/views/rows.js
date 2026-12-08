@@ -19,31 +19,15 @@
 
 import { el, header } from "../ui.js";
 import { navigate } from "../router.js";
+import { paintTints } from "../tints.js";
 import { rowAdjustmentBody, strokeAt, strokesFromAdjustments, widthFitRect } from "./review.js";
 
 const ROW_STROKE_MIN = 24; // page px of travel below which a touch is a tap, not a line
 const TAP_SCREEN_PX = 26; // a tap within this of a drawn line removes it
 
-/** One row's tint as an SVG path: its rectangles as subpaths, filled once at
- *  the record's alpha — the pipeline's single composite. */
-export function tintPath(rects) {
-  return (rects || []).map((r) => `M${r.x0} ${r.y0}H${r.x1}V${r.y1}H${r.x0}Z`).join("");
-}
-
-/** The tints → the row layer's paths. The fill and the opacity come from the
- *  record, never from a colour rule here. */
-export function paintTints(group, tints) {
-  group.replaceChildren(
-    ...(tints || []).map((tint) => {
-      const [red, green, blue, alpha] = tint.colour;
-      const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
-      path.setAttribute("d", tintPath(tint.rects));
-      path.setAttribute("fill", `rgb(${red} ${green} ${blue})`);
-      path.setAttribute("fill-opacity", String(alpha / 255));
-      return path;
-    }),
-  );
-}
+/** One row's tint and the tints → paths live in `../tints.js`, shared with the
+ *  transcription review's image pane. Re-exported for the row tests. */
+export { paintTints, tintPath } from "../tints.js";
 
 /** The rect the view fits: the writing's own union (the rows' rectangles),
  *  so the whole row set is on screen at a drawable pitch. */

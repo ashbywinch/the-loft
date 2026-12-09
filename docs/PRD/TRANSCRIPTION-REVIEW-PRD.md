@@ -21,6 +21,35 @@ obvious: what to check, what is doubtful, what happened before.
 
 ## 2. Requirements
 
+### The kinds of writing
+
+Every line of writing is exactly one of four kinds. The kind is a judgement of
+what the writing is for, never of where it sits.
+
+| Kind | What it is |
+|---|---|
+| **body** | The letter's running text. |
+| **interjection** | Writing meant to be read inside the body at a specific word, wherever it sits on the page. |
+| **marginalia** | Writing in the margin that is not an interjection. |
+| **note** | Writing conceptually disconnected from the body that is neither in the margin nor an interjection — a heading, a date, an address block. |
+
+Intent comes first: an interjection is an interjection wherever it is drawn,
+including in the margin. Only writing that is not an interjection can be
+marginalia or a note. The reviewer sees each line's kind and can change it. A
+rule or flourish is not writing and carries no kind.
+
+### The interjection's point
+
+An interjection is read at a point in the body: the gap after a specific word
+of a specific line. The pipeline proposes the point from the page's own
+evidence — a caret, an arrow, the writing's position — wherever it can, and
+leaves it unset when it cannot. The reviewer confirms the proposal, moves it to
+the right gap, or reclassifies the line as body, marginalia or note. The point
+is shown on the page: a caret at the gap and a thin arrow from the interjection's
+own writing to it. Confirming the point is the reviewer's act; there is no
+separate confirmation of the assembled text. A page is never confirmed with an
+interjection whose point is unset presented as settled (VR21).
+
 **VR1 — The reviewer never hunts.** Every word of the proposed
 transcription is tied to the place on the page it came from, visibly and
 unambiguously. When the reviewer reads a word, they see where it is on the
@@ -146,16 +175,16 @@ the requirement is the reviewer's experience.)
 **VR19 — Segments are faithful, and a box shows what it claims.** The
 transcription decomposes the page into segments — each a logically
 consecutive run of writing (a line, several lines of one paragraph, a
-margin annotation, an insertion) — each carrying its own text, box,
+margin annotation, an interjection) — each carrying its own text, box,
 and orientation. A segment never mixes writing whose positions are
 meaningful and different — a paragraph and the sign-off after it, a
 body line and a margin note caught up in its box. A box's purpose is
 to show the reviewer exactly what text they are being asked to
 validate and where it sits on the page; several lines of one paragraph
-may share a box when the engine produces it that way. Insertions are
-relationships — *this segment inserts into that one at this character
-position* — never merged into the target's text, never flattened into
-reading order. The transcription reconstructs into a table where every
+may share a box when the engine produces it that way. An interjection is
+a relationship — *this line is read at this word of that line* — never
+merged into the target's text, never flattened into reading order. The
+transcription reconstructs into a table where every
 segment sits at its original position and orientation — anything the
 table loses, the transcription has destroyed (user ruling;
 the fidelity ruling; sharpens VR7).
@@ -165,7 +194,7 @@ proposed segmentation or relationships are wrong, the reviewer fixes
 them as directly as words: split a segment (dividing its text between
 the pieces), merge segments, extract wrongly-caught text into its own
 segment, add a segment the pipeline missed by drawing its extent on
-the page, attach or detach an insertion, and place or move its point.
+the page, attach or detach an interjection, and place or move its point.
 No structural act is irrevocable, and restructuring a segment the
 reviewer had validated un-validates its pieces honestly. A structural
 edit never silently destroys what the pipeline knew about a segment —
@@ -173,13 +202,13 @@ its grouping and classification evidence survives the edit or is
 visibly cleared, never lost without a trace (user ruling;
 extends VR2, VR17, AC30).
 
-**VR21 — An insertion point's state is never disguised.** An insertion
+**VR21 — An interjection's point is never disguised.** An interjection's
 point is visibly one of proposed (never treated as validated), unset,
 or confirmed. Correcting a target's words never silently moves or
-drops its point; restructuring a target visibly relocates any point it
+drops the point; restructuring a target visibly relocates any point it
 contained. A page is never confirmed with an unset point presented as
-settled — the surface says so plainly and offers to place it or mark
-the note independent (L5 ruling; the AC14 plainness
+settled — the surface says so plainly and offers to place it or
+reclassify the line (L5 ruling; the AC14 plainness
 pattern).
 
 **VR22 — Human work supersedes the machine.** Once the reviewer has
@@ -206,8 +235,9 @@ L9).
 
 **VR24 — The reviewer always knows what they are checking.** At every
 moment the reviewer can see what part of the document a segment is and
-whether it is a margin note or an insertion — and where the pipeline
-doesn't know, it says so rather than guessing silently (user).
+whether it is body, an interjection, marginalia or a note — and where
+the pipeline doesn't know, it says so rather than guessing silently
+(user).
 
 **VR25 — Every act is legible and reversible.** The reviewer can
 always see what the action they just took changed, and undo and redo
@@ -303,16 +333,16 @@ VR17, AC30).
     (VR20).
 34. Text caught in the wrong box — a margin note inside a body line's
     box — can be extracted into its own segment at its own position
-    and attached as an insertion at a point (VR20).
-35. An insertion point is visibly proposed, unset, or confirmed; the
+    and attached as an interjection at a point (VR20).
+35. An interjection's point is visibly proposed, unset, or confirmed; the
     reviewer places unset points and confirms or moves proposed ones
     (VR21).
 36. Correcting or restructuring a target never silently moves or drops
-    an insertion point inside it — the point's relocation is visible
+    an interjection's point inside it — the point's relocation is visible
     (VR21).
-37. A page with an unset insertion point never confirms silently — the
-    surface names it and offers to place it or mark the note
-    independent (VR21).
+37. A page with an unset interjection point never confirms silently — the
+    surface names it and offers to place it or reclassify the line
+    (VR21).
 38. A pipeline re-run leaves reviewer-validated text and structure
     untouched (VR22).
 39. Restructuring a previously validated segment returns its pieces to
@@ -325,8 +355,9 @@ VR17, AC30).
 42. A problem that slips through is visible as a problem and fixable
     with the structural tools (VR23, VR20).
 43. The reviewer can always tell what part of the document they are
-    checking and whether it is a margin note or an insertion; the
-    pipeline's not-knowing is visible, never a silent guess (VR24).
+    checking and whether it is body, an interjection, marginalia or a
+    note; the pipeline's not-knowing is visible, never a silent guess
+    (VR24).
 44. After any action, the surface shows what it changed — the
     affected segments are identifiable and the act is undoable
     (VR25).

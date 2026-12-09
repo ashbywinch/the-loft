@@ -1,6 +1,6 @@
 <!-- Component of docs/TECHSPEC.md. See the index for the status. -->
 
-Status: **current for §16.1–§16.17** (the capture pipeline, the reading path and the review surface).
+Status: **current for §16.1–§16.18** (the capture pipeline, the reading path and the review surface).
 
 ## 16. Import flow (capture → archive → app)
 
@@ -525,7 +525,7 @@ the ink reader's; the text is the VLM's; the flags are the model's
 self-report on its own numbered text (§16.17). No recognition engine runs
 beside the app. The review surface reads each page's rows from the read
 model (`04-live-system.md` §17.6); the drafts payload carries each page's
-rows: box, text, kind and the self-reported flags. The reviewer edits text
+rows: box, text, kind, the interjection's point and the self-reported flags. The reviewer edits text
 and draws row lines; the boxes stay anchored to the page geometry, not to the
 corrected words.
 
@@ -749,13 +749,14 @@ classifier is one small call per page. Two measures bound the footprint:
    again as themselves; the reading carries the drawn lines' sha so a later
    pass does not repeat the work.
 6. **The artifacts.** The reading is one content blob (`RowsReading`: page,
-   size, rotation, revision, lines with text, and the words); `readings`
+   size, rotation, revision, lines with text, kind and the interjection's point,
+   and the words); `readings`
    references it by sha and carries the row and word counts. `page_rows` is
-   the queryable projection (source, trust, text, box, kind, insertion); the
+   the queryable projection (source, trust, text, box, kind, interjection point); the
    page text is the rows' text in order. The reviewer's drawn lines are a
    second blob, referenced by the page's `row_adjustments` row; the reading's
    `corrected_sha` records the lines it was built from. The reviewer's ticks
-   are `row_checks` and insertions are `page_row_links`. There are no work
+   are `row_checks` and interjections are `page_row_links`. There are no work
    files: the live store is the state.
 
 **Completion.** A page is read when its `readings` row exists and carries at
@@ -787,3 +788,91 @@ view.
 `pipeline/transcribe/transcripts.py` (`Transcriber`), `pipeline/chain.py`
 (`read_pages`, `_read_corrected`). The review surface reads the reading; the
 API's row-adjustments route applies the same builder.
+
+### 16.18 The kinds of writing and the interjection's point
+
+**Status: landed for the read; the review surface's rendering and the live
+link writer are the remaining increment** (`docs/PLAN/WORK-PLAN.md` item 1.3;
+the surface design is the tested mockup). The releasable contract is the
+reading's line record and the model's answer; the reader-facing acts below are
+the target, not the current app.
+
+**The four kinds.** `page_rows.kind` is one of `body`, `interjection`,
+`marginalia` or `note` (the PRD's "The kinds of writing" defines them). Intent
+decides: an interjection is an interjection wherever it is drawn; only writing
+that is not an interjection is marginalia (in the margin) or a note
+(conceptually disconnected, not in the margin). A rule or flourish is a detector
+artefact, not a row kind. The read stage writes the model's kind; the reviewer's
+decision supersedes it.
+
+**The point.** An interjection is read at a gap in a body row: a
+`page_row_links` row names `insertion_row` (the interjection's ordinal),
+`target_row` (the body row's ordinal), `char_offset` (the character offset in
+the target row's confirmed text, always at a word boundary) and `state`
+(`proposed` / `set` / `confirmed`). One link per interjection row. Several
+interjections at one point are several links with the same target and offset,
+read in the interjections' ordinal order. Body, marginalia and notes carry no
+link.
+
+**The model's answer.** The read prompt asks, for every interjection, for the
+target row and the words immediately before the point, quoted from that row's
+own text. `document/row_transcript.py` is the wire: `rows`, `type`,
+`transcript`, `interjection_after` (the target row) and
+`interjection_after_text` (the quoted words; absent when the model cannot place
+the point). The reader resolves the quote against the target row's text:
+normalise case and punctuation, find the quoted word sequence, and take the
+offset after its last word. A unique match is `state: proposed`; no match or an
+ambiguous match keeps the target row and leaves the offset unset for the
+reviewer.
+
+**Where the kind and point live.** The reading's line record carries them
+(`document/reading_line.py`: `kind`, `interjection`), so a work-tree rollback
+serves the same answer as the live store; `reading_rows` projects the kind as
+`page_rows.kind` (`loft/live/page_row/`). The drafts payload does not yet carry
+a line's kind and point to the app, and `page_row_links` has no writer: both are
+the remaining increment. The reviewer's decisions are a per-page artefact
+anchored by the line's text: they survive a re-read while the line's text is
+unchanged and orphan when it changes, the same rule as text edits.
+
+**The reviewer's acts.** Confirm the proposed point, move it to another gap, or
+reclassify the line as body, marginalia or note (which removes the link). A line
+the model called body, marginalia or note can be made an interjection the same
+way. The acts are per line, like a text edit; there is no separate confirmation
+of the assembled text.
+
+**On the page and in the reading.** The image pane draws the point as a caret
+in the gap after the anchor word — a short v at the line's centre, in the
+interjection's colour, scaled with the layer — and a thin arrow from the
+interjection's own box to the caret. The interjection's row is outlined rather
+than tinted, so it reads as not-body without a label. The caret is touchable
+and selects the interjection; no text is drawn on the page. In the reading
+pane, a pointed interjection sits beside the line it injects into, not at its
+own ink's position; the caret in the target line marks the gap. The point's
+state is visible at rest: dashed for proposed, solid for confirmed.
+
+**The archive.** On confirmation the agreed text is assembled from the rows:
+body rows in reading order, each interjection spliced after its point's word
+(several at one point in ordinal order); marginalia and notes follow the body in
+page and line order, each on its own line. The structured `Document`
+(`document/document.py`: `DocumentLine.kind`, `DocumentLine.interjection`)
+keeps every line's kind and point; the item's transcription is the assembled
+text. A page with an unset point is not confirmed as settled (VR21): the surface
+names it and offers to place it or reclassify the line.
+
+**The read-alone path.** A row read alone from a masked crop keeps the band's
+kind and point. It never defaults to body and never drops the point.
+
+**Vocabulary.** The code's word is `interjection` (the PRD's word);
+`injection` and `insertion` are retired. The target names rename
+`page_row_links.insertion_row` to `interjection_row` and
+`DocumentLine.injection_after` to `DocumentLine.interjection`.
+
+**Where it lives.** `document/row_transcript.py` (the answer's wire),
+`document/interjection_point.py` (the point's record and its state invariant),
+`document/transcript/point_after.py` (the quote resolved to an offset),
+`pipeline/transcribe/row_texts.py` (the read per row, the point resolved once),
+`document/reading_line.py` (the reading's line record), `document/document.py`
+(the Document's lines), `pipeline/transcribe/transcripts.py` (`Transcriber`),
+`pipeline/chain.py` (`read_pages`), `pipeline/api/sync.py` (`draft_payloads`),
+`loft/live/page_row/` (`page_rows`, `page_row_links`), `app/views/review.js`
+(the surface).

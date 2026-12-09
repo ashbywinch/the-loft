@@ -60,6 +60,7 @@ from pipeline.rows.render import render_rows
 from pipeline.rows.rows import Rows
 from pipeline.transcribe.page_bands import PageBands
 from pipeline.transcribe.row_reading import RowReading
+from pipeline.transcribe.row_texts import RowTexts
 from pipeline.transcribe.transcription_report import TranscriptionReport
 
 
@@ -112,9 +113,15 @@ class Transcriber:
         "for writing you cannot make out.\n\n"
         "Types:\n"
         "- body: the running text\n"
-        "- injection: writing squeezed above/between rows, meant to be inserted into other "
-        "text — it REQUIRES injection_after: the row number it follows\n"
-        "- marginalia: a note in the margin, with NO injection_after\n\n"
+        "- interjection: writing meant to be read inside other text, wherever it sits on "
+        "the page — in the margin too. It REQUIRES interjection_after: the row it goes "
+        "into; and interjection_after_text: the words immediately before the point, "
+        "copied from that row's own transcript, so the point sits after them (omit it "
+        "only when the page gives no place)\n"
+        "- marginalia: writing in the margin that is not an interjection, with NO "
+        "interjection_after\n"
+        "- note: writing set apart from the running text that is neither an interjection "
+        "nor in the margin — a heading, a date, an address\n\n"
         "Transcribe verbatim, reading the handwriting; a word the writer crossed out is "
         "~~word~~, an underlined word is ~word~. Never tidy the spelling, never drop words.\n\n"
         "The page may arrive as several images: bands of the same page, top to "
@@ -126,9 +133,11 @@ class Transcriber:
         '{"segments": [\n'
         '  {"rows": [1], "type": "body", "transcript": "Mallowfield Opera Centre"},\n'
         '  {"rows": [2, 3], "type": "body", "transcript": "a sentence that runs on"},\n'
-        '  {"rows": [4], "type": "injection", "transcript": "my dear", "injection_after": 3},\n'
+        '  {"rows": [4], "type": "interjection", "transcript": "my dear", '
+        '"interjection_after": 1, "interjection_after_text": "Mallowfield Opera Centre"},\n'
         '  {"rows": [5], "type": "marginalia", "transcript": "Send this first"},\n'
-        '  {"rows": [6], "type": "body", "transcript": ""}\n'
+        '  {"rows": [6], "type": "note", "transcript": "17 Mallowfield Road"},\n'
+        '  {"rows": [7], "type": "body", "transcript": ""}\n'
         "]}\n"
         "Every numbered row must appear exactly once. No prose before or after the JSON."
     )
@@ -138,6 +147,11 @@ class Transcriber:
     fixture: Path | None = None
     call: Callable[..., VlmAnswer] | None = None
     model: str | None = None
+    # a prompt variant for the evals and one-off measurements; None is the
+    # pipeline's own system prompt
+    system: str | None = None
+    # let the model think before it answers (the trace lands in the usage record)
+    reasoning: bool = False
     out_dir: Path = OUT_DIR
 
     def transcribe(self) -> TranscriptionReport:
@@ -178,6 +192,8 @@ class Transcriber:
             stem=self.image_path.stem,
             out_dir=self.out_dir,
             model=self.model,
+            system=self.system,
+            reasoning=self.reasoning,
             seam=VlmSeam(self.call),
         ).read()
         every = sorted({number for strip in bands.numbered for number in strip.numbers.values()})
@@ -197,7 +213,7 @@ class Transcriber:
             # the endpoint and the model the transcript ACTUALLY used, and how long it
             # took: a run that answers in under a second is not reading a page
             endpoint=_endpoint(),
-            model=self.model or ModelConfig.VISION_MODEL,
+            model=self.model or ModelConfig.CHAT_MODEL,
             seconds=round(seconds, 1),
             rows=len(rows),
             words=sum(len(row.word_boxes) for row in rows),
@@ -250,22 +266,34 @@ class Transcriber:
 
     def answer(self, band_transcripts: list[RowTranscript], alone: dict[int, str]) -> str:
         """The page's transcript: every row, the bands' text where it settled a row
-        and the row-alone text where it did not."""
+        and the row-alone text where it did not.
+
+        A row read alone from a masked crop keeps the band's kind and its point:
+        the crop says what the writing says, never what it is (VR24 — the kind is
+        the page's, and a crop cannot see the page)."""
+        by_row = {number: one for one in band_transcripts for number in one.rows}
         transcripts: list[RowTranscript] = []
         for row in sorted(self.rows, key=lambda r: r.number):
             text = alone.get(row.number)
-            kind = "body"
-            after = None
+            one = by_row.get(row.number)
+            kind = one.kind if one is not None else "body"
+            # a segment that spans rows is one sentence: its text and its point
+            # belong to the first row of its span, never copied onto every row it
+            # covers (the page text joins the rows)
+            first = one is not None and min(one.rows) == row.number
+            after = one.interjection_after if one is not None and first else None
+            after_text = one.interjection_after_text if one is not None and first else None
             if text is None:
-                for one in band_transcripts:
-                    if row.number in one.rows:
-                        # a segment that spans rows is one sentence: it belongs
-                        # to the first row of its span, never copied onto every
-                        # row it covers (the page text joins the rows)
-                        text = one.text if min(one.rows) == row.number else ""
-                        kind, after = one.kind, one.injection_after
-                        break
-            transcripts.append(RowTranscript(rows=(row.number,), text=text or "", kind=kind, injection_after=after))
+                text = one.text if first else ""
+            transcripts.append(
+                RowTranscript(
+                    rows=(row.number,),
+                    text=text or "",
+                    kind=kind,
+                    interjection_after=after,
+                    interjection_after_text=after_text,
+                )
+            )
         return json.dumps({"segments": [transcript.to_dict() for transcript in transcripts]})
 
 
@@ -316,15 +344,16 @@ def row_transcripts(
     *,
     model: str | None = None,
     call: Callable[..., VlmAnswer] | None = None,
-) -> dict[int, str]:
-    """The page's rows read: each row's number and the writing read for it.
+) -> RowTexts:
+    """The page's rows read: each row's writing, its kind, and — for an
+    interjection — the point it goes into.
 
     This is what the pipeline's read stage consumes. A page whose transcript
-    returns nothing answers with an empty mapping — the caller must leave its
-    marker unwritten, not record an empty transcript as done.
+    returns nothing answers with no rows — the caller must leave its marker
+    unwritten, not record an empty transcript as done.
     """
     report = transcribe(image_path, model=model, call=call, out_dir=out_dir or Transcriber.OUT_DIR)
-    return {int(number): text for number, text in report.transcripts.items()}
+    return RowTexts.from_report(report)
 
 
 # one helper for the masked crops: which rows, over which row set, what reads
@@ -509,6 +538,8 @@ class _Bands:
     stem: str
     out_dir: Path
     model: str | None
+    system: str | None
+    reasoning: bool
     seam: VlmSeam
 
     def read(self) -> _BandTranscripts:
@@ -534,10 +565,11 @@ class _Bands:
         strip = self.bands.numbered[index]
         numbers = sorted(strip.numbers.values())
         band_text = band_prompt(index, len(self.bands.numbered), numbers, so_far)
+        system = self.system or Transcriber.SYSTEM
         options = (
-            VlmOptions(system=Transcriber.SYSTEM, user_text=band_text, model=self.model)
+            VlmOptions(system=system, user_text=band_text, model=self.model, reasoning=self.reasoning)
             if self.model
-            else VlmOptions(system=Transcriber.SYSTEM, user_text=band_text)
+            else VlmOptions(system=system, user_text=band_text, reasoning=self.reasoning)
         )
         answer = self._call(index, options)
         try:

@@ -32,6 +32,7 @@ from typing import TYPE_CHECKING, Any
 from PIL import Image
 
 from document.document import Document
+from document.interjection_point import InterjectionPoint
 from document.page_size import PageSize
 from document.reading_line import ReadingLine
 from document.row import Row
@@ -60,6 +61,7 @@ from pipeline.stage_table import EngineView, StageInputs, run_plan
 from pipeline.standing_knowledge import StandingKnowledge
 from pipeline.store import PipelineStore
 from pipeline.transcribe.printed import printed_transcript, structured_transcript
+from pipeline.transcribe.row_texts import RowTexts
 
 if TYPE_CHECKING:
     from loft.live.protocols import StageSurface
@@ -587,8 +589,8 @@ class BatchRun(Batch):
         self,
         text_pages: list[str],
         _reading: Callable[[Image.Image], Reading] = reading_for_page,
-        _rows_text: Callable[[Path, Path], dict[int, str]] = row_transcripts,
-        _corrected_text: Callable[[Path, list[Row], Path], dict[int, str]] | None = None,
+        _rows_text: Callable[[Path, Path], RowTexts] = row_transcripts,
+        _corrected_text: Callable[[Path, list[Row], Path], RowTexts] | None = None,
     ) -> None:
         """The reading stage: each text page's rows (line boxes from the
         fitted-lines chain), each row's writing READ from the model, and the
@@ -624,15 +626,20 @@ class BatchRun(Batch):
                 continue
             reading = _reading(Image.open(image_path))
             rows = Rows.from_words(list(reading.words), PageSize(reading.width, reading.height)).rows()
-            transcripts = _rows_text(image_path, self.artefacts.guess_dir) if rows else {}
-            if rows and not transcripts:
+            reads = _rows_text(image_path, self.artefacts.guess_dir) if rows else RowTexts(rows={})
+            if rows and not reads.rows:
                 print(f"read: {page} SKIPPED — the reading returned nothing (re-run to retry)")
                 continue
-            # each reader line carries the reading of the row that owns its words
+            # each reader line carries the reading of the row that owns its words:
+            # its text, what it is, and where an interjection goes
             for row in rows:
                 index = _reader_line(row)
                 if index is not None and 0 <= index < len(reading.lines):
-                    reading.lines[index]["text"] = transcripts.get(row.number, "")
+                    reading.lines[index]["text"] = reads.text(row.number)
+                    reading.lines[index]["kind"] = reads.kind(row.number)
+                    point = reads.interjection(row.number)
+                    if point is not None:
+                        reading.lines[index]["interjection"] = point.to_dict()
             page_reading = RowsReading(
                 page=page,
                 width=reading.width,
@@ -655,7 +662,7 @@ class BatchRun(Batch):
                 # surface's drafts read this file (the guess stage, which used
                 # to write it, is gone)
                 store.write(self.artefacts.relative(self.artefacts.text(page)), text_of_lines(reading.lines) + "\n")
-            print(f"read: {page} -> {len(reading.lines)} rows, {len(reading.words)} words, {len(transcripts)} read")
+            print(f"read: {page} -> {len(reading.lines)} rows, {len(reading.words)} words, {len(reads.rows)} read")
 
     def _existing_reading(self, page: str) -> RowsReading | None:
         """The page's current reading: its `readings` blob bound, its
@@ -690,7 +697,7 @@ class BatchRun(Batch):
         image_path: Path,
         existing: RowsReading | None,
         correction: _PendingCorrection,
-        corrected_text: Callable[[Path, list[Row], Path], dict[int, str]],
+        corrected_text: Callable[[Path, list[Row], Path], RowTexts],
     ) -> None:
         """Read the reviewer's corrected rows and make them the page's reading.
 
@@ -708,8 +715,8 @@ class BatchRun(Batch):
         revision = (existing.revision if existing else 0) + 1
         builder = Rows.from_words(words, PageSize(width, height))
         rows = builder.adjust(correction.adjustments)
-        texts = corrected_text(image_path, rows, self.artefacts.guess_dir)
-        filled = [replace(row, text=texts.get(row.number, ""), stage="raw") for row in rows]
+        reads = corrected_text(image_path, rows, self.artefacts.guess_dir)
+        filled = [replace(row, text=reads.text(row.number), kind=reads.kind(row.number), stage="raw") for row in rows]
         reading = RowsReading(
             page=page,
             width=width,
@@ -717,7 +724,7 @@ class BatchRun(Batch):
             rotation=rotation,
             revision=revision,
             corrected=correction.sha256,
-            lines=[_row_line(index, row) for index, row in enumerate(filled)],
+            lines=[_row_line(index, row, reads.interjection(row.number)) for index, row in enumerate(filled)],
             words=tuple(words),
         )
         if self.stages is not None:
@@ -848,10 +855,11 @@ def _pending_from(page: str, blob: bytes, sha256: str, reading: RowsReading | No
 
 
 # lucidlint: ignore record-shape the caller returns ReadingLine's wire; the class names the shape
-def _row_line(index: int, row: Row) -> dict[str, Any]:
+def _row_line(index: int, row: Row, interjection: InterjectionPoint | None = None) -> dict[str, Any]:
     """A corrected row as the reading's line record — the reader's own fields
-    (index, text, box, orientation, box_source, words), so the review surface
-    renders a corrected reading exactly like a draft one."""
+    (index, text, box, orientation, box_source, words, kind), plus the point
+    when the row is an interjection, so the review surface renders a corrected
+    reading exactly like a draft one."""
     return ReadingLine(
         index=index,
         text=row.text,
@@ -859,14 +867,16 @@ def _row_line(index: int, row: Row) -> dict[str, Any]:
         orientation=0,
         box_source="rows-adjusted",
         words=[],
+        kind=row.kind,
+        interjection=interjection,
     ).to_dict()
 
 
-def _transcribe_rows(image_path: Path, rows: list[Row], out_dir: Path) -> dict[int, str]:
-    """The corrected rows' text: the same transcriber the draft rows use, over
+def _transcribe_rows(image_path: Path, rows: list[Row], out_dir: Path) -> RowTexts:
+    """The corrected rows' read: the same transcriber the draft rows use, over
     the rows the reviewer's lines made."""
     report = Transcriber(image_path=image_path, rows=rows, out_dir=out_dir).transcribe()
-    return {int(number): text for number, text in report.transcripts.items()}
+    return RowTexts.from_report(report)
 
 
 # the test suite's seam into the read stage (six calls in
@@ -880,8 +890,8 @@ def _read_pages(
     work_dir: Path,
     batch_id: str,
     _reading: Callable[[Image.Image], Reading] = reading_for_page,
-    _rows_text: Callable[[Path, Path], dict[int, str]] = row_transcripts,
-    _corrected_text: Callable[[Path, list[Row], Path], dict[int, str]] | None = None,
+    _rows_text: Callable[[Path, Path], RowTexts] = row_transcripts,
+    _corrected_text: Callable[[Path, list[Row], Path], RowTexts] | None = None,
 ) -> None:
     """The reading stage's test-seam entry — the stage itself lives on
     BatchRun.read_pages (the batch's stage paths derive from work_dir +

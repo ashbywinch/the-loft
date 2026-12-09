@@ -60,7 +60,7 @@ class TranscriptRead:
     answer: VlmAnswer
 
 
-def printed_transcript(image: Path, *, model: str = ModelConfig.VISION_MODEL) -> TranscriptRead:
+def printed_transcript(image: Path, *, model: str = ModelConfig.CHAT_MODEL) -> TranscriptRead:
     """One printed page transcribed: the page's text and the call's cost."""
     return _read(image, printed_prompt(), model)
 
@@ -88,6 +88,6 @@ def _read(image: Path, prompt: str, model: str) -> TranscriptRead:
     return TranscriptRead(_as_lines(answer.answer), answer)
 
 
-def structured_transcript(image: Path, *, model: str = ModelConfig.VISION_MODEL) -> TranscriptRead:
+def structured_transcript(image: Path, *, model: str = ModelConfig.CHAT_MODEL) -> TranscriptRead:
     """One form page read as structure: the table text and the call's cost."""
     return _read(image, structured_prompt(), model)

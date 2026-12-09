@@ -197,7 +197,7 @@ class Transcriber:
             # the endpoint and the model the transcript ACTUALLY used, and how long it
             # took: a run that answers in under a second is not reading a page
             endpoint=_endpoint(),
-            model=self.model or ModelConfig.VISION_MODEL,
+            model=self.model or ModelConfig.CHAT_MODEL,
             seconds=round(seconds, 1),
             rows=len(rows),
             words=sum(len(row.word_boxes) for row in rows),

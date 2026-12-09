@@ -38,7 +38,7 @@ class PageOrientation:
         "text in more than one direction, answer for the dominant block."
     )
 
-    model: str = ModelConfig.VISION_MODEL
+    model: str = ModelConfig.CHAT_MODEL
     api_key: str | None = None
     urlopen: Any = None
 

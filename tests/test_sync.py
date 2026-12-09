@@ -30,6 +30,7 @@ from pipeline.model.token_usage import TokenUsage
 from pipeline.model.vlm_answer import VlmAnswer
 from pipeline.registry import RegistryError
 from pipeline.transcribe.printed import TranscriptRead
+from pipeline.transcribe.row_texts import RowRead, RowTexts
 from tools.archive import Archive
 from tools.atomic import atomic_write
 from tools.store import DiskStore
@@ -865,7 +866,7 @@ def test_a_handwriting_re_read_redetects_the_rows(tmp_path: Path) -> None:
         tmp_path,
         registry_dir=registry,
         reading=lambda _image: fresh_reading,
-        rows_text=lambda _image, _out: {1: "FRESH ROW"},
+        rows_text=lambda _image, _out: RowTexts(rows={1: RowRead(text="FRESH ROW")}),
         selfreport=lambda *_a, **_k: [],
         orientation_report_fn=lambda _image, _text: {},
     )

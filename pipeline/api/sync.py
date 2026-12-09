@@ -57,6 +57,7 @@ from pipeline.rows_reading import RowsReading
 from pipeline.stage_table import classification_of
 from pipeline.store import PipelineStore
 from pipeline.transcribe.printed import printed_transcript, structured_transcript
+from pipeline.transcribe.row_texts import RowTexts
 from tools.archive import Archive, ArchiveError
 from tools.atomic import atomic_write
 from tools.dated_fact import PRECISIONS
@@ -1062,7 +1063,7 @@ def _reread_page(
     page: str,
     *,
     transcribe: Any,
-    rows_text: Callable[[Path, Path], dict[int, str]] | None,
+    rows_text: Callable[[Path, Path], RowTexts] | None,
     reading: Callable[[Any], Any] | None,
 ) -> None:
     """Delete the page's read receipts and run the batch's own read for it.
@@ -1137,7 +1138,7 @@ def reprocess_page_transcription(
     registry_dir: Path | None = None,
     archive_dir: Path | None = None,
     transcribe: Any = None,
-    rows_text: Callable[[Path, Path], dict[int, str]] | None = None,
+    rows_text: Callable[[Path, Path], RowTexts] | None = None,
     reading: Callable[[Any], Any] | None = None,
     selfreport: Callable[..., list[UnsureWord]] | None = None,
     orientation_report_fn: Callable[[Path, str], dict[str, Any]] | None = None,

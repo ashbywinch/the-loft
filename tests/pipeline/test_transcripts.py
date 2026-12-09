@@ -10,14 +10,17 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageDraw
 
+from document.interjection_point import InterjectionPoint
 from document.page_size import PageSize
 from document.rectangle import Rectangle
 from document.row import Row
+from document.row_transcript import RowTranscript
 from document.word import Word
 from pipeline.model.token_usage import TokenUsage
 from pipeline.model.vlm import VlmOptions
 from pipeline.model.vlm_answer import VlmAnswer
-from pipeline.transcribe.transcripts import _AlonePage, row_transcripts, transcribe
+from pipeline.transcribe.transcription_report import TranscriptionReport
+from pipeline.transcribe.transcripts import Transcriber, _AlonePage, row_transcripts, transcribe
 
 PAGE = PageSize(2544, 4642)
 PAPER = (247, 243, 232)
@@ -161,4 +164,133 @@ def test_a_page_whose_reading_answers_nothing_reads_nothing(tmp_path: Path) -> N
 
     read = row_transcripts(page_path, tmp_path, call=lambda *_a, **_k: VlmAnswer('{"segments": []}', TokenUsage()))
 
-    assert read == {}
+    assert read.rows == {}
+
+
+def _two_row_fixture(tmp_path: Path) -> Path:
+    """A two-row page the reader seam can group: its words, the reviewer's
+    lines, and an image the strips are cut from."""
+    fixture = tmp_path / "fixture"
+    fixture.mkdir()
+    (fixture / "words.json").write_text(
+        json.dumps(
+            {
+                "words": [
+                    {"x0": 250, "y0": 200, "x1": 320, "y1": 250, "line": 0, "baseline": 250, "waistline": 200},
+                    {"x0": 250, "y0": 500, "x1": 320, "y1": 550, "line": 1, "baseline": 550, "waistline": 500},
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+    (fixture / "user-row-adjustments.json").write_text(
+        json.dumps({"lines": [[[0.3, 0.16], [0.6, 0.16]], [[0.3, 0.38], [0.6, 0.38]]]}),
+        encoding="utf-8",
+    )
+    Image.new("RGB", (900, 1400), PAPER).save(tmp_path / "p1.jpg")
+    return fixture
+
+
+def test_the_read_prompt_names_the_four_kinds_and_the_points_words() -> None:
+    """The prompt is the product: the model can only answer with words it is
+    given. The four kinds, the two point fields and the quote are in it — and
+    the retired words are not."""
+    system = Transcriber.SYSTEM
+    for kind in ("body", "interjection", "marginalia", "note"):
+        assert f"- {kind}:" in system, f"the read prompt does not name {kind!r}"
+    assert '"type": "interjection"' in system
+    assert "interjection_after:" in system
+    assert "interjection_after_text:" in system
+    assert "the words immediately before the point" in system
+    assert "so the point sits after them" in system
+    assert "injection" not in system, "the retired word is back in the read prompt"
+
+
+def test_an_interjection_is_read_with_its_point(tmp_path: Path) -> None:
+    """One real answer through the engine: the kind is the reading's, the quote
+    is resolved against the row it names, and the report says both — the text
+    alone would lose the decision."""
+    fixture = _two_row_fixture(tmp_path)
+    page_path = tmp_path / "p1.jpg"
+
+    def stub_call(paths: list[Path], *, options: VlmOptions) -> VlmAnswer:
+        numbers = sorted({int(n) for n in re.findall(r"row (\d+)", options.user_text or "")})
+        segments = [
+            {"rows": [1], "type": "body", "transcript": "we played the Viols"},
+            {
+                "rows": [2],
+                "type": "interjection",
+                "transcript": "and sang",
+                "interjection_after": 1,
+                "interjection_after_text": "the Viols",
+            },
+        ]
+        assert 1 in numbers and 2 in numbers
+        return VlmAnswer(json.dumps({"segments": segments}), TokenUsage(total_tokens=1, reasoning=""))
+
+    report = transcribe(page_path, fixture=fixture, call=stub_call, out_dir=tmp_path)
+
+    assert report.row_kinds == {"1": "body", "2": "interjection"}
+    assert report.interjections == {
+        "2": InterjectionPoint(target_row=1, char_offset=len("we played the Viols"), state="proposed")
+    }
+    assert report.measures is not None
+    assert report.measures.kinds == {"body": 1, "interjection": 1}
+    assert report.measures.interjections_point_at_a_row
+    assert report.measures.interjections_at_a_word == 1
+
+    read_back = TranscriptionReport.from_dict(json.loads(json.dumps(report.to_dict())))
+    assert read_back.row_kinds == report.row_kinds
+    assert read_back.interjections == report.interjections
+
+
+def test_a_prompt_variant_reaches_the_model(tmp_path: Path) -> None:
+    """A variant prompt is a measurement's instrument: what the model is told
+    must be exactly the variant, or the comparison measures nothing."""
+    _two_row_fixture(tmp_path)  # writes the page image the strips are cut from
+    page_path = tmp_path / "p1.jpg"
+    seen: list[str] = []
+
+    def stub_call(paths: list[Path], *, options: VlmOptions) -> VlmAnswer:
+        seen.append(options.system)
+        numbers = sorted({int(n) for n in re.findall(r"row (\d+)", options.user_text or "")})
+        segments = [{"rows": [n], "type": "body", "transcript": f"writing of row {n}"} for n in numbers]
+        return VlmAnswer(json.dumps({"segments": segments}), TokenUsage(total_tokens=1, reasoning=""))
+
+    rows = [_row(1, [(250, 200, 320, 250)]), _row(2, [(250, 500, 320, 550)])]
+    Transcriber(
+        image_path=page_path,
+        rows=rows,
+        call=stub_call,
+        system="A VARIANT PROMPT",
+        out_dir=tmp_path,
+    ).transcribe()
+
+    assert seen and set(seen) == {"A VARIANT PROMPT"}
+
+
+def test_a_row_read_alone_keeps_the_bands_kind_and_point(tmp_path: Path) -> None:
+    """The masked crop says what the writing says, never what it is: a row the
+    band called an interjection stays one when it is re-read alone (VR24)."""
+    page_path = tmp_path / "p1.jpg"
+    Image.new("RGB", (900, 1400), PAPER).save(page_path)
+    rows = [_row(1, [(250, 200, 320, 250)]), _row(2, [(250, 500, 320, 550)])]
+    band = [
+        RowTranscript(rows=(1,), text="we played the Viols", kind="body", interjection_after=None),
+        RowTranscript(
+            rows=(2,),
+            text="",
+            kind="interjection",
+            interjection_after=1,
+            interjection_after_text="the Viols",
+        ),
+    ]
+    transcriber = Transcriber(image_path=page_path, rows=rows, out_dir=tmp_path)
+
+    answer = json.loads(transcriber.answer(band, alone={2: "and sang"}))
+    by_row = {segment["rows"][0]: segment for segment in answer["segments"]}
+
+    assert by_row[2]["transcript"] == "and sang"
+    assert by_row[2]["type"] == "interjection"
+    assert by_row[2]["interjection_after"] == 1
+    assert by_row[2]["interjection_after_text"] == "the Viols"

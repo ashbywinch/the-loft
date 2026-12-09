@@ -164,12 +164,17 @@ class BatchArtefacts:
         return self.guess_dir / f"{Path(page).stem}.{BatchArtefacts._ADJUSTED_ROWS}"
 
     def read_receipts(self, page: str) -> tuple[Path, ...]:
-        """Everything that says this page's read is done: its text and every
-        read marker. Deleting these makes the read step run for the page again
-        — the honest form of "re-read this page"."""
+        """Everything that says this page's read is done: its text and its read
+        markers. Deleting these makes the read step run for the page again —
+        the honest form of "re-read this page".
+
+        The words are NOT a receipt: they are the reader's parse, and a
+        corrected re-read rebuilds the rows from them. A page whose words were
+        dropped with its reading cannot re-apply the reviewer's drawn lines —
+        the correction would fail rather than re-read."""
         return (
             self.text(page),
-            *(self.marker(page, kind) for kind in ("printed", "structured", "rows", "words")),
+            *(self.marker(page, kind) for kind in ("printed", "structured", "rows")),
         )
 
     def direct_marker(self, page: str) -> Path:

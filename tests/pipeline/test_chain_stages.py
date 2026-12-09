@@ -29,6 +29,7 @@ from pipeline.page_classification import PageClassification
 from pipeline.registry import load_batch
 from pipeline.rows_reading import Correction, RowsReading
 from pipeline.transcribe.printed import TranscriptRead
+from pipeline.transcribe.row_texts import RowRead, RowTexts
 
 BATCH = "adopt-0001"
 
@@ -260,7 +261,7 @@ def test_a_page_read_writes_through_the_surface(tmp_path: Path) -> None:
     run.read_pages(
         ["p1.jpg"],
         _reading=lambda _image: _page_reading(),
-        _rows_text=lambda _image, _out: {1: "the model read this row"},
+        _rows_text=lambda _image, _out: RowTexts(rows={1: RowRead(text="the model read this row")}),
     )
 
     [(page, reading)] = stages.reads
@@ -359,9 +360,9 @@ def test_a_bound_correction_is_read_against_the_stored_lines(tmp_path: Path) -> 
     _oriented(tmp_path)
     calls: list[int] = []
 
-    def corrected(_image: Path, rows: list[Any], _out: Path) -> dict[int, str]:
+    def corrected(_image: Path, rows: list[Any], _out: Path) -> RowTexts:
         calls.append(len(rows))
-        return {row.number: f"corrected {row.number}" for row in rows}
+        return RowTexts(rows={row.number: RowRead(text=f"corrected {row.number}") for row in rows})
 
     run.read_pages(["p1.jpg"], _corrected_text=corrected)
 

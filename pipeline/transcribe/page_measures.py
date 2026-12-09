@@ -22,7 +22,8 @@ class PageMeasures:
 
     row_transcripts: int
     kinds: dict[str, int]
-    injections_point_at_a_row: bool
+    interjections_point_at_a_row: bool
+    interjections_at_a_word: int
     words_per_row_median: float
     words_per_row_min: int
     distinct_transcripts: int
@@ -35,7 +36,8 @@ class PageMeasures:
         return cls(
             row_transcripts=int(raw["row_transcripts"]),
             kinds={str(kind): int(count) for kind, count in (raw.get("kinds") or {}).items()},
-            injections_point_at_a_row=bool(raw["injections_point_at_a_row"]),
+            interjections_point_at_a_row=bool(raw["interjections_point_at_a_row"]),
+            interjections_at_a_word=int(raw.get("interjections_at_a_word", 0)),
             words_per_row_median=float(raw["words_per_row_median"]),
             words_per_row_min=int(raw["words_per_row_min"]),
             distinct_transcripts=int(raw["distinct_transcripts"]),
@@ -47,7 +49,8 @@ class PageMeasures:
         return {
             "row_transcripts": self.row_transcripts,
             "kinds": self.kinds,
-            "injections_point_at_a_row": self.injections_point_at_a_row,
+            "interjections_point_at_a_row": self.interjections_point_at_a_row,
+            "interjections_at_a_word": self.interjections_at_a_word,
             "words_per_row_median": self.words_per_row_median,
             "words_per_row_min": self.words_per_row_min,
             "distinct_transcripts": self.distinct_transcripts,

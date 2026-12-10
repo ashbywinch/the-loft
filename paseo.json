@@ -1,0 +1,8 @@
+{
+  "scripts": {
+    "loft-dev": {
+      "type": "service",
+      "command": "make serve PORT=$PASEO_PORT"
+    }
+  }
+}

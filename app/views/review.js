@@ -24,6 +24,7 @@ import { el } from "../ui.js";
 import { navigate } from "../router.js";
 import { gateScreen } from "../gate.js";
 import { documentsToIdentify, drafts as draftItems, isMine, me, pendingImports, proposedPeople } from "../data.js";
+import { paintTints, tintPath } from "./rows.js";
 
 const OUTBOX_KEY = "loft-review-outbox";
 const EDITS_KEY = "loft-review-edits";
@@ -1218,6 +1219,33 @@ function renderSurface(main, session) {
       ]),
     );
   }
+  const waiting = pointsAwaiting(doc, page);
+  const selected = (doc.layouts?.[page]?.lines || []).find(
+    (line) => line.index === session.selLine && line.kind === "interjection",
+  );
+  const pointNote = el("div", { class: "rv-note rv-note--point" }, "");
+  actionBar.append(pointNote);
+  let pointBtn = null;
+  if (selected?.interjection && selected.interjection.state !== "confirmed") {
+    pointBtn = el(
+      "button",
+      {
+        class: "rv-btn rv-btn--primary",
+        onclick: () => {
+          selected.interjection.state = "confirmed";
+          renderTx(session);
+          refreshPointGate(session);
+        },
+      },
+      "Confirm point",
+    );
+    pointBtn.type = "button";
+    actionBar.append(pointBtn);
+  }
+  confirmBtn.disabled = confirmBtn.disabled || waiting.length > 0;
+  session.pointNote = pointNote;
+  session.pointBtn = pointBtn;
+  refreshPointGate(session);
   actionBar.append(el("div", { class: "rv-txa-right" }, [confirmBtn]));
 
   root.append(topbar, rotate, split, actionBar);
@@ -1486,6 +1514,75 @@ export function wheelZoomOrPan(view, layout) {
 
 /** Paint the current view: the layer's transform maps original-image points
  *  to the pane with the view's rectangle at the pane's origin. */
+const SVG_NS = "http://www.w3.org/2000/svg";
+
+/** The page's tint records as the SVG layer the row screen paints, with a
+ *  group over them for the selected interjection's claim. The tints are the
+ *  pipeline's records — no colour rule is computed here. */
+function tintLayer(doc, page, size) {
+  const svg = document.createElementNS(SVG_NS, "svg");
+  svg.setAttribute("class", "rv-tints");
+  svg.setAttribute("viewBox", `0 0 ${size.w} ${size.h}`);
+  svg.setAttribute("width", String(size.w));
+  svg.setAttribute("height", String(size.h));
+  const rows = document.createElementNS(SVG_NS, "g");
+  paintTints(rows, doc.tints?.[page] || []);
+  const claim = document.createElementNS(SVG_NS, "g");
+  claim.setAttribute("class", "rv-claim");
+  svg.append(rows, claim);
+  return { svg, claim };
+}
+
+/** The selected interjection's own words: its tint record at a stronger
+ *  opacity, with an outline — the reviewer's claim on the ink, not a box
+ *  around the row. */
+function paintClaim(session) {
+  const group = session.claimGroup;
+  if (!group) return;
+  group.replaceChildren();
+  const { batch, docIndex, pageIndex } = session;
+  const doc = batch?.documents?.[docIndex];
+  const page = doc?.pages?.[pageIndex];
+  const line = (doc?.layouts?.[page]?.lines || []).find((one) => one.index === session.selLine);
+  if (!line || line.kind !== "interjection" || !line.interjection) return;
+  const tint = (doc.tints?.[page] || [])[line.index];
+  if (!tint) return;
+  const [red, green, blue, alpha] = tint.colour;
+  const path = document.createElementNS(SVG_NS, "path");
+  path.setAttribute("d", tintPath(tint.rects));
+  path.setAttribute("fill", `rgb(${red} ${green} ${blue})`);
+  path.setAttribute("fill-opacity", String(Math.min(1, (alpha / 255) * 1.9)));
+  path.style.stroke = "var(--mark)";
+  path.style.strokeWidth = "3";
+  group.append(path);
+}
+
+/** The point's mark at the gap: an open caret, its tip on the point. */
+function pointMark(session, line) {
+  const point = line.interjection;
+  if (!point?.caret) return null;
+  const [x, y] = point.caret;
+  const mark = el("div", {
+    class: `rv-point rv-point--${point.state || "proposed"}`,
+    title: point.state === "confirmed" ? "the point — confirmed" : "the point — proposed",
+  });
+  mark.style.left = `${x}px`;
+  mark.style.top = `${y}px`;
+  const svg = document.createElementNS(SVG_NS, "svg");
+  svg.setAttribute("viewBox", "0 0 32 26");
+  svg.setAttribute("class", "rv-point__v");
+  const path = document.createElementNS(SVG_NS, "path");
+  path.setAttribute("d", "M 2 2 L 16 24 L 30 2");
+  svg.append(path);
+  mark.append(svg);
+  mark.addEventListener("click", (event) => {
+    event.stopPropagation();
+    syncSelection(session, line.index);
+    renderTx(session);
+  });
+  return mark;
+}
+
 function renderView(session) {
   const { imgBox, layer, view, imgSize } = session;
   if (!view || !imgSize || !layer) return;
@@ -1544,6 +1641,9 @@ function openViewer(session, imgBox) {
     // at pane×scale px, a 5× sliver pushed off-pane.
     layer.style.width = `${img.naturalWidth}px`;
     layer.style.height = `${img.naturalHeight}px`;
+    const tints = tintLayer(doc, page, session.imgSize);
+    layer.append(tints.svg);
+    session.claimGroup = tints.claim;
     if (layout) {
       layout.lines.forEach((line) => {
         if (!line.box) return;
@@ -1575,13 +1675,19 @@ function openViewer(session, imgBox) {
             if (line) session.readRotation = line.orientation || 0;
             renderView(session);
             renderTx(session);
+            paintClaim(session);
           }
         });
         session.overlays.push(box);
       });
+      layout.lines.forEach((line) => {
+        const mark = pointMark(session, line);
+        if (mark) layer.append(mark);
+      });
       session.overlays.forEach((box) => {
         box.classList.toggle("rv-lb--sel", box.dataset.line === String(session.selLine));
       });
+      paintClaim(session);
       // the page's writing starts at the first line box — the initial band
       // anchors there (the top margin is blank, user); a page
       // whose content association found no boxes anchors at the detector's
@@ -2032,8 +2138,7 @@ function rotatePage(session) {
  *  note is about the text, which is stale until the re-read lands. */
 function updateFixingState(session) {
   const waiting = (session.desired ?? 0) !== (session.acked ?? 0);
-  const fixing = waiting || session.pageProcessing === "transcribing";
-  if (session.confirmBtn) session.confirmBtn.disabled = fixing;
+  if (session.confirmBtn) refreshPointGate(session);
   const note = session.fixingNote;
   if (waiting && !note) {
     session.fixingNote = el(
@@ -2300,6 +2405,7 @@ function syncSelection(session, lineIndex) {
   session.overlays.forEach((box) => {
     box.classList.toggle("rv-lb--sel", box.dataset.line === String(lineIndex));
   });
+  paintClaim(session);
 }
 
 /** Accept the open edit — the user's model: one click edits,
@@ -2498,6 +2604,184 @@ function wordNode(word, { flagged, onclick }) {
  *  position survives the re-render — replacing the children resets it,
  *  which drifts the panes apart until the next scroll re-aligns them
  *  (user: "the two views got out of sync somehow"). */
+const KIND_GLYPHS = { interjection: "⌄", marginalia: "❙", note: "◇" };
+
+/** A line's kind, told at its start: the same glyph the reading uses. Body
+ *  writing carries none — it is the default and needs no mark. */
+function kindGlyph(line) {
+  const glyph = KIND_GLYPHS[line.kind];
+  return glyph ? el("span", { class: `rv-kind rv-kind--${line.kind}`, title: line.kind }, glyph) : null;
+}
+
+/** The number of words in the target line before the point. The server sends
+ *  it with the caret; an older payload is read from the offset. */
+function pointAfter(line, point) {
+  if (typeof point.after === "number") return point.after;
+  const text = line.text || "";
+  return text
+    .slice(0, point.char_offset || 0)
+    .split(/\s+/)
+    .filter(Boolean).length;
+}
+
+/** Put `node` into a rendered line at the gap after its `after`-th word. The
+ *  displayed text drops the ~~/~ markers, so the raw end is mapped through
+ *  the same formatting the line itself used. */
+function insertAfterWord(textEl, raw, after, node) {
+  const tokens = raw.match(/\S+/g) || [];
+  const end =
+    after <= 0 ? 0 : after >= tokens.length ? raw.length : raw.indexOf(tokens[after - 1]) + tokens[after - 1].length;
+  const shown = formatParts(raw.slice(0, end))
+    .map((part) => part.text)
+    .join("").length;
+  let remaining = shown;
+  const walker = document.createTreeWalker(textEl, NodeFilter.SHOW_TEXT);
+  while (walker.nextNode()) {
+    const textNode = walker.currentNode;
+    if (remaining > textNode.textContent.length) {
+      remaining -= textNode.textContent.length;
+      continue;
+    }
+    if (remaining >= textNode.textContent.length) {
+      textNode.after(node);
+      return;
+    }
+    const tail = document.createTextNode(textNode.textContent.slice(remaining));
+    textNode.textContent = textNode.textContent.slice(0, remaining);
+    textNode.after(tail);
+    tail.before(node);
+    return;
+  }
+  textEl.append(node);
+}
+
+/** The interjection's words at its point, inside the target line: the text
+ *  (editable), the point control, and the reviewer's Verified checkbox. */
+function inlineInterjection(session, line) {
+  const { batch, docIndex, pageIndex } = session;
+  const page = batch.documents[docIndex].pages[pageIndex];
+  const edits = session.edits[page] || {};
+  const point = line.interjection;
+  const shown = edits[line.index]?.text ?? edits[line.index] ?? line.text;
+  const wrap = el("span", { class: "rv-int" + (session.selLine === line.index ? " rv-int--sel" : "") });
+  const tint = (batch.documents[docIndex].tints?.[page] || [])[line.index];
+  if (tint) {
+    const [red, green, blue] = tint.colour;
+    wrap.style.background = `rgba(${red}, ${green}, ${blue}, 0.3)`;
+  }
+  const control = el(
+    "button",
+    {
+      class: `rv-pt rv-pt--${point.state || "proposed"}`,
+      title: point.state === "confirmed" ? "the point is confirmed" : "confirm the point",
+      onclick: (event) => {
+        event.stopPropagation();
+        syncSelection(session, line.index);
+        session.editing = null;
+        renderTx(session);
+      },
+    },
+    "⌄",
+  );
+  control.type = "button";
+  wrap.append(control);
+
+  if (session.editing === line.index) {
+    const input = el("input", {
+      class: "rv-wfi rv-int__input",
+      value: shown,
+      enterkeyhint: "done",
+      onkeydown: (event) => {
+        if (event.key === "Enter") applyEdit(session, line.index, event.target.value);
+        else if (event.key === "Escape") {
+          session.editing = null;
+          renderTx(session);
+        }
+      },
+    });
+    wrap.append(input);
+    input.focus();
+  } else {
+    const text = el("span", { class: "rv-int__text" });
+    formatParts(shown).forEach((part) =>
+      text.append(
+        part.kind === "struck"
+          ? el("span", { class: "rv-struck" }, part.text)
+          : part.kind === "underlined"
+            ? el("span", { class: "rv-underlined" }, part.text)
+            : part.text,
+      ),
+    );
+    text.addEventListener("click", (event) => {
+      event.stopPropagation();
+      startEdit(session, line.index);
+    });
+    wrap.append(text);
+  }
+  wrap.append(verifiedControl(session, line.index));
+  return wrap;
+}
+
+/** The reviewer's verdict on one line's text — the pattern library's
+ *  labelled checkbox, the same control on every kind of row. */
+function verifiedControl(session, lineIndex) {
+  const { batch, docIndex, pageIndex } = session;
+  const page = batch.documents[docIndex].pages[pageIndex];
+  const isChecked = (session.edits[page] || {})[lineIndex] !== undefined;
+  return el(
+    "label",
+    {
+      class: "rv-ok" + (isChecked ? " rv-ok--checked" : ""),
+      title: isChecked ? "Mark this line as not verified" : "Mark this line as verified",
+      onclick: (event) => {
+        event.stopPropagation();
+        if (isChecked) {
+          const edits = { ...(session.edits[page] || {}) };
+          delete edits[lineIndex];
+          session.edits[page] = edits;
+          saveEdits(batch.batchId, docIndex, session.edits);
+          renderTx(session);
+        } else {
+          applyMarkedFine(session, lineIndex);
+        }
+      },
+    },
+    [el("input", { type: "checkbox", checked: isChecked }), el("span", {}, "Verified")],
+  );
+}
+
+/** The interjection points still waiting on the reviewer: proposed is not
+ *  confirmed, and a page is never confirmed with a point the reviewer has
+ *  not accepted. Unset points are waiting too (nothing places them). */
+function pointsAwaiting(doc, page) {
+  return (doc.layouts?.[page]?.lines || []).filter(
+    (line) => line.kind === "interjection" && line.interjection && line.interjection.state !== "confirmed",
+  );
+}
+
+/** The page's confirm gate, updated in place after a point is confirmed. */
+function refreshPointGate(session) {
+  const { batch, docIndex, pageIndex } = session;
+  const doc = batch?.documents?.[docIndex];
+  const page = doc?.pages?.[pageIndex];
+  if (!doc || !page) return;
+  const waiting = pointsAwaiting(doc, page);
+  const fixing = (session.desired ?? 0) !== (session.acked ?? 0);
+  if (session.confirmBtn) {
+    session.confirmBtn.disabled = fixing || session.pageProcessing === "transcribing" || waiting.length > 0;
+  }
+  if (session.pointNote) {
+    session.pointNote.textContent = waiting.length
+      ? `${waiting.length} interjection point${waiting.length === 1 ? "" : "s"} still to confirm — the page cannot be confirmed yet.`
+      : "";
+    session.pointNote.hidden = waiting.length === 0;
+  }
+  if (session.pointBtn) {
+    const still = waiting.some((line) => line.index === session.selLine);
+    session.pointBtn.hidden = !still;
+  }
+}
+
 function renderTx(session) {
   const { batch, docIndex, pageIndex } = session;
   const doc = batch.documents[docIndex];
@@ -2523,13 +2807,23 @@ function renderTx(session) {
         .map((text, i) => ({ index: i, text, box: null, words: [] }));
 
   lines.forEach((line) => {
+    if (
+      line.kind === "interjection" &&
+      line.interjection &&
+      lines.some((one) => one.index === line.interjection.target_row - 1)
+    ) {
+      // a pointed interjection is read in its target line, at the point
+      return;
+    }
     const corrected = reconciled[line.index];
     const shown = corrected?.text ?? corrected ?? line.text;
     const sel = session.selLine === line.index ? " rv-line--sel" : "";
     // one dense row: the text + the actions — no number gutter (the line
     // numbers ate screen real estate for nothing — user: "why?")
-    const lineEl = el("div", { class: `rv-line${sel}` });
+    const lineEl = el("div", { class: `rv-line${sel} rv-line--${line.kind || "body"}` });
     lineEl.dataset.index = String(line.index); // the dual-pane link's anchor
+    const kind = kindGlyph(line);
+    if (kind) lineEl.append(kind);
 
     if (session.editing === line.index) {
       const input = el("input", {
@@ -2643,44 +2937,22 @@ function renderTx(session) {
           ),
         );
       }
+      for (const interjection of lines.filter(
+        (one) =>
+          one.kind === "interjection" &&
+          one.interjection &&
+          one.index !== line.index &&
+          one.interjection.target_row - 1 === line.index,
+      )) {
+        insertAfterWord(
+          textEl,
+          shown,
+          pointAfter(line, interjection.interjection),
+          inlineInterjection(session, interjection),
+        );
+      }
       lineEl.append(textEl);
-      // "Mark this line as verified" — a checked line needs no text
-      // change (user: the verbatim text counts as
-      // verified). On EVERY line: the multi-orientation
-      // pages are provisional — the reviewer checks each line as they
-      // read it. The control is the pattern library's LABELLED CHECKBOX
-      // (docs/UI.md: "labelled checkbox, obvious state") — the old
-      // icon-only ○/✓ circle with a hover tooltip tells a first-time
-      // reviewer nothing, and the tooltip is invisible on mobile
-      // (user). The label's text names the action; the
-      // checkbox's state shows it. Clicking a checked line unchecks it
-      // (the edit is removed).
-      const isChecked = corrected !== undefined || pageEdits[line.index] !== undefined;
-      lineEl.append(
-        el(
-          "label",
-          {
-            class: "rv-ok" + (isChecked ? " rv-ok--checked" : ""),
-            title: isChecked ? "Mark this line as not verified" : "Mark this line as verified",
-            onclick: (e) => {
-              e.stopPropagation();
-              if (isChecked) {
-                // uncheck — remove the edit for this line
-                const { batch, docIndex, pageIndex } = session;
-                const page = doc.pages[pageIndex];
-                const edits = { ...session.edits[page] };
-                delete edits[line.index];
-                session.edits[page] = edits;
-                saveEdits(batch.batchId, docIndex, session.edits);
-                renderTx(session);
-              } else {
-                applyMarkedFine(session, line.index);
-              }
-            },
-          },
-          [el("input", { type: "checkbox", checked: isChecked }), el("span", {}, "Verified")],
-        ),
-      );
+      lineEl.append(verifiedControl(session, line.index));
       // every line is clickable — one click enters edit (user);
       lineEl.addEventListener("click", () => {
         if (session.editing === line.index) return;
@@ -2756,6 +3028,17 @@ async function confirmNext(session) {
   const page = doc.pages[session.pageIndex];
   const pageState = (batch.processing || {})[page];
   if (pageState === "transcribing" || (session.rotation ?? 0) !== 0) return;
+  const waitingPoints = pointsAwaiting(doc, page);
+  if (waitingPoints.length) {
+    // the reviewer's own gate, enforced at the act as well as on the button
+    session.root
+      .querySelector(".rv-txa")
+      ?.querySelector(".rv-note--point")
+      ?.replaceChildren(
+        `${waitingPoints.length} interjection point${waitingPoints.length === 1 ? "" : "s"} still to confirm — the page cannot be confirmed yet.`,
+      );
+    return;
+  }
   const reworking = pagesAwaitingReRead(doc, batch.processing);
   if (reworking.length) {
     // the reviewer may have advanced past a page being re-read: approving the

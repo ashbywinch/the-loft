@@ -833,6 +833,85 @@ describe("the document list shows only awaiting documents (user)", () => {
   });
 });
 
+describe("the read's kinds and the interjection's point", () => {
+  const pointing = {
+    batch_id: "adopt-1",
+    pages: ["p1.jpg"],
+    texts: { "p1.jpg": "we played the Viols who\nmy dear" },
+    layouts: {
+      "p1.jpg": {
+        page: "p1.jpg",
+        width: 1200,
+        height: 200,
+        lines: [
+          {
+            index: 0,
+            text: "we played the Viols who",
+            box: [0, 0, 1200, 40],
+            orientation: 0,
+            box_source: "rows-adjusted",
+            words: [],
+            kind: "body",
+          },
+          {
+            index: 1,
+            text: "my dear",
+            box: [1000, 50, 1100, 90],
+            orientation: 0,
+            box_source: "rows-adjusted",
+            words: [],
+            kind: "interjection",
+            interjection: { target_row: 1, char_offset: 19, after: 4, caret: [950, 20], state: "proposed" },
+          },
+        ],
+      },
+    },
+  };
+
+  it("reads the pointed interjection in its target line, at the point", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        json: async () => ({ batch_id: "adopt-1", label: "Pile", documents: [{ ...pointing, status: "review" }] }),
+      }),
+    );
+    const main = document.createElement("main");
+    render(main, { name: "review", arg: "adopt-1", rest: ["review", "adopt-1", "0", "0"] });
+    await vi.waitFor(() => expect(main.textContent).toContain("we played the Viols"));
+    // the interjection is not a line of its own; its words sit in the sentence
+    expect(main.querySelectorAll('.rv-line[data-index="1"]').length).toBe(0);
+    const inline = main.querySelector('.rv-line[data-index="0"] .rv-int');
+    expect(inline).not.toBeNull();
+    expect(inline.textContent).toContain("my dear");
+    expect(inline.querySelector(".rv-pt")).not.toBeNull();
+    // the text's verdict is the review's own Verified checkbox, on the inline
+    expect(inline.querySelector(".rv-ok")).not.toBeNull();
+    vi.unstubAllGlobals();
+  });
+
+  it("blocks the page's confirm until the point is confirmed", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        json: async () => ({ batch_id: "adopt-1", label: "Pile", documents: [{ ...pointing, status: "review" }] }),
+      }),
+    );
+    const main = document.createElement("main");
+    render(main, { name: "review", arg: "adopt-1", rest: ["review", "adopt-1", "0", "0"] });
+    await vi.waitFor(() => expect(main.textContent).toContain("still to confirm"));
+    expect(main.textContent).toContain("1 interjection point still to confirm");
+    const confirm = [...main.querySelectorAll(".rv-btn--primary")].find((b) =>
+      b.textContent.includes("Confirm & Next"),
+    );
+    expect(confirm?.disabled).toBe(true);
+    vi.unstubAllGlobals();
+  });
+});
+
 describe("a multi-orientation page renders (VR15)", () => {
   it("shows the line texts, a check button on EVERY line, and the skip button", async () => {
     // the combined multi layout's shape (tools/layout.multi_layout): the

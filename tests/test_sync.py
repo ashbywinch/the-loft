@@ -176,6 +176,86 @@ def test_draft_payloads_never_serves_a_bad_layout(tmp_path: Path) -> None:
     assert drafts[0]["layout_errors"]["p1.jpg"], "the violation is named loudly"
 
 
+def test_draft_payloads_places_each_point_with_a_caret(tmp_path: Path) -> None:
+    """The point reaches the review with its page-space caret: the gap after
+    the target row's word the quote resolved to, computed from the corrected
+    row's own word boxes. The view draws the point; it never places one."""
+    guess = tmp_path / "adopt-0001" / "ocr-guess"
+    guess.mkdir(parents=True)
+    (guess / "p1.rows.json").write_text(
+        json.dumps(
+            {
+                "page": "p1.jpg",
+                "width": 1200,
+                "height": 200,
+                "lines": [
+                    {
+                        "index": 0,
+                        "text": "we played the Viols who",
+                        "box": [0, 0, 1200, 40],
+                        "orientation": 0,
+                        "box_source": "rows-adjusted",
+                        "words": [],
+                        "kind": "body",
+                    },
+                    {
+                        "index": 1,
+                        "text": "my dear",
+                        "box": [1000, 50, 1100, 90],
+                        "orientation": 0,
+                        "box_source": "rows-adjusted",
+                        "words": [],
+                        "kind": "interjection",
+                        "interjection": {"target_row": 1, "char_offset": 19, "state": "proposed"},
+                    },
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    (guess / "p1.row-adjustments.json").write_text(json.dumps({"lines": [[[0.0, 0.1], [1.0, 0.1]]]}), encoding="utf-8")
+    (guess / "p1.rows-adjusted.json").write_text(
+        json.dumps(
+            {
+                "rows": [
+                    {
+                        "id": "seg-1",
+                        "kind": "body",
+                        "number": 1,
+                        "word_boxes": [
+                            {"x0": 0, "y0": 0, "x1": 100, "y1": 40},
+                            {"x0": 200, "y0": 0, "x1": 300, "y1": 40},
+                            {"x0": 400, "y0": 0, "x1": 500, "y1": 40},
+                            {"x0": 700, "y0": 0, "x1": 900, "y1": 40},
+                            {"x0": 1000, "y0": 0, "x1": 1100, "y1": 40},
+                        ],
+                        "band": {"x0": 0, "y0": 0, "x1": 1100, "y1": 40},
+                        "text": "we played the Viols who",
+                        "stage": "raw",
+                    },
+                    {
+                        "id": "seg-2",
+                        "kind": "interjection",
+                        "number": 2,
+                        "word_boxes": [{"x0": 1000, "y0": 50, "x1": 1100, "y1": 90}],
+                        "band": {"x0": 1000, "y0": 50, "x1": 1100, "y1": 90},
+                        "text": "my dear",
+                        "stage": "raw",
+                    },
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+    (guess / "boundaries.json").write_text(
+        json.dumps([{"pages": ["p1.jpg"], "greeting": None, "signoff": None}]), encoding="utf-8"
+    )
+    drafts = draft_payloads("adopt-0001", tmp_path)
+    point = drafts[0]["layouts"]["p1.jpg"]["lines"][1]["interjection"]
+    assert point["after"] == 4  # "we played the Viols"
+    assert point["caret"] == [950.0, 20.0]  # the gap between "Viols" and "who"
+
+
 def test_draft_payloads_carries_the_layout_when_the_pass_has_run(tmp_path: Path) -> None:
     """TECHSPEC §16.16: the drafts payload gains the per-page layout (line
     boxes + per-word confidence) once the layout pass has written it —

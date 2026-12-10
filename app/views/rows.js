@@ -19,7 +19,7 @@
 
 import { el, header } from "../ui.js";
 import { navigate } from "../router.js";
-import { rowAdjustmentBody, strokeAt, strokesFromAdjustments, widthFitRect } from "./review.js";
+import { ROWS_ORIGIN_KEY, rowAdjustmentBody, strokeAt, strokesFromAdjustments, widthFitRect } from "./review.js";
 
 const ROW_STROKE_MIN = 24; // page px of travel below which a touch is a tap, not a line
 const TAP_SCREEN_PX = 26; // a tap within this of a drawn line removes it
@@ -110,6 +110,17 @@ async function postRows(batchId, page, strokes, imgSize) {
   }
 }
 
+/** The batch the row screen was opened from, when it came from the transcript
+ *  surface: finishing there returns the reviewer to that batch, not the hub. */
+function rowsOrigin(batchId) {
+  try {
+    const origin = JSON.parse(sessionStorage.getItem(ROWS_ORIGIN_KEY) || "null");
+    return origin && origin.batchId === batchId ? origin : null;
+  } catch {
+    return null;
+  }
+}
+
 export async function render(main, ctx, state) {
   const batchId = ctx.arg;
   const docIndex = Number(ctx.rest?.[2]);
@@ -132,11 +143,23 @@ export async function render(main, ctx, state) {
   // The page-scoped payload carries only this page's adjusted rows; the
   // server also names every checked page so "next still to check" survives.
   const checked = new Set(doc.checked_pages ?? Object.keys(doc.adjusted_rows || {}));
+  const origin = rowsOrigin(batchId);
   const root = el("div", { class: "rv rv-rows" });
   const bar = el("button", { class: "rv-btn rv-btn--primary", type: "button" }, "Rows are right");
   root.append(
     el("div", { class: "rv-topbar" }, [
-      el("button", { class: "rv-back", type: "button", onclick: () => navigate("#/review") }, "← Review"),
+      el(
+        "button",
+        {
+          class: "rv-back",
+          type: "button",
+          onclick: () => {
+            sessionStorage.removeItem(ROWS_ORIGIN_KEY);
+            navigate(origin ? `#/review/${batchId}` : "#/review");
+          },
+        },
+        "← Review",
+      ),
       el("div", { class: "rv-topbar-titles" }, [el("div", { class: "rv-tt" }, "Rows")]),
     ]),
     el("div", { class: "rv-imgpane" }, [el("div", { class: "rv-imgbox" })]),
@@ -326,9 +349,17 @@ export async function render(main, ctx, state) {
         return;
       }
     }
-    // the next page whose rows still wait; the hub when none does
+    // the next page whose rows still wait; otherwise the batch the reviewer
+    // came from, or the hub when the row check was opened from the queue
     const pages = doc.pages || [];
     const next = pages.findIndex((name, index) => index > pageIndex && !checked.has(name));
-    navigate(next >= 0 ? `#/rows/${batchId}/${docIndex}/${next}` : "#/review");
+    if (next >= 0) {
+      navigate(`#/rows/${batchId}/${docIndex}/${next}`);
+    } else if (origin) {
+      sessionStorage.removeItem(ROWS_ORIGIN_KEY);
+      navigate(`#/review/${batchId}`);
+    } else {
+      navigate("#/review");
+    }
   });
 }

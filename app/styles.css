@@ -2090,6 +2090,10 @@ summary:focus-visible {
   background: var(--accent);
   color: var(--on-accent);
 }
+.rv-rowslink {
+  margin-left: auto;
+}
+
 .rv-lb {
   position: absolute;
   border: 1.5px solid var(--line);

@@ -20,6 +20,7 @@ import {
   outboxDrop,
   outboxPending,
   rowAdjustmentBody,
+  ROWS_ORIGIN_KEY,
   strokeAt,
   rowAdjustmentLine,
   strokesFromAdjustments,
@@ -888,6 +889,25 @@ describe("the read's kinds and the interjection's point", () => {
     expect(inline.querySelector(".rv-pt")).not.toBeNull();
     // the text's verdict is the review's own Verified checkbox, on the inline
     expect(inline.querySelector(".rv-ok")).not.toBeNull();
+    vi.unstubAllGlobals();
+  });
+
+  it("opens the page's row check and keeps the way back", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        json: async () => ({ batch_id: "adopt-1", label: "Pile", documents: [{ ...pointing, status: "review" }] }),
+      }),
+    );
+    sessionStorage.clear();
+    const main = document.createElement("main");
+    render(main, { name: "review", arg: "adopt-1", rest: ["review", "adopt-1", "0", "0"] });
+    await vi.waitFor(() => expect(main.querySelector(".rv-rowslink")).not.toBeNull());
+    main.querySelector(".rv-rowslink").click();
+    await vi.waitFor(() => expect(location.hash).toContain("#/rows/adopt-1/0/0"));
+    expect(JSON.parse(sessionStorage.getItem(ROWS_ORIGIN_KEY)).batchId).toBe("adopt-1");
     vi.unstubAllGlobals();
   });
 

@@ -1,5 +1,6 @@
 import { describe, expect, it, afterEach, vi } from "vitest";
 import { paintTints, render, rowsRect, strokeLength, tintPath } from "../../views/rows.js";
+import { ROWS_ORIGIN_KEY } from "../../views/review.js";
 
 /** One page's two tints, as the drafts payload carries them: the colour and
  *  the rectangles the pipeline draws (no formula is re-derived here). */
@@ -173,6 +174,19 @@ describe("the row review screen", () => {
     await vi.waitFor(() => expect(location.hash).toBe("#/rows/b1/0/1"));
     // nothing was drawn, so nothing was posted: the check is the record
     expect(fetch.mock.calls.some(([url]) => String(url).includes("/row-adjustments"))).toBe(false);
+  });
+
+  it("finishing from the transcript's Rows link returns to that batch, not the hub", async () => {
+    const bothChecked = {
+      ...DRAFTS,
+      documents: [{ ...DRAFTS.documents[0], checked_pages: ["p1.jpg", "p2.jpg"] }],
+    };
+    stubFetch(bothChecked);
+    sessionStorage.setItem(ROWS_ORIGIN_KEY, JSON.stringify({ batchId: "b1", docIndex: 0, pageIndex: 0 }));
+    const { main } = await openPage();
+    main.querySelector(".rv-rowbar .rv-btn--primary").click();
+    await vi.waitFor(() => expect(location.hash).toBe("#/review/b1"));
+    expect(sessionStorage.getItem(ROWS_ORIGIN_KEY)).toBeNull();
   });
 
   it("a tap on a drawn line removes it", async () => {

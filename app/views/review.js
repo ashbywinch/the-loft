@@ -28,6 +28,8 @@ import { paintTints, tintPath } from "./rows.js";
 
 const OUTBOX_KEY = "loft-review-outbox";
 const EDITS_KEY = "loft-review-edits";
+/** Where the row screen was opened from: the batch it returns to on finishing. */
+export const ROWS_ORIGIN_KEY = "loft-rows-origin";
 
 // -- the reviewer's edits persist (VR9: bounded and resumable) ----------------
 // The confirmed write happens only on the last page, but the fixes must
@@ -563,10 +565,11 @@ async function renderBatchList(main, state) {
         "button",
         {
           class: "rv-card",
-          onclick: () =>
-            docIndex >= 0 && pageIndex >= 0
-              ? navigate(`#/rows/${batch.batch_id}/${docIndex}/${pageIndex}`)
-              : navigate(`review/${batch.batch_id}`),
+          onclick: () => {
+            sessionStorage.removeItem(ROWS_ORIGIN_KEY);
+            if (docIndex >= 0 && pageIndex >= 0) navigate(`#/rows/${batch.batch_id}/${docIndex}/${pageIndex}`);
+            else navigate(`review/${batch.batch_id}`);
+          },
         },
         [
           el("div", { class: "rv-card-main" }, [
@@ -974,6 +977,27 @@ function renderSurface(main, session) {
       `← ${batch.label || "Documents"}`,
     ),
     el("div", { class: "rv-topbar-titles" }, [el("div", { class: "rv-tt" }, docTitle(doc))]),
+    el(
+      "button",
+      {
+        class: "rv-back rv-rowslink",
+        type: "button",
+        title: "Check this page's rows",
+        onclick: async () => {
+          // the row check is a step of its own, not a to-do that disappears
+          // once done: keep the return trip, and open the current page
+          saveCurrentResumePosition(session);
+          acceptEdit(session);
+          await queueRotation(session);
+          sessionStorage.setItem(
+            ROWS_ORIGIN_KEY,
+            JSON.stringify({ batchId: batch.batchId, docIndex, pageIndex: session.pageIndex }),
+          );
+          navigate(`#/rows/${batch.batchId}/${docIndex}/${session.pageIndex}`);
+        },
+      },
+      "Rows",
+    ),
   ]);
   // the page chips' flag dots come from the AVAILABLE positions — a
   // rework page shows the fixing state instead (its flags will change)

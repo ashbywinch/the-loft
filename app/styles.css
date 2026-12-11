@@ -2305,6 +2305,10 @@ summary:focus-visible {
 }
 /* the phone: no margin column — an indented block with a vertical rule */
 @media (max-width: 700px), (max-height: 500px) {
+  .rv-rowpanel__what,
+  .rv-rowpanel__excerpt {
+    display: none;
+  }
   .rv-line--marginalia {
     width: auto;
     margin: 0 0 1px 14%;
@@ -2342,6 +2346,11 @@ summary:focus-visible {
 .rv-rowpanel__what {
   font-size: 0.9rem;
   color: var(--ink);
+}
+.rv-rowpanel__excerpt {
+  flex-basis: 100%;
+  font-size: 0.8rem;
+  color: var(--muted);
 }
 .rv-rowpanel__kinds {
   display: flex;

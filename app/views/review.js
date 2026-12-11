@@ -2822,33 +2822,71 @@ function refreshPointGate(session) {
   }
 }
 
-/** The line's own focus: the per-line read rotation and the zoom that puts
- *  its box in the pane (the reviewer must SEE the ink while deciding). */
+/** Pan the view the least distance that brings a display rect into it, at
+ *  the CURRENT zoom. A rect already in view returns the same view — selecting
+ *  a visible line must never move the page (user: a short line zoomed, which
+ *  was unnecessary and dislocating). Exported for tests. */
+export function panViewToBox(view, rect, pad = 8) {
+  if (!view || !rect) return view;
+  const inside =
+    rect.x >= view.x &&
+    rect.y >= view.y &&
+    rect.x + rect.width <= view.x + view.width &&
+    rect.y + rect.height <= view.y + view.height;
+  if (inside) return view;
+  let x = view.x;
+  let y = view.y;
+  if (rect.x < view.x) x = rect.x - pad;
+  else if (rect.x + rect.width > view.x + view.width) x = rect.x + rect.width - view.width + pad;
+  if (rect.y < view.y) y = rect.y - pad;
+  else if (rect.y + rect.height > view.y + view.height) y = rect.y + rect.height - view.height + pad;
+  return { ...view, x, y };
+}
+
+/** The line's own focus: the per-line read rotation, and a PAN (never a
+ *  zoom) only when the line is out of view. The reviewer's zoom is their
+ *  own; selecting a line is not a reason to change it. */
 function focusLine(session, lineIndex) {
   const { batch, docIndex, pageIndex } = session;
   const doc = batch.documents[docIndex];
   const page = doc.pages[pageIndex];
   const line = pageLines(doc, page).find((l) => l.index === lineIndex);
   const orientation = line?.orientation ?? 0;
+  const rotated = orientation !== (session.readRotation ?? 0);
   // the pass at orientation D reads its text with the image rotated CSS D°
   // (pass_at rotates -D in PIL = D in CSS) — the display rotation is the
   // orientation itself, not its mirror
   session.readRotation = orientation;
-  if (line?.box && session.imgBox?.clientWidth && session.view) {
-    const f = displayFrame(viewRotation(session), session.imgSize.w, session.imgSize.h);
-    const rect = boxToDisplay(f, line.box);
-    const pad = Math.max(rect.width, rect.height) * 0.04;
-    fitBounds(session, {
-      x: rect.x - pad,
-      y: rect.y - pad,
-      width: rect.width + 2 * pad,
-      height: rect.height + 2 * pad,
-    });
+  if (!line?.box || !session.imgBox?.clientWidth || !session.view || !session.imgSize) {
+    if (rotated) renderView(session);
+    return;
+  }
+  const f = displayFrame(viewRotation(session), session.imgSize.w, session.imgSize.h);
+  const rect = boxToDisplay(f, line.box);
+  if (!rotated) {
+    const next = panViewToBox(
+      session.view,
+      rect,
+      Math.max(8, Math.min(session.view.width, session.view.height) * 0.04),
+    );
+    if (next === session.view) return; // already in view: never move
+    session.view = next;
     clampView(session);
     session.userMoved = true;
-  } else {
     renderView(session);
+    return;
   }
+  // a rotated line changes the frame: fit its box — the one case where the
+  // orientation itself needs a new view
+  const pad = Math.max(rect.width, rect.height) * 0.04;
+  fitBounds(session, {
+    x: rect.x - pad,
+    y: rect.y - pad,
+    width: rect.width + 2 * pad,
+    height: rect.height + 2 * pad,
+  });
+  clampView(session);
+  session.userMoved = true;
 }
 
 /** Select a row — the first click only selects (user: select, then choose;
@@ -2915,8 +2953,10 @@ function renderRowPanel(session) {
   if (!line) return;
   const kind = effectiveKind(line, session.kinds?.[page]);
   const text = editedText(line, session.edits[page] || {});
+  const excerpt = text.length > 70 ? `${text.slice(0, 70)}…` : text;
   const panel = el("div", { class: "rv-rowpanel" }, [
     el("div", { class: "rv-rowpanel__what" }, `This line is ${KIND_LABELS[kind]}.`),
+    el("div", { class: "rv-rowpanel__excerpt" }, `“${excerpt}”`),
   ]);
   const kinds = el("div", { class: "rv-rowpanel__kinds" });
   for (const [value, label] of [

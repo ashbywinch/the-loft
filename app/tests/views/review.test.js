@@ -21,6 +21,7 @@ import {
   outboxAdd,
   outboxDrop,
   outboxPending,
+  panViewToBox,
   rowAdjustmentBody,
   ROWS_ORIGIN_KEY,
   strokeAt,
@@ -605,6 +606,33 @@ describe("the orientation intent an older build stored — delivery only", () =>
       vi.unstubAllGlobals();
     }
     expect(orientationState("adopt-1", "p1.jpg")).toEqual({ desired: 1, acked: 0 });
+  });
+});
+
+describe("selecting a line pans only when it is out of view", () => {
+  const view = { x: 0, y: 100, width: 500, height: 200 };
+
+  it("leaves an already-visible line exactly where it is", () => {
+    const rect = { x: 40, y: 140, width: 300, height: 40 };
+    expect(panViewToBox(view, rect)).toBe(view);
+  });
+
+  it("pans down just enough for a line below the view", () => {
+    const rect = { x: 40, y: 400, width: 300, height: 40 };
+    expect(panViewToBox(view, rect, 8)).toEqual({ ...view, y: 248 });
+  });
+
+  it("pans up for a line above the view, without changing the scale", () => {
+    const rect = { x: 40, y: 20, width: 300, height: 40 };
+    const next = panViewToBox(view, rect, 8);
+    expect(next).toEqual({ ...view, y: 12 });
+    expect(next.width).toBe(view.width);
+    expect(next.height).toBe(view.height);
+  });
+
+  it("pans sideways when the line is outside the horizontal view", () => {
+    const rect = { x: -60, y: 140, width: 40, height: 40 };
+    expect(panViewToBox(view, rect, 8)).toEqual({ ...view, x: -68 });
   });
 });
 

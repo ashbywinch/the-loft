@@ -624,10 +624,14 @@ none is irrevocable:
   implemented).
 
 **The correction interaction: select, then choose.** One click selects a
-row — it never starts an edit. The action bar's row panel says what the line
-is ("This line is a note."), carries the four kind choices (body,
-interjection, marginalia, note) and the text edit, which opens the inline
-input on the selected row. The row's kind is what it is FOR, and it is shown
+row — it never starts an edit, and it never changes the reviewer's zoom: a
+row already in view leaves the image exactly where it is, and one out of view
+pans the shortest distance at the current zoom (a rotated row is the one case
+that refits the view). The action bar's row panel quotes the selected line,
+says what it is ("This line is body writing."), carries the four kind choices
+(body, interjection, marginalia, note) and the text edit, which opens the
+inline input on the selected row. On a phone the panel is the four kind
+choices alone — the outlined row is the context. The row's kind is what it is FOR, and it is shown
 by placement, never by a glyph: body stays in the flow; an interjection is
 read inline at its point; marginalia sits in a margin column on the page's
 own side (on a phone, an indented block with a vertical rule); notes sit in

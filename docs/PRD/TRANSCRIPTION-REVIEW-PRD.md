@@ -3,7 +3,7 @@
 - **Status:** draft for agreement
 - **Epic:** 6.11.3 Transcription Validation (Notion)
 - **Inputs:** `research/OCR Correction UX & Tools Guide.pdf`; the capture pipeline's requirements `MULTI-DOC-IMPORT-PRD.md` R7/R10/R12/R13/R14; the sync contract (`docs/TECHSPEC/04-live-system.md` §17.5)
-- **Requirements only.** How the screen is built — the viewer, the alignment, the confidence signals, the layout — is the TECHSPEC's job, and the new tech (bounding-box alignment, per-word confidence) is **spiked before the spec** to see what the pipeline can produce. This PRD says what the reviewer experiences, not what the UI is made of.
+- **Requirements only.** How the screen is built — the viewer, the alignment, the layout — is the TECHSPEC's job, and the new tech (bounding-box alignment) is **spiked before the spec** to see what the pipeline can produce. This PRD says what the reviewer experiences, not what the UI is made of.
 
 ## 1. Purpose
 
@@ -17,7 +17,8 @@ moves through the work quickly — and never sacrifices accuracy for speed.
 Only what they confirm ever reaches the archive (R7).
 
 The reviewer is a family member, not a technologist. The work must be
-obvious: what to check, what is doubtful, what happened before.
+obvious: what to check, what the machine did with each line, what happened
+before.
 
 ## 2. Requirements
 
@@ -41,11 +42,12 @@ bought by making it easier to miss a mistake — a design that lets the
 reviewer skim past a wrong word is a failure. The drafts exist to be
 corrected; the surface makes correcting the natural, easy act.
 
-**VR4 — What needs checking is visible.** The reviewer can tell where the
-machine was unsure without re-reading everything — their attention is
-guided to the doubtful places. (The confidence signal is a pipeline
-capability to be spiked; the requirement is that the reviewer's effort
-goes where it's needed.)
+**VR4 — The machine's reading is visible in its shape.** The reviewer sees
+what the machine read and what it made of each row — its kind, its point,
+and the page's own row tints — and their verified progress is counted and
+kept. There is no word-level "unsure" signal: the reading is checked row by
+row, and the machine's confidence is not a guide the reviewer relies on
+(removed 2026-12-11, user: the reading carried no word flags).
 
 **VR5 — Confirmation is the only gate.** Each document is confirmed,
 corrected-then-confirmed, or rejected — nothing else. The confirmed text
@@ -190,16 +192,15 @@ the reviewer has not touched (L12 ruling).
 **VR23 — Problem detection is the gate; the reviewer fixes a few,
 never many.** The pipeline detects every problem it can with its own
 boxes and transcriptions — units merged that don't belong together,
-text missed, boxes on the wrong ink, doubtful reads — and shows what
+text missed, boxes on the wrong ink — and shows what
 it found; nothing is papered over. The gate exists to drive the
 process: a page reaches review only when its structure is nearly
 completely correct, so the reviewer's structural work is a couple of
 fixes, never a rebuild — a page of wrong lines bearing no resemblance
 to the writing is a pipeline failure, never a review surface.
-Detection is never complete — the pipeline cannot flag what it
-cannot see — so a page with nothing flagged is never presented as
-problem-free: the reviewer's own reading is part of the gate, and
-anything they find, flagged or not, is fixed with the VR20 tools;
+Detection is never complete — the pipeline cannot see everything — so a
+page is never presented as problem-free: the reviewer's own reading is part
+of the gate, and anything they find is fixed with the VR20 tools;
 what the reviewer supplies where the machine saw nothing is recorded
 as a miss and feeds the same loop (user ruling; sharpens
 L9).
@@ -228,7 +229,8 @@ VR17, AC30).
    text is exactly what the reviewer reviewed (VR2, VR5).
 4. The review moves without waiting, hunting, or ambiguity — and the
    reviewer's speed never comes from skipping a check (VR3).
-5. The doubtful places in the text are visible without a full re-read
+5. The rows the reviewer has verified, and the rows still to read, are
+   visible without a full re-read
    (VR4).
 6. Confirming a document publishes its text; rejecting records the
    rejection; the archive contains nothing unconfirmed (VR5, R7).
@@ -338,10 +340,9 @@ VR17, AC30).
 
 ## 4. Non-goals
 
-- Producing the alignment (bounding-box) data or the per-word confidence
-  signal — pipeline-side capabilities, to be **spiked** for feasibility
-  before the TECHSPEC; their absence must not block the review
-  experience (VR1/VR4 stand as requirements).
+- Producing the alignment (bounding-box) data — a pipeline-side capability,
+  to be **spiked** for feasibility before the TECHSPEC; its absence must not
+  block the review experience (VR1 stands as a requirement).
 - The visual mechanics (viewer layout, highlight interactions, cue
   styling) — the TECHSPEC + UX wireframe's job, in service of VR1–VR4.
 - The import identification review (to/from, people, places, dates) —

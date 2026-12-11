@@ -322,7 +322,9 @@ def test_draft_payloads_falls_back_when_the_boxes_and_words_disagree(tmp_path: P
     drafts = draft_payloads("adopt-0001", tmp_path)
     point = drafts[0]["layouts"]["p1.jpg"]["lines"][1]["interjection"]
     assert point["after"] == 9
-    assert point["caret"] == [900.0, 20.0]
+    # the 10th box is the interjection's own word ("This") detected in the
+    # target row; the point after the 9th READING word is before it
+    assert point["caret"] == [716.0, 20.0]
 
 
 def test_draft_payloads_carries_the_layout_when_the_pass_has_run(tmp_path: Path) -> None:

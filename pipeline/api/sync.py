@@ -684,13 +684,25 @@ def _caret_gap(text: str, after: int, boxes: list[Rectangle], box: list[float]) 
     the line's own text count."""
     x0, x1 = float(box[0]), float(box[2])
     words = text.split()
-    if boxes and len(boxes) == len(words):
+    if boxes and len(boxes) >= len(words):
         ordered = sorted(boxes, key=lambda word: word.x0)
+        # the reading line's words are the first N boxes. A row can carry MORE
+        # boxes than the reading's line: the interjection's own word is often
+        # detected in the target row too ("…performance, in" — the extra "in"
+        # sat after the comma). Indexing the last box put the point after that
+        # extra word, one word too far right.
+        aligned = ordered[: len(words)]
         if after <= 0:
-            return ordered[0].x0 - 6.0
-        if after >= len(ordered):
-            return ordered[-1].x1 + 6.0
-        return (ordered[after - 1].x1 + ordered[after].x0) / 2.0
+            return aligned[0].x0 - 6.0
+        if after >= len(words):
+            # the extra box is the interjection's own word written at the
+            # line end ("… performance, in", "… Concerts.) This"); the reading
+            # text ends at the SECOND-rightmost edge, not after that word
+            if len(ordered) > len(words):
+                by_end = sorted(ordered, key=lambda word: word.x1)
+                return by_end[-2].x1 + 6.0
+            return aligned[-1].x1 + 6.0
+        return (aligned[after - 1].x1 + aligned[after].x0) / 2.0
     count = max(1, len(words))
     return x0 + (min(after, count) / count) * (x1 - x0)
 

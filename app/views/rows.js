@@ -297,7 +297,8 @@ export async function render(main, ctx, state) {
     const size = session.imgSize;
     const drawn = rowAdjustmentBody(session.strokes, size).lines;
     const turned = turnLines(drawn, direction);
-    session.strokes = turnStrokes(session.strokes, size, direction);
+    const originalStrokes = session.strokes;
+    const turnedStrokes = turnStrokes(originalStrokes, size, direction);
     try {
       const res = await fetch(
         `/api/sync/batch/${encodeURIComponent(batchId)}/page/${encodeURIComponent(page)}/rotate`,
@@ -309,6 +310,9 @@ export async function render(main, ctx, state) {
       );
       const answer = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(answer?.error || `the page did not turn (${res.status})`);
+      // only a SUCCESSFUL turn moves the strokes: a failed request leaves the
+      // image where it was, so the lines must stay in the frame they were drawn
+      session.strokes = turnedStrokes;
       if (turned.length) {
         const posted = await postRows(batchId, page, { lines: turned });
         if (posted?.error) {
@@ -325,6 +329,7 @@ export async function render(main, ctx, state) {
       await render(main, ctx, state);
     } catch (error) {
       console.error("rows: the page did not turn", error);
+      session.strokes = originalStrokes;
       rotating = false;
       rotateLeft.disabled = false;
       rotateRight.disabled = false;

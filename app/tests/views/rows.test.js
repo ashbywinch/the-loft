@@ -217,6 +217,46 @@ describe("the row review screen", () => {
     });
   });
 
+  it("a failed turn leaves the drawn lines in the frame they were drawn", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url) => {
+        if (String(url).includes("/rotate")) {
+          return { ok: false, status: 500, json: async () => ({ error: "no turn" }) };
+        }
+        if (String(url).includes("/row-adjustments")) {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({ ok: true, rows: [], violations: [], tints: [TINTS[0]] }),
+          };
+        }
+        return { ok: true, status: 200, json: async () => DRAFTS };
+      }),
+    );
+    const { main, box } = await openPage();
+    box.dispatchEvent(
+      new PointerEvent("pointerdown", { pointerId: 1, clientX: 60, clientY: 300, pointerType: "touch" }),
+    );
+    window.dispatchEvent(
+      new PointerEvent("pointermove", { pointerId: 1, clientX: 300, clientY: 300, pointerType: "touch" }),
+    );
+    window.dispatchEvent(
+      new PointerEvent("pointerup", { pointerId: 1, clientX: 300, clientY: 300, pointerType: "touch" }),
+    );
+    await vi.waitFor(() =>
+      expect(fetch.mock.calls.some(([url]) => String(url).includes("/row-adjustments"))).toBe(true),
+    );
+    const posts = () => fetch.mock.calls.filter(([url]) => String(url).includes("/row-adjustments")).length;
+    const before = posts();
+    [...main.querySelectorAll(".rv-rowtools button")].find((b) => b.textContent === "Rotate right").click();
+    await vi.waitFor(() =>
+      expect(main.querySelector(".rv-rowbar .rv-btn--primary").textContent).toContain("Could not turn"),
+    );
+    // the image never moved, so the turned lines were never posted
+    expect(posts()).toBe(before);
+  });
+
   it("turns the page and posts the drawn lines in the new frame", async () => {
     stubFetch();
     const { main, box } = await openPage();

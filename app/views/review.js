@@ -943,7 +943,7 @@ function makeSession(batch, docIndex) {
     edits: loadEdits(batch.batchId, docIndex), // page -> {lineIndex: correctedText} — resumable (VR9)
     kinds: loadKinds(batch.batchId, docIndex), // page -> {lineIndex: {kind, original}} — the reviewer's reclassification
     points: loadPoints(batch.batchId, docIndex), // page -> {lineIndex: {point, original}} — the reviewer's placement
-    placing: null, // the interjection line whose point is being placed on the page
+    moving: null, // the interjection line being moved in the transcript
     rowPanelHost: null, // the action bar's row panel (what this line is + its choices)
     progressHost: null, // the action bar's verified count + bulk act
     selLine: null, // selected transcription line (or null)
@@ -1037,7 +1037,7 @@ function goToPosition(session, targetDoc, targetPage) {
   session.points = loadPoints(batch.batchId, targetDoc);
   session.selLine = null;
   session.editing = null;
-  session.placing = null;
+  session.moving = null;
   renderSurface(session.root, session);
 }
 
@@ -1060,6 +1060,7 @@ function renderSurface(main, session) {
       session.pageIndex = next;
       session.selLine = null;
       session.editing = null;
+      session.moving = null;
       renderSurface(main, session);
       return;
     }
@@ -1630,36 +1631,6 @@ function paintClaim(session) {
   group.append(path);
 }
 
-/** The point's mark at the gap: an open caret, its tip on the point. */
-function pointMark(session, line) {
-  const { batch, docIndex, pageIndex } = session;
-  const page = batch.documents[docIndex].pages[pageIndex];
-  const point = effectivePoint(line, session.points?.[page]);
-  if (!placedPoint(point) || !point.caret) return null;
-  const [x, y] = point.caret;
-  const phrase = (line.text || "").trim();
-  const mark = el("div", {
-    class: `rv-point rv-point--${point.state || "proposed"}${session.selLine === line.index ? " rv-point--sel" : ""}`,
-    // the caret names its phrase on hover; a tap selects it and the transcript
-    // scrolls to the inline phrase (the phone keeps no hover)
-    title: phrase ? `“${phrase}” goes here` : "the point",
-  });
-  mark.style.left = `${x}px`;
-  mark.style.top = `${y}px`;
-  const svg = document.createElementNS(SVG_NS, "svg");
-  svg.setAttribute("viewBox", "0 0 32 26");
-  svg.setAttribute("class", "rv-point__v");
-  const path = document.createElementNS(SVG_NS, "path");
-  path.setAttribute("d", "M 2 2 L 16 24 L 30 2");
-  svg.append(path);
-  mark.append(svg);
-  mark.addEventListener("click", (event) => {
-    event.stopPropagation();
-    selectLine(session, line.index);
-  });
-  return mark;
-}
-
 function renderView(session) {
   const { imgBox, layer, view, imgSize } = session;
   if (!view || !imgSize || !layer) return;
@@ -1752,7 +1723,6 @@ function openViewer(session, imgBox) {
         });
         session.overlays.push(box);
       });
-      paintPointMarks(session);
       session.overlays.forEach((box) => {
         box.classList.toggle("rv-lb--sel", box.dataset.line === String(session.selLine));
       });
@@ -1948,12 +1918,6 @@ function openViewer(session, imgBox) {
     const s = paneScale(session);
     const imageX = session.view.x + (e.clientX - rect.left) / s;
     const imageY = session.view.y + (e.clientY - rect.top) / s;
-    if (session.placing !== null) {
-      // placing an interjection's point: the page IS the chooser (user:
-      // you set the insertion point by clicking the insertion point)
-      placeAt(session, imageX, imageY);
-      return;
-    }
     // blank margin is a click-away, not a selection (user)
     const layout = doc.layouts?.[page];
     let idx = null;
@@ -2952,11 +2916,10 @@ function focusLine(session, lineIndex) {
  *  the text edits from the action bar's row panel, never from the first tap). */
 function selectLine(session, lineIndex) {
   if (session.editing !== null && session.editing !== lineIndex) acceptEdit(session);
-  session.placing = null;
+  session.moving = null;
   syncSelection(session, lineIndex);
   focusLine(session, lineIndex);
   renderTx(session);
-  paintPointMarks(session); // the caret and the phrase share the selected mark
   renderRowPanel(session);
 }
 
@@ -2965,7 +2928,6 @@ function toggleSelect(session, lineIndex) {
   if (session.selLine === lineIndex) {
     syncSelection(session, null);
     renderTx(session);
-    paintPointMarks(session);
     renderRowPanel(session);
     return;
   }
@@ -2985,12 +2947,10 @@ function setLineKind(session, lineIndex, kind) {
   if ((line.kind || "body") === kind) delete session.kinds[page][lineIndex];
   else session.kinds[page][lineIndex] = { kind, original: line.text };
   saveKinds(batch.batchId, docIndex, session.kinds);
-  session.placing = null;
   renderTx(session);
   renderRowPanel(session);
   renderProgress(session);
   refreshPointGate(session);
-  paintPointMarks(session);
 }
 
 export const KIND_LABELS = {
@@ -3015,6 +2975,28 @@ function renderRowPanel(session) {
   const kind = effectiveKind(line, session.kinds?.[page]);
   const text = editedText(line, session.edits[page] || {});
   const excerpt = text.length > 70 ? `${text.slice(0, 70)}…` : text;
+  if (session.moving === line.index) {
+    const cancel = el("button", { class: "btn rv-kindbtn", type: "button" }, "Cancel");
+    cancel.addEventListener("click", (event) => {
+      event.stopPropagation();
+      session.moving = null;
+      renderTx(session);
+      renderRowPanel(session);
+    });
+    host.append(
+      el("div", { class: "rv-rowpanel rv-rowpanel--interjection" }, [
+        el("div", { class: "rv-rowpanel__excerpt" }, `“${excerpt}”`),
+        el(
+          "div",
+          { class: "rv-rowpanel__note rv-rowpanel__note--placing" },
+          "Tap the word this phrase should come before.",
+        ),
+        cancel,
+      ]),
+    );
+    session.txBody?.querySelector(".rv-line--sel, .rv-int--sel")?.scrollIntoView({ block: "nearest" });
+    return;
+  }
   const panel = el(
     "div",
     {
@@ -3083,35 +3065,18 @@ function renderRowPanel(session) {
     const move = el(
       "button",
       { class: "btn rv-kindbtn", type: "button" },
-      placed ? "Move the point" : "Place this phrase",
+      placed ? "Move this phrase" : "Place this phrase",
     );
     move.addEventListener("click", (event) => {
       event.stopPropagation();
-      session.placing = line.index;
-      renderRowPanel(session);
+      session.moving = line.index;
+      session.editing = null;
       renderTx(session);
+      renderRowPanel(session);
     });
     panel.append(move);
   }
-  if (session.placing === line.index) {
-    panel.append(
-      el(
-        "div",
-        { class: "rv-rowpanel__note rv-rowpanel__note--placing" },
-        "Tap the page at the point this phrase belongs.",
-      ),
-    );
-    const cancel = el("button", { class: "btn rv-kindbtn", type: "button" }, "Cancel");
-    cancel.addEventListener("click", (event) => {
-      event.stopPropagation();
-      session.placing = null;
-      renderRowPanel(session);
-      renderTx(session);
-    });
-    panel.append(cancel);
-  }
   host.append(panel);
-  session.imgBox?.classList.toggle("rv-imgbox--placing", session.placing !== null);
   // the panel just changed the action bar's height; the row it describes must
   // stay in view (the phone's pane is short)
   session.txBody?.querySelector(".rv-line--sel, .rv-int--sel")?.scrollIntoView({ block: "nearest" });
@@ -3172,72 +3137,41 @@ function markAllVerified(session) {
   refreshPointGate(session);
 }
 
-/** Place the phrase from the page's own ink: the reviewer taps the point,
- *  the hit row gives the card and the x fraction gives the word gap. The
- *  caret sits exactly where the tap landed. */
-function placeAt(session, x, y) {
+/** Move the selected interjection to the gap before the target row's word
+ *  `after` (0 = the start; the row's word count = the end). The transcript is
+ *  the authority: no page mark, no geometry compensation. */
+function moveInterjectionTo(session, line, after) {
   const { batch, docIndex, pageIndex } = session;
-  const doc = batch.documents[docIndex];
-  const page = doc.pages[pageIndex];
-  const f = displayFrame(viewRotation(session), session.imgSize.w, session.imgSize.h);
-  let target = null;
-  let rect = null;
-  for (const line of pageLines(doc, page)) {
-    if (!line.box || effectiveKind(line, session.kinds?.[page]) === "interjection") continue;
-    const r = boxToDisplay(f, line.box);
-    if (x >= r.x && x <= r.x + r.width && y >= r.y && y <= r.y + r.height) {
-      target = line;
-      rect = r;
-      break;
-    }
-  }
-  if (!target || !rect) return; // the page did not say — stay placing
-  const text = editedText(target, session.edits[page] || {});
-  const tokens = (text.match(/\S+/g) || []).length;
-  const after = Math.min(tokens, Math.max(0, Math.round(((x - rect.x) / Math.max(rect.width, 1)) * tokens)));
-  const original = displayToOriginal(f, x, y);
-  const interjection = session.placing;
+  const page = batch.documents[docIndex].pages[pageIndex];
+  const interjection = session.moving;
   if (interjection === null) return;
-  const phrase = pageLines(doc, page).find((line) => line.index === interjection);
+  const text = editedText(line, session.edits[page] || {});
+  const phrase = pageLines(batch.documents[docIndex], page).find((one) => one.index === interjection);
   session.points[page] = {
     ...(session.points[page] || {}),
     [interjection]: {
       point: {
-        target_row: target.index + 1,
+        target_row: line.index + 1,
         char_offset: charOffsetAfter(text, after),
         after,
         state: "proposed",
-        caret: [Number(original.x.toFixed(1)), Number(original.y.toFixed(1))],
       },
       original: phrase?.text ?? "",
-      target_original: editedText(target, session.edits[page] || {}),
+      target_original: text,
     },
   };
   savePoints(batch.batchId, docIndex, session.points);
-  session.placing = null;
+  session.moving = null;
   syncSelection(session, interjection);
   renderTx(session);
   renderRowPanel(session);
+  renderProgress(session);
   refreshPointGate(session);
-  paintPointMarks(session);
+  session.txBody?.querySelector(".rv-int--sel")?.scrollIntoView({ block: "nearest" });
 }
 
-/** The page's point marks, repainted after a placement or a reclassification. */
-function paintPointMarks(session) {
-  const layer = session.layer;
-  if (!layer) return;
-  layer.querySelectorAll(".rv-point").forEach((mark) => mark.remove());
-  const { batch, docIndex, pageIndex } = session;
-  const doc = batch?.documents?.[docIndex];
-  const page = doc?.pages?.[pageIndex];
-  if (!doc || !page) return;
-  for (const line of pageLines(doc, page)) {
-    if (effectiveKind(line, session.kinds?.[page]) !== "interjection") continue;
-    const mark = pointMark(session, line);
-    if (mark) layer.append(mark);
-  }
-}
-
+/** Render the reading; in move mode the rows are the target surface instead:
+ *  every word is a button and the phrase is placed before the tapped one. */
 function renderTx(session) {
   const { batch, docIndex, pageIndex } = session;
   const doc = batch.documents[docIndex];
@@ -3272,6 +3206,7 @@ function renderTx(session) {
   const { rows, inline } = readingRows(doc, page, session.edits[page] || {}, session.kinds[page], session.points[page]);
 
   rows.forEach((row) => {
+    if (session.moving !== null && row.kind === "interjection") return;
     const line = row.line;
     const shown = row.text;
     const verified = (session.edits[page] || {})[line.index] !== undefined;
@@ -3368,6 +3303,42 @@ function renderTx(session) {
       );
       input.after(doneBtn, cancelBtn);
       input.focus();
+    } else if (session.moving !== null) {
+      // the target surface: tap the word the phrase should come before
+      const textEl = el("span", { class: "rv-lt rv-lt--targets" });
+      const tokens = [...shown.matchAll(/\S+/g)];
+      let last = 0;
+      tokens.forEach((token, index) => {
+        if (token.index > last) textEl.append(shown.slice(last, token.index));
+        const word = el(
+          "button",
+          {
+            class: "rv-word",
+            type: "button",
+            "aria-label": `Put the phrase before “${token[0]}”`,
+          },
+          [],
+        );
+        appendFormatted(word, token[0]);
+        word.addEventListener("click", (event) => {
+          event.stopPropagation();
+          moveInterjectionTo(session, line, index);
+        });
+        textEl.append(word);
+        last = token.index + token[0].length;
+      });
+      if (last < shown.length) textEl.append(shown.slice(last));
+      const end = el(
+        "button",
+        { class: "rv-word rv-word--end", type: "button", "aria-label": "Put the phrase at the end of this line" },
+        "End of line",
+      );
+      end.addEventListener("click", (event) => {
+        event.stopPropagation();
+        moveInterjectionTo(session, line, tokens.length);
+      });
+      textEl.append(end);
+      lineEl.append(textEl);
     } else {
       const textEl = el("span", { class: "rv-lt" });
       appendFormatted(textEl, shown);
@@ -3418,7 +3389,7 @@ function skipNext(session) {
     session.pageIndex = next === -1 ? session.pageIndex + 1 : next;
     session.selLine = null;
     session.editing = null;
-    session.placing = null;
+    session.moving = null;
     renderSurface(session.root, session);
     return;
   }
@@ -3493,7 +3464,7 @@ async function confirmNext(session) {
     session.pageIndex = next === -1 ? session.pageIndex + 1 : next;
     session.selLine = null;
     session.editing = null;
-    session.placing = null;
+    session.moving = null;
     renderSurface(session.root, session);
     return;
   }

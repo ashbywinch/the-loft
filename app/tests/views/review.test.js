@@ -792,6 +792,8 @@ describe("the document list shows only awaiting documents (user)", () => {
 });
 
 describe("the read's kinds and the interjection's point", () => {
+  beforeEach(() => localStorage.clear());
+
   const pointing = {
     batch_id: "adopt-1",
     pages: ["p1.jpg"],
@@ -855,6 +857,51 @@ describe("the read's kinds and the interjection's point", () => {
     // the reading row wears the page row's own tint record as its band
     const row0 = main.querySelector('.rv-line[data-index="0"]');
     expect(row0.style.background).toContain("rgba(242, 92, 92");
+    vi.unstubAllGlobals();
+  });
+
+  it("moves an interjection to the word the reviewer taps", async () => {
+    localStorage.clear();
+    const moved = {
+      ...pointing,
+      layouts: {
+        "p1.jpg": {
+          ...pointing.layouts["p1.jpg"],
+          lines: pointing.layouts["p1.jpg"].lines.map((line) =>
+            line.kind === "interjection"
+              ? { ...line, interjection: { ...line.interjection, after: 5, char_offset: 23 } }
+              : line,
+          ),
+        },
+      },
+    };
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        json: async () => ({ batch_id: "adopt-1", label: "Pile", documents: [{ ...moved, status: "review" }] }),
+      }),
+    );
+    const main = document.createElement("main");
+    render(main, { name: "review", arg: "adopt-1", rest: ["review", "adopt-1", "0", "0"] });
+    await vi.waitFor(() => expect(main.querySelector(".rv-int")).not.toBeNull());
+    // the model put it after "who"; select it and start a move
+    main.querySelector(".rv-int__text").dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    await vi.waitFor(() => expect(main.textContent).toContain("Move this phrase"));
+    [...main.querySelectorAll(".rv-kindbtn")].find((b) => b.textContent === "Move this phrase").click();
+    await vi.waitFor(() => expect(main.textContent).toContain("Tap the word this phrase should come before."));
+    // tap the word the phrase should come before
+    [...main.querySelectorAll(".rv-word")].find((b) => b.textContent === "who").click();
+    await vi.waitFor(() => {
+      const row = main.querySelector('.rv-line[data-index="0"]');
+      const text = row.textContent;
+      expect(text).toContain("my dear");
+      expect(text.indexOf("Viols")).toBeLessThan(text.indexOf("my dear"));
+      expect(text.indexOf("my dear")).toBeLessThan(text.indexOf("who"));
+    });
+    const points = JSON.parse(localStorage.getItem("loft-review-points") || "{}");
+    expect(points["adopt-1"]["0"]["p1.jpg"]["1"].point.after).toBe(4);
     vi.unstubAllGlobals();
   });
 

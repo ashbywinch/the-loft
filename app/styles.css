@@ -2416,41 +2416,45 @@ summary:focus-visible {
   width: 12em;
 }
 
-/* placing a point: the page is the chooser */
-.rv-imgbox--placing {
-  cursor: crosshair;
-}
-
-/* the page's tint records and the point's caret */
+/* the page's tint records (the point is moved on the transcript, not drawn
+   on the page) */
 .rv-tints {
   position: absolute;
   left: 0;
   top: 0;
   pointer-events: none;
 }
-.rv-point {
-  position: absolute;
-  /* the layer is scaled per view; the caret stays 32px on SCREEN (the
-     row screen's stroke convention) so it is legible at every zoom */
-  width: calc(32 * var(--rv-inv, 1) * 1px);
-  height: calc(26 * var(--rv-inv, 1) * 1px);
-  transform: translate(-50%, -100%);
+
+/* the transcript's move mode: every word is a 44px target, and "End of line"
+   places the phrase after the row's last word. Temporary, clear, and a
+   single-pointer alternative to dragging (WCAG 2.5.7). */
+.rv-word {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--control-h);
+  padding: 0 1px;
+  border: 0;
+  border-radius: 3px;
+  background: none;
+  color: inherit;
+  font: inherit;
   cursor: pointer;
-  z-index: 2;
+  /* every word is visibly a target while the mode is on */
+  text-decoration: underline dotted var(--muted) 1px;
+  text-underline-offset: 3px;
 }
-.rv-point__v {
-  width: 100%;
-  height: 100%;
-  fill: none;
-  stroke: var(--mark);
-  stroke-width: 5;
-  stroke-linecap: round;
-  stroke-linejoin: round;
+.rv-word:hover,
+.rv-word:focus-visible {
+  background: var(--accent-soft);
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
 }
-.rv-point--proposed .rv-point__v {
-  stroke-dasharray: 6 5;
-}
-/* the selected interjection's caret shares the phrase's --mark outline */
-.rv-point--sel .rv-point__v {
-  stroke-width: 7;
+.rv-word--end {
+  text-decoration: none;
+  margin-left: 6px;
+  padding-left: 6px;
+  border-left: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 0.75rem;
+  white-space: nowrap;
 }

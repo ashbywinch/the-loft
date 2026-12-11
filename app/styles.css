@@ -1835,19 +1835,21 @@ summary:focus-visible {
 }
 .rv-line {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   gap: 6px;
-  padding: 2px var(--gap);
+  padding: 0 var(--gap);
   border-radius: var(--r-md);
   margin-bottom: 1px;
   border-left: 3px solid transparent;
   cursor: pointer;
+  min-height: var(--control-h);
 }
 .rv-line:hover {
-  background: var(--paper);
+  filter: brightness(0.97);
 }
 .rv-line--sel {
-  background: var(--accent-soft);
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
   border-left-color: var(--accent);
 }
 .rv-lt {
@@ -1856,28 +1858,26 @@ summary:focus-visible {
   font-size: 0.88rem;
   line-height: 1.3;
 }
-/* "Verified" — mark a flagged line as checked without editing it
-   (user, 2026-08-16: a line can be fine even with red squiggles). The
-   pattern library's labelled checkbox (docs/UI.md: "labelled checkbox,
-   obvious state") — the old icon-only circle told a first-time
-   reviewer nothing and the tooltip was invisible on mobile
-   (user, 2026-08-28). */
+/* The row's verify checkbox: a 44px target, 18px visual box. The row's
+   text is the label and the accessible name carries it (docs/UI.md
+   .link-toggle names the item, not the action), so the word is not
+   repeated beside every line. */
 .rv-ok {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  justify-content: center;
   flex-shrink: 0;
-  font-size: 0.72rem;
-  line-height: 1;
-  color: #3a6a3a;
+  width: var(--control-h);
+  min-height: var(--control-h);
+  padding: 0;
   cursor: pointer;
   user-select: none;
 }
 .rv-ok input {
   margin: 0;
   accent-color: #3a6a3a;
-  width: 15px;
-  height: 15px;
+  width: 18px;
+  height: 18px;
   cursor: pointer;
 }
 .rv-wfw {
@@ -2283,11 +2283,10 @@ summary:focus-visible {
   line-height: 1;
 }
 
-/* The approval toggle's CHECKED state (2026-08-22, the prior-art standard):
- * the filled circle + white check — the unchecked outline circle reads as
- * the empty checkbox; the checked fill reads as the approval at a glance. */
-.rv-ok--checked {
-  color: #3a6a3a;
+/* The verify checkbox's CHECKED state: the platform tick in the archive's
+ * green; the row's own dimming carries the state beyond the box. */
+.rv-ok--checked input {
+  accent-color: #3a6a3a;
 }
 
 /* -- the read's kinds: the row's kind is its placement, never a glyph ------ */
@@ -2322,15 +2321,6 @@ summary:focus-visible {
 .rv-line--verified .rv-lt,
 .rv-int--verified .rv-int__text {
   opacity: 0.75;
-}
-.rv-ok {
-  color: var(--muted);
-}
-.rv-ok--checked {
-  color: #3a6a3a;
-}
-.rv-ok--checked input {
-  accent-color: #3a6a3a;
 }
 
 /* the selected row's panel: what this line is, its four kinds, its text */

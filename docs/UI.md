@@ -73,6 +73,9 @@ Semantic tokens only — components never hard-code values:
 - `.map-ring` (+ `.map-ring-wide`) — the uncertainty ring for imprecise
   places: translucent fill, soft stroke, sized by precision tier; a pin is
   only ever drawn for a point that IS the place.
+- `.rv-ok` — the review row's 44px verify checkbox: the row's own text is
+  the label and the accessible name carries it, so the word is not repeated
+  beside every line; the tick and the row's dimmed state are the state.
 - `.rv-rows` / `.rv-tints` / `.rv-tint path` — the row review's page-only
   surface (`#/rows/…`): the pipeline's tint records painted as SVG paths
   (fill and opacity from the record), one page and one primary control in

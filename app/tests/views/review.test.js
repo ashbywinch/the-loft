@@ -768,8 +768,8 @@ describe("the read's kinds and the interjection's point", () => {
     expect(inline.querySelector(".rv-pt")).toBeNull();
     // the text's verdict is the review's own Verified checkbox, on the inline
     expect(inline.querySelector(".rv-ok")).not.toBeNull();
-    // the reading row wears the page row's own tint record
-    const row0 = main.querySelector('.rv-line[data-index="0"] .rv-lt');
+    // the reading row wears the page row's own tint record as its band
+    const row0 = main.querySelector('.rv-line[data-index="0"]');
     expect(row0.style.background).toContain("rgba(242, 92, 92");
     vi.unstubAllGlobals();
   });
@@ -1430,23 +1430,25 @@ const LONG_DOC = (batchId, n) => ({
   processing: {},
 });
 
-describe("the check control — a labelled checkbox (the pattern library: 'labelled checkbox, obvious state')", () => {
+describe("the verify control — a 44px checkbox named by its row", () => {
   beforeEach(() => {
     localStorage.clear();
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true, status: 200, json: async () => LONG_DOC("b1", 3) }));
   });
   afterEach(() => vi.unstubAllGlobals());
 
-  it("the control is a real checkbox with a visible label saying what it is for", async () => {
-    // an icon-only ○/✓ circle with a hover tooltip is invisible on
-    // mobile. The house pattern (docs/UI.md .link-toggle) is a labelled
-    // checkbox with an obvious state.
+  it("is a real checkbox, named by the row, with no repeated visible text", async () => {
+    // The row's own text is the label (docs/UI.md's .link-toggle names the
+    // item, not the action); a repeated "Verified" beside every row only
+    // repeated the action. The accessible name carries the row.
     const main = document.createElement("main");
     render(main, { arg: "b1", rest: ["review", "b1", "0", "0"] });
     await vi.waitFor(() => expect(main.querySelector(".rv-ok")).toBeTruthy());
     const input = main.querySelector(".rv-ok input");
     expect(input?.type).toBe("checkbox");
-    expect(main.querySelector(".rv-ok span")?.textContent.trim()).toBe("Verified");
+    expect(input.getAttribute("aria-label")).toBe("Verify: line number 0");
+    expect(main.querySelector(".rv-ok").textContent.trim()).toBe("");
+    expect([...main.querySelectorAll(".rv-ok")].map((ok) => ok.textContent.trim())).toEqual(["", "", ""]);
     expect(input.checked).toBe(false);
     // the label's click checks the box AND records the edit (one click)
     main.querySelector(".rv-ok").dispatchEvent(new MouseEvent("click", { bubbles: true }));

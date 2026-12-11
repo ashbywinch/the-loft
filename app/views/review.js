@@ -2754,15 +2754,19 @@ function inlineInterjection(session, row) {
   return wrap;
 }
 
-/** The reviewer's verdict on one row's text — the pattern library's
- *  labelled checkbox. Neutral until ticked; an interjection whose point is
- *  unset cannot be ticked (its row opens the placement instead). */
+/** The reviewer's verdict on one row's text: a 44px checkbox at the row's
+ *  end. The row's own text is the label (a repeated "Verified" beside every
+ *  row only repeated the action — docs/UI.md's .link-toggle names the item);
+ *  the checkbox's accessible name carries the row. An interjection whose
+ *  point is unset cannot be ticked (its row opens the placement instead). */
 function verifiedControl(session, lineIndex, kind) {
   const { batch, docIndex, pageIndex } = session;
   const page = batch.documents[docIndex].pages[pageIndex];
   const isChecked = (session.edits[page] || {})[lineIndex] !== undefined;
   const line = pageLines(batch.documents[docIndex], page).find((one) => one.index === lineIndex);
   const blocked = kind === "interjection" && !placedPoint(effectivePoint(line || {}, session.points?.[page]));
+  const text = line ? editedText(line, session.edits[page] || {}) : "";
+  const name = text ? `Verify: ${text.length > 48 ? `${text.slice(0, 48)}…` : text}` : "Verify this line";
   return el(
     "label",
     {
@@ -2790,7 +2794,7 @@ function verifiedControl(session, lineIndex, kind) {
         }
       },
     },
-    [el("input", { type: "checkbox", checked: isChecked }), el("span", {}, "Verified")],
+    [el("input", { type: "checkbox", checked: isChecked, "aria-label": name })],
   );
 }
 
@@ -3167,6 +3171,14 @@ function renderTx(session) {
     // numbers ate screen real estate for nothing — user: "why?")
     const lineEl = el("div", { class: `rv-line${sel} rv-line--${row.kind}${margin}${checked}` });
     lineEl.dataset.index = String(line.index); // the dual-pane link's anchor
+    // the row wears the page row's own tint record as a full band (the
+    // 44px touch row is the row's shape; a tint on the text alone read as
+    // a thin stripe floating in the row)
+    const rowTint = (batch.documents[docIndex].tints?.[page] || [])[line.index];
+    if (rowTint) {
+      const [red, green, blue, alpha] = rowTint.colour;
+      lineEl.style.background = `rgba(${red}, ${green}, ${blue}, ${alpha / 255})`;
+    }
 
     if (session.editing === line.index) {
       const input = el("input", {
@@ -3247,13 +3259,6 @@ function renderTx(session) {
       input.focus();
     } else {
       const textEl = el("span", { class: "rv-lt" });
-      // the reading row wears the page row's own tint record (the same colour
-      // and alpha the page's words are tinted with)
-      const rowTint = (batch.documents[docIndex].tints?.[page] || [])[line.index];
-      if (rowTint) {
-        const [red, green, blue, alpha] = rowTint.colour;
-        textEl.style.background = `rgba(${red}, ${green}, ${blue}, ${alpha / 255})`;
-      }
       appendFormatted(textEl, shown);
       for (const interjection of inline.get(line.index) || []) {
         insertAfterWord(

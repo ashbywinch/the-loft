@@ -632,9 +632,12 @@ by placement, never by a glyph: body stays in the flow; an interjection is
 read inline at its point; marginalia sits in a margin column on the page's
 own side (on a phone, an indented block with a vertical rule); notes sit in
 the main column with the body. A row with no words is not shown and carries
-no kind. Each row carries the reviewer's `Verified` checkbox — neutral until
-ticked, then the green label, the tick and the row's dimmed state — plus a
-"The rows are ..." progress count and a bulk "Mark all as verified".
+no kind. Each row carries a 44px `Verified` checkbox at its end — the row's
+own text is its label, and the checkbox's accessible name carries the row, so
+the word is not repeated beside every line; the progress line is what names
+the property. It is neutral until ticked, then the green tick and the row's
+dimmed state say it, alongside a "N of M lines verified" progress count and a
+bulk "Mark all as verified".
 Trove's per-line +/− (split/merge lines) applies where the reading merged two
 lines (the open item below). Corrections change only the edited line's
 words; confirming publishes the corrected text (`04-live-system.md` §17.5).

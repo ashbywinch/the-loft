@@ -3138,13 +3138,15 @@ function renderTx(session) {
   }
   // a reclassification or a placement survives only while the line it
   // belongs to still carries the same text (the same rule as the edits)
-  const kinds = reconcileKinds(session.kinds[page] || {}, layout);
-  if (kinds !== (session.kinds[page] || {})) {
+  const priorKinds = session.kinds[page] || {};
+  const kinds = reconcileKinds(priorKinds, layout);
+  if (kinds !== priorKinds) {
     session.kinds[page] = kinds;
     saveKinds(batch.batchId, docIndex, session.kinds);
   }
-  const points = reconcilePoints(session.points[page] || {}, layout);
-  if (points !== (session.points[page] || {})) {
+  const priorPoints = session.points[page] || {};
+  const points = reconcilePoints(priorPoints, layout);
+  if (points !== priorPoints) {
     session.points[page] = points;
     savePoints(batch.batchId, docIndex, session.points);
   }

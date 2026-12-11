@@ -648,13 +648,12 @@ words; confirming publishes the corrected text (`04-live-system.md` §17.5).
 An interjection's point is accepted by the page's confirm; only an UNSET
 point blocks it, and the gate's note names the phrase. An interjection's row
 cannot be verified without a point: its Verified opens the placement, and
-reclassifying the row lifts the requirement. The point is placed by tapping
-the page at the insertion point (the phrase then reads inline there). A
-caret's gap is taken from the target line's word boxes only when their count
-matches its words; a mismatch uses the line's own text count, so a caret never
-lands inside a word. Tapping a caret selects the interjection: the transcript
-scrolls to its inline phrase, the phrase and the caret share the mark, and the
-row panel quotes it.
+reclassifying the row lifts the requirement. The point is moved on the transcript, never on the handwriting page: select
+the phrase, choose "Move this phrase", and tap the word it should come before
+(or "End of line"). The transcript is the authority — the page shows no point
+mark, and no geometry compensates for the read's proposed position. The
+reviewer's move is a placement override (the same exact-text contract as the
+edits), persisted with the review.
 
 **The phone posture.** The phone review is **landscape-only**:
 portrait shows a "turn your phone" prompt. The landscape phone uses a

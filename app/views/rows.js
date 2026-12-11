@@ -162,7 +162,9 @@ export async function render(main, ctx, state) {
   const checked = new Set(doc.checked_pages ?? Object.keys(doc.adjusted_rows || {}));
   const origin = rowsOrigin(batchId);
   const root = el("div", { class: "rv rv-rows" });
-  const bar = el("button", { class: "rv-btn rv-btn--primary", type: "button" }, "Rows are right");
+  const priorNote = sessionStorage.getItem("loft-rows-note");
+  sessionStorage.removeItem("loft-rows-note");
+  const bar = el("button", { class: "rv-btn rv-btn--primary", type: "button" }, priorNote || "Rows are right");
   const rotateLeft = el("button", { class: "rv-btn", type: "button" }, "Rotate left");
   const rotateRight = el("button", { class: "rv-btn", type: "button" }, "Rotate right");
   root.append(
@@ -307,7 +309,17 @@ export async function render(main, ctx, state) {
       );
       const answer = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(answer?.error || `the page did not turn (${res.status})`);
-      if (turned.length) await postRows(batchId, page, { lines: turned });
+      if (turned.length) {
+        const posted = await postRows(batchId, page, { lines: turned });
+        if (posted?.error) {
+          // the page HAS turned server-side; the lines must be redrawn rather
+          // than shown in a frame they no longer match
+          sessionStorage.setItem(
+            "loft-rows-note",
+            "The page turned, but the drawn lines could not be saved — draw them again.",
+          );
+        }
+      }
       // the rotated image, words and tints are the server's now — reload the
       // screen so every layer is the new frame
       await render(main, ctx, state);

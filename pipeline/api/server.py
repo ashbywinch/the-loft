@@ -1127,6 +1127,12 @@ class _Routes:
 
             def _job() -> None:
                 try:
+                    people = [
+                        str(p["name"]) for p in _read_projection(filename="people.json", key="people") if p.get("name")
+                    ]
+                    places = [
+                        str(p["name"]) for p in _read_projection(filename="places.json", key="places") if p.get("name")
+                    ]
                     label = None
                     with contextlib.suppress(RegistryError):
                         label = load_batch(batch_id, registry_dir).label
@@ -1135,6 +1141,8 @@ class _Routes:
                         page,
                         work_dir,
                         registry_dir=registry_dir,
+                        people=people,
+                        places=places,
                         label=label,
                         set_job=lambda state: self._mark_page_job(batch_id, page, state),
                     )

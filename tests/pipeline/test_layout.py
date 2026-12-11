@@ -30,6 +30,7 @@ from pipeline.layout_line import LayoutLine
 from pipeline.layout_word import LayoutWord
 from pipeline.line_match import LineMatch
 from pipeline.model.orientation_line import OrientationLine
+from pipeline.model.unsure_word import UnsureWord
 from pipeline.unmatched_line import UnmatchedLine
 
 
@@ -196,7 +197,7 @@ class TestBuildLayout:
         ]
         # the first line matched the detector's box
         assert layout.lines[0].box == [0, 50, 100, 70]
-        assert _words(layout.lines[0])[0] == LayoutWord(word="Chère", box=None)
+        assert _words(layout.lines[0])[0] == LayoutWord(word="Chère", box=None, conf=1.0)
         # the unmatched detector line rides along with conf 0
         assert layout.unmatched == [UnmatchedLine(box=[300, 400, 400, 420], text="orphan detection line", conf=0.0)]
 
@@ -206,12 +207,73 @@ class TestBuildLayout:
         layout = build_layout("p.jpg", 100, 100, vlm, dets)
         assert layout.lines[1].box is None
         assert layout.lines[1].conf == 0.0
+        assert all(w.conf == 1.0 for w in _words(layout.lines[1]))  # no self-report: no flags
 
     def test_blank_lines_skipped(self) -> None:
         vlm = "\nline one\n\nline two\n"
         dets = [_det([0, 0, 10, 10], "line one"), _det([0, 20, 10, 30], "line two")]
         layout = build_layout("p.jpg", 100, 100, vlm, dets)
         assert len(layout.lines) == 2
+
+
+class TestSelfReportFlags:
+    """The flag source the user approved (2026-08-15): the transcription
+    model's own doubt, not the noisy cross-reader agreement."""
+
+    VLM = "line one here\nsecond line with a doubtful word"
+
+    def test_selfreport_drives_the_flags(self) -> None:
+        dets = [_det([0, 0, 10, 10], "line one here"), _det([0, 20, 10, 30], "second line with a doubtful word")]
+        report = [UnsureWord(line=1, word="one"), UnsureWord(line=2, word="doubtful")]
+        layout = build_layout("p.jpg", 100, 100, self.VLM, dets, selfreport=report)
+        confs = [w.conf for line in layout.lines for w in _words(line)]
+        # "one" and "doubtful" flag; the rest are the model's confident words
+        assert _words(layout.lines[0])[1] == LayoutWord(word="one", box=None, conf=0.0)
+        assert _words(layout.lines[1])[-2] == LayoutWord(word="doubtful", box=None, conf=0.0)
+        assert sum(1 for c in confs if c == 0.0) == 2
+
+    def test_struck_words_always_flag(self) -> None:
+        vlm = "a ~~reading~~ lamp"
+        dets = [_det([0, 0, 10, 10], "a reading lamp")]
+        layout = build_layout("p.jpg", 100, 100, vlm, dets, selfreport=[])
+        struck = next(w for w in _words(layout.lines[0]) if "reading" in w.word)
+        assert struck.conf == 0.0
+        # a clear word does not flag under an empty self-report
+        assert _words(layout.lines[0])[0].conf == 1.0
+
+    def test_no_selfreport_carries_no_flags(self) -> None:
+        # 2026-10-26 (user): there is no fallback. Without a self-report the
+        # words carry no flags — "no flag" is not a claim of certainty, and
+        # the cross-reader agreement compared them with a rec engine that no
+        # longer exists. A struck word still flags.
+        vlm = "the quick brown ~~fiist~~ theory"
+        dets = [_det([0, 0, 10, 10], "the quick brown first theory")]
+        layout = build_layout("p.jpg", 100, 100, vlm, dets)
+        confs = [w.conf for w in _words(layout.lines[0])]
+        assert confs == [1.0, 1.0, 1.0, 0.0, 1.0]  # only the struck word flags
+
+    def test_selfreport_line_numbers_are_one_based(self) -> None:
+        # the model cites 1-based lines; the layout lines are 0-based
+        dets = [_det([0, 0, 10, 10], "line one here"), _det([0, 20, 10, 30], "second line")]
+        report = [UnsureWord(line=2, word="second")]
+        layout = build_layout("p.jpg", 100, 100, self.VLM, dets, selfreport=report)
+        assert _words(layout.lines[1])[0].conf == 0.0
+        assert _words(layout.lines[0])[0].conf == 1.0
+
+    def test_out_of_range_and_junk_entries_ignored(self) -> None:
+        dets = [_det([0, 0, 10, 10], "line one here")]
+        report = [
+            UnsureWord(line=99, word="nope"),
+            UnsureWord(line=0, word="y"),
+            UnsureWord(line=1, word="no-line"),
+        ]
+        layout = build_layout("p.jpg", 100, 100, "line one here", dets, selfreport=report)
+        assert all(w.conf == 1.0 for w in _words(layout.lines[0]))
+        # a junk self-report record never becomes an UnsureWord — the parse seam refuses it
+        with pytest.raises(ValueError, match="invalid literal"):
+            UnsureWord.from_dict({"line": "x", "word": "y"})
+        with pytest.raises(KeyError):
+            UnsureWord.from_dict({"word": "no-line"})
 
 
 class TestWriteLoadLayout:
@@ -537,8 +599,10 @@ def test_multi_layout_words_carry_text_and_flag_weak_lines() -> None:
     )
     weak = layout.lines[0]
     assert [w.word for w in _words(weak)] == ["weak", "line"]
+    assert all(w.conf == 0.0 for w in _words(weak))  # the doubt + the check button
     clean = layout.lines[1]
     assert _words(clean)[0].word == "clean"
+    assert _words(clean)[0].conf == 1.0  # a confident read stays clean
 
 
 def test_multi_layout_orientation_comes_from_the_pass_not_the_report() -> None:
@@ -621,13 +685,13 @@ def test_multi_layout_anchors_the_vlm_text_to_its_own_boxes() -> None:
     assert by_text["POST CARD"].box == [100.0, 50.0, 300.0, 100.0]
     assert all(ln.box for ln in layout.lines)
     # the rec agreed on the header -> confident; the message -> the rec's
-    # fragment did not agree -> unconfirmed
-    assert by_text["POST CARD"].conf == 1.0
-    assert by_text["We are from Mallowfield"].conf == 0.0
+    # fragment did not agree -> flagged (the honest doubt)
+    assert all(w.conf == 1.0 for w in _words(by_text["POST CARD"]))
+    assert all(w.conf == 0.0 for w in _words(by_text["We are from Mallowfield"]))
     assert by_text["We are from Mallowfield"].orientation == 270
-    # the model-missed rec line stays, unconfirmed, at its pass orientation
+    # the model-missed rec line stays, flagged, at its pass orientation
     assert by_text["BARLOW"].orientation == 0
-    assert by_text["BARLOW"].conf == 0.0
+    assert all(w.conf == 0.0 for w in _words(by_text["BARLOW"]))
 
 
 def test_anchor_prefers_the_disjoint_positional_ink_when_the_rec_read_the_line() -> None:
@@ -836,6 +900,7 @@ def test_multi_layout_uses_the_guess_text_located_by_the_report() -> None:
     assert by_text["POST CARD"].box == [100.0, 50.0, 300.0, 100.0]  # the report's located box
     assert by_text["POST CARD"].conf == 1.0  # the rec content-agreed
     assert by_text["We are from Mallowfield"].box == [500.0, 200.0, 900.0, 400.0]
+    assert all(w.conf == 0.0 for w in _words(by_text["We are from Mallowfield"]))  # the rec didn't agree
     assert by_text["a line the report could not locate"].box is None  # flagged, boxless
 
 
@@ -2127,6 +2192,55 @@ def test_gate_b_density_direction_unchanged() -> None:
     from tools.gates import glyph_extent_violation
 
     assert glyph_extent_violation("x" * 67, [0, 0, 45, 300], 90) is not None
+
+
+def test_selfreport_flags_mark_words_in_the_layout() -> None:
+    """The wiring seam: the self-report stage exists
+    (selfreport_words + build_layout's conf-0.0 flagging) but the batch
+    never runs it — the UI's "red words are ones the machine wasn't
+    sure of" promise goes unmet on every served layout. These helpers
+    are the missing link: tokenize a line into the layout's word records
+    and mark the flagged ones."""
+    from tools.text import flag_line_words, selfreport_by_line
+
+    words = flag_line_words("No peace eh? Hah !", {"peace"})
+    flagged = [w.word for w in words if w.conf == 0.0]
+    assert flagged == ["peace"], flagged
+    assert all(w.conf == 1.0 for w in words if w.word != "peace")
+
+    # the report cites "Peace" — matching is case/punct-insensitive
+    words2 = flag_line_words("No peace eh?", {"Peace"})
+    assert [w.word for w in words2 if w.conf == 0.0] == ["peace"]
+
+    # the line→flags map, 0-based, keyed per line index
+    report = [UnsureWord(2, "gen"), UnsureWord(1, "qualms")]
+    by_line = selfreport_by_line(report, 3)
+    assert by_line == {0: {"qualms"}, 1: {"gen"}}
+
+    # out-of-range lines are ignored; empty report maps to nothing
+    assert selfreport_by_line([UnsureWord(9, "x")], 3) == {}
+    assert selfreport_by_line([], 2) == {}
+
+
+def test_selfreport_flags_match_by_word_content() -> None:
+    """The index-misalignment fix: the self-report cites
+    line numbers of the RAW VLM text, but out_lines' indices come from
+    proportional matching — the numbers drift when the raw text has
+    empty lines. The word is the reliable key: match each flagged word
+    against the lines that actually contain it."""
+    from tools.text import selfreport_words_by_line
+
+    lines = ["No peace eh?", "Have the gen", "So much for your qualms"]
+    by_line = selfreport_words_by_line(lines, [UnsureWord(1, "Peace"), UnsureWord(2, "GEN")])
+    assert by_line == {0: {"peace"}, 1: {"gen"}}, by_line
+
+    # a cited word that drifted to the wrong line number still lands on
+    # the line that contains it
+    shifted = selfreport_words_by_line(lines, [UnsureWord(3, "peace")])
+    assert shifted == {0: {"peace"}}, shifted
+
+    # a word nowhere in the text flags nothing
+    assert selfreport_words_by_line(lines, [UnsureWord(1, "nonexistent")]) == {}
 
 
 def _two_call_urlopen(payloads: list[bytes]):

@@ -37,6 +37,7 @@ from pipeline.model.reasoning import Reasoning
 from pipeline.model.text_content import TextContent
 from pipeline.model.token_usage import TokenUsage
 from pipeline.model.transcription import Transcription
+from pipeline.model.unsure_word import UnsureWord
 from pipeline.model.vlm_answer import VlmAnswer
 
 logger = logging.getLogger(__name__)
@@ -184,6 +185,19 @@ class VlmOptions:
     _CODE_FENCE: ClassVar[str] = "```"  # the markdown fence the model sometimes wraps its JSON in
 
     _CODE_FENCE_LEN: ClassVar[int] = len(_CODE_FENCE)
+
+    SELFREPORT_SYSTEM: ClassVar[str] = (
+        "You transcribed a scanned handwritten letter. Below is your transcription, "
+        "one line per numbered line. Mark the words you are LEAST sure about — where "
+        "the handwriting was hard to read — AND any word that does not make sense in "
+        "the context of the rest of the document: a word that reads oddly, breaks the "
+        "sentence, or looks like a misreading is a great candidate (a transcription "
+        "error often survives because the misread word still looks word-like). "
+        "Context that helps: known family people: {people}. Known places: {places}. "
+        'Return ONLY JSON: {{"unsure": [{{"line": <line number>, "word": "the '
+        'word exactly as transcribed"}}]}}. If everything reads confidently, the '
+        "list is short or empty."
+    )
 
     _ORIENTATION_SYSTEM: ClassVar[str] = "You analyse document layouts precisely. Reply with the requested JSON only."
 
@@ -473,6 +487,50 @@ def _vision_post(
         # lucidlint: ignore broad-except the module's contract — every failure surfaces as VlmError
         except Exception as exc:  # network or API errors surface loudly
             raise VlmError(f"vision model call failed: {exc}") from exc
+
+
+def selfreport_words(
+    image: Path,
+    guess_text: str,
+    *,
+    people: list[str] | None = None,
+    places: list[str] | None = None,
+    transcribe: Any = None,
+) -> list[UnsureWord]:
+    """The transcription model's own doubt (user): which of its
+    words is it least sure of, or that read oddly in context — the flag
+    source that replaces the noisy cross-reader agreement. ``transcribe``
+    is the injectable seam (transcribe_image_vlm shape). The guess text is
+    numbered so the model can cite exact lines; the returned list is
+    validated (int lines, string words)."""
+    numbered = "\n".join(f"{i + 1}| {line}" for i, line in enumerate(guess_text.split("\n")))
+    system = VlmOptions.SELFREPORT_SYSTEM.format(
+        people=", ".join(people) if people else "none",
+        places=", ".join(places) if places else "none",
+    )
+    call = transcribe if transcribe is not None else transcribe_image_vlm
+    # The second pass either runs or the page carries no flags: one retry,
+    # then carry on — no fallback, and no flag is not a claim of certainty.
+    data: Any = None
+    for attempt in (1, 2):
+        try:
+            answer = call(image, system=system, user_text=f"Your transcription:\n{numbered}")
+            data = extract_json(answer.answer)
+            break
+        except VlmError as e:
+            logger.warning("selfreport attempt %d failed for %s: %s", attempt, image.name, str(e)[:160])
+            if attempt == 2:
+                return []  # carry on: no flags, and the page is not failed
+    unsure = data.get("unsure", []) if isinstance(data, dict) else []
+    validated: list[UnsureWord] = []
+    for entry in unsure:
+        if not isinstance(entry, dict):
+            continue
+        line = entry.get("line")
+        word = entry.get("word")
+        if isinstance(line, int) and isinstance(word, str) and word.strip():
+            validated.append(UnsureWord(line=line, word=word.strip()))
+    return validated
 
 
 def extract_json(text: str) -> Any:

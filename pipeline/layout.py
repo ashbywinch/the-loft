@@ -55,13 +55,14 @@ from pipeline.layout_word import LayoutWord
 from pipeline.line_match import LineMatch
 from pipeline.model.orientation_line import OrientationLine
 from pipeline.model.orientation_report import OrientationReport
+from pipeline.model.unsure_word import UnsureWord
 from pipeline.unmatched_line import UnmatchedLine
 from tools.atomic import atomic_write
 from tools.box import aspect_consistent, overlap
 from tools.gates import text_extent_violation, validate_layout
 from tools.reading import order_lines
 from tools.store import DiskStore  # noqa: F401 — the architecture test's store-layer marker
-from tools.text import jaccard, normalize, vlm_line_words, words
+from tools.text import is_struck, jaccard, normalize, vlm_line_words, words
 
 
 @dataclass(frozen=True)
@@ -191,9 +192,31 @@ def associate_lines(vlm_lines: list[str], detections: list[Detection]) -> Associ
     return Association(matches=matches, unmatched=unmatched[len(boxless) :])
 
 
-def _words_out(vw: list[str]) -> list[LayoutWord]:
-    """The per-word layout entries for one line — the words and their text."""
-    return [LayoutWord(word=w) for w in vw]
+def _word_flag(word: str, *, selfreport_line: set[str] | None) -> float:
+    """The per-word flag source (user): the transcription model's own doubt,
+    and nothing else. A page whose self-report did not run carries no flags —
+    no flag is not a claim of certainty (2026-10-26). There is no fallback:
+    the cross-reader agreement compared these words with a recognition engine
+    that no longer exists. Struck words always flag."""
+    if is_struck(word):
+        return 0.0
+    if selfreport_line is None:
+        return 1.0
+    return 0.0 if normalize(word) in selfreport_line else 1.0
+
+
+def _words_out(
+    vw: list[str],
+    *,
+    selfreport_line: set[str] | None,
+) -> list[LayoutWord]:
+    """The per-word layout entries for one line — the self-report's flags
+    apply per word; struck words flag."""
+    out: list[LayoutWord] = []
+    for w in vw:
+        conf = _word_flag(w, selfreport_line=selfreport_line)
+        out.append(LayoutWord(word=w, box=None, conf=conf))
+    return out
 
 
 def drop_conflicting_boxes(lines: list[LayoutLine]) -> int:
@@ -249,9 +272,10 @@ class Layout:
     _DEDUPE_OVERLAP = 0.3  # two passes' lines sharing this much of the smaller box are the same physical region
     _LOCATED_OVERLAP = 0.5  # the report box must claim at least half of the matched detection's ink to anchor it
     _CLIP_INK_MIN = 0.001  # a line clip must carry >= 0.1% dark pixels — a blank clip has nothing to recognize
-    # A multi line the rec read below this is doubtful
+    # A multi line the rec read below this is doubtful — its words flag (conf
     # 0.0), the review's red doubt + the mark-fine button (VR4: the rec score
     # is the doubt signal — the multi path has no self-report).
+    WORD_FLAG_THRESHOLD = 0.95
     # the box coordinate frame the stage's entry points declare
     BOX_SPACE_ORIGINAL = "original-image"
 
@@ -283,11 +307,12 @@ class Layout:
         height: int,
         vlm_text: str,
         detections: list[Detection],
+        selfreport: list[UnsureWord] | None = None,
         vlm_boxes: dict[int, list[float]] | None = None,
     ) -> Layout:
         """The single-orientation layout: the guess text anchored at the
         transcription's own boxes, the rec association filling the rest."""
-        layout = build_layout(page, width, height, vlm_text, detections, vlm_boxes=vlm_boxes)
+        layout = build_layout(page, width, height, vlm_text, detections, selfreport=selfreport, vlm_boxes=vlm_boxes)
         layout.box_space = Layout.BOX_SPACE_ORIGINAL
         return layout
 
@@ -449,6 +474,7 @@ def build_layout(
     height: int,
     vlm_text: str,
     detections: list[Detection],
+    selfreport: list[UnsureWord] | None = None,
     vlm_boxes: dict[int, list[float]] | None = None,
 ) -> Layout:
     """The per-page layout the review surface reads.
@@ -456,9 +482,10 @@ def build_layout(
     Anchors each VLM transcription line to its box — the VLM's OWN
     per-line boxes when the transcription carried geometry (``vlm_boxes``,
     normalized 0-1000 — the model that READ the page anchors each line it
-    transcribed), else the detector's box (when one was found). A line's
-    confidence is the detector's own score for the text anchor it claimed
-    (0 when nothing anchored it); the unmatched detector lines ride along
+    transcribed), else the detector's box (when one was found) —
+    and computes the per-word confidence — the transcription model's own
+    self-report (line + word), falling back to the detector's word list
+    when no self-report has run; the unmatched detector lines ride along
     with conf 0. Coordinates are trusted as the original image's pixels —
     the detection stage asserts that before handing them over (a future
     engine change must fail loudly, not silently misalign).
@@ -467,6 +494,8 @@ def build_layout(
     association = associate_lines(vlm_lines, detections)
     matches, unmatched = association.matches, association.unmatched
     by_index = {match.vlm_index: match for match in matches}
+    # the self-report cites 1-based line numbers; the layout lines are 0-based
+    report_by_line = _selfreport_by_line(selfreport, len(vlm_lines))
     lines: list[LayoutLine] = []
     for vi, line in enumerate(vlm_lines):
         vw = vlm_line_words(line)
@@ -484,13 +513,17 @@ def build_layout(
                 width,
                 height,
             )
-            words_out = _words_out(vw)
+            words_out = _words_out(
+                vw,
+                selfreport_line=report_by_line.get(vi),
+            )
+            line_conf = (sum(word.conf for word in words_out) / len(words_out)) if words_out else 0.0
             lines.append(
                 LayoutLine(
                     index=vi,
                     text=line,
                     box=anchor.box,
-                    conf=1.0,
+                    conf=line_conf,
                     words=words_out,
                     box_source=anchor.box_source,
                 )
@@ -504,17 +537,24 @@ def build_layout(
                     text=line,
                     box=None,
                     conf=0.0,
-                    words=_words_out(vw),
+                    words=_words_out(
+                        vw,
+                        selfreport_line=report_by_line.get(vi),
+                    ),
                 )
             )
             continue
-        words_out = _words_out(vw)
+        words_out = _words_out(
+            vw,
+            selfreport_line=report_by_line.get(vi),
+        )
+        line_conf = (sum(word.conf for word in words_out) / len(words_out)) if words_out else 0.0
         lines.append(
             LayoutLine(
                 index=vi,
                 text=line,
                 box=match.box,
-                conf=match.rec_score,
+                conf=line_conf,
                 rec_text=match.rec_text,
                 rec_score=match.rec_score,
                 words=words_out,
@@ -540,6 +580,17 @@ def build_layout(
         lines=lines,
         unmatched=[UnmatchedLine(box=det["box"], text=det["text"], conf=0.0) for det in unmatched],
     )
+
+
+def _selfreport_by_line(selfreport: list[UnsureWord] | None, n_lines: int) -> dict[int, set[str]]:
+    """The self-report words keyed by 0-based line index — the report
+    cites 1-based line numbers; the layout lines are 0-based."""
+    report_by_line: dict[int, set[str]] = {}
+    if selfreport:
+        for entry in selfreport:
+            if 1 <= entry.line <= n_lines:
+                report_by_line.setdefault(entry.line - 1, set()).add(normalize(entry.word))
+    return report_by_line
 
 
 def load_layout(path: Path) -> Layout:
@@ -678,16 +729,19 @@ def dedupe_regions(lines: list[LayoutLine]) -> list[LayoutLine]:
     return [line for line, k in zip(lines, keep, strict=True) if k]
 
 
-def _multi_line_words(text: str, boxes: list[DetectionWord]) -> list[LayoutWord]:
+def _multi_line_words(text: str, boxes: list[DetectionWord], score: float) -> list[LayoutWord]:
     """The per-word entries for a multi-orientation line: the rec text's
     tokens (the display words — verbatim, vlm_line_words) paired with the
     detector's remapped word boxes (extra tokens get no box; extra boxes
-    drop). The words always carry their text, so a row is never blank."""
+    drop), and the flag convention — a line the rec read weakly flags ALL
+    its words (conf 0.0: the review's red doubt + the mark-fine button).
+    The words always carry their text — a blank line with no check
+    buttons leaves the reader no way to mark it fine."""
     tokens = vlm_line_words(text)
     out: list[LayoutWord] = []
     for i, token in enumerate(tokens):
         box = boxes[i].box if i < len(boxes) else None
-        out.append(LayoutWord(word=token, box=box))
+        out.append(LayoutWord(word=token, box=box, conf=0.0 if score < Layout.WORD_FLAG_THRESHOLD else score))
     return out
 
 
@@ -720,7 +774,7 @@ def _anchored_lines(
                 conf=1.0 if is_confirmed else 0.0,
                 orientation=int(report.degrees),
                 box_source=LayoutLine.BOX_SOURCE_REPORT if is_confirmed else LayoutLine.BOX_SOURCE_REPORT_UNCONFIRMED,
-                words=[LayoutWord(word=w, box=None) for w in vlm_line_words(text)],
+                words=[LayoutWord(word=w, box=None, conf=1.0 if is_confirmed else 0.0) for w in vlm_line_words(text)],
             )
         )
     return lines
@@ -947,7 +1001,9 @@ def anchor_guess_lines(
                 conf=1.0 if is_confirmed else 0.0,
                 orientation=anchor.orientation,
                 box_source=LayoutLine.BOX_SOURCE_REPORT if is_confirmed else LayoutLine.BOX_SOURCE_REPORT_UNCONFIRMED,
-                words=[LayoutWord(word=w, box=None) for w in vlm_line_words(line_text)],
+                words=[
+                    LayoutWord(word=w, box=None, conf=1.0 if is_confirmed else 0.0) for w in vlm_line_words(line_text)
+                ],
             )
         )
     return lines
@@ -1036,7 +1092,7 @@ def _extra_lines(
                 conf=0.0,
                 orientation=orientation,
                 box_source=LayoutLine.BOX_SOURCE_MULTI,
-                words=_multi_line_words(text, det.get("words", [])),
+                words=_multi_line_words(text, det.get("words", []), 0.0),
             )
         )
     return lines
@@ -1133,7 +1189,7 @@ class MultiAssembly:
                 conf=entry["score"],
                 orientation=p.degrees if aspect_consistent(p.degrees, entry["box"]) else 0,
                 box_source=LayoutLine.BOX_SOURCE_MULTI,
-                words=_multi_line_words(entry["text"], entry.get("words", [])),
+                words=_multi_line_words(entry["text"], entry.get("words", []), entry["score"]),
             )
             for p in sorted(self._inputs.passes, key=lambda p: p.degrees)
             for entry in p.lines

@@ -1,8 +1,8 @@
-"""The text comparison primitives — how the reading's words are tokenized
-for comparison, and how the VLM's display words are kept verbatim.
+"""The text comparison primitives — how the cross-reader engines' words are
+tokenized for comparison, and how the VLM's display words are kept verbatim.
 
 The rec model's letter confusions are the SIGNAL ("Aloxandra" vs
-"Alexandra"), while its systematic losses are not (diacritics,
+"Alexandra" must flag), while its systematic losses are not (diacritics,
 apostrophes, punctuation): ``normalize`` strips what the engines lose and
 keeps what they confuse.
 """
@@ -11,6 +11,10 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from collections.abc import Sequence
+
+from pipeline.layout_word import LayoutWord
+from pipeline.model.unsure_word import UnsureWord
 
 _PUNCT = re.compile(r"[^\w\s]", re.UNICODE)
 _WS = re.compile(r"\s+")
@@ -41,6 +45,50 @@ def vlm_line_words(line: str) -> list[str]:
     """The VLM line's display words — whitespace tokens, unnormalized (the
     verbatim discipline: the review shows exactly what the model wrote)."""
     return [w for w in line.split(" ") if w]
+
+
+def flag_line_words(line: str, flagged: set[str]) -> list[LayoutWord]:
+    """The line's word records for the layout, with the self-report's
+    flagged words at conf 0.0 — the UI colours conf-0 words red. Matching
+    uses normalize() on BOTH sides — the report cites display words,
+    case-insensitively."""
+    normalized = {normalize(f) for f in flagged}
+    return [LayoutWord(word=w, conf=0.0 if normalize(w) in normalized else 1.0) for w in vlm_line_words(line)]
+
+
+def selfreport_words_by_line(lines: list[str], report: Sequence[UnsureWord] | None) -> dict[int, set[str]]:
+    """The self-report's flagged words matched by WORD CONTENT, not line
+    number: the report cites the RAW VLM text's numbering, but the
+    layout's line indices come from proportional matching — the numbers
+    drift when the raw text has empty lines, so the word is the reliable
+    key. Every line containing the word is flagged."""
+    line_words = [{normalize(w) for w in vlm_line_words(line)} for line in lines]
+    flagged: dict[int, set[str]] = {}
+    for entry in report or []:
+        word = normalize(entry.word)
+        if not word:
+            continue
+        flagged.update({i: flagged.get(i, set()) | {word} for i, words in enumerate(line_words) if word in words})
+    return flagged
+
+
+def selfreport_by_line(report: Sequence[UnsureWord] | None, n_lines: int) -> dict[int, set[str]]:
+    """The self-report's flagged words keyed by 0-based line index —
+    lines the model cited beyond the transcript are dropped."""
+    by_line: dict[int, set[str]] = {}
+    for entry in report or []:
+        line = entry.line - 1  # the report is 1-based
+        word = entry.word
+        if 0 <= line < n_lines and word:
+            by_line.setdefault(line, set()).add(normalize(word))
+    return by_line
+
+
+def is_struck(word: str) -> bool:
+    """The VLM marks crossed-out words with ~~ — they always flag: struck
+    text is content the reviewer must handle, whatever the confidence
+    signal."""
+    return "~~" in word
 
 
 def jaccard(a: set[str], b: set[str]) -> float:

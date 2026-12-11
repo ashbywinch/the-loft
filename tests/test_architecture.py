@@ -127,6 +127,7 @@ def test_the_pipeline_layer_routes_data_through_the_store() -> None:
     pipeline_tools = (
         "chain.py",
         "layout.py",
+        "layout_apply_selfreport.py",
         "sync.py",
         "adopt.py",
         "classify.py",

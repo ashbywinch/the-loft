@@ -498,7 +498,6 @@ def test_rotate_page_fixes_the_orientation(tmp_path: Path) -> None:
         ],
     )
     layout.write(batch / "ocr-guess" / "p1.layout.json")
-    (batch / "ocr-guess" / "p1.selfreport.json").write_text(json.dumps([{"line": 1, "word": "one"}]), encoding="utf-8")
 
     rotate_page("adopt-0001", "p1.jpg", 1, tmp_path)
 
@@ -516,8 +515,6 @@ def test_rotate_page_fixes_the_orientation(tmp_path: Path) -> None:
     assert new_layout["lines"][0]["box"] == [700, 50, 1200, 550]
     assert new_layout["lines"][0]["text"] == "line one"
     assert new_layout["rotation"] == 90  # the cumulative applied rotation
-    # the selfreport flags survive the rotation
-    assert new_layout["lines"][0]["words"][1]["conf"] == 0.0  # "one"
 
 
 def test_rotate_page_preserves_the_per_line_orientations(tmp_path: Path) -> None:
@@ -663,7 +660,6 @@ def test_a_re_read_reads_the_page_again_through_the_pipeline(tmp_path: Path) -> 
         tmp_path,
         registry_dir=registry,
         transcribe=fresh,
-        selfreport=lambda *_a, **_k: [],
         orientation_report_fn=lambda _image, _text: {},
     )
     assert calls == [batch / "oriented" / "p1.jpg"]
@@ -866,7 +862,6 @@ def test_a_handwriting_re_read_redetects_the_rows(tmp_path: Path) -> None:
         registry_dir=registry,
         reading=lambda _image: fresh_reading,
         rows_text=lambda _image, _out: {1: "FRESH ROW"},
-        selfreport=lambda *_a, **_k: [],
         orientation_report_fn=lambda _image, _text: {},
     )
     guess = batch / "ocr-guess"

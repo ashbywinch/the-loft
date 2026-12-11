@@ -57,6 +57,23 @@ export function rowsRect(tints) {
   return { x: x0, y: y0, width: x1 - x0, height: y1 - y0 };
 }
 
+/** A drawn line (normalised page fractions) turned a quarter-turn with the
+ *  page: a clockwise turn maps (x, y) -> (1 - y, x); an anticlockwise one
+ *  maps (x, y) -> (y, 1 - x). The same transform the reading's boxes and the
+ *  page's words take, so the lines stay on the writing they were drawn on. */
+export function turnLines(lines, direction) {
+  return (lines || []).map((line) => line.map(([x, y]) => (direction > 0 ? [1 - y, x] : [y, 1 - x])));
+}
+
+/** One drawn stroke (page px) turned with the page — the same quarter-turn,
+ *  with the page's dimensions swapped by the turn. */
+export function turnStrokes(strokes, size, direction) {
+  if (!size) return strokes || [];
+  return (strokes || []).map((stroke) =>
+    stroke.map(({ x, y }) => (direction > 0 ? { x: size.h - y, y: x } : { x: y, y: size.w - x })),
+  );
+}
+
 /** A stroke's path length — how the screen tells a line from a tap. */
 export function strokeLength(stroke) {
   return (stroke || []).reduce(
@@ -91,14 +108,14 @@ async function loadDrafts(batchId, docIndex, pageIndex) {
   }
 }
 
-async function postRows(batchId, page, strokes, imgSize) {
+async function postRows(batchId, page, body) {
   try {
     const res = await fetch(
       `/api/sync/batch/${encodeURIComponent(batchId)}/page/${encodeURIComponent(page)}/row-adjustments`,
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(rowAdjustmentBody(strokes, imgSize)),
+        body: JSON.stringify(body),
       },
     );
     const payload = await res.json();
@@ -146,6 +163,8 @@ export async function render(main, ctx, state) {
   const origin = rowsOrigin(batchId);
   const root = el("div", { class: "rv rv-rows" });
   const bar = el("button", { class: "rv-btn rv-btn--primary", type: "button" }, "Rows are right");
+  const rotateLeft = el("button", { class: "rv-btn", type: "button" }, "Rotate left");
+  const rotateRight = el("button", { class: "rv-btn", type: "button" }, "Rotate right");
   root.append(
     el("div", { class: "rv-topbar" }, [
       el(
@@ -162,6 +181,8 @@ export async function render(main, ctx, state) {
       ),
       el("div", { class: "rv-topbar-titles" }, [el("div", { class: "rv-tt" }, "Rows")]),
     ]),
+    // the image toolbar sits over the chrome, never over the ink (user)
+    el("div", { class: "rv-rowtools" }, [rotateLeft, rotateRight]),
     el("div", { class: "rv-imgpane" }, [el("div", { class: "rv-imgbox" })]),
     el("footer", { class: "rv-rowbar" }, [bar]),
   );
@@ -239,10 +260,13 @@ export async function render(main, ctx, state) {
     layer.remove();
     imgBox.append(el("div", { class: "rv-note" }, "Could not load the page image."));
   };
-  img.src = `/api/sync/batch/${encodeURIComponent(batchId)}/page/${encodeURIComponent(page)}`;
+  const readingRotation = Number(doc.layouts?.[page]?.rotation ?? 0);
+  img.src =
+    `/api/sync/batch/${encodeURIComponent(batchId)}/page/${encodeURIComponent(page)}` +
+    (readingRotation ? `?r=${readingRotation}` : "");
 
   const submit = async () => {
-    const answer = await postRows(batchId, page, session.strokes, session.imgSize);
+    const answer = await postRows(batchId, page, rowAdjustmentBody(session.strokes, session.imgSize));
     if (answer?.tints) {
       paintTints(tintGroup, answer.tints);
       session.dirty = false;
@@ -253,6 +277,50 @@ export async function render(main, ctx, state) {
     }
     return answer;
   };
+
+  // ---- the page turns here, with the reviewer's lines ---------------------
+  // A rotate reorients the image and the reading on the backend and DROPS
+  // the drawn corrections (they describe the old frame). The screen holds
+  // them: the normalised lines turn with the page by the same quarter-turn,
+  // and are posted again in the new frame, where the build runs against the
+  // rotated words.
+  let rotating = false;
+  const rotate = async (direction) => {
+    if (rotating || !session.imgSize) return;
+    rotating = true;
+    rotateLeft.disabled = true;
+    rotateRight.disabled = true;
+    const current = Number(doc.layouts?.[page]?.rotation ?? 0);
+    const quarters = (((Math.round(current / 90) + direction) % 4) + 4) % 4;
+    const size = session.imgSize;
+    const drawn = rowAdjustmentBody(session.strokes, size).lines;
+    const turned = turnLines(drawn, direction);
+    session.strokes = turnStrokes(session.strokes, size, direction);
+    try {
+      const res = await fetch(
+        `/api/sync/batch/${encodeURIComponent(batchId)}/page/${encodeURIComponent(page)}/rotate`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ quarters }),
+        },
+      );
+      const answer = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(answer?.error || `the page did not turn (${res.status})`);
+      if (turned.length) await postRows(batchId, page, { lines: turned });
+      // the rotated image, words and tints are the server's now — reload the
+      // screen so every layer is the new frame
+      await render(main, ctx, state);
+    } catch (error) {
+      console.error("rows: the page did not turn", error);
+      rotating = false;
+      rotateLeft.disabled = false;
+      rotateRight.disabled = false;
+      bar.textContent = "Could not turn the page — try again";
+    }
+  };
+  rotateLeft.addEventListener("click", () => rotate(-1));
+  rotateRight.addEventListener("click", () => rotate(1));
 
   // ---- the gestures: one finger draws, a tap removes, two pinch and pan ----
   const pointers = new Map();

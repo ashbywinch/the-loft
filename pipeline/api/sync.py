@@ -47,8 +47,7 @@ from pipeline.layout import (
     rotate_detections,
 )
 from pipeline.model.orientation_report import OrientationReport
-from pipeline.model.unsure_word import UnsureWord
-from pipeline.model.vlm import orientation_report, selfreport_words
+from pipeline.model.vlm import orientation_report
 from pipeline.page_classification import PageClassification
 from pipeline.registry import load_batch, record_path, set_status
 from pipeline.rows.render import row_tints
@@ -208,12 +207,6 @@ class BatchReadings:
         image's size, so the boxes never misalign with the pixels."""
         layout = _as_layout(reading)
         detections = rotate_detections(layout.detections(), steps, image.width, image.height)
-        selfreport_path = self.artefacts.sidecar(page, ".selfreport.json")
-        selfreport = (
-            [UnsureWord.from_dict(entry) for entry in json.loads(selfreport_path.read_text(encoding="utf-8"))]
-            if selfreport_path.exists()
-            else None
-        )
         vlm_text = "\n".join(line.text for line in layout.lines)
         rebuilt = build_layout(
             layout.page or page,
@@ -221,7 +214,6 @@ class BatchReadings:
             rotated.height,
             vlm_text,
             detections,
-            selfreport=selfreport,
         )
         rebuilt.lines.sort(key=lambda line: line.index)
         return rebuilt
@@ -812,19 +804,12 @@ def _recover_crashed_layout(
                         int(layout.height or image.height),
                     )
                     vlm_text = "\n".join(line.text for line in layout.lines)
-                    selfreport_path = BatchReadings(work_dir, batch_id).artefacts.marker(page, "selfreport")
-                    selfreport = (
-                        [UnsureWord.from_dict(entry) for entry in json.loads(selfreport_path.read_text())]
-                        if selfreport_path.exists()
-                        else None
-                    )
                     layout = build_layout(
                         layout.page or page,
                         image.width,
                         image.height,
                         vlm_text,
                         detections,
-                        selfreport=selfreport,
                     )
                     layout.extra["rotation"] = intended
                     layout.write_store(PipelineStore(work_dir), str(layout_path.relative_to(work_dir)))
@@ -1130,7 +1115,7 @@ def _reread_page(
         rotation = int(json.loads(rows_path.read_text(encoding="utf-8")).get("rotation", 0))
     for receipt in artefacts.read_receipts(page):
         receipt.unlink(missing_ok=True)
-    for suffix in (".selfreport.json", ".vlm.json", ".orientation.json"):
+    for suffix in (".vlm.json", ".orientation.json"):
         artefacts.sidecar(page, suffix).unlink(missing_ok=True)
     route = PageClassification.read_route(classification_of(artefacts).get(page, {}))
     if route == "direct":
@@ -1158,27 +1143,15 @@ class _PageImage:
     image_path: Path
 
 
-def _write_page_sidecars(
+def _write_orientation_sidecar(
     artefacts: BatchArtefacts,
     image: _PageImage,
     *,
-    selfreport: Callable[..., list[UnsureWord]] | None,
     orientation_report_fn: Callable[[Path, str], dict[str, Any]] | None,
-    people: list[str] | None,
-    places: list[str] | None,
 ) -> None:
-    """The review surface's per-page sidecars, from the new text."""
+    """The multi-direction orientation sidecar the review reads, from the
+    page's new text."""
     new_text = artefacts.text(image.page).read_text(encoding="utf-8")
-    report = (
-        selfreport(image.image_path, new_text, people=people, places=places)
-        if selfreport
-        else selfreport_words(image.image_path, new_text, people=people, places=places)
-    )
-    atomic_write(
-        artefacts.marker(image.page, "selfreport"),
-        json.dumps([word.to_dict() for word in report], ensure_ascii=False, indent=1) + "\n",
-    )
-    # a multi-direction orientation report writes the sidecar the review reads
     _write_multi_sidecar(image.page, image.image_path, artefacts.guess_dir, new_text, orientation_report_fn)
 
 
@@ -1192,10 +1165,7 @@ def reprocess_page_transcription(
     transcribe: Any = None,
     rows_text: Callable[[Path, Path], dict[int, str]] | None = None,
     reading: Callable[[Any], Any] | None = None,
-    selfreport: Callable[..., list[UnsureWord]] | None = None,
     orientation_report_fn: Callable[[Path, str], dict[str, Any]] | None = None,
-    people: list[str] | None = None,
-    places: list[str] | None = None,
     label: str | None = None,
     set_job: Callable[[str | None], None] | None = None,
 ) -> None:
@@ -1209,11 +1179,11 @@ def reprocess_page_transcription(
     recorded rotation is carried onto the fresh row reading.
 
     Runs as the backend's async job; the page's job state marks it while it
-    runs. ``transcribe``/``rows_text``/``selfreport``/``orientation_report_fn``
-    are the injectable seams; ``set_job`` is the job-state seam (the live
-    store when bound, the old file otherwise). On failure the page is marked
-    "failed" — the stale text stays visible with the warning, never a silent
-    wrong answer."""
+    runs. ``transcribe``/``rows_text``/``orientation_report_fn`` are the
+    injectable seams; ``set_job`` is the job-state seam (the live store when
+    bound, the old file otherwise). On failure the page is marked "failed" —
+    the stale text stays visible with the warning, never a silent wrong
+    answer."""
     if not BATCH_ID.match(batch_id) or not safe_page_name(page):
         raise ValueError("invalid batch or page name")
 
@@ -1232,13 +1202,10 @@ def reprocess_page_transcription(
     try:
         run = _batch_run(batch_id, work_dir, registry_dir=registry_dir, archive_dir=archive_dir)
         _reread_page(run, artefacts, page, transcribe=transcribe, rows_text=rows_text, reading=reading)
-        _write_page_sidecars(
+        _write_orientation_sidecar(
             artefacts,
             _PageImage(page, image_path),
-            selfreport=selfreport,
             orientation_report_fn=orientation_report_fn,
-            people=people,
-            places=places,
         )
         mark(None)
     # the stage's terminal boundary — mark failed on ANY error, then re-raise

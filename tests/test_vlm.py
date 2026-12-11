@@ -1,6 +1,5 @@
 """tools/vlm.py — the vision-model seam: the context the transcription
-reads with, and the self-report flag pass (user-approved: the
-transcription model's own doubt is the flag source)."""
+reads with, and the response parsers."""
 
 from __future__ import annotations
 
@@ -14,12 +13,10 @@ import pipeline.model.vlm as vlm
 from pipeline.model.ai_client import AIClient
 from pipeline.model.config import ModelConfig
 from pipeline.model.token_usage import TokenUsage
-from pipeline.model.unsure_word import UnsureWord
 from pipeline.model.vlm import (
     VlmError,
     VlmOptions,
     extract_json,
-    selfreport_words,
 )
 from pipeline.model.vlm_answer import VlmAnswer
 
@@ -48,68 +45,18 @@ class TestTranscriptionSystemWithContext:
 
 class TestExtractJson:
     def test_plain(self) -> None:
-        assert extract_json('{"unsure": [{"line": 1, "word": "x"}]}') == {"unsure": [{"line": 1, "word": "x"}]}
+        assert extract_json('{"lines": [{"index": 0, "text": "x"}]}') == {"lines": [{"index": 0, "text": "x"}]}
 
     def test_code_fence(self) -> None:
         # the probe's model wrapped its answer in a fence — tolerate it
-        assert extract_json('```json\n{"unsure": []}\n```') == {"unsure": []}
+        assert extract_json('```json\n{"lines": []}\n```') == {"lines": []}
 
     def test_trailing_prose(self) -> None:
-        assert extract_json('Here you go:\n{"unsure": []}\nHope that helps') == {"unsure": []}
+        assert extract_json('Here you go:\n{"lines": []}\nHope that helps') == {"lines": []}
 
     def test_garbage_raises(self) -> None:
         with pytest.raises(VlmError):
             extract_json("I could not read the page at all")
-
-
-class TestSelfreportWords:
-    def test_validates_and_returns_the_unsure_list(self) -> None:
-        def fake(image, *, system, user_text):
-            assert "line one\n2| line two" in user_text  # the guess is numbered for citing
-            assert "known family people" in system.lower() or "known people" in system.lower()
-            return VlmAnswer(
-                json.dumps({"unsure": [{"line": 2, "word": "doubtful"}, {"line": 1, "word": "one"}]}), TokenUsage()
-            )
-
-        result = selfreport_words(
-            __import__("pathlib").Path("p.jpg"),
-            "line one\nline two",
-            people=["Alex"],
-            transcribe=fake,
-        )
-        assert result == [UnsureWord(2, "doubtful"), UnsureWord(1, "one")]
-
-    def test_junk_entries_dropped(self) -> None:
-        def fake(image, *, system, user_text):
-            return VlmAnswer(
-                json.dumps({"unsure": [{"line": "x", "word": "bad"}, {"line": 3, "word": ""}, {"word": "no-line"}]}),
-                TokenUsage(),
-            )
-
-        result = selfreport_words(__import__("pathlib").Path("p.jpg"), "one\ntwo\nthree", transcribe=fake)
-        assert result == []
-
-    def test_a_failed_selfreport_is_retried_then_carried(self) -> None:
-        """The second pass either runs or the page carries no flags (user,
-        2026-10-26): one retry after a failure; a second failure returns an
-        empty list rather than raising, because no flag is not a claim of
-        certainty and a lost self-report must not lose the page."""
-        calls: list[int] = []
-
-        def flaky(image, *, system, user_text):
-            calls.append(1)
-            if len(calls) == 1:
-                raise VlmError("first attempt died")
-            return VlmAnswer(json.dumps({"unsure": [{"line": 1, "word": "fiist"}]}), TokenUsage())
-
-        retried = selfreport_words(__import__("pathlib").Path("p.jpg"), "fiist line", transcribe=flaky)
-        assert retried == [UnsureWord(1, "fiist")]
-        assert len(calls) == 2  # one retry
-
-        def dead(image, *, system, user_text):
-            raise VlmError("always dies")
-
-        assert selfreport_words(__import__("pathlib").Path("p.jpg"), "a line", transcribe=dead) == []
 
 
 class TestParseTranscriptionResponse:

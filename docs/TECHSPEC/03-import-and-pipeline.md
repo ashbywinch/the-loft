@@ -594,7 +594,7 @@ the current one. On a phone the two sequences collapse into ONE linear pager
 ("Page 3 of 7") that walks every page of every document in order; the "←
 pile" back stays. The overall batch progress is a separate, later finding.
 The pager replaced the chip strip and its flag dots along with the
-word-level confidence signal (2026-12-11, user).
+word-level confidence signal.
 
 **The reading order (VR15, AC20 — coherent, not dislocating).** The
 transcription presents the text in a coherent order. The reader returns the
@@ -611,8 +611,8 @@ none is irrevocable:
 - **Confirmed** — the reviewer is confident in the transcription. The
   document is published to the archive and removed from the pending queue
   ("✓ Confirm & Next →" button). The confirm is blocked only by an UNSET
-  interjection point (the note names the phrase), by a page being re-read, or
-  by an orientation fix still owed; unverified rows never block it.
+  interjection point (the note names the phrase) or by a page being re-read;
+  unverified rows never block it.
 - **Rejected** — the document does not belong in the archive (an
   accidental import such as petrol receipts, an unreadable scan, one too
   embarrassing to keep — user). The rejection is a
@@ -649,7 +649,12 @@ An interjection's point is accepted by the page's confirm; only an UNSET
 point blocks it, and the gate's note names the phrase. An interjection's row
 cannot be verified without a point: its Verified opens the placement, and
 reclassifying the row lifts the requirement. The point is placed by tapping
-the page at the insertion point (the phrase then reads inline there).
+the page at the insertion point (the phrase then reads inline there). A
+caret's gap is taken from the target line's word boxes only when their count
+matches its words; a mismatch uses the line's own text count, so a caret never
+lands inside a word. Tapping a caret selects the interjection: the transcript
+scrolls to its inline phrase, the phrase and the caret share the mark, and the
+row panel quotes it.
 
 **The phone posture.** The phone review is **landscape-only**:
 portrait shows a "turn your phone" prompt. The landscape phone uses a
@@ -672,22 +677,20 @@ the focus model:
 Scrolling the text changes the focus. The image follows — pans to the
 focused line's box, rotates to the line's reading orientation.
 Panning/zooming the image does NOT change the focus; the reviewer can
-explore the scan freely. A "return" button in the image toolbar
-re-centres on the focused line.
+explore the scan freely.
 
 *The image is the navigation surface.* The box overlays are touchable
-(`pointer-events: auto`). Tapping a box scrolls the text to the
-corresponding line and rotates the image to make it readable. The image
-pane's click handler that silently edits the text is removed.
+(`pointer-events: auto`). Tapping a box selects its reading row — the action
+bar's panel, never an inline edit; the image pane itself only pans and zooms.
 
 *The inline edit* has a visible Done (✓, commits) and Cancel (✕,
 discards) — the standard Inline Edit pattern. The Escape key cancels;
 the keyboard's Done key commits. The edit row shows the format buttons + Done + Cancel.
 
-*The verification tick* is a toggle: unchecked (○ outline) and checked
-(✓ filled). Clicking a checked line unchecks it (the edit is removed,
-the line returns to its unchecked state). The line's background turns
-cream when checked.
+*The verification tick* is a 44px checkbox at the row's end, named by the
+row for assistive technology and carrying no repeated visible text. Clicking
+a checked row unchecks it (the edit is removed, the row returns to its
+unchecked state); a checked row's text dims.
 
 *The image pane's initial view* fits the document's full content area
 (all boxes' min/max y, not just the first line) at a readable zoom
@@ -780,9 +783,8 @@ correction ("rows are right") is not a re-read.
 **What the model does and does not do.** The VLM supplies the text, the
 page's rotation (through the orient stage) and the row kinds; it does not
 supply the line or word boxes. The line and word geometry is the ink reader's.
-There is no model self-report and no per-word confidence: the unsure-word flag
-pass was removed end to end (2026-12-11, user) because the reading's rows did
-not carry its flags.
+There is no model self-report and no per-word confidence: the reading's rows
+carry text and kinds, and no word-level doubt signal.
 
 **The gold reference.** Page-01 (41 rows over 364 words) is the adjudicated
 reference. The correction path (`Rows.adjust`) is tested against it; the

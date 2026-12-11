@@ -46,8 +46,7 @@ corrected; the surface makes correcting the natural, easy act.
 what the machine read and what it made of each row — its kind, its point,
 and the page's own row tints — and their verified progress is counted and
 kept. There is no word-level "unsure" signal: the reading is checked row by
-row, and the machine's confidence is not a guide the reviewer relies on
-(removed 2026-12-11, user: the reading carried no word flags).
+row, and the machine's confidence is not a guide the reviewer relies on.
 
 **VR5 — Confirmation is the only gate.** Each document is confirmed,
 corrected-then-confirmed, or rejected — nothing else. The confirmed text

@@ -137,8 +137,8 @@ page's vision readings — text, orientation, the row-kind metadata — and
 records token usage. The per-page **reading blob** is the read record and
 the cache: input-sha skip (a page whose image is unchanged is never
 re-read), token usage per page, alongside the page itself. The model's
-self-report and its per-word flags were removed end to end (2026-12-11,
-user): the reading carries text and kinds, not word-level doubt.
+model does not self-report per-word doubt: the reading carries text and
+kinds, not word-level flags.
 `VlmOptions` is the constructor config: model, base URL, prompt,
 timeouts, cache toggles.
 

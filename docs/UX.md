@@ -138,7 +138,7 @@ in-progress work; opening a zoom or filter never creates a history entry.
   provenance is asked, never inferred (§19 req 2).
 - The user can see what the machine read and what it made of every row —
   its kind and its point — and every line remains correctable (VR4, §8).
-  There is no word-level "unsure" marking (removed 2026-12-11, user).
+  There is no word-level "unsure" marking.
 
 ## 6. Capture and multi-document intake (PRD §7, F5; MULTI-DOC-IMPORT R1–R14)
 

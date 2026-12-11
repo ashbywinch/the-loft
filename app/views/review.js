@@ -144,7 +144,8 @@ function loadReviewMap(key, batchId, docIndex) {
   try {
     const all = JSON.parse(localStorage.getItem(key) || "{}");
     return all?.[batchId]?.[String(docIndex)] || {};
-  } catch {
+  } catch (error) {
+    console.warn("review: could not read the saved classifications — starting fresh", error);
     return {};
   }
 }
@@ -155,8 +156,9 @@ function saveReviewMap(key, batchId, docIndex, value) {
     all[batchId] = all[batchId] || {};
     all[batchId][String(docIndex)] = value;
     localStorage.setItem(key, JSON.stringify(all));
-  } catch {
-    // storage unavailable — the session still holds the value
+  } catch (error) {
+    // the session still holds the value; the failure must still be visible
+    console.warn("review: could not save the reviewer's classifications — this session still holds them", error);
   }
 }
 
@@ -181,8 +183,8 @@ function clearReviewMap(key, batchId, docIndex) {
     const all = JSON.parse(localStorage.getItem(key) || "{}");
     delete all?.[batchId]?.[String(docIndex)];
     localStorage.setItem(key, JSON.stringify(all));
-  } catch {
-    // nothing to clear
+  } catch (error) {
+    console.warn("review: could not clear the saved classifications", error);
   }
 }
 
@@ -211,7 +213,7 @@ export function reconcileKinds(kinds, layout) {
 }
 
 /** Drop a placement whose phrase or target line changed under it. */
-export function reconcilePoints(points, layout) {
+export function reconcilePoints(points, layout, edits = {}) {
   const source = points || {};
   if (!layout?.lines) return source;
   const out = {};
@@ -219,7 +221,11 @@ export function reconcilePoints(points, layout) {
   for (const [idx, entry] of Object.entries(source)) {
     const line = layout.lines.find((one) => one.index === Number(idx));
     const target = layout.lines.find((one) => one.index === (entry?.point?.target_row ?? 0) - 1);
-    if (line && target && line.text === entry?.original) out[idx] = entry;
+    // the phrase AND the target's text are the placement's contract: editing
+    // the target moves its word gaps, so the old point no longer names one
+    const targetHolds =
+      entry?.target_original === undefined || editedText(target || {}, edits) === entry.target_original;
+    if (line && target && line.text === entry?.original && targetHolds) out[idx] = entry;
     else dropped = true;
   }
   return dropped ? out : source;
@@ -1631,9 +1637,12 @@ function pointMark(session, line) {
   const point = effectivePoint(line, session.points?.[page]);
   if (!placedPoint(point) || !point.caret) return null;
   const [x, y] = point.caret;
+  const phrase = (line.text || "").trim();
   const mark = el("div", {
-    class: `rv-point rv-point--${point.state || "proposed"}`,
-    title: "the point — proposed",
+    class: `rv-point rv-point--${point.state || "proposed"}${session.selLine === line.index ? " rv-point--sel" : ""}`,
+    // the caret names its phrase on hover; a tap selects it and the transcript
+    // scrolls to the inline phrase (the phone keeps no hover)
+    title: phrase ? `“${phrase}” goes here` : "the point",
   });
   mark.style.left = `${x}px`;
   mark.style.top = `${y}px`;
@@ -2534,12 +2543,20 @@ function pointAfter(line, point) {
 }
 
 /** The character offset after the `after`-th word — the point record's
- *  offset for a phrase placed at a word gap. */
-export function charOffsetAfter(text, after) {
+ *  offset for a phrase placed at a word gap, and the place a rendered
+ *  insertion is split. Counted by TOKEN POSITION, never by the word's text:
+ *  a repeated word ("the … the") must not resolve to its first occurrence. */
+export function wordEndAfter(text, after) {
   const tokens = [...(text || "").matchAll(/\S+/g)];
   if (after <= 0) return 0;
   if (after >= tokens.length) return (text || "").length;
   return tokens[after - 1].index + tokens[after - 1][0].length;
+}
+
+/** The character offset after the `after`-th word (the point record's
+ *  offset). */
+export function charOffsetAfter(text, after) {
+  return wordEndAfter(text, after);
 }
 
 /** The phrase inserted after the `after`-th word of a line — the confirmed
@@ -2670,18 +2687,46 @@ export function unplacedNote(lines, edits) {
   } before the page can be confirmed.`;
 }
 
+/** Every unplaced interjection in a DOCUMENT, with its page — the last
+ *  page's confirm publishes the whole document, so it gates on all pages. */
+export function unplacedInDocument(doc, edits, kinds = {}, points = {}) {
+  return (doc?.pages || []).flatMap((page, pageIndex) =>
+    unplacedInterjections(doc, page, edits?.[page] || {}, kinds?.[page], points?.[page]).map((line) => ({
+      pageIndex,
+      page,
+      line,
+    })),
+  );
+}
+
+/** The document-wide gate note: each phrase with its page. */
+export function unplacedDocumentNote(waiting, edits) {
+  const phrases = waiting.map(
+    ({ pageIndex, page, line }) => `page ${pageIndex + 1}: “${editedText(line, edits?.[page] || {})}”`,
+  );
+  const many = waiting.length !== 1;
+  return `${phrases.join(", ")} ${many ? "do" : "does"} not say where ${many ? "they go" : "it goes"} — place ${
+    many ? "them" : "it"
+  } before the document can be confirmed.`;
+}
+
 /** Put `node` into a rendered line at the gap after its `after`-th word. The
  *  displayed text drops the ~~/~ markers, so the raw end is mapped through
  *  the same formatting the line itself used. */
 function insertAfterWord(textEl, raw, after, node) {
-  const tokens = raw.match(/\S+/g) || [];
-  const end =
-    after <= 0 ? 0 : after >= tokens.length ? raw.length : raw.indexOf(tokens[after - 1]) + tokens[after - 1].length;
+  const end = wordEndAfter(raw, after);
   const shown = formatParts(raw.slice(0, end))
     .map((part) => part.text)
     .join("").length;
   let remaining = shown;
-  const walker = document.createTreeWalker(textEl, NodeFilter.SHOW_TEXT);
+  const walker = document.createTreeWalker(textEl, NodeFilter.SHOW_TEXT, {
+    acceptNode(node) {
+      // an inline interjection already inserted in this row must not advance
+      // the character count of the row's own text (a second phrase would
+      // otherwise land inside the first one's span)
+      return node.parentElement?.closest?.(".rv-int") ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT;
+    },
+  });
   while (walker.nextNode()) {
     const textNode = walker.currentNode;
     if (remaining > textNode.textContent.length) {
@@ -2809,19 +2854,19 @@ function refreshPointGate(session) {
   const doc = batch?.documents?.[docIndex];
   const page = doc?.pages?.[pageIndex];
   if (!doc || !page) return;
-  const waiting = unplacedInterjections(
-    doc,
-    page,
-    session.edits[page] || {},
-    session.kinds?.[page],
-    session.points?.[page],
-  );
-  const fixing = (session.desired ?? 0) !== (session.acked ?? 0);
+  const lastPage = session.pageIndex === doc.pages.length - 1;
+  const waiting = lastPage
+    ? unplacedInDocument(doc, session.edits, session.kinds, session.points)
+    : unplacedInterjections(doc, page, session.edits[page] || {}, session.kinds?.[page], session.points?.[page]);
   if (session.confirmBtn) {
-    session.confirmBtn.disabled = fixing || session.pageProcessing === "transcribing" || waiting.length > 0;
+    session.confirmBtn.disabled = session.pageProcessing === "transcribing" || waiting.length > 0;
   }
   if (session.pointNote) {
-    session.pointNote.textContent = waiting.length ? unplacedNote(waiting, session.edits[page] || {}) : "";
+    session.pointNote.textContent = !waiting.length
+      ? ""
+      : lastPage
+        ? unplacedDocumentNote(waiting, session.edits)
+        : unplacedNote(waiting, session.edits[page] || {});
     session.pointNote.hidden = waiting.length === 0;
   }
 }
@@ -2854,19 +2899,29 @@ function focusLine(session, lineIndex) {
   const { batch, docIndex, pageIndex } = session;
   const doc = batch.documents[docIndex];
   const page = doc.pages[pageIndex];
-  const line = pageLines(doc, page).find((l) => l.index === lineIndex);
-  const orientation = line?.orientation ?? 0;
+  const lines = pageLines(doc, page);
+  const line = lines.find((l) => l.index === lineIndex);
+  // a selected interjection's own ink can sit anywhere; the PAGE place that
+  // matters is its point — focus the target row, so the caret is in view and
+  // the reviewer sees the line the phrase goes into
+  const point =
+    line && effectiveKind(line, session.kinds?.[page]) === "interjection"
+      ? effectivePoint(line, session.points?.[page])
+      : null;
+  const target = placedPoint(point) ? lines.find((l) => l.index === point.target_row - 1) : null;
+  const focus = target || line;
+  const orientation = focus?.orientation ?? 0;
   const rotated = orientation !== (session.readRotation ?? 0);
   // the pass at orientation D reads its text with the image rotated CSS D°
   // (pass_at rotates -D in PIL = D in CSS) — the display rotation is the
   // orientation itself, not its mirror
   session.readRotation = orientation;
-  if (!line?.box || !session.imgBox?.clientWidth || !session.view || !session.imgSize) {
+  if (!focus?.box || !session.imgBox?.clientWidth || !session.view || !session.imgSize) {
     if (rotated) renderView(session);
     return;
   }
   const f = displayFrame(viewRotation(session), session.imgSize.w, session.imgSize.h);
-  const rect = boxToDisplay(f, line.box);
+  const rect = boxToDisplay(f, focus.box);
   if (!rotated) {
     const next = panViewToBox(
       session.view,
@@ -2901,6 +2956,7 @@ function selectLine(session, lineIndex) {
   syncSelection(session, lineIndex);
   focusLine(session, lineIndex);
   renderTx(session);
+  paintPointMarks(session); // the caret and the phrase share the selected mark
   renderRowPanel(session);
 }
 
@@ -2909,6 +2965,7 @@ function toggleSelect(session, lineIndex) {
   if (session.selLine === lineIndex) {
     syncSelection(session, null);
     renderTx(session);
+    paintPointMarks(session);
     renderRowPanel(session);
     return;
   }
@@ -2958,10 +3015,16 @@ function renderRowPanel(session) {
   const kind = effectiveKind(line, session.kinds?.[page]);
   const text = editedText(line, session.edits[page] || {});
   const excerpt = text.length > 70 ? `${text.slice(0, 70)}…` : text;
-  const panel = el("div", { class: "rv-rowpanel" }, [
-    el("div", { class: "rv-rowpanel__what" }, `This line is ${KIND_LABELS[kind]}.`),
-    el("div", { class: "rv-rowpanel__excerpt" }, `“${excerpt}”`),
-  ]);
+  const panel = el(
+    "div",
+    {
+      class: "rv-rowpanel" + (kind === "interjection" ? " rv-rowpanel--interjection" : ""),
+    },
+    [
+      el("div", { class: "rv-rowpanel__what" }, `This line is ${KIND_LABELS[kind]}.`),
+      el("div", { class: "rv-rowpanel__excerpt" }, `“${excerpt}”`),
+    ],
+  );
   const kinds = el("div", { class: "rv-rowpanel__kinds" });
   for (const [value, label] of [
     ["body", "Body"],
@@ -3049,6 +3112,9 @@ function renderRowPanel(session) {
   }
   host.append(panel);
   session.imgBox?.classList.toggle("rv-imgbox--placing", session.placing !== null);
+  // the panel just changed the action bar's height; the row it describes must
+  // stay in view (the phone's pane is short)
+  session.txBody?.querySelector(".rv-line--sel, .rv-int--sel")?.scrollIntoView({ block: "nearest" });
 }
 
 /** The page's progress and the bulk act. */
@@ -3144,6 +3210,7 @@ function placeAt(session, x, y) {
         caret: [Number(original.x.toFixed(1)), Number(original.y.toFixed(1))],
       },
       original: phrase?.text ?? "",
+      target_original: editedText(target, session.edits[page] || {}),
     },
   };
   savePoints(batch.batchId, docIndex, session.points);
@@ -3193,7 +3260,7 @@ function renderTx(session) {
     saveKinds(batch.batchId, docIndex, session.kinds);
   }
   const priorPoints = session.points[page] || {};
-  const points = reconcilePoints(priorPoints, layout);
+  const points = reconcilePoints(priorPoints, layout, session.edits[page] || {});
   if (points !== priorPoints) {
     session.points[page] = points;
     savePoints(batch.batchId, docIndex, session.points);
@@ -3390,21 +3457,15 @@ async function confirmNext(session) {
   const doc = batch.documents[docIndex];
   const page = doc.pages[session.pageIndex];
   const pageState = (batch.processing || {})[page];
-  if (pageState === "transcribing" || (session.rotation ?? 0) !== 0) return;
-  const waitingPoints = unplacedInterjections(
-    doc,
-    page,
-    session.edits[page] || {},
-    session.kinds?.[page],
-    session.points?.[page],
-  );
+  if (pageState === "transcribing") return;
+  const waitingPoints = unplacedInDocument(doc, session.edits, session.kinds, session.points);
   if (waitingPoints.length) {
-    // the reviewer's own gate, enforced at the act as well as on the button:
-    // the note NAMES the phrase (only an unset point blocks)
+    // the confirm publishes the WHOLE document, so every page's point gates
+    // it; the note NAMES the phrase and its page (only an unset point blocks)
     session.root
       .querySelector(".rv-txa")
       ?.querySelector(".rv-note--point")
-      ?.replaceChildren(unplacedNote(waitingPoints, session.edits[page] || {}));
+      ?.replaceChildren(unplacedDocumentNote(waitingPoints, session.edits));
     return;
   }
   const reworking = pagesAwaitingReRead(doc, batch.processing);

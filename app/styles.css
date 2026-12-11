@@ -2312,6 +2312,15 @@ summary:focus-visible {
   .rv-rowpanel__excerpt {
     display: none;
   }
+  /* an interjection's phrase is the one thing the phone must keep: tapping
+     its page caret selects it, and this says which phrase it is */
+  .rv-rowpanel--interjection .rv-rowpanel__excerpt {
+    display: block;
+  }
+  /* the "reads after" note is redundant with the inline phrase on a phone */
+  .rv-rowpanel__note {
+    display: none;
+  }
   .rv-line--marginalia {
     width: auto;
     margin: 0 0 1px 14%;
@@ -2440,4 +2449,8 @@ summary:focus-visible {
 }
 .rv-point--proposed .rv-point__v {
   stroke-dasharray: 6 5;
+}
+/* the selected interjection's caret shares the phrase's --mark outline */
+.rv-point--sel .rv-point__v {
+  stroke-width: 7;
 }

@@ -15,9 +15,11 @@ import {
   displayToOriginal,
   fitRect,
   widthFitRect,
+  wordEndAfter,
   formatParts,
   lineIndexForY,
   loadEdits,
+  loadKinds,
   outboxAdd,
   outboxDrop,
   outboxPending,
@@ -32,6 +34,8 @@ import {
   pagesAwaitingReRead,
   render,
   saveEdits,
+  saveKinds,
+  clearKinds,
   saveOrientation,
   verifiedProgress,
   viewRotation,
@@ -633,6 +637,58 @@ describe("selecting a line pans only when it is out of view", () => {
   it("pans sideways when the line is outside the horizontal view", () => {
     const rect = { x: -60, y: 140, width: 40, height: 40 };
     expect(panViewToBox(view, rect, 8)).toEqual({ ...view, x: -68 });
+  });
+});
+
+describe("a word gap is found by token position, not by the word's text", () => {
+  it("a repeated word resolves to the gap after the requested occurrence", () => {
+    const text = "the cat sat on the the mat";
+    expect(wordEndAfter(text, 5)).toBe("the cat sat on the".length);
+    expect(wordEndAfter(text, 6)).toBe("the cat sat on the the".length);
+    expect(wordEndAfter(text, 0)).toBe(0);
+    expect(wordEndAfter(text, 99)).toBe(text.length);
+  });
+});
+
+describe("the review's storage failures are observable", () => {
+  beforeEach(() => localStorage.clear());
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  const failingStorage = () => {
+    vi.stubGlobal("localStorage", {
+      getItem: () => "{}",
+      setItem: () => {
+        throw new Error("quota exceeded");
+      },
+      removeItem: () => {},
+      clear: () => {},
+      key: () => null,
+      length: 0,
+    });
+  };
+
+  it("a failed classification write warns instead of vanishing", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    failingStorage();
+    saveKinds("b1", 0, { "p1.jpg": { 0: { kind: "note", original: "a line" } } });
+    expect(warn).toHaveBeenCalled();
+  });
+
+  it("a failed clear warns instead of vanishing", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    failingStorage();
+    clearKinds("b1", 0);
+    expect(warn).toHaveBeenCalled();
+  });
+
+  it("a corrupt store warns and starts fresh", () => {
+    localStorage.setItem("loft-review-kinds", "{not json");
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    expect(loadKinds("b1", 0)).toEqual({});
+    expect(warn).toHaveBeenCalled();
   });
 });
 

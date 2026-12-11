@@ -839,6 +839,12 @@ describe("the read's kinds and the interjection's point", () => {
     batch_id: "adopt-1",
     pages: ["p1.jpg"],
     texts: { "p1.jpg": "we played the Viols who\nmy dear" },
+    tints: {
+      "p1.jpg": [
+        { colour: [242, 92, 92, 55], rects: [{ x0: 0, y0: 0, x1: 100, y1: 40 }] },
+        { colour: [92, 242, 92, 55], rects: [{ x0: 1000, y0: 50, x1: 1100, y1: 90 }] },
+      ],
+    },
     layouts: {
       "p1.jpg": {
         page: "p1.jpg",
@@ -886,9 +892,12 @@ describe("the read's kinds and the interjection's point", () => {
     const inline = main.querySelector('.rv-line[data-index="0"] .rv-int');
     expect(inline).not.toBeNull();
     expect(inline.textContent).toContain("my dear");
-    expect(inline.querySelector(".rv-pt")).not.toBeNull();
+    expect(inline.querySelector(".rv-pt")).toBeNull();
     // the text's verdict is the review's own Verified checkbox, on the inline
     expect(inline.querySelector(".rv-ok")).not.toBeNull();
+    // the reading row wears the page row's own tint record
+    const row0 = main.querySelector('.rv-line[data-index="0"] .rv-lt');
+    expect(row0.style.background).toContain("rgba(242, 92, 92");
     vi.unstubAllGlobals();
   });
 
@@ -904,8 +913,8 @@ describe("the read's kinds and the interjection's point", () => {
     sessionStorage.clear();
     const main = document.createElement("main");
     render(main, { name: "review", arg: "adopt-1", rest: ["review", "adopt-1", "0", "0"] });
-    await vi.waitFor(() => expect(main.querySelector(".rv-rowslink")).not.toBeNull());
-    main.querySelector(".rv-rowslink").click();
+    await vi.waitFor(() => expect(main.querySelector(".rv-fixrows")).not.toBeNull());
+    main.querySelector(".rv-fixrows").click();
     await vi.waitFor(() => expect(location.hash).toContain("#/rows/adopt-1/0/0"));
     expect(JSON.parse(sessionStorage.getItem(ROWS_ORIGIN_KEY)).batchId).toBe("adopt-1");
     vi.unstubAllGlobals();

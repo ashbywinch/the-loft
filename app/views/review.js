@@ -977,27 +977,6 @@ function renderSurface(main, session) {
       `← ${batch.label || "Documents"}`,
     ),
     el("div", { class: "rv-topbar-titles" }, [el("div", { class: "rv-tt" }, docTitle(doc))]),
-    el(
-      "button",
-      {
-        class: "rv-back rv-rowslink",
-        type: "button",
-        title: "Check this page's rows",
-        onclick: async () => {
-          // the row check is a step of its own, not a to-do that disappears
-          // once done: keep the return trip, and open the current page
-          saveCurrentResumePosition(session);
-          acceptEdit(session);
-          await queueRotation(session);
-          sessionStorage.setItem(
-            ROWS_ORIGIN_KEY,
-            JSON.stringify({ batchId: batch.batchId, docIndex, pageIndex: session.pageIndex }),
-          );
-          navigate(`#/rows/${batch.batchId}/${docIndex}/${session.pageIndex}`);
-        },
-      },
-      "Rows",
-    ),
   ]);
   // the page chips' flag dots come from the AVAILABLE positions — a
   // rework page shows the fixing state instead (its flags will change)
@@ -1190,7 +1169,28 @@ function renderSurface(main, session) {
     },
     isLastPage ? "✓ Confirm & Next →" : "Next page →",
   );
-  const actionBar = el("div", { class: "rv-txa" }, [skipBtn, rejectBtn]);
+  const checkRows = el(
+    "button",
+    {
+      class: "rv-btn rv-fixrows",
+      type: "button",
+      title: "Words landed in the wrong row? Draw the correct row lines.",
+      onclick: async () => {
+        // the row detection is what can be wrong: a word claimed by the wrong
+        // row is fixed by drawing the lines again, and the page is re-read
+        saveCurrentResumePosition(session);
+        acceptEdit(session);
+        await queueRotation(session);
+        sessionStorage.setItem(
+          ROWS_ORIGIN_KEY,
+          JSON.stringify({ batchId: batch.batchId, docIndex, pageIndex: session.pageIndex }),
+        );
+        navigate(`#/rows/${batch.batchId}/${docIndex}/${session.pageIndex}`);
+      },
+    },
+    "Fix the rows",
+  );
+  const actionBar = el("div", { class: "rv-txa" }, [checkRows, skipBtn, rejectBtn]);
   // the document's own facts, asked where the document is agreed: an item
   // cannot exist without a title and a date (the archive's item model), and
   // only the reviewer knows them. Keyed by document — a reviewer confirming
@@ -2628,15 +2628,6 @@ function wordNode(word, { flagged, onclick }) {
  *  position survives the re-render — replacing the children resets it,
  *  which drifts the panes apart until the next scroll re-aligns them
  *  (user: "the two views got out of sync somehow"). */
-const KIND_GLYPHS = { interjection: "⌄", marginalia: "❙", note: "◇" };
-
-/** A line's kind, told at its start: the same glyph the reading uses. Body
- *  writing carries none — it is the default and needs no mark. */
-function kindGlyph(line) {
-  const glyph = KIND_GLYPHS[line.kind];
-  return glyph ? el("span", { class: `rv-kind rv-kind--${line.kind}`, title: line.kind }, glyph) : null;
-}
-
 /** The number of words in the target line before the point. The server sends
  *  it with the caret; an older payload is read from the offset. */
 function pointAfter(line, point) {
@@ -2685,31 +2676,13 @@ function inlineInterjection(session, line) {
   const { batch, docIndex, pageIndex } = session;
   const page = batch.documents[docIndex].pages[pageIndex];
   const edits = session.edits[page] || {};
-  const point = line.interjection;
   const shown = edits[line.index]?.text ?? edits[line.index] ?? line.text;
   const wrap = el("span", { class: "rv-int" + (session.selLine === line.index ? " rv-int--sel" : "") });
   const tint = (batch.documents[docIndex].tints?.[page] || [])[line.index];
   if (tint) {
-    const [red, green, blue] = tint.colour;
-    wrap.style.background = `rgba(${red}, ${green}, ${blue}, 0.3)`;
+    const [red, green, blue, alpha] = tint.colour;
+    wrap.style.background = `rgba(${red}, ${green}, ${blue}, ${alpha / 255})`;
   }
-  const control = el(
-    "button",
-    {
-      class: `rv-pt rv-pt--${point.state || "proposed"}`,
-      title: point.state === "confirmed" ? "the point is confirmed" : "confirm the point",
-      onclick: (event) => {
-        event.stopPropagation();
-        syncSelection(session, line.index);
-        session.editing = null;
-        renderTx(session);
-      },
-    },
-    "⌄",
-  );
-  control.type = "button";
-  wrap.append(control);
-
   if (session.editing === line.index) {
     const input = el("input", {
       class: "rv-wfi rv-int__input",
@@ -2846,8 +2819,6 @@ function renderTx(session) {
     // numbers ate screen real estate for nothing — user: "why?")
     const lineEl = el("div", { class: `rv-line${sel} rv-line--${line.kind || "body"}` });
     lineEl.dataset.index = String(line.index); // the dual-pane link's anchor
-    const kind = kindGlyph(line);
-    if (kind) lineEl.append(kind);
 
     if (session.editing === line.index) {
       const input = el("input", {
@@ -2926,6 +2897,13 @@ function renderTx(session) {
       input.focus();
     } else {
       const textEl = el("span", { class: "rv-lt" });
+      // the reading row wears the page row's own tint record (the same colour
+      // and alpha the page's words are tinted with)
+      const rowTint = (batch.documents[docIndex].tints?.[page] || [])[line.index];
+      if (rowTint) {
+        const [red, green, blue, alpha] = rowTint.colour;
+        textEl.style.background = `rgba(${red}, ${green}, ${blue}, ${alpha / 255})`;
+      }
       // An edited line shows the reviewer's OWN corrected text — the red
       // words are gone (the line is verified). The layout's word buttons
       // render only for lines the reviewer hasn't touched.

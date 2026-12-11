@@ -627,7 +627,6 @@ def _page_review_state(readings: BatchReadings, pages: list[str]) -> PageReviewS
             layouts[page] = json.loads(rows_path.read_text(encoding="utf-8"))
             corrected = Rows.from_dict(adjusted_rows[page]) if page in adjusted_rows else None
             tints[page] = _page_tints(readings.words_path(page), RowsReading.from_dict(layouts[page]), corrected)
-            _attach_carets(layouts[page], corrected)
             continue
         # strip-era fallback: batches read before the rows redirect
         # keep their layout.json, still validated before serving
@@ -647,80 +646,6 @@ def _page_review_state(readings: BatchReadings, pages: list[str]) -> PageReviewS
         adjusted_rows=adjusted_rows,
         tints=tints,
     )
-
-
-# lucidlint: ignore record-shape the layout is the reading's line-record wire; this transport only adds the caret
-def _attach_carets(layout: dict[str, Any], corrected: list[Row] | None) -> None:
-    """Give every interjection point its page-space caret, for the review to draw.
-
-    The server owns the word geometry: the point's quote resolved to a character
-    offset in the target row's text, and the caret sits in the gap after that
-    word. The corrected row's own word boxes say where that gap is; with no
-    correction the target line's words do. The view receives a point already
-    placed, never a rule for placing one."""
-    lines = layout.get("lines") or []
-    for line in lines:
-        point = line.get("interjection")
-        if not point or point.get("char_offset") is None:
-            continue
-        target = next((one for one in lines if one.get("index") == point["target_row"] - 1), None)
-        if target is None or not target.get("box"):
-            continue
-        text = str(target.get("text") or "")
-        after = len(text[: int(point["char_offset"])].split())
-        boxes = _target_word_boxes(target, int(point["target_row"]), corrected)
-        gap = _caret_gap(text, after, boxes, target["box"])
-        point["after"] = after
-        point["caret"] = [round(gap, 1), round((float(target["box"][1]) + float(target["box"][3])) / 2.0, 1)]
-
-
-def _caret_gap(text: str, after: int, boxes: list[Rectangle], box: list[float]) -> float:
-    """The page x of the point's gap.
-
-    The word boxes are used only when their count matches the target line's
-    words: a corrected row can carry a different word count from the reading's
-    line (a merged or dropped token), and indexing the line's word offset into
-    those boxes put the caret in the middle of a word. A mismatch falls back to
-    the line's own text count."""
-    x0, x1 = float(box[0]), float(box[2])
-    words = text.split()
-    if boxes and len(boxes) >= len(words):
-        ordered = sorted(boxes, key=lambda word: word.x0)
-        # the reading line's words are the first N boxes. A row can carry MORE
-        # boxes than the reading's line: the interjection's own word is often
-        # detected in the target row too ("…performance, in" — the extra "in"
-        # sat after the comma). Indexing the last box put the point after that
-        # extra word, one word too far right.
-        aligned = ordered[: len(words)]
-        if after <= 0:
-            return aligned[0].x0 - 6.0
-        if after >= len(words):
-            # the extra box is the interjection's own word written at the
-            # line end ("… performance, in", "… Concerts.) This"); the reading
-            # text ends at the SECOND-rightmost edge, not after that word
-            if len(ordered) > len(words):
-                by_end = sorted(ordered, key=lambda word: word.x1)
-                return by_end[-2].x1 + 6.0
-            return aligned[-1].x1 + 6.0
-        return (aligned[after - 1].x1 + aligned[after].x0) / 2.0
-    count = max(1, len(words))
-    return x0 + (min(after, count) / count) * (x1 - x0)
-
-
-# lucidlint: ignore record-shape the target is the reading's own line record; RowsReading owns its shape
-def _target_word_boxes(target: dict[str, Any], number: int, corrected: list[Row] | None) -> list[Rectangle]:
-    """The target row's word boxes: the correction's own when it exists, else the
-    reading line's words. Empty when neither carries geometry."""
-    if corrected is not None:
-        row = next((one for one in corrected if one.number == number), None)
-        if row is not None and row.word_boxes:
-            return [word.rect for word in row.word_boxes]
-    words = target.get("words") or []
-    return [
-        Rectangle(float(word["x0"]), float(word["y0"]), float(word["x1"]), float(word["y1"]))
-        for word in words
-        if isinstance(word, dict) and "x0" in word
-    ]
 
 
 def _page_tints(words_path: Path, reading: RowsReading, corrected: list[Row] | None) -> list[RowTint]:

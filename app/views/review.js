@@ -1658,7 +1658,11 @@ function renderView(session) {
   const paneH = imgBox.clientHeight;
   if (!paneW || !paneH) return;
   const s = paneW / view.width;
-  const display = viewRotation(session); // the ↻ + the per-line read rotation
+  // the caret and any other page-space mark keep their SCREEN size (the row
+  // screen's --rv-inv convention); the layer's scale would otherwise shrink
+  // them to a few pixels at the whole-page fit
+  layer.style.setProperty("--rv-inv", String(1 / s));
+  const display = viewRotation(session); // the per-line read rotation
   const f = displayFrame(display, imgSize.w, imgSize.h);
   layer.style.transform = `translate(${(f.ox - view.x) * s}px, ${(f.oy - view.y) * s}px) scale(${s}) rotate(${display}deg)`;
   syncTxFromImage(session); // the dual-pane link: the words follow the picture

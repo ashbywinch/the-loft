@@ -11,6 +11,9 @@
   --accent: #b4552d;
   --accent-soft: #f0d9c4;
   --on-accent: #fffdf5;
+  /* the interjection's own mark: the point's caret and the selected phrase
+     (the mockup's mark, not the action accent) */
+  --mark: #d6006e;
   --shadow: 0 1px 3px rgba(80, 60, 30, 0.12), 0 6px 18px rgba(80, 60, 30, 0.06);
   --serif: Georgia, "Iowan Old Style", "Times New Roman", serif;
   --r-sm: 10px;
@@ -2418,8 +2421,10 @@ summary:focus-visible {
 }
 .rv-point {
   position: absolute;
-  width: 32px;
-  height: 26px;
+  /* the layer is scaled per view; the caret stays 32px on SCREEN (the
+     row screen's stroke convention) so it is legible at every zoom */
+  width: calc(32 * var(--rv-inv, 1) * 1px);
+  height: calc(26 * var(--rv-inv, 1) * 1px);
   transform: translate(-50%, -100%);
   cursor: pointer;
   z-index: 2;

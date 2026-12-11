@@ -19,6 +19,7 @@ Semantic tokens only — components never hard-code values:
 | `--line` | borders and dividers |
 | `--accent`, `--accent-soft` | the action colour and its wash |
 | `--on-accent` | text on the accent fill (never raw `#fff`) |
+| `--mark` | the interjection's own mark (the point's caret, the selected phrase) |
 | `--shadow` | the one elevation |
 | `--r-sm/md/lg/xl` | radii — components pick one, never a literal |
 | `--control-h` | the 44px touch-target height |
@@ -73,6 +74,8 @@ Semantic tokens only — components never hard-code values:
 - `.map-ring` (+ `.map-ring-wide`) — the uncertainty ring for imprecise
   places: translucent fill, soft stroke, sized by precision tier; a pin is
   only ever drawn for a point that IS the place.
+- `.rv-point` — the interjection's page caret: the pipeline's point, drawn
+  32px on screen at any zoom (the layer's `--rv-inv` convention) in `--mark`.
 - `.rv-ok` — the review row's 44px verify checkbox: the row's own text is
   the label and the accessible name carries it, so the word is not repeated
   beside every line; the tick and the row's dimmed state are the state.

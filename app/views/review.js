@@ -1633,7 +1633,7 @@ function pointMark(session, line) {
   const [x, y] = point.caret;
   const mark = el("div", {
     class: `rv-point rv-point--${point.state || "proposed"}`,
-    title: point.state === "unset" ? "the point — not set" : "the point — proposed",
+    title: "the point — proposed",
   });
   mark.style.left = `${x}px`;
   mark.style.top = `${y}px`;

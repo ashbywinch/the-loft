@@ -1788,7 +1788,7 @@ summary:focus-visible {
   opacity: 0.35;
   cursor: default;
 }
-@media (max-width: 900px), (max-height: 500px) {
+@media (max-width: 700px), (max-height: 500px) {
   .rv-pagers--wide {
     display: none;
   }
@@ -2436,7 +2436,4 @@ summary:focus-visible {
 }
 .rv-point--proposed .rv-point__v {
   stroke-dasharray: 6 5;
-}
-.rv-point--unset .rv-point__v {
-  stroke: var(--muted);
 }

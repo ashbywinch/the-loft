@@ -2562,6 +2562,12 @@ export function pageLines(doc, page) {
     .map((text, index) => ({ index, text, box: null, words: [] }));
 }
 
+/** Whether a row's text holds a word — a rule or flourish (`|`, `—`) is
+ *  not writing and is not shown as a row. */
+export function rowHasWords(text) {
+  return /[\p{L}\p{N}]/u.test(text || "");
+}
+
 /** The row's shown text: the reviewer's correction when one exists. */
 export function editedText(line, edits) {
   const edit = edits?.[line.index];
@@ -2593,7 +2599,7 @@ export function readingRows(doc, page, edits, kinds = {}, points = {}) {
   const rows = [];
   for (const line of pageLines(doc, page)) {
     const text = editedText(line, edits);
-    if (!/\S/.test(text)) continue;
+    if (!rowHasWords(text)) continue;
     rows.push({ line, text, kind: effectiveKind(line, kinds) });
   }
   const width = doc?.layouts?.[page]?.width || 0;
@@ -2640,7 +2646,7 @@ export function verifiedProgress(doc, page, edits, kinds = {}, points = {}) {
 export function unplacedInterjections(doc, page, edits, kinds = {}, points = {}) {
   const visible = new Set(
     pageLines(doc, page)
-      .filter((line) => /\S/.test(editedText(line, edits)))
+      .filter((line) => rowHasWords(editedText(line, edits)))
       .map((line) => line.index),
   );
   return pageLines(doc, page).filter((line) => {
@@ -3039,7 +3045,7 @@ function markAllVerified(session) {
   const pageEdits = { ...(session.edits[page] || {}) };
   for (const line of pageLines(doc, page)) {
     if (pageEdits[line.index] !== undefined) continue;
-    if (!/\S/.test(editedText(line, pageEdits))) continue;
+    if (!rowHasWords(editedText(line, pageEdits))) continue;
     const kind = effectiveKind(line, session.kinds?.[page]);
     if (kind === "interjection" && !placedPoint(effectivePoint(line, session.points?.[page]))) continue;
     pageEdits[line.index] = { text: editedText(line, session.edits[page] || {}), original: line.text };

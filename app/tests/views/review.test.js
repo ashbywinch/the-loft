@@ -935,6 +935,8 @@ describe("the reading's kinds by placement", () => {
             interjection: { target_row: 1, char_offset: 9, after: 2, state: "proposed", caret: [400, 20] },
           },
           { index: 5, text: "right words", box: [800, 250, 980, 300], kind: "marginalia", words: [] },
+          { index: 6, text: "|", box: [500, 320, 510, 340], kind: "body", words: [] },
+          { index: 7, text: "—", box: [600, 320, 700, 340], kind: "body", words: [] },
         ],
       },
     },
@@ -966,6 +968,9 @@ describe("the reading's kinds by placement", () => {
     render(main, { arg: "adopt-1", rest: ["review", "adopt-1", "0", "0"] });
     await vi.waitFor(() => expect(main.querySelector(".rv-line")).toBeTruthy());
     expect(main.querySelector('.rv-line[data-index="3"]')).toBeNull();
+    // a rule or flourish is not a row either ("|", "—")
+    expect(main.querySelector('.rv-line[data-index="6"]')).toBeNull();
+    expect(main.querySelector('.rv-line[data-index="7"]')).toBeNull();
     // body, note, the two marginalia — the pointed interjection is inline
     expect(main.querySelectorAll(".rv-line")).toHaveLength(4);
   });

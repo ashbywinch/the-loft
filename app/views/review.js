@@ -2,13 +2,12 @@
  * The transcription-review surface (TECHSPEC/03 §16.16 + the locked wireframe):
  * the reviewer checks the machine's drafts against the pages
  * before they are archived. The page image (a plain <img> in a scaled
- * layer)
- * shows the detector's line boxes; the transcription pane shows the VLM's
- * verbatim lines with the low-confidence words flagged (the transcription
- * model's own self-report, tools/selfreport.py — a word the model is
- * unsure of, or that reads oddly in context; the ~~struck~~ words always
- * flag); a flagged word enters per-line inline editing anchored to the
- * image (the line's box highlights and the image pans to it). The only gate is confirmation — Confirm & Next records the
+ * layer) shows the reading's row tints and the interjection's caret; the
+ * transcription pane shows the VLM's verbatim lines in their kinds
+ * (body, interjection, marginalia, note), each row tinted by the page's own
+ * row record. A row is selected, then chosen: its kind and its text are
+ * edited from the action bar, and its Verified tick records the reading.
+ * The only gate is confirmation — Confirm & Next records the
  * corrected document through the sync seam (POST /api/sync/confirmations)
  * with a localStorage outbox as the catch-up when the backend is
  * unreachable (TECHSPEC/04 §17.5: nothing confirmed is ever lost to a
@@ -28,6 +27,10 @@ import { paintTints, tintPath } from "./rows.js";
 
 const OUTBOX_KEY = "loft-review-outbox";
 const EDITS_KEY = "loft-review-edits";
+/** The reviewer's reclassifications, keyed like the edits. */
+const KINDS_KEY = "loft-review-kinds";
+/** The reviewer's placed points, keyed like the edits. */
+const POINTS_KEY = "loft-review-points";
 /** Where the row screen was opened from: the batch it returns to on finishing. */
 export const ROWS_ORIGIN_KEY = "loft-rows-origin";
 
@@ -133,6 +136,93 @@ export function clearEdits(batchId, docIndex) {
   } catch {
     // nothing to clear
   }
+}
+
+// -- the reviewer's reclassifications and placements (same resumability) ------
+
+function loadReviewMap(key, batchId, docIndex) {
+  try {
+    const all = JSON.parse(localStorage.getItem(key) || "{}");
+    return all?.[batchId]?.[String(docIndex)] || {};
+  } catch {
+    return {};
+  }
+}
+
+function saveReviewMap(key, batchId, docIndex, value) {
+  try {
+    const all = JSON.parse(localStorage.getItem(key) || "{}");
+    all[batchId] = all[batchId] || {};
+    all[batchId][String(docIndex)] = value;
+    localStorage.setItem(key, JSON.stringify(all));
+  } catch {
+    // storage unavailable — the session still holds the value
+  }
+}
+
+export function loadKinds(batchId, docIndex) {
+  return loadReviewMap(KINDS_KEY, batchId, docIndex);
+}
+
+export function saveKinds(batchId, docIndex, kinds) {
+  saveReviewMap(KINDS_KEY, batchId, docIndex, kinds);
+}
+
+export function loadPoints(batchId, docIndex) {
+  return loadReviewMap(POINTS_KEY, batchId, docIndex);
+}
+
+export function savePoints(batchId, docIndex, points) {
+  saveReviewMap(POINTS_KEY, batchId, docIndex, points);
+}
+
+function clearReviewMap(key, batchId, docIndex) {
+  try {
+    const all = JSON.parse(localStorage.getItem(key) || "{}");
+    delete all?.[batchId]?.[String(docIndex)];
+    localStorage.setItem(key, JSON.stringify(all));
+  } catch {
+    // nothing to clear
+  }
+}
+
+export function clearKinds(batchId, docIndex) {
+  clearReviewMap(KINDS_KEY, batchId, docIndex);
+}
+
+export function clearPoints(batchId, docIndex) {
+  clearReviewMap(POINTS_KEY, batchId, docIndex);
+}
+
+/** Drop a reclassification whose line changed under it — the same exact-text
+ *  rule as the edits: the reviewer re-classifies a line they can still read
+ *  as the line they classified. */
+export function reconcileKinds(kinds, layout) {
+  const source = kinds || {};
+  if (!layout?.lines) return source;
+  const out = {};
+  let dropped = false;
+  for (const [idx, entry] of Object.entries(source)) {
+    const line = layout.lines.find((one) => one.index === Number(idx));
+    if (line && line.text === entry?.original) out[idx] = entry;
+    else dropped = true;
+  }
+  return dropped ? out : source;
+}
+
+/** Drop a placement whose phrase or target line changed under it. */
+export function reconcilePoints(points, layout) {
+  const source = points || {};
+  if (!layout?.lines) return source;
+  const out = {};
+  let dropped = false;
+  for (const [idx, entry] of Object.entries(source)) {
+    const line = layout.lines.find((one) => one.index === Number(idx));
+    const target = layout.lines.find((one) => one.index === (entry?.point?.target_row ?? 0) - 1);
+    if (line && target && line.text === entry?.original) out[idx] = entry;
+    else dropped = true;
+  }
+  return dropped ? out : source;
 }
 
 // the document's own facts (title, date) persist like the edits do: a
@@ -276,59 +366,36 @@ export function clearRejection(batchId, docIndex) {
 
 // -- pure helpers (exported for tests) ----------------------------------------
 
-/** The document's lines still to check: lines carrying a flagged (conf 0)
- *  word that the reviewer hasn't verified by editing. The review unit is
- *  the LINE — fixing a line clears all its flags — so the count names the
- *  work honestly (the detector's rec model is confidently wrong on cursive,
- *  and most word-level flags are that second reader's noise). Pages without
- *  a layout have nothing to check. */
-export function flaggedCount(documents, docIndex, edits) {
-  return flaggedPositions(documents, docIndex, edits).length;
-}
-
-/** The flagged lines of a document in reading order — page order, then
- *  line order; a line counts once however many of its words are flagged. */
-export function flaggedPositions(documents, docIndex, edits) {
-  const doc = documents[docIndex];
-  const positions = [];
-  for (const page of doc.pages) {
-    const layout = doc.layouts?.[page];
-    if (!layout) continue;
-    const pageEdits = edits[page] || {};
-    for (const line of layout.lines) {
-      if (line.index in pageEdits) continue;
-      if (line.words.some((w) => w.conf === 0)) positions.push({ page, line: line.index });
-    }
-  }
-  return positions;
-}
-
-/** The remaining flagged lines per page — the page chips' flag dots
- *  (the dots make a cross-page jump visible before any
- *  press; the map replaces the hint words). */
-export function flaggedByPage(documents, docIndex, edits) {
-  const byPage = {};
-  for (const { page } of flaggedPositions(documents, docIndex, edits)) {
-    byPage[page] = (byPage[page] || 0) + 1;
-  }
-  return byPage;
-}
-
-/** The corrected text of one page: the layout's verbatim lines with the
- *  reviewer's edits applied; a page with no layout is its raw guess. */
-export function correctedPageText(doc, page, edits) {
-  const layout = doc.layouts?.[page];
-  if (layout) {
-    const pageEdits = edits[page] || {};
-    return layout.lines.map((l) => pageEdits[l.index]?.text ?? pageEdits[l.index] ?? l.text).join("\n");
-  }
-  return doc.texts?.[page] || "";
+/** The corrected text of one page: the reading as the surface shows it —
+ *  pointed interjections read inside their target row, marginalia and notes
+ *  as their own rows, rows with no words omitted. A page with no layout is
+ *  its raw guess. */
+export function correctedPageText(doc, page, edits, kinds = {}, points = {}) {
+  const { rows, inline } = readingRows(doc, page, edits?.[page] || {}, kinds?.[page], points?.[page]);
+  return rows
+    .map((row) => {
+      let text = row.text;
+      const list = [...(inline.get(row.line.index) || [])].sort(
+        (a, b) =>
+          pointAfter(b.line, effectivePoint(b.line, points?.[page]) || {}) -
+          pointAfter(a.line, effectivePoint(a.line, points?.[page]) || {}),
+      );
+      for (const interjection of list) {
+        text = insertTextAfterWord(
+          text,
+          interjection.text,
+          pointAfter(interjection.line, effectivePoint(interjection.line, points?.[page]) || {}),
+        );
+      }
+      return text;
+    })
+    .join("\n");
 }
 
 /** The corrected document text — pages joined with "\n", the same shape
  *  the CLI review gate confirms (tools/pipeline.py review()). */
-export function correctedDocumentText(doc, edits) {
-  return doc.pages.map((p) => correctedPageText(doc, p, edits)).join("\n");
+export function correctedDocumentText(doc, edits, kinds = {}, points = {}) {
+  return doc.pages.map((p) => correctedPageText(doc, p, edits, kinds, points)).join("\n");
 }
 
 // -- the outbox (the JS mirror of tools/sync.py Outbox: nothing confirmed
@@ -409,9 +476,9 @@ async function retryOutbox() {
 // -- the view -----------------------------------------------------------------
 
 export function render(main, ctx, state) {
-  // The reviewer's orientation lives as { desired, acked } in
-  // `loft-review-orientations`, set only by ↻. Drop the stale
-  // `loft-review-rotates` entries so they can never re-deliver.
+  // Any orientation intent stored by an older build is delivered on the next
+  // batch open (deliverOwed); the transcript itself no longer rotates. Drop
+  // the stale `loft-review-rotates` entries so they can never re-deliver.
   localStorage.removeItem("loft-review-rotates");
   if (ctx.arg) {
     // #/review/<batch>/<doc>/<page> — the surface's position lives in the
@@ -868,9 +935,13 @@ function makeSession(batch, docIndex) {
     docIndex,
     pageIndex: 0,
     edits: loadEdits(batch.batchId, docIndex), // page -> {lineIndex: correctedText} — resumable (VR9)
+    kinds: loadKinds(batch.batchId, docIndex), // page -> {lineIndex: {kind, original}} — the reviewer's reclassification
+    points: loadPoints(batch.batchId, docIndex), // page -> {lineIndex: {point, original}} — the reviewer's placement
+    placing: null, // the interjection line whose point is being placed on the page
+    rowPanelHost: null, // the action bar's row panel (what this line is + its choices)
+    progressHost: null, // the action bar's verified count + bulk act
     selLine: null, // selected transcription line (or null)
     editing: null, // line index in edit mode (or null)
-    from: null, // last-visited flag position
     root: null, // the rv DOM root (filled by renderSurface)
     txBody: null, // the transcription pane body
     imgBox: null, // the page-image pane (filled by openViewer)
@@ -883,8 +954,7 @@ function makeSession(batch, docIndex) {
     resizer: null, // the pane resize observer (re-fit when it becomes visible)
     userMoved: false, // the reviewer has panned/zoomed — stop auto-fitting
     lastFitSize: null, // the pane size the initial view fitted against
-    baseRotation: 0, // the backend's applied rotation for the current page
-    rotation: 0, // the current page's view rotation (the reviewer's delta)
+    rotation: 0, // the view keeps the page's own orientation; the rows screen turns the page
     syncLock: false, // the dual-pane link's feedback lock
     processingTimer: null, // the poll while the backend re-reads the page
   };
@@ -907,6 +977,64 @@ function docTitle(doc) {
   return doc.pages[0] || "Document";
 }
 
+/** Every page of every document, in order — the phone's one linear pager. */
+export function flatPages(batch) {
+  return (batch?.documents || []).flatMap((doc, docIndex) =>
+    (doc.pages || []).map((page, pageIndex) => ({ docIndex, pageIndex, page })),
+  );
+}
+
+/** A labelled pager: a name and the sequence's place, with its two arrows. */
+function pager(label, onPrev, onNext, prevOff, nextOff, what) {
+  return el("div", { class: "rv-pager" }, [
+    el(
+      "button",
+      {
+        class: "rv-pager__arrow",
+        type: "button",
+        "aria-label": `Previous ${what}`,
+        title: `Previous ${what}`,
+        disabled: prevOff,
+        onclick: onPrev,
+      },
+      "←",
+    ),
+    el("span", { class: "rv-pager__label" }, label),
+    el(
+      "button",
+      {
+        class: "rv-pager__arrow",
+        type: "button",
+        "aria-label": `Next ${what}`,
+        title: `Next ${what}`,
+        disabled: nextOff,
+        onclick: onNext,
+      },
+      "→",
+    ),
+  ]);
+}
+
+/** Move the surface to a page — the pager's one way through. A document
+ *  change reloads that document's own edits, kinds and placements; the
+ *  reviewer's work never leaks across documents. */
+function goToPosition(session, targetDoc, targetPage) {
+  const { batch } = session;
+  if (!batch.documents[targetDoc]) return;
+  acceptEdit(session);
+  void queueRotation(session);
+  saveCurrentResumePosition(session);
+  session.docIndex = targetDoc;
+  session.pageIndex = Math.max(0, Math.min(targetPage, batch.documents[targetDoc].pages.length - 1));
+  session.edits = loadEdits(batch.batchId, targetDoc);
+  session.kinds = loadKinds(batch.batchId, targetDoc);
+  session.points = loadPoints(batch.batchId, targetDoc);
+  session.selLine = null;
+  session.editing = null;
+  session.placing = null;
+  renderSurface(session.root, session);
+}
+
 function renderSurface(main, session) {
   const { batch, docIndex } = session;
   const doc = batch.documents[docIndex];
@@ -915,14 +1043,6 @@ function renderSurface(main, session) {
     return;
   }
   const page = doc.pages[session.pageIndex];
-  // The page's orientation: the backend's applied rotation (the layout's
-  // "rotation") plus the reviewer's correction. A page CHANGE loads the
-  // pending intent from the outbox (the reviewer's committed fix, restored
-  // whether or not the sync has delivered it); a re-render of the SAME
-  // page keeps the live value (the presses are uncommitted until the next
-  // navigation — front and back end are different boxes; the
-  // backend may be off).
-  session.baseRotation = doc.layouts?.[page]?.rotation ?? 0;
   // a page being reworked on the backend must not be shown — land on the
   // next available page instead (user: "it shouldn't have
   // shown me it at all once we'd established that it needed rework")
@@ -940,28 +1060,10 @@ function renderSurface(main, session) {
     // the rest of the document is being reworked — show this page's
     // fixing note
   }
-  if (session.lastPage !== page) {
-    session.lastPage = page;
-    // The display rotation = the reviewer's DESIRED orientation minus the
-    // backend's applied rotation. The desired is an absolute quarter-turn
-    // that only a ↻ press changes; a page never pressed shows the backend
-    // orientation as-is (desired == base → delta 0). It is never derived
-    // from a delivery queue, so nothing stale can reorient the view.
-    const st = orientationState(batch.batchId, page) || {
-      desired: baseQuarters(session.baseRotation),
-      acked: baseQuarters(session.baseRotation),
-    };
-    session.desired = st.desired;
-    session.acked = st.acked;
-    session.rotation = deltaOfDesired(st.desired, session.baseRotation);
-  }
-  // the dots exclude the rework pages — their flags will change when the
-  // backend re-reads them
-  const positions = availablePositions(session);
-
   const root = el("div", { class: "rv" });
-  // One bar for the whole chrome: back, the document's name, and BOTH
-  // sequences as chips.
+  // One bar for the whole chrome: back, the document's name, and the
+  // pagers. The wide form names the two sequences; the phone collapses them
+  // into one linear walk through every page of every document (user).
   const topbar = el("div", { class: "rv-topbar" }, [
     el(
       "button",
@@ -978,64 +1080,43 @@ function renderSurface(main, session) {
     ),
     el("div", { class: "rv-topbar-titles" }, [el("div", { class: "rv-tt" }, docTitle(doc))]),
   ]);
-  // the page chips' flag dots come from the AVAILABLE positions — a
-  // rework page shows the fixing state instead (its flags will change)
-  const flagsByPage = {};
-  for (const { page: p } of positions) flagsByPage[p] = (flagsByPage[p] || 0) + 1;
-  const docGroup = el("div", { class: "rv-navgroup" });
-  batch.documents.forEach((d, i) => {
-    const cls =
-      "rv-navchip rv-navchip--doc" +
-      (i === docIndex ? " rv-navchip--cur" : "") +
-      (d.status === "confirmed" ? " rv-navchip--done" : "");
-    docGroup.append(
-      el(
-        "button",
-        {
-          class: cls,
-          onclick: async () => {
-            acceptEdit(session);
-            await queueRotation(session);
-            saveCurrentResumePosition(session);
-            openReview(root, batch, i);
-          },
-          title: d.greeting || `Document ${i + 1}`,
-          "aria-label": `Document ${i + 1}${d.status === "confirmed" ? ", confirmed" : ""}`,
-        },
-        d.status === "confirmed" ? "✓" : String(i + 1),
-      ),
-    );
-  });
-  const pageGroup = el("div", { class: "rv-navgroup" });
-  doc.pages.forEach((p, i) => {
-    const remaining = flagsByPage[p] || 0;
-    const reworking = isReworking(batch, p);
-    const cls =
-      "rv-navchip" +
-      (i === session.pageIndex ? " rv-navchip--cur" : "") +
-      (reworking ? " rv-navchip--fixing" : remaining ? " rv-navchip--flag" : "");
-    pageGroup.append(
-      el(
-        "button",
-        {
-          class: cls,
-          onclick: async () => {
-            acceptEdit(session);
-            await queueRotation(session);
-            saveCurrentResumePosition(session);
-            session.pageIndex = i;
-            session.selLine = null;
-            session.editing = null;
-            renderSurface(session.root, session);
-          },
-          title: `Page ${i + 1}${remaining ? ` — ${remaining} ${remaining === 1 ? "line" : "lines"} to check` : ""}`,
-          "aria-label": `Page ${i + 1}${remaining ? `, ${remaining} lines to check` : ""}`,
-        },
-        String(i + 1),
-      ),
-    );
-  });
-  topbar.append(docGroup, el("div", { class: "rv-navsep" }), pageGroup);
+  const widePagers = el("div", { class: "rv-pagers rv-pagers--wide" }, [
+    pager(
+      `Document ${docIndex + 1} of ${batch.documents.length}`,
+      () => goToPosition(session, docIndex - 1, 0),
+      () => goToPosition(session, docIndex + 1, 0),
+      docIndex === 0,
+      docIndex === batch.documents.length - 1,
+      "document",
+    ),
+    pager(
+      `Page ${session.pageIndex + 1} of ${doc.pages.length}`,
+      () => goToPosition(session, docIndex, session.pageIndex - 1),
+      () => goToPosition(session, docIndex, session.pageIndex + 1),
+      session.pageIndex === 0,
+      session.pageIndex === doc.pages.length - 1,
+      "page",
+    ),
+  ]);
+  const flat = flatPages(batch);
+  const flatIndex = flat.findIndex((one) => one.docIndex === docIndex && one.pageIndex === session.pageIndex);
+  const narrow = el("div", { class: "rv-pagers rv-pagers--narrow" }, [
+    pager(
+      `Page ${flatIndex + 1} of ${flat.length}`,
+      () => {
+        const prev = flat[flatIndex - 1];
+        if (prev) goToPosition(session, prev.docIndex, prev.pageIndex);
+      },
+      () => {
+        const next = flat[flatIndex + 1];
+        if (next) goToPosition(session, next.docIndex, next.pageIndex);
+      },
+      flatIndex <= 0,
+      flatIndex >= flat.length - 1,
+      "page",
+    ),
+  ]);
+  topbar.append(widePagers, narrow);
 
   const rotate = el("div", { class: "rv-rotate" }, [
     el("div", { class: "rv-rotate-icon" }, "↻"),
@@ -1046,38 +1127,8 @@ function renderSurface(main, session) {
   const imgPane = el("div", { class: "rv-imgpane" });
   const imgBox = el("div", { class: "rv-imgbox" });
   imgPane.append(imgBox);
-  // the ONLY floating control: the rotate press (the zoom buttons are gone
-  // — fingers pinch). The
-  // rotate turns the VIEW instantly and queues the correction (the DESIRED
-  // rotation, no image) — it commits on navigation and syncs when the
-  // archive's computer is reachable (the arbiter cannot read cursive — an
-  // upside-down page passes review; the fix must correct the pipeline's
-  // data, not just the view)
-  const zoomControls = el("div", { class: "rv-zoom" }, [
-    el("button", { class: "rv-zoom-btn", onclick: () => rotatePage(session), title: "Turn the page" }, "↻"),
-    el(
-      "button",
-      {
-        class: "rv-zoom-btn",
-        onclick: () => {
-          session.readRotation = 0;
-          session.view = null;
-          renderView(session);
-          if (session.contentTop !== undefined) initialView(session, session.contentTop ?? 0);
-        },
-        title: "Return to the line you were reading",
-      },
-      "⌖",
-    ),
-  ]);
-  imgPane.append(zoomControls);
-  imgPane.append(
-    el(
-      "div",
-      { class: "rv-legend" },
-      "Red words are ones the machine wasn't sure of. Check them against the letter and fix them if they're wrong.",
-    ),
-  );
+  // No floating controls: the page turns on the ROW screen (the reviewer's
+  // drawn lines need the same turn), and fingers pinch to zoom.
 
   const txBody = el("div", { class: "rv-txb" });
   const txPane = el("div", { class: "rv-txpane" }, [txBody]);
@@ -1190,7 +1241,10 @@ function renderSurface(main, session) {
     },
     "Fix the rows",
   );
-  const actionBar = el("div", { class: "rv-txa" }, [checkRows, skipBtn, rejectBtn]);
+  const panelHost = el("div", { class: "rv-rowpanelhost" });
+  const progressHost = el("div", { class: "rv-progresshost" });
+  const secondary = el("div", { class: "rv-txa-actions" }, [checkRows, skipBtn, rejectBtn]);
+  const actionBar = el("div", { class: "rv-txa" }, [panelHost, progressHost, secondary]);
   // the document's own facts, asked where the document is agreed: an item
   // cannot exist without a title and a date (the archive's item model), and
   // only the reviewer knows them. Keyed by document — a reviewer confirming
@@ -1243,32 +1297,15 @@ function renderSurface(main, session) {
       ]),
     );
   }
-  const waiting = pointsAwaiting(doc, page);
-  const selected = (doc.layouts?.[page]?.lines || []).find(
-    (line) => line.index === session.selLine && line.kind === "interjection",
-  );
   const pointNote = el("div", { class: "rv-note rv-note--point" }, "");
   actionBar.append(pointNote);
-  let pointBtn = null;
-  if (selected?.interjection && selected.interjection.state !== "confirmed") {
-    pointBtn = el(
-      "button",
-      {
-        class: "rv-btn rv-btn--primary",
-        onclick: () => {
-          selected.interjection.state = "confirmed";
-          renderTx(session);
-          refreshPointGate(session);
-        },
-      },
-      "Confirm point",
-    );
-    pointBtn.type = "button";
-    actionBar.append(pointBtn);
-  }
-  confirmBtn.disabled = confirmBtn.disabled || waiting.length > 0;
   session.pointNote = pointNote;
-  session.pointBtn = pointBtn;
+  session.rowPanelHost = panelHost;
+  session.progressHost = progressHost;
+  confirmBtn.disabled =
+    confirmBtn.disabled ||
+    unplacedInterjections(doc, page, session.edits[page] || {}, session.kinds?.[page], session.points?.[page]).length >
+      0;
   refreshPointGate(session);
   actionBar.append(el("div", { class: "rv-txa-right" }, [confirmBtn]));
 
@@ -1281,7 +1318,8 @@ function renderSurface(main, session) {
   session.fixingNote = null;
   syncSurfaceUrl(session);
   currentSession = session;
-  updateFixingState(session);
+  renderRowPanel(session);
+  renderProgress(session);
 
   /** Re-fetch the drafts and re-render when the server's state moved on —
    *  the page's re-read landed (the old transcription is gone, the stale
@@ -1312,8 +1350,11 @@ function renderSurface(main, session) {
       session.layoutRevisions = collectLayoutRevisions(data.documents);
       if (reReadLanded) {
         delete session.edits[page];
+        delete session.kinds[page];
+        delete session.points[page];
         saveEdits(batch.batchId, docIndex, session.edits);
-        session.from = null;
+        saveKinds(batch.batchId, docIndex, session.kinds);
+        savePoints(batch.batchId, docIndex, session.points);
       }
       // re-render only when THIS page's layout moved on (a rebuild of
       // another document must not yank the reviewer's position — the
@@ -1568,7 +1609,9 @@ function paintClaim(session) {
   const doc = batch?.documents?.[docIndex];
   const page = doc?.pages?.[pageIndex];
   const line = (doc?.layouts?.[page]?.lines || []).find((one) => one.index === session.selLine);
-  if (!line || line.kind !== "interjection" || !line.interjection) return;
+  if (!line || effectiveKind(line, session.kinds?.[page]) !== "interjection") return;
+  const point = effectivePoint(line, session.points?.[page]);
+  if (!placedPoint(point)) return;
   const tint = (doc.tints?.[page] || [])[line.index];
   if (!tint) return;
   const [red, green, blue, alpha] = tint.colour;
@@ -1583,12 +1626,14 @@ function paintClaim(session) {
 
 /** The point's mark at the gap: an open caret, its tip on the point. */
 function pointMark(session, line) {
-  const point = line.interjection;
-  if (!point?.caret) return null;
+  const { batch, docIndex, pageIndex } = session;
+  const page = batch.documents[docIndex].pages[pageIndex];
+  const point = effectivePoint(line, session.points?.[page]);
+  if (!placedPoint(point) || !point.caret) return null;
   const [x, y] = point.caret;
   const mark = el("div", {
     class: `rv-point rv-point--${point.state || "proposed"}`,
-    title: point.state === "confirmed" ? "the point — confirmed" : "the point — proposed",
+    title: point.state === "unset" ? "the point — not set" : "the point — proposed",
   });
   mark.style.left = `${x}px`;
   mark.style.top = `${y}px`;
@@ -1601,8 +1646,7 @@ function pointMark(session, line) {
   mark.append(svg);
   mark.addEventListener("click", (event) => {
     event.stopPropagation();
-    syncSelection(session, line.index);
-    renderTx(session);
+    selectLine(session, line.index);
   });
   return mark;
 }
@@ -1687,27 +1731,15 @@ function openViewer(session, imgBox) {
           const idx = Number(box.dataset.line);
           if (!isNaN(idx)) {
             // keep the same page — the box is on this page
-            session.selLine = idx;
-            session.editing = null;
+            selectLine(session, idx);
             // scroll the text to this line
-            const txLine = session.txBody?.querySelector(`.rv-line[data-index="${idx}"]`);
+            const txLine = session.txBody?.querySelector(`.rv-line[data-index="${idx}"], .rv-int--sel`);
             if (txLine) txLine.scrollIntoView({ block: "nearest" });
-            // rotate to the line's reading orientation
-            const doc = session.batch.documents[session.docIndex];
-            const page = doc.pages[session.pageIndex];
-            const line = doc.layouts?.[page]?.lines.find((l) => l.index === idx);
-            if (line) session.readRotation = line.orientation || 0;
-            renderView(session);
-            renderTx(session);
-            paintClaim(session);
           }
         });
         session.overlays.push(box);
       });
-      layout.lines.forEach((line) => {
-        const mark = pointMark(session, line);
-        if (mark) layer.append(mark);
-      });
+      paintPointMarks(session);
       session.overlays.forEach((box) => {
         box.classList.toggle("rv-lb--sel", box.dataset.line === String(session.selLine));
       });
@@ -1903,6 +1935,12 @@ function openViewer(session, imgBox) {
     const s = paneScale(session);
     const imageX = session.view.x + (e.clientX - rect.left) / s;
     const imageY = session.view.y + (e.clientY - rect.top) / s;
+    if (session.placing !== null) {
+      // placing an interjection's point: the page IS the chooser (user:
+      // you set the insertion point by clicking the insertion point)
+      placeAt(session, imageX, imageY);
+      return;
+    }
     // blank margin is a click-away, not a selection (user)
     const layout = doc.layouts?.[page];
     let idx = null;
@@ -1917,7 +1955,7 @@ function openViewer(session, imgBox) {
         }
       }
     }
-    if (idx !== null) startEdit(session, idx);
+    if (idx !== null) selectLine(session, idx);
     else acceptEdit(session);
   });
 }
@@ -2114,114 +2152,22 @@ function fitPage(session, { markMoved = true } = {}) {
   }
 }
 
-/** Turn the page 90° — a LOCAL view rotation, committed later
- *  (the front and back end are different boxes and the backend may be off,
- *  so the press never waits on it: the view rotates instantly, and the
- *  correction — the DESIRED rotation, not the image — queues on
- *  navigation and syncs when the backend is reachable. Multiple presses
- *  coalesce (the intent is the final rotation, so a half-corrected first
- *  press never triggers a reprocess), and a wrong correction is just
- *  another intent the backend applies as a delta. */
-function rotatePage(session) {
-  if (!session.imgSize) return;
-  session.userMoved = true;
-  // Only pressing ↻ reorients: step the DESIRED absolute orientation up one
-  // quarter-turn, persist it, re-derive the display delta. The desired is
-  // self-contained (never a carried session delta), so there is nothing to
-  // accumulate across visits.
-  const { batchId, page } = currentPage(session);
-  const base = session.desired ?? baseQuarters(session.baseRotation);
-  session.desired = (base + 1) % 4;
-  session.rotation = deltaOfDesired(session.desired, session.baseRotation);
-  // The view-only rotate rule (VR15): a desired orientation
-  // the pipeline already READ rotates the view only — nothing owed, no
-  // re-read queued. An uncovered orientation is the signal the first pass
-  // missed something: the correction stays owed (acked unchanged) and the
-  // backend re-reads it (the second pass does better).
-  const doc = session.batch.documents[session.docIndex];
-  const covered = doc?.orientations?.[page];
-  if (isOrientationCovered(covered, session.baseRotation, session.desired)) {
-    session.acked = session.desired;
-    saveOrientation(batchId, page, { desired: session.desired, acked: session.desired });
-  } else {
-    saveOrientation(batchId, page, { desired: session.desired, acked: session.acked });
-  }
-  // re-fit the view for the rotated frame — the view rect lives in the
-  // previous frame's coordinates, and rendering it through the new frame
-  // drew the page in the wrong place, unreadable (user: "it's
-  // not drawn in the right place after I rotate it")
-  session.readRotation = 0; // the reviewer's own ↻ overrides the per-line read rotation
-  fitPage(session, { markMoved: false });
-  updateFixingState(session);
-}
-
-/** The in-place fixing state: the waiting note + the confirm gate follow
- *  an OWED correction (desired != acked — a reorientation not yet delivered
- *  to, and confirmed by, the backend) and the backend's reprocess state. The
- *  displayed orientation is always the desired one regardless (VR10) — the
- *  note is about the text, which is stale until the re-read lands. */
-function updateFixingState(session) {
-  const waiting = (session.desired ?? 0) !== (session.acked ?? 0);
-  if (session.confirmBtn) refreshPointGate(session);
-  const note = session.fixingNote;
-  if (waiting && !note) {
-    session.fixingNote = el(
-      "div",
-      { class: "rv-note rv-note--fixing" },
-      "The page's rotation is waiting to reach the archive's computer — the text below was read before your rotation and will be re-read.",
-    );
-    session.root.querySelector(".rv-txpane")?.prepend(session.fixingNote);
-  } else if (!waiting && note) {
-    note.remove();
-    session.fixingNote = null;
-  }
-}
-
 /** The current (batch id, page name) the session is showing. */
 function currentPage(session) {
   const doc = session.batch.documents[session.docIndex];
   return { batchId: session.batch.batchId, page: doc.pages[session.pageIndex] };
 }
 
-/** The backend's applied rotation as whole quarter-turns (0-3). */
-function baseQuarters(baseDeg) {
-  return Math.round(baseDeg / 90) % 4;
-}
-
-/** Whether the pipeline has already READ the page at the reviewer's
- *  DESIRED orientation — the view-only rotate rule (VR15):
- *  the covered set is the layout's per-line orientations, relative to
- *  the served image; the desired is absolute quarter-turns, so the set
- *  shifts by the backend's applied rotation. A covered rotate changes
- *  only the view (no queued re-read); an uncovered one queues the old
- *  path — the reviewer's rotate is the signal the first pass missed an
- *  orientation. A page with no layout (no entry) covers nothing. */
-export function isOrientationCovered(covered, baseDeg, desiredQuarters) {
-  if (!Array.isArray(covered) || covered.length === 0) return false;
-  const base = baseQuarters(baseDeg);
-  const absolute = new Set(covered.map((deg) => (Math.round(deg / 90) + base) % 4));
-  return absolute.has(desiredQuarters);
-}
-
-/** The CSS rotation (degrees) that shows the reviewer's DESIRED orientation
- *  on top of the served image — the desired absolute minus the backend's
- *  applied rotation. Deterministic and self-contained (VR10). */
-export function deltaOfDesired(desiredQuarters, baseDeg) {
-  return (((desiredQuarters * 90 - (baseDeg ?? 0)) % 360) + 360) % 360;
-}
-
-/** The combined display rotation: the reviewer's desired orientation plus
- *  the per-line read rotation (selecting a line whose text
- *  runs sideways turns the view so that line reads horizontally — a pure
- *  view change, never an owed correction, so the ↻ state is untouched). */
+/** The combined display rotation: the page's own orientation plus the
+ *  per-line read rotation (selecting a line whose text runs sideways turns
+ *  the view so that line reads horizontally — a pure view change). */
 export function viewRotation(session) {
   return ((((session.rotation ?? 0) + (session.readRotation ?? 0)) % 360) + 360) % 360;
 }
 
-// -- the reviewer's desired orientation (display truth) + the delivery
-//    obligation. The front end never consumes its own delivery queue to
-//    decide what to display: display reads the stored `desired` (set only
-//    by a ↻ press); delivery is outbound and committed on navigation. -----
+// -- the old orientation intent (delivery only). The transcript no longer
+//    rotates — the row screen does — so nothing here feeds the display;
+//    these functions drain any intent an older build stored. ---------------
 
 /** A page being reworked on the backend: its transcription re-read is in
  *  flight (the async treat after a rotate) — it must not appear in the
@@ -2232,15 +2178,6 @@ export function viewRotation(session) {
  *  not the orientation. */
 export function isReworking(batch, page) {
   return (batch?.processing || {})[page] === "transcribing";
-}
-
-/** The flagged positions the reviewer can act on — the rework pages'
- *  positions are excluded (their flags will change when the backend
- *  re-reads them). */
-function availablePositions(session) {
-  return flaggedPositions(session.batch.documents, session.docIndex, session.edits).filter(
-    (p) => !isReworking(session.batch, p.page),
-  );
 }
 
 /** The next available page index strictly AFTER ``from`` (never backward —
@@ -2255,10 +2192,9 @@ function nextAvailableAfter(doc, batch, from) {
 
 const ORIENT_KEY = "loft-review-orientations";
 
-/** The persisted reviewer orientation for a page: { desired, acked } in
- *  quarter-turns (0-3), or null when the page has never been rotated
- *  (display then defaults to the backend orientation). `desired` is set
- *  only by a ↻ press; `acked` is the last desired the backend confirmed. */
+/** The orientation intent an older build stored for a page: { desired,
+ *  acked } in quarter-turns (0-3), or null when none exists. It is drained
+ *  by `deliverOwed`/`queueRotation`; it never drives the display. */
 export function orientationState(batchId, page) {
   try {
     const m = JSON.parse(localStorage.getItem(ORIENT_KEY) || "{}") || {};
@@ -2307,9 +2243,7 @@ async function queueRotation(session) {
     });
     if (!res.ok) throw new Error(`rotate rejected (${res.status})`);
     // acknowledged — the backend has applied the rotation to its image
-    session.acked = st.desired;
     saveOrientation(batchId, page, { desired: st.desired, acked: st.desired });
-    updateFixingState(session);
     // refresh the drafts so the reprocess state (grey-out note) and the
     // corrected layout surface; best-effort
     try {
@@ -2445,70 +2379,43 @@ function acceptEdit(session) {
   }
 }
 
-/** One click on a line enters edit mode (user — no separate
- *  select-then-edit): the prior edit, if any, accepts first. The line's
- *  box stays highlighted and the dual-pane link keeps its image region in
- *  view at the same zoom (never a surprise zoom). */
+/** The action bar's row panel's Edit action: the text edits from the
+ *  selected state (user: select, then choose). The view is already focused
+ *  by the selection. */
 function startEdit(session, lineIndex) {
   if (session.editing !== null && session.editing !== lineIndex) acceptEdit(session);
-  syncSelection(session, lineIndex);
-  session.editing = lineIndex;
-  // the per-line read rotation: a line whose text runs sideways turns the
-  // view so it reads horizontally (VR15 — the postcard's 270°
-  // message must be readable without pressing ↻). Pure view: the ↻ state
-  // (desired/acked) is untouched.
-  const doc = session.batch.documents[session.docIndex];
-  const page = doc.pages[session.pageIndex];
-  const line = doc.layouts?.[page]?.lines.find((l) => l.index === lineIndex);
-  const orientation = line?.orientation ?? 0;
-  // the pass at orientation D reads its text with the image rotated CSS D°
-  // (pass_at rotates -D in PIL = D in CSS) — the display rotation is the
-  // orientation itself, not its mirror
-  session.readRotation = orientation;
-  // Zoom the image to the focused line: the reviewer must SEE the line's
-  // original at a readable scale, not just a same-zoom pan. The line
-  // fills the pane with a margin; the read rotation is already in the
-  // frame. A boxless line keeps the old turn-only view.
-  if (line?.box && session.imgBox?.clientWidth && session.view) {
-    const f = displayFrame(viewRotation(session), session.imgSize.w, session.imgSize.h);
-    const rect = boxToDisplay(f, line.box);
-    const pad = Math.max(rect.width, rect.height) * 0.04;
-    fitBounds(session, {
-      x: rect.x - pad,
-      y: rect.y - pad,
-      width: rect.width + 2 * pad,
-      height: rect.height + 2 * pad,
-    });
-    clampView(session);
-    session.userMoved = true; // a deliberate zoom — stop the auto-fit follow
-  } else {
-    renderView(session); // the view turns to read the line horizontally
+  if (session.selLine !== lineIndex) {
+    syncSelection(session, lineIndex);
+    focusLine(session, lineIndex);
   }
+  session.editing = lineIndex;
   renderTx(session);
+  renderRowPanel(session);
 }
 
-/** Apply the line's corrected text — the line is now verified (its flags
- *  stop counting), the fix persists (resumable, VR9), and the flag tour
- *  continues AFTER this line. */
+/** Apply the line's corrected text — the line is now verified, the fix
+ *  persists (resumable, VR9), and the row's panel and the page's progress
+ *  follow. */
 function applyEdit(session, lineIndex, text) {
   const { batch, docIndex, pageIndex } = session;
   const doc = batch.documents[docIndex];
   const page = doc.pages[pageIndex];
-  const layout = doc.layouts?.[page] || null;
   // The edit records what it CHANGED FROM: the reconcile's
   // exact-match must compare the line's CURRENT text against the
   // ORIGINAL — matching against the correction itself can never hold, so
   // every correction would orphan at the next render and the user's
   // edits would never apply. The layout-less pages (no line) record an
   // empty original; their edits are never reconciled.
-  const line = layout?.lines.find((l) => l.index === lineIndex);
+  const line = pageLines(doc, page).find((l) => l.index === lineIndex);
   const original = line?.text ?? "";
   session.edits[page] = { ...(session.edits[page] || {}), [lineIndex]: { text, original } };
-  session.from = { page, line: lineIndex }; // the tour continues AFTER this line (finding 2)
   saveEdits(batch.batchId, docIndex, session.edits);
   session.editing = null;
   session.selLine = lineIndex;
   renderTx(session);
+  renderRowPanel(session);
+  renderProgress(session);
+  refreshPointGate(session);
   // The accept ADVANCES the review: a line down, eased, so the next
   // content comes into view — the reviewer never reads a line whose
   // original they can't see. The advance fires whenever the accepted line
@@ -2535,8 +2442,8 @@ function applyEdit(session, lineIndex, text) {
     const hasLineAbove = above ? above.getBoundingClientRect().bottom > tRect.top : false;
     if (!hasLineAbove) return; // the accepted line is the top visible row — hold
     const f = displayFrame(viewRotation(session), session.imgSize.w, session.imgSize.h);
-    const current = layout?.lines.find((l) => l.index === Number(el.dataset.index));
-    const next = layout?.lines.find((l) => l.index === Number(el.dataset.index) + 1);
+    const current = pageLines(doc, page).find((l) => l.index === Number(el.dataset.index));
+    const next = pageLines(doc, page).find((l) => l.index === Number(el.dataset.index) + 1);
     const curTop = current?.box ? boxToDisplay(f, current.box).y : null;
     const nextTop = next?.box ? boxToDisplay(f, next.box).y : null;
     if (nextTop === null || curTop === null || nextTop < curTop) return; // the next line is above — hold
@@ -2606,28 +2513,11 @@ export function formatParts(text) {
   return parts;
 }
 
-/** The ~~struck~~-only split (the flagged word buttons — an underlined
- *  word inside a flag is vanishingly rare). Kept for its tests. */
-export function strikeParts(text) {
-  return formatParts(text).map((p) => ({ text: p.text, struck: p.kind === "struck" }));
-}
-
-function wordNode(word, { flagged, onclick }) {
-  const children = formatParts(word).map((p) =>
-    p.kind === "struck"
-      ? el("span", { class: "rv-struck" }, p.text)
-      : p.kind === "underlined"
-        ? el("span", { class: "rv-underlined" }, p.text)
-        : p.text,
-  );
-  return flagged ? el("button", { class: "rv-wc", onclick }, children) : el("span", {}, children);
-}
-
-/** Render the transcription pane: verbatim lines, flagged words, the
- *  selected line highlighted, the editing line as an input. The scroll
- *  position survives the re-render — replacing the children resets it,
- *  which drifts the panes apart until the next scroll re-aligns them
- *  (user: "the two views got out of sync somehow"). */
+/** Render the transcription pane: the reading's rows in their kinds, the
+ *  selected row's panel, the editing row as an input. The scroll position
+ *  survives the re-render — replacing the children resets it, which drifts
+ *  the panes apart until the next scroll re-aligns them (user: "the two
+ *  views got out of sync somehow"). */
 /** The number of words in the target line before the point. The server sends
  *  it with the caret; an older payload is read from the offset. */
 function pointAfter(line, point) {
@@ -2637,6 +2527,137 @@ function pointAfter(line, point) {
     .slice(0, point.char_offset || 0)
     .split(/\s+/)
     .filter(Boolean).length;
+}
+
+/** The character offset after the `after`-th word — the point record's
+ *  offset for a phrase placed at a word gap. */
+export function charOffsetAfter(text, after) {
+  const tokens = [...(text || "").matchAll(/\S+/g)];
+  if (after <= 0) return 0;
+  if (after >= tokens.length) return (text || "").length;
+  return tokens[after - 1].index + tokens[after - 1][0].length;
+}
+
+/** The phrase inserted after the `after`-th word of a line — the confirmed
+ *  text's own reading of an interjection (what the screen shows). */
+export function insertTextAfterWord(text, phrase, after) {
+  const tokens = [...(text || "").matchAll(/\S+/g)];
+  const at =
+    after <= 0
+      ? 0
+      : after >= tokens.length
+        ? (text || "").length
+        : tokens[after - 1].index + tokens[after - 1][0].length;
+  return `${text.slice(0, at)} ${phrase} ${text.slice(at)}`.replace(/\s+/g, " ").trim();
+}
+
+/** The page's lines as the review reads them: the layout's own lines, or a
+ *  layout-less page's raw guess lines (the refused set). */
+export function pageLines(doc, page) {
+  const layout = doc?.layouts?.[page];
+  if (layout) return layout.lines || [];
+  return (doc?.texts?.[page] || "")
+    .split("\n")
+    .filter(Boolean)
+    .map((text, index) => ({ index, text, box: null, words: [] }));
+}
+
+/** The row's shown text: the reviewer's correction when one exists. */
+export function editedText(line, edits) {
+  const edit = edits?.[line.index];
+  return typeof edit === "string" ? edit : (edit?.text ?? line.text ?? "");
+}
+
+/** The row's effective kind: the reviewer's reclassification, else the
+ *  read's kind. Body is the default; a row with no words carries none. */
+export function effectiveKind(line, kinds) {
+  return kinds?.[line.index]?.kind ?? line.kind ?? "body";
+}
+
+/** The row's effective point: the reviewer's placement, else the read's. */
+export function effectivePoint(line, points) {
+  return points?.[line.index]?.point ?? line.interjection ?? null;
+}
+
+/** Whether a point has a place the surface can draw and insert at. Unset
+ *  is the state of a point with no offset — it blocks the page's confirm. */
+export function placedPoint(point) {
+  return Boolean(point && point.state !== "unset" && point.target_row != null);
+}
+
+/** The page's reading rows, arranged by kind: the body and the notes stay in
+ *  the flow, marginalia carries its page side, and a pointed interjection
+ *  moves into the row it reads inside. A row with no words is not a row —
+ *  the lone rule at the page's margin disappears. */
+export function readingRows(doc, page, edits, kinds = {}, points = {}) {
+  const rows = [];
+  for (const line of pageLines(doc, page)) {
+    const text = editedText(line, edits);
+    if (!/\S/.test(text)) continue;
+    rows.push({ line, text, kind: effectiveKind(line, kinds) });
+  }
+  const width = doc?.layouts?.[page]?.width || 0;
+  for (const row of rows) {
+    if (row.kind === "marginalia" && row.line.box && width) {
+      row.margin = (row.line.box[0] + row.line.box[2]) / 2 < width / 2 ? "left" : "right";
+    }
+  }
+  const byIndex = new Map(rows.map((row) => [row.line.index, row]));
+  const inline = new Map();
+  const own = [];
+  for (const row of rows) {
+    const point = effectivePoint(row.line, points);
+    const target = row.kind === "interjection" && placedPoint(point) ? byIndex.get(point.target_row - 1) : null;
+    if (target && target.kind !== "interjection") {
+      if (!inline.has(target.line.index)) inline.set(target.line.index, []);
+      inline.get(target.line.index).push(row);
+      continue;
+    }
+    own.push(row);
+  }
+  for (const list of inline.values()) {
+    list.sort((a, b) => {
+      const pa = effectivePoint(a.line, points);
+      const pb = effectivePoint(b.line, points);
+      return pointAfter(a.line, pa || {}) - pointAfter(b.line, pb || {});
+    });
+  }
+  return { rows: own, inline };
+}
+
+/** A page's progress: the rows with words, and how many the reviewer has
+ *  verified. Every reading row counts once, including an inline interjection. */
+export function verifiedProgress(doc, page, edits, kinds = {}, points = {}) {
+  const { rows, inline } = readingRows(doc, page, edits, kinds, points);
+  const all = [...rows, ...[...inline.values()].flat()];
+  return { done: all.filter((row) => edits?.[row.line.index] !== undefined).length, total: all.length };
+}
+
+/** The interjections the page cannot be confirmed with: the reviewer's
+ *  effective kind is interjection, the row has words, and its point has no
+ *  place (unset, or no target row the reading holds). A proposed point is
+ *  placed — the page's own confirm accepts it; only an unset one blocks. */
+export function unplacedInterjections(doc, page, edits, kinds = {}, points = {}) {
+  const visible = new Set(
+    pageLines(doc, page)
+      .filter((line) => /\S/.test(editedText(line, edits)))
+      .map((line) => line.index),
+  );
+  return pageLines(doc, page).filter((line) => {
+    if (!visible.has(line.index)) return false;
+    if (effectiveKind(line, kinds) !== "interjection") return false;
+    const point = effectivePoint(line, points);
+    return !placedPoint(point) || !visible.has(point.target_row - 1);
+  });
+}
+
+/** The gate's note: it NAMES the phrase, not a count (user ruling). */
+export function unplacedNote(lines, edits) {
+  const phrases = lines.map((line) => `“${editedText(line, edits)}”`);
+  const many = lines.length !== 1;
+  return `${phrases.join(", ")} ${many ? "do" : "does"} not say where ${many ? "they go" : "it goes"} — place ${
+    many ? "them" : "it"
+  } before the page can be confirmed.`;
 }
 
 /** Put `node` into a rendered line at the gap after its `after`-th word. The
@@ -2670,29 +2691,45 @@ function insertAfterWord(textEl, raw, after, node) {
   textEl.append(node);
 }
 
-/** The interjection's words at its point, inside the target line: the text
- *  (editable), the point control, and the reviewer's Verified checkbox. */
-function inlineInterjection(session, line) {
+/** The struck and underlined conventions as rendered text. */
+function appendFormatted(node, text) {
+  for (const part of formatParts(text || "")) {
+    node.append(
+      part.kind === "struck"
+        ? el("span", { class: "rv-struck" }, part.text)
+        : part.kind === "underlined"
+          ? el("span", { class: "rv-underlined" }, part.text)
+          : part.text,
+    );
+  }
+}
+
+/** The interjection's words at its point, inside the target row: the text
+ *  (editable when selected) and the reviewer's Verified checkbox. */
+function inlineInterjection(session, row) {
   const { batch, docIndex, pageIndex } = session;
   const page = batch.documents[docIndex].pages[pageIndex];
-  const edits = session.edits[page] || {};
-  const shown = edits[line.index]?.text ?? edits[line.index] ?? line.text;
-  const wrap = el("span", { class: "rv-int" + (session.selLine === line.index ? " rv-int--sel" : "") });
-  const tint = (batch.documents[docIndex].tints?.[page] || [])[line.index];
+  const verified = (session.edits[page] || {})[row.line.index] !== undefined;
+  const wrap = el("span", {
+    class:
+      "rv-int" + (session.selLine === row.line.index ? " rv-int--sel" : "") + (verified ? " rv-int--verified" : ""),
+  });
+  const tint = (batch.documents[docIndex].tints?.[page] || [])[row.line.index];
   if (tint) {
     const [red, green, blue, alpha] = tint.colour;
     wrap.style.background = `rgba(${red}, ${green}, ${blue}, ${alpha / 255})`;
   }
-  if (session.editing === line.index) {
+  if (session.editing === row.line.index) {
     const input = el("input", {
       class: "rv-wfi rv-int__input",
-      value: shown,
+      value: row.text,
       enterkeyhint: "done",
       onkeydown: (event) => {
-        if (event.key === "Enter") applyEdit(session, line.index, event.target.value);
+        if (event.key === "Enter") applyEdit(session, row.line.index, event.target.value);
         else if (event.key === "Escape") {
           session.editing = null;
           renderTx(session);
+          renderRowPanel(session);
         }
       },
     });
@@ -2700,31 +2737,26 @@ function inlineInterjection(session, line) {
     input.focus();
   } else {
     const text = el("span", { class: "rv-int__text" });
-    formatParts(shown).forEach((part) =>
-      text.append(
-        part.kind === "struck"
-          ? el("span", { class: "rv-struck" }, part.text)
-          : part.kind === "underlined"
-            ? el("span", { class: "rv-underlined" }, part.text)
-            : part.text,
-      ),
-    );
+    appendFormatted(text, row.text);
     text.addEventListener("click", (event) => {
       event.stopPropagation();
-      startEdit(session, line.index);
+      selectLine(session, row.line.index);
     });
     wrap.append(text);
   }
-  wrap.append(verifiedControl(session, line.index));
+  wrap.append(verifiedControl(session, row.line.index, row.kind));
   return wrap;
 }
 
-/** The reviewer's verdict on one line's text — the pattern library's
- *  labelled checkbox, the same control on every kind of row. */
-function verifiedControl(session, lineIndex) {
+/** The reviewer's verdict on one row's text — the pattern library's
+ *  labelled checkbox. Neutral until ticked; an interjection whose point is
+ *  unset cannot be ticked (its row opens the placement instead). */
+function verifiedControl(session, lineIndex, kind) {
   const { batch, docIndex, pageIndex } = session;
   const page = batch.documents[docIndex].pages[pageIndex];
   const isChecked = (session.edits[page] || {})[lineIndex] !== undefined;
+  const line = pageLines(batch.documents[docIndex], page).find((one) => one.index === lineIndex);
+  const blocked = kind === "interjection" && !placedPoint(effectivePoint(line || {}, session.points?.[page]));
   return el(
     "label",
     {
@@ -2732,12 +2764,21 @@ function verifiedControl(session, lineIndex) {
       title: isChecked ? "Mark this line as not verified" : "Mark this line as verified",
       onclick: (event) => {
         event.stopPropagation();
+        if (blocked) {
+          // the tick opens the placement: there is nothing to verify until
+          // the phrase says where it goes
+          selectLine(session, lineIndex);
+          return;
+        }
         if (isChecked) {
           const edits = { ...(session.edits[page] || {}) };
           delete edits[lineIndex];
           session.edits[page] = edits;
           saveEdits(batch.batchId, docIndex, session.edits);
           renderTx(session);
+          renderRowPanel(session);
+          renderProgress(session);
+          refreshPointGate(session);
         } else {
           applyMarkedFine(session, lineIndex);
         }
@@ -2747,35 +2788,332 @@ function verifiedControl(session, lineIndex) {
   );
 }
 
-/** The interjection points still waiting on the reviewer: proposed is not
- *  confirmed, and a page is never confirmed with a point the reviewer has
- *  not accepted. Unset points are waiting too (nothing places them). */
-function pointsAwaiting(doc, page) {
-  return (doc.layouts?.[page]?.lines || []).filter(
-    (line) => line.kind === "interjection" && line.interjection && line.interjection.state !== "confirmed",
-  );
-}
-
-/** The page's confirm gate, updated in place after a point is confirmed. */
+/** The page's confirm gate, updated in place after a kind change or a
+ *  placement. The note names the phrase; only unset points block. */
 function refreshPointGate(session) {
   const { batch, docIndex, pageIndex } = session;
   const doc = batch?.documents?.[docIndex];
   const page = doc?.pages?.[pageIndex];
   if (!doc || !page) return;
-  const waiting = pointsAwaiting(doc, page);
+  const waiting = unplacedInterjections(
+    doc,
+    page,
+    session.edits[page] || {},
+    session.kinds?.[page],
+    session.points?.[page],
+  );
   const fixing = (session.desired ?? 0) !== (session.acked ?? 0);
   if (session.confirmBtn) {
     session.confirmBtn.disabled = fixing || session.pageProcessing === "transcribing" || waiting.length > 0;
   }
   if (session.pointNote) {
-    session.pointNote.textContent = waiting.length
-      ? `${waiting.length} interjection point${waiting.length === 1 ? "" : "s"} still to confirm — the page cannot be confirmed yet.`
-      : "";
+    session.pointNote.textContent = waiting.length ? unplacedNote(waiting, session.edits[page] || {}) : "";
     session.pointNote.hidden = waiting.length === 0;
   }
-  if (session.pointBtn) {
-    const still = waiting.some((line) => line.index === session.selLine);
-    session.pointBtn.hidden = !still;
+}
+
+/** The line's own focus: the per-line read rotation and the zoom that puts
+ *  its box in the pane (the reviewer must SEE the ink while deciding). */
+function focusLine(session, lineIndex) {
+  const { batch, docIndex, pageIndex } = session;
+  const doc = batch.documents[docIndex];
+  const page = doc.pages[pageIndex];
+  const line = pageLines(doc, page).find((l) => l.index === lineIndex);
+  const orientation = line?.orientation ?? 0;
+  // the pass at orientation D reads its text with the image rotated CSS D°
+  // (pass_at rotates -D in PIL = D in CSS) — the display rotation is the
+  // orientation itself, not its mirror
+  session.readRotation = orientation;
+  if (line?.box && session.imgBox?.clientWidth && session.view) {
+    const f = displayFrame(viewRotation(session), session.imgSize.w, session.imgSize.h);
+    const rect = boxToDisplay(f, line.box);
+    const pad = Math.max(rect.width, rect.height) * 0.04;
+    fitBounds(session, {
+      x: rect.x - pad,
+      y: rect.y - pad,
+      width: rect.width + 2 * pad,
+      height: rect.height + 2 * pad,
+    });
+    clampView(session);
+    session.userMoved = true;
+  } else {
+    renderView(session);
+  }
+}
+
+/** Select a row — the first click only selects (user: select, then choose;
+ *  the text edits from the action bar's row panel, never from the first tap). */
+function selectLine(session, lineIndex) {
+  if (session.editing !== null && session.editing !== lineIndex) acceptEdit(session);
+  session.placing = null;
+  syncSelection(session, lineIndex);
+  focusLine(session, lineIndex);
+  renderTx(session);
+  renderRowPanel(session);
+}
+
+/** A click on a row: select it; a click on the selected row lets it go. */
+function toggleSelect(session, lineIndex) {
+  if (session.selLine === lineIndex) {
+    syncSelection(session, null);
+    renderTx(session);
+    renderRowPanel(session);
+    return;
+  }
+  selectLine(session, lineIndex);
+}
+
+/** The reviewer's reclassification of one row — a body line made an
+ *  interjection, a note made marginalia. It persists with the review and
+ *  the action bar's own sentence follows it. */
+function setLineKind(session, lineIndex, kind) {
+  const { batch, docIndex, pageIndex } = session;
+  const doc = batch.documents[docIndex];
+  const page = doc.pages[pageIndex];
+  const line = pageLines(doc, page).find((one) => one.index === lineIndex);
+  if (!line) return;
+  session.kinds[page] = { ...(session.kinds[page] || {}) };
+  if ((line.kind || "body") === kind) delete session.kinds[page][lineIndex];
+  else session.kinds[page][lineIndex] = { kind, original: line.text };
+  saveKinds(batch.batchId, docIndex, session.kinds);
+  session.placing = null;
+  renderTx(session);
+  renderRowPanel(session);
+  renderProgress(session);
+  refreshPointGate(session);
+  paintPointMarks(session);
+}
+
+export const KIND_LABELS = {
+  body: "body writing",
+  interjection: "an interjection",
+  marginalia: "marginalia",
+  note: "a note",
+};
+
+/** The selected row's action-bar panel: what this line is, the four kinds,
+ *  the text edit, and an interjection's point (place or move it). */
+function renderRowPanel(session) {
+  const host = session.rowPanelHost;
+  if (!host) return;
+  host.replaceChildren();
+  const { batch, docIndex, pageIndex } = session;
+  const doc = batch?.documents?.[docIndex];
+  const page = doc?.pages?.[pageIndex];
+  if (!doc || !page || session.selLine === null) return;
+  const line = pageLines(doc, page).find((one) => one.index === session.selLine);
+  if (!line) return;
+  const kind = effectiveKind(line, session.kinds?.[page]);
+  const text = editedText(line, session.edits[page] || {});
+  const panel = el("div", { class: "rv-rowpanel" }, [
+    el("div", { class: "rv-rowpanel__what" }, `This line is ${KIND_LABELS[kind]}.`),
+  ]);
+  const kinds = el("div", { class: "rv-rowpanel__kinds" });
+  for (const [value, label] of [
+    ["body", "Body"],
+    ["interjection", "Interjection"],
+    ["marginalia", "Marginalia"],
+    ["note", "Note"],
+  ]) {
+    const button = el(
+      "button",
+      {
+        class: "btn rv-kindbtn" + (kind === value ? " rv-kindbtn--current" : ""),
+        type: "button",
+        "aria-pressed": String(kind === value),
+        title: `Make this line ${KIND_LABELS[value]}`,
+      },
+      label,
+    );
+    button.disabled = kind === value;
+    button.addEventListener("click", (event) => {
+      event.stopPropagation();
+      setLineKind(session, line.index, value);
+    });
+    kinds.append(button);
+  }
+  const edit = el("button", { class: "btn rv-kindbtn", type: "button" }, "Edit the text");
+  edit.disabled = session.editing === line.index;
+  edit.addEventListener("click", (event) => {
+    event.stopPropagation();
+    startEdit(session, line.index);
+  });
+  kinds.append(edit);
+  panel.append(kinds);
+  if (kind === "interjection") {
+    const point = effectivePoint(line, session.points?.[page]);
+    const placed = placedPoint(point);
+    if (!placed) {
+      panel.append(
+        el(
+          "div",
+          { class: "rv-rowpanel__note" },
+          `“${text}” does not say where it goes — place it before it can be verified.`,
+        ),
+      );
+    } else {
+      const target = pageLines(doc, page).find((one) => one.index === point.target_row - 1);
+      const before = target ? editedText(target, session.edits[page] || {}).match(/\S+/g) || [] : [];
+      const word = before[Math.max(0, pointAfter(target || line, point) - 1)];
+      panel.append(
+        el(
+          "div",
+          { class: "rv-rowpanel__note" },
+          `“${text}” reads${word ? ` after “${word}”` : " at the start of the line"}.`,
+        ),
+      );
+    }
+    const move = el(
+      "button",
+      { class: "btn rv-kindbtn", type: "button" },
+      placed ? "Move the point" : "Place this phrase",
+    );
+    move.addEventListener("click", (event) => {
+      event.stopPropagation();
+      session.placing = line.index;
+      renderRowPanel(session);
+      renderTx(session);
+    });
+    panel.append(move);
+  }
+  if (session.placing === line.index) {
+    panel.append(
+      el(
+        "div",
+        { class: "rv-rowpanel__note rv-rowpanel__note--placing" },
+        "Tap the page at the point this phrase belongs.",
+      ),
+    );
+    const cancel = el("button", { class: "btn rv-kindbtn", type: "button" }, "Cancel");
+    cancel.addEventListener("click", (event) => {
+      event.stopPropagation();
+      session.placing = null;
+      renderRowPanel(session);
+      renderTx(session);
+    });
+    panel.append(cancel);
+  }
+  host.append(panel);
+  session.imgBox?.classList.toggle("rv-imgbox--placing", session.placing !== null);
+}
+
+/** The page's progress and the bulk act. */
+function renderProgress(session) {
+  const host = session.progressHost;
+  if (!host) return;
+  host.replaceChildren();
+  const { batch, docIndex, pageIndex } = session;
+  const doc = batch?.documents?.[docIndex];
+  const page = doc?.pages?.[pageIndex];
+  if (!doc || !page) return;
+  const { done, total } = verifiedProgress(
+    doc,
+    page,
+    session.edits[page] || {},
+    session.kinds?.[page],
+    session.points?.[page],
+  );
+  if (!total) return;
+  const markAll = el(
+    "button",
+    { class: "btn rv-progressbtn", type: "button", disabled: done === total },
+    "Mark all as verified",
+  );
+  markAll.addEventListener("click", (event) => {
+    event.stopPropagation();
+    markAllVerified(session);
+  });
+  host.append(
+    el("div", { class: "rv-progress" }, `${done} of ${total} ${total === 1 ? "line" : "lines"} verified`),
+    markAll,
+  );
+}
+
+/** Mark every row the reviewer can verify: every row with words whose
+ *  interjection point is placed. An unplaced interjection is left for its
+ *  own placement — it cannot be verified, and the gate names it. */
+function markAllVerified(session) {
+  const { batch, docIndex, pageIndex } = session;
+  const doc = batch.documents[docIndex];
+  const page = doc.pages[pageIndex];
+  const pageEdits = { ...(session.edits[page] || {}) };
+  for (const line of pageLines(doc, page)) {
+    if (pageEdits[line.index] !== undefined) continue;
+    if (!/\S/.test(editedText(line, pageEdits))) continue;
+    const kind = effectiveKind(line, session.kinds?.[page]);
+    if (kind === "interjection" && !placedPoint(effectivePoint(line, session.points?.[page]))) continue;
+    pageEdits[line.index] = { text: editedText(line, session.edits[page] || {}), original: line.text };
+  }
+  session.edits[page] = pageEdits;
+  saveEdits(batch.batchId, docIndex, session.edits);
+  renderTx(session);
+  renderRowPanel(session);
+  renderProgress(session);
+  refreshPointGate(session);
+}
+
+/** Place the phrase from the page's own ink: the reviewer taps the point,
+ *  the hit row gives the card and the x fraction gives the word gap. The
+ *  caret sits exactly where the tap landed. */
+function placeAt(session, x, y) {
+  const { batch, docIndex, pageIndex } = session;
+  const doc = batch.documents[docIndex];
+  const page = doc.pages[pageIndex];
+  const f = displayFrame(viewRotation(session), session.imgSize.w, session.imgSize.h);
+  let target = null;
+  let rect = null;
+  for (const line of pageLines(doc, page)) {
+    if (!line.box || effectiveKind(line, session.kinds?.[page]) === "interjection") continue;
+    const r = boxToDisplay(f, line.box);
+    if (x >= r.x && x <= r.x + r.width && y >= r.y && y <= r.y + r.height) {
+      target = line;
+      rect = r;
+      break;
+    }
+  }
+  if (!target || !rect) return; // the page did not say — stay placing
+  const text = editedText(target, session.edits[page] || {});
+  const tokens = (text.match(/\S+/g) || []).length;
+  const after = Math.min(tokens, Math.max(0, Math.round(((x - rect.x) / Math.max(rect.width, 1)) * tokens)));
+  const original = displayToOriginal(f, x, y);
+  const interjection = session.placing;
+  if (interjection === null) return;
+  const phrase = pageLines(doc, page).find((line) => line.index === interjection);
+  session.points[page] = {
+    ...(session.points[page] || {}),
+    [interjection]: {
+      point: {
+        target_row: target.index + 1,
+        char_offset: charOffsetAfter(text, after),
+        after,
+        state: "proposed",
+        caret: [Number(original.x.toFixed(1)), Number(original.y.toFixed(1))],
+      },
+      original: phrase?.text ?? "",
+    },
+  };
+  savePoints(batch.batchId, docIndex, session.points);
+  session.placing = null;
+  syncSelection(session, interjection);
+  renderTx(session);
+  renderRowPanel(session);
+  refreshPointGate(session);
+  paintPointMarks(session);
+}
+
+/** The page's point marks, repainted after a placement or a reclassification. */
+function paintPointMarks(session) {
+  const layer = session.layer;
+  if (!layer) return;
+  layer.querySelectorAll(".rv-point").forEach((mark) => mark.remove());
+  const { batch, docIndex, pageIndex } = session;
+  const doc = batch?.documents?.[docIndex];
+  const page = doc?.pages?.[pageIndex];
+  if (!doc || !page) return;
+  for (const line of pageLines(doc, page)) {
+    if (effectiveKind(line, session.kinds?.[page]) !== "interjection") continue;
+    const mark = pointMark(session, line);
+    if (mark) layer.append(mark);
   }
 }
 
@@ -2792,32 +3130,34 @@ function renderTx(session) {
     session.edits[page] = reconciled;
     saveEdits(batch.batchId, docIndex, session.edits);
   }
+  // a reclassification or a placement survives only while the line it
+  // belongs to still carries the same text (the same rule as the edits)
+  const kinds = reconcileKinds(session.kinds[page] || {}, layout);
+  if (kinds !== (session.kinds[page] || {})) {
+    session.kinds[page] = kinds;
+    saveKinds(batch.batchId, docIndex, session.kinds);
+  }
+  const points = reconcilePoints(session.points[page] || {}, layout);
+  if (points !== (session.points[page] || {})) {
+    session.points[page] = points;
+    savePoints(batch.batchId, docIndex, session.points);
+  }
   const txb = session.txBody;
   const savedScroll = txb?.scrollTop ?? 0;
 
   session.txBody.replaceChildren();
-  const lines = layout
-    ? layout.lines
-    : (doc.texts?.[page] || "")
-        .split("\n")
-        .filter(Boolean)
-        .map((text, i) => ({ index: i, text, box: null, words: [] }));
+  const { rows, inline } = readingRows(doc, page, session.edits[page] || {}, session.kinds[page], session.points[page]);
 
-  lines.forEach((line) => {
-    if (
-      line.kind === "interjection" &&
-      line.interjection &&
-      lines.some((one) => one.index === line.interjection.target_row - 1)
-    ) {
-      // a pointed interjection is read in its target line, at the point
-      return;
-    }
-    const corrected = reconciled[line.index];
-    const shown = corrected?.text ?? corrected ?? line.text;
+  rows.forEach((row) => {
+    const line = row.line;
+    const shown = row.text;
+    const verified = (session.edits[page] || {})[line.index] !== undefined;
     const sel = session.selLine === line.index ? " rv-line--sel" : "";
+    const margin = row.margin ? ` rv-line--margin-${row.margin}` : "";
+    const checked = verified ? " rv-line--verified" : "";
     // one dense row: the text + the actions — no number gutter (the line
     // numbers ate screen real estate for nothing — user: "why?")
-    const lineEl = el("div", { class: `rv-line${sel} rv-line--${line.kind || "body"}` });
+    const lineEl = el("div", { class: `rv-line${sel} rv-line--${row.kind}${margin}${checked}` });
     lineEl.dataset.index = String(line.index); // the dual-pane link's anchor
 
     if (session.editing === line.index) {
@@ -2834,6 +3174,7 @@ function renderTx(session) {
             // the one way OUT without accepting — the edit is discarded
             session.editing = null;
             renderTx(session);
+            renderRowPanel(session);
           }
         },
       });
@@ -2889,6 +3230,7 @@ function renderTx(session) {
             e.stopPropagation();
             session.editing = null;
             renderTx(session);
+            renderRowPanel(session);
           },
         },
         "✕",
@@ -2904,61 +3246,21 @@ function renderTx(session) {
         const [red, green, blue, alpha] = rowTint.colour;
         textEl.style.background = `rgba(${red}, ${green}, ${blue}, ${alpha / 255})`;
       }
-      // An edited line shows the reviewer's OWN corrected text — the red
-      // words are gone (the line is verified). The layout's word buttons
-      // render only for lines the reviewer hasn't touched.
-      if (corrected !== undefined) {
-        textEl.append(
-          ...formatParts(shown).map((p) =>
-            p.kind === "struck"
-              ? el("span", { class: "rv-struck" }, p.text)
-              : p.kind === "underlined"
-                ? el("span", { class: "rv-underlined" }, p.text)
-                : p.text,
-          ),
-        );
-      } else if (line.words.length) {
-        line.words.forEach((word, wi) => {
-          const node = wordNode(word.word, {
-            flagged: word.conf === 0,
-            onclick: (e) => {
-              e.stopPropagation(); // the line's own click would select and cancel the edit
-              startEdit(session, line.index);
-            },
-          });
-          textEl.append(node, wi < line.words.length - 1 ? " " : "");
-        });
-      } else {
-        textEl.append(
-          ...formatParts(shown).map((p) =>
-            p.kind === "struck"
-              ? el("span", { class: "rv-struck" }, p.text)
-              : p.kind === "underlined"
-                ? el("span", { class: "rv-underlined" }, p.text)
-                : p.text,
-          ),
-        );
-      }
-      for (const interjection of lines.filter(
-        (one) =>
-          one.kind === "interjection" &&
-          one.interjection &&
-          one.index !== line.index &&
-          one.interjection.target_row - 1 === line.index,
-      )) {
+      appendFormatted(textEl, shown);
+      for (const interjection of inline.get(line.index) || []) {
         insertAfterWord(
           textEl,
           shown,
-          pointAfter(line, interjection.interjection),
+          pointAfter(line, effectivePoint(interjection.line, session.points[page]) || {}),
           inlineInterjection(session, interjection),
         );
       }
       lineEl.append(textEl);
-      lineEl.append(verifiedControl(session, line.index));
-      // every line is clickable — one click enters edit (user);
+      lineEl.append(verifiedControl(session, line.index, row.kind));
+      // one click selects (no edit); the action bar edits from the selection
       lineEl.addEventListener("click", () => {
         if (session.editing === line.index) return;
-        startEdit(session, line.index);
+        toggleSelect(session, line.index);
       });
     }
     session.txBody.append(lineEl);
@@ -2969,7 +3271,8 @@ function renderTx(session) {
   // the same line must not yank the view back to it)
   if (savedScroll > 0 && txb.scrollHeight > savedScroll) txb.scrollTop = savedScroll;
   if (session.selLine !== null && session.selLine !== session.lastSelRendered) {
-    session.txBody.querySelector(".rv-line--sel")?.scrollIntoView({ block: "nearest" });
+    const selected = session.txBody.querySelector(".rv-line--sel, .rv-int--sel");
+    selected?.scrollIntoView({ block: "nearest" });
   }
   session.lastSelRendered = session.selLine;
 }
@@ -2991,6 +3294,7 @@ function skipNext(session) {
     session.pageIndex = next === -1 ? session.pageIndex + 1 : next;
     session.selLine = null;
     session.editing = null;
+    session.placing = null;
     renderSurface(session.root, session);
     return;
   }
@@ -3030,15 +3334,20 @@ async function confirmNext(session) {
   const page = doc.pages[session.pageIndex];
   const pageState = (batch.processing || {})[page];
   if (pageState === "transcribing" || (session.rotation ?? 0) !== 0) return;
-  const waitingPoints = pointsAwaiting(doc, page);
+  const waitingPoints = unplacedInterjections(
+    doc,
+    page,
+    session.edits[page] || {},
+    session.kinds?.[page],
+    session.points?.[page],
+  );
   if (waitingPoints.length) {
-    // the reviewer's own gate, enforced at the act as well as on the button
+    // the reviewer's own gate, enforced at the act as well as on the button:
+    // the note NAMES the phrase (only an unset point blocks)
     session.root
       .querySelector(".rv-txa")
       ?.querySelector(".rv-note--point")
-      ?.replaceChildren(
-        `${waitingPoints.length} interjection point${waitingPoints.length === 1 ? "" : "s"} still to confirm — the page cannot be confirmed yet.`,
-      );
+      ?.replaceChildren(unplacedNote(waitingPoints, session.edits[page] || {}));
     return;
   }
   const reworking = pagesAwaitingReRead(doc, batch.processing);
@@ -3066,6 +3375,7 @@ async function confirmNext(session) {
     session.pageIndex = next === -1 ? session.pageIndex + 1 : next;
     session.selLine = null;
     session.editing = null;
+    session.placing = null;
     renderSurface(session.root, session);
     return;
   }
@@ -3090,11 +3400,17 @@ async function confirmNext(session) {
   };
   let pushed = true;
   for (const page of doc.pages) {
-    const approval = { ...base, page, text: correctedPageText(doc, page, session.edits) };
+    const approval = {
+      ...base,
+      page,
+      text: correctedPageText(doc, page, session.edits, session.kinds, session.points),
+    };
     if (!(await confirmDocument(approval))) pushed = false;
   }
   if (pushed) {
     clearEdits(batch.batchId, docIndex);
+    clearKinds(batch.batchId, docIndex);
+    clearPoints(batch.batchId, docIndex);
     clearDocFacts(batch.batchId, docIndex); // the facts are the archive's now
   }
   doc.status = "confirmed";

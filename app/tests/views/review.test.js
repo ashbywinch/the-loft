@@ -6,13 +6,15 @@ import {
   clearEdits,
   correctedDocumentText,
   correctedPageText,
+  charOffsetAfter,
+  insertTextAfterWord,
+  readingRows,
+  unplacedInterjections,
+  unplacedNote,
   displayFrame,
   displayToOriginal,
   fitRect,
   widthFitRect,
-  flaggedByPage,
-  flaggedCount,
-  flaggedPositions,
   formatParts,
   lineIndexForY,
   loadEdits,
@@ -24,15 +26,13 @@ import {
   strokeAt,
   rowAdjustmentLine,
   strokesFromAdjustments,
-  deltaOfDesired,
   deliverOwed,
-  isOrientationCovered,
   orientationState,
   pagesAwaitingReRead,
   render,
   saveEdits,
   saveOrientation,
-  strikeParts,
+  verifiedProgress,
   viewRotation,
   zoomView,
 } from "../../views/review.js";
@@ -47,8 +47,8 @@ describe("pagesAwaitingReRead", () => {
   });
 });
 
-/** One reviewable document: two pages, page 1 with a layout (two lines,
- *  three flagged words), page 2 with a layout (no flags). */
+/** One reviewable document: two pages, page 1 with a layout (two lines),
+ *  page 2 with a layout (one line). */
 const DOC = {
   batch_id: "adopt-1",
   pages: ["p1.jpg", "p2.jpg"],
@@ -59,26 +59,8 @@ const DOC = {
       width: 100,
       height: 100,
       lines: [
-        {
-          index: 0,
-          text: "line one",
-          box: [0, 0, 10, 10],
-          conf: 0.5,
-          words: [
-            { word: "line", box: null, conf: 1 },
-            { word: "one", box: null, conf: 0 },
-          ],
-        },
-        {
-          index: 1,
-          text: "line two",
-          box: null,
-          conf: 0,
-          words: [
-            { word: "line", box: null, conf: 0 },
-            { word: "two", box: null, conf: 0 },
-          ],
-        },
+        { index: 0, text: "line one", box: [0, 0, 10, 10] },
+        { index: 1, text: "line two", box: null },
       ],
       unmatched: [],
     },
@@ -86,49 +68,12 @@ const DOC = {
       page: "p2.jpg",
       width: 100,
       height: 100,
-      lines: [
-        {
-          index: 0,
-          text: "line three",
-          box: [0, 0, 5, 5],
-          conf: 1,
-          words: [
-            { word: "line", box: null, conf: 1 },
-            { word: "three", box: null, conf: 1 },
-          ],
-        },
-      ],
+      lines: [{ index: 0, text: "line three", box: [0, 0, 5, 5] }],
       unmatched: [],
     },
   },
   status: "review",
 };
-
-describe("flaggedCount — the lines still to check", () => {
-  it("counts flagged LINES (a line once, however many of its words are flagged); edited lines excluded", () => {
-    expect(flaggedCount([DOC], 0, {})).toBe(2);
-    expect(flaggedCount([DOC], 0, { "p1.jpg": { 1: "line two — verified" } })).toBe(1);
-    expect(flaggedCount([DOC], 0, { "p1.jpg": { 0: "x", 1: "y" } })).toBe(0);
-  });
-
-  it("pages without a layout contribute nothing", () => {
-    const doc = { ...DOC, layouts: {} };
-    expect(flaggedCount([doc], 0, {})).toBe(0);
-  });
-});
-
-describe("flaggedByPage — the navigation strip's flag dots", () => {
-  it("groups the remaining flagged lines per page — the dots make a cross-page Next-flagged jump visible", () => {
-    expect(flaggedByPage([DOC], 0, {})).toEqual({ "p1.jpg": 2 });
-    expect(flaggedByPage([DOC], 0, { "p1.jpg": { 1: "done" } })).toEqual({ "p1.jpg": 1 });
-    expect(flaggedByPage([DOC], 0, { "p1.jpg": { 0: "a", 1: "b" } })).toEqual({});
-  });
-
-  it("a document with no flags has no dots", () => {
-    const doc = { ...DOC, layouts: { "p1.jpg": { ...DOC.layouts["p1.jpg"], lines: [] } } };
-    expect(flaggedByPage([doc], 0, {})).toEqual({});
-  });
-});
 
 describe("corrected text — the confirmation payload", () => {
   it("applies the reviewer's edits to the layout's verbatim lines", () => {
@@ -144,19 +89,6 @@ describe("corrected text — the confirmation payload", () => {
   it("the document text joins pages with newlines (the CLI gate's shape)", () => {
     expect(correctedDocumentText(DOC, {})).toBe("line one\nline two\nline three");
     expect(correctedDocumentText(DOC, { "p1.jpg": { 0: "LINE ONE" } })).toBe("LINE ONE\nline two\nline three");
-  });
-});
-
-describe("flag navigation — bounded and resumable (VR9)", () => {
-  it("lists flagged LINES in reading order across pages, one entry per line", () => {
-    expect(flaggedPositions([DOC], 0, {})).toEqual([
-      { page: "p1.jpg", line: 0 },
-      { page: "p1.jpg", line: 1 },
-    ]);
-  });
-
-  it("edits remove the line's position", () => {
-    expect(flaggedPositions([DOC], 0, { "p1.jpg": { 1: "done" } })).toEqual([{ page: "p1.jpg", line: 0 }]);
   });
 });
 
@@ -207,26 +139,6 @@ describe("formatParts — the strike and underline conventions", () => {
       { text: "underlined", kind: "underlined" },
       { text: " word", kind: null },
     ]);
-  });
-
-  it("strikeParts keeps the struck flag only (an underline is stripped, not struck)", () => {
-    expect(strikeParts("~underlined~")).toEqual([{ text: "underlined", struck: false }]);
-    expect(strikeParts("~~reading~~")).toEqual([{ text: "reading", struck: true }]);
-  });
-});
-
-describe("strikethrough rendering — the VLM's ~~struck~~ words", () => {
-  it("splits a token into struck and plain parts", () => {
-    expect(strikeParts("~~reading~~")).toEqual([{ text: "reading", struck: true }]);
-    expect(strikeParts("a single ~~reading~~ lamp")).toEqual([
-      { text: "a single ", struck: false },
-      { text: "reading", struck: true },
-      { text: " lamp", struck: false },
-    ]);
-  });
-
-  it("leaves plain tokens untouched", () => {
-    expect(strikeParts("ordinary")).toEqual([{ text: "ordinary", struck: false }]);
   });
 });
 
@@ -630,46 +542,15 @@ describe("the plain-image viewer geometry", () => {
   });
 });
 
-describe("the reviewer's orientation — { desired, acked } per page, set only by ↻ (VR10)", () => {
+describe("the orientation intent an older build stored — delivery only", () => {
   beforeEach(() => localStorage.clear());
 
-  it("deltaOfDesired shows the reviewer's desired orientation on top of the served image", () => {
-    // desired absolute minus the backend's applied rotation — deterministic
-    expect(deltaOfDesired(0, 0)).toBe(0); // settled page, never rotated
-    expect(deltaOfDesired(1, 0)).toBe(90); // one press from upright
-    expect(deltaOfDesired(1, 90)).toBe(0); // backend already caught up
-    expect(deltaOfDesired(2, 0)).toBe(180); // two presses
-    expect(deltaOfDesired(0, 90)).toBe(270); // rotate-back to the ORIGINAL
-  });
-
-  it("a page never pressed has no stored state — the display falls back to the backend orientation", () => {
-    expect(orientationState("adopt-1", "p1.jpg")).toBeNull();
-    // a never-pressed page shows the file as-is, whatever the backend's
-    // applied rotation — a stale legacy entry cannot reorient it
-    expect(deltaOfDesired(0, 90)).toBe(270); // base 90, nothing pressed → the file's own orientation
-  });
-
-  it("a rotate to a covered orientation is view-only; an uncovered one is owed (VR15)", () => {
-    // the postcard: the pipeline read 0° + 90° + 270° — a plain layout
-    // ([0]) covers only the image's upright; no layout covers nothing
-    expect(isOrientationCovered([0, 90, 270], 0, 0)).toBe(true);
-    expect(isOrientationCovered([0, 90, 270], 0, 1)).toBe(true); // 90°
-    expect(isOrientationCovered([0, 90, 270], 0, 2)).toBe(false); // 180° — missed
-    expect(isOrientationCovered([0, 90, 270], 0, 3)).toBe(true); // 270°
-    expect(isOrientationCovered([0], 0, 1)).toBe(false); // plain page → 90° queues the re-read
-    expect(isOrientationCovered(undefined, 0, 1)).toBe(false); // no layout → nothing covered
-    // the covered set is relative to the served image: after the backend
-    // applied +180°, the page's 0° text displays at quarter 2
-    expect(isOrientationCovered([0], 180, 2)).toBe(true);
-    expect(isOrientationCovered([0], 180, 0)).toBe(false);
-  });
-
-  it("persists the reviewer's desired per page, independently of the backend", () => {
+  it("persists the intent per page, independently of the backend", () => {
     saveOrientation("adopt-1", "p1.jpg", { desired: 1, acked: 0 }); // pressed, not yet delivered
     expect(orientationState("adopt-1", "p1.jpg")).toEqual({ desired: 1, acked: 0 });
   });
 
-  it("different pages keep their own orientation", () => {
+  it("different pages keep their own intent", () => {
     saveOrientation("adopt-1", "p1.jpg", { desired: 1, acked: 0 });
     saveOrientation("adopt-1", "p2.jpg", { desired: 2, acked: 2 });
     expect(orientationState("adopt-1", "p1.jpg")).toEqual({ desired: 1, acked: 0 });
@@ -680,12 +561,9 @@ describe("the reviewer's orientation — { desired, acked } per page, set only b
     saveOrientation("adopt-1", "p1.jpg", { desired: 1, acked: 0 });
     saveOrientation("adopt-1", "p1.jpg", { desired: 1, acked: 1 });
     expect(orientationState("adopt-1", "p1.jpg")).toEqual({ desired: 1, acked: 1 });
-    // the desired never reverts when the backend catches up — the delta
-    // just goes to zero
-    expect(deltaOfDesired(1, 90)).toBe(0);
   });
 
-  it("deliverOwed posts each owed reorientation and acks it without touching the display", async () => {
+  it("deliverOwed posts each owed reorientation and acks it", async () => {
     saveOrientation("adopt-1", "p1.jpg", { desired: 2, acked: 0 }); // pressed twice, not yet delivered
     const calls = [];
     const fetchMock = vi.fn(async (url, opts) => {
@@ -701,7 +579,6 @@ describe("the reviewer's orientation — { desired, acked } per page, set only b
     expect(calls).toHaveLength(1);
     expect(calls[0][0]).toBe("/api/sync/batch/adopt-1/page/p1.jpg/rotate");
     expect(JSON.parse(calls[0][1].body)).toEqual({ quarters: 2 });
-    // acked — nothing owed; the display's desired is untouched
     expect(orientationState("adopt-1", "p1.jpg")).toEqual({ desired: 2, acked: 2 });
   });
 
@@ -727,7 +604,6 @@ describe("the reviewer's orientation — { desired, acked } per page, set only b
     } finally {
       vi.unstubAllGlobals();
     }
-    // still owed — acked unchanged, retried on the next open/commit
     expect(orientationState("adopt-1", "p1.jpg")).toEqual({ desired: 1, acked: 0 });
   });
 });
@@ -764,24 +640,21 @@ describe("the dual-pane link — the image-y to line mapping", () => {
 });
 
 describe("marking a line fine — the verbatim text counts as verified", () => {
-  it("the edit = the line's own text clears its flags (applyMarkedFine's mechanism)", () => {
-    expect(flaggedCount([DOC], 0, { "p1.jpg": { 0: "line one" } })).toBe(1);
-    expect(flaggedCount([DOC], 0, { "p1.jpg": { 0: "line one", 1: "line two" } })).toBe(0);
-    // the corrected document text keeps the verbatim line unchanged
-    expect(correctedDocumentText(DOC, { "p1.jpg": { 0: "line one" } })).toBe("line one\nline two\nline three");
+  it("the edit = the line's own text keeps the confirmed text unchanged", () => {
+    saveEdits("adopt-1", 0, { "p1.jpg": { 0: { text: "line one", original: "line one" } } });
+    expect(correctedDocumentText(DOC, { "p1.jpg": { 0: { text: "line one", original: "line one" } } })).toBe(
+      "line one\nline two\nline three",
+    );
   });
 
   it("a line checked off stays handled in a fresh session — the reviewer never redoes it (VR13)", () => {
     localStorage.clear();
-    // session 1: the reviewer marks the flagged line fine without editing —
-    // the persisted effect is an edit equal to the line's own verbatim text
-    saveEdits("adopt-1", 0, { "p1.jpg": { 0: "line one" } });
-    expect(flaggedPositions([DOC], 0, { "p1.jpg": { 0: "line one" } })).toEqual([{ page: "p1.jpg", line: 1 }]);
-    // session 2: the reviewer returns — the handled line is still handled,
-    // only the unhandled line remains in the work set
+    // session 1: the reviewer marks the line fine without editing — the
+    // persisted effect is an edit equal to the line's own verbatim text
+    saveEdits("adopt-1", 0, { "p1.jpg": { 0: { text: "line one", original: "line one" } } });
+    // session 2: the reviewer returns — the handled line is still handled
     const edits = loadEdits("adopt-1", 0);
-    expect(flaggedPositions([DOC], 0, edits)).toEqual([{ page: "p1.jpg", line: 1 }]);
-    expect(flaggedCount([DOC], 0, edits)).toBe(1);
+    expect(verifiedProgress(DOC, "p1.jpg", edits["p1.jpg"])).toEqual({ done: 1, total: 2 });
     // and the confirmed text is exactly what the reviewer verified (verbatim)
     expect(correctedDocumentText(DOC, edits)).toBe("line one\nline two\nline three");
   });
@@ -920,7 +793,7 @@ describe("the read's kinds and the interjection's point", () => {
     vi.unstubAllGlobals();
   });
 
-  it("blocks the page's confirm until the point is confirmed", async () => {
+  it("accepts a proposed point with the page's confirm — no per-point confirmation", async () => {
     vi.stubGlobal(
       "fetch",
       vi.fn().mockResolvedValue({
@@ -931,22 +804,439 @@ describe("the read's kinds and the interjection's point", () => {
     );
     const main = document.createElement("main");
     render(main, { name: "review", arg: "adopt-1", rest: ["review", "adopt-1", "0", "0"] });
-    await vi.waitFor(() => expect(main.textContent).toContain("still to confirm"));
-    expect(main.textContent).toContain("1 interjection point still to confirm");
-    const confirm = [...main.querySelectorAll(".rv-btn--primary")].find((b) =>
-      b.textContent.includes("Confirm & Next"),
+    await vi.waitFor(() => expect(main.querySelector(".rv-int")).not.toBeNull());
+    // the proposed point is visible inline and its row is not blocked
+    const confirm = main.querySelector(".rv-txa-right .rv-btn--primary");
+    expect(confirm?.disabled).toBe(false);
+    expect([...main.querySelectorAll("button")].some((b) => b.textContent.includes("Confirm point"))).toBe(false);
+    vi.unstubAllGlobals();
+  });
+
+  it("blocks the page's confirm on an UNSET point, naming the phrase", async () => {
+    const unset = {
+      ...pointing,
+      layouts: {
+        "p1.jpg": {
+          ...pointing.layouts["p1.jpg"],
+          lines: pointing.layouts["p1.jpg"].lines.map((line) =>
+            line.kind === "interjection"
+              ? { ...line, interjection: { ...line.interjection, char_offset: null, state: "unset" } }
+              : line,
+          ),
+        },
+      },
+    };
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        json: async () => ({ batch_id: "adopt-1", label: "Pile", documents: [{ ...unset, status: "review" }] }),
+      }),
     );
+    const main = document.createElement("main");
+    render(main, { name: "review", arg: "adopt-1", rest: ["review", "adopt-1", "0", "0"] });
+    await vi.waitFor(() => expect(main.textContent).toContain("does not say where it goes"));
+    // the note NAMES the phrase, not a count
+    expect(main.textContent).toContain("“my dear”");
+    // an unset point has no place, so the phrase is its own row, not inline
+    expect(main.querySelector(".rv-int")).toBeNull();
+    const confirm = main.querySelector(".rv-txa-right .rv-btn--primary");
     expect(confirm?.disabled).toBe(true);
     vi.unstubAllGlobals();
+  });
+
+  it("opens the placement when the unset row's Verified is ticked", async () => {
+    const unset = {
+      ...pointing,
+      layouts: {
+        "p1.jpg": {
+          ...pointing.layouts["p1.jpg"],
+          lines: pointing.layouts["p1.jpg"].lines.map((line) =>
+            line.kind === "interjection"
+              ? { ...line, interjection: { ...line.interjection, char_offset: null, state: "unset" } }
+              : line,
+          ),
+        },
+      },
+    };
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        json: async () => ({ batch_id: "adopt-1", label: "Pile", documents: [{ ...unset, status: "review" }] }),
+      }),
+    );
+    const main = document.createElement("main");
+    render(main, { name: "review", arg: "adopt-1", rest: ["review", "adopt-1", "0", "0"] });
+    await vi.waitFor(() => expect(main.querySelector('.rv-line[data-index="1"]')).not.toBeNull());
+    main.querySelector('.rv-line[data-index="1"] .rv-ok').dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    await vi.waitFor(() => expect(main.textContent).toContain("Place this phrase"));
+    expect(main.textContent).toContain("This line is an interjection.");
+    vi.unstubAllGlobals();
+  });
+
+  it("lifting the requirement: reclassifying the unset row as body unblocks the page", async () => {
+    const unset = {
+      ...pointing,
+      layouts: {
+        "p1.jpg": {
+          ...pointing.layouts["p1.jpg"],
+          lines: pointing.layouts["p1.jpg"].lines.map((line) =>
+            line.kind === "interjection"
+              ? { ...line, interjection: { ...line.interjection, char_offset: null, state: "unset" } }
+              : line,
+          ),
+        },
+      },
+    };
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        json: async () => ({ batch_id: "adopt-1", label: "Pile", documents: [{ ...unset, status: "review" }] }),
+      }),
+    );
+    localStorage.clear();
+    const main = document.createElement("main");
+    render(main, { name: "review", arg: "adopt-1", rest: ["review", "adopt-1", "0", "0"] });
+    await vi.waitFor(() => expect(main.querySelector('.rv-line[data-index="1"]')).not.toBeNull());
+    main.querySelector('.rv-line[data-index="1"]').dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    await vi.waitFor(() => expect(main.textContent).toContain("This line is an interjection."));
+    [...main.querySelectorAll(".rv-kindbtn")].find((b) => b.textContent === "Body").click();
+    await vi.waitFor(() => expect(main.querySelector(".rv-txa-right .rv-btn--primary")?.disabled).toBe(false));
+    vi.unstubAllGlobals();
+  });
+});
+
+describe("the reading's kinds by placement", () => {
+  const KIND_DOC = {
+    batch_id: "adopt-1",
+    pages: ["p1.jpg"],
+    texts: { "p1.jpg": "the first line\na note\nmargin words\nin the middle\nright words" },
+    layouts: {
+      "p1.jpg": {
+        page: "p1.jpg",
+        width: 1000,
+        height: 400,
+        lines: [
+          { index: 0, text: "the first line", box: [0, 0, 900, 40], kind: "body", words: [] },
+          { index: 1, text: "a note", box: [0, 60, 900, 90], kind: "note", words: [] },
+          { index: 2, text: "margin words", box: [40, 120, 160, 180], kind: "marginalia", words: [] },
+          { index: 3, text: "", box: [500, 200, 520, 240], kind: "body", words: [] },
+          {
+            index: 4,
+            text: "in the middle",
+            box: [700, 60, 900, 100],
+            kind: "interjection",
+            words: [],
+            interjection: { target_row: 1, char_offset: 9, after: 2, state: "proposed", caret: [400, 20] },
+          },
+          { index: 5, text: "right words", box: [800, 250, 980, 300], kind: "marginalia", words: [] },
+        ],
+      },
+    },
+    status: "review",
+  };
+
+  function stub(doc = KIND_DOC) {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        json: async () => ({
+          batch_id: "adopt-1",
+          label: "Pile",
+          documents: [{ ...doc, status: "review" }],
+          processing: {},
+        }),
+      }),
+    );
+  }
+
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("a row with no words is not a row and carries no kind", async () => {
+    localStorage.clear();
+    stub();
+    const main = document.createElement("main");
+    render(main, { arg: "adopt-1", rest: ["review", "adopt-1", "0", "0"] });
+    await vi.waitFor(() => expect(main.querySelector(".rv-line")).toBeTruthy());
+    expect(main.querySelector('.rv-line[data-index="3"]')).toBeNull();
+    // body, note, the two marginalia — the pointed interjection is inline
+    expect(main.querySelectorAll(".rv-line")).toHaveLength(4);
+  });
+
+  it("marginalia sits in a margin column on the page's own side", async () => {
+    localStorage.clear();
+    stub();
+    const main = document.createElement("main");
+    render(main, { arg: "adopt-1", rest: ["review", "adopt-1", "0", "0"] });
+    await vi.waitFor(() => expect(main.querySelector(".rv-line--marginalia")).toBeTruthy());
+    expect(main.querySelector('.rv-line[data-index="2"]').classList.contains("rv-line--margin-left")).toBe(true);
+    expect(main.querySelector('.rv-line[data-index="5"]').classList.contains("rv-line--margin-right")).toBe(true);
+  });
+
+  it("one click selects — it does not edit; the panel says what the line is", async () => {
+    localStorage.clear();
+    stub();
+    const main = document.createElement("main");
+    render(main, { arg: "adopt-1", rest: ["review", "adopt-1", "0", "0"] });
+    await vi.waitFor(() => expect(main.querySelector('.rv-line[data-index="0"]')).toBeTruthy());
+    main.querySelector('.rv-line[data-index="0"]').dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    await vi.waitFor(() => expect(main.textContent).toContain("This line is body writing."));
+    expect(main.querySelector(".rv-wfi")).toBeNull();
+    // the four kind choices and the text edit
+    const labels = [...main.querySelectorAll(".rv-kindbtn")].map((b) => b.textContent);
+    expect(labels).toEqual(["Body", "Interjection", "Marginalia", "Note", "Edit the text"]);
+    // a second click lets the row go
+    main.querySelector('.rv-line[data-index="0"]').dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    await vi.waitFor(() => expect(main.textContent).not.toContain("This line is body writing."));
+  });
+
+  it("a kind choice reclassifies the row and persists", async () => {
+    localStorage.clear();
+    stub();
+    const main = document.createElement("main");
+    render(main, { arg: "adopt-1", rest: ["review", "adopt-1", "0", "0"] });
+    await vi.waitFor(() => expect(main.querySelector('.rv-line[data-index="0"]')).toBeTruthy());
+    main.querySelector('.rv-line[data-index="0"]').dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    await vi.waitFor(() => expect(main.textContent).toContain("This line is body writing."));
+    [...main.querySelectorAll(".rv-kindbtn")].find((b) => b.textContent === "Note").click();
+    await vi.waitFor(() => expect(main.textContent).toContain("This line is a note."));
+    expect(main.querySelector('.rv-line[data-index="0"]').classList.contains("rv-line--note")).toBe(true);
+    const kinds = JSON.parse(localStorage.getItem("loft-review-kinds") || "{}");
+    expect(kinds["adopt-1"]?.["0"]?.["p1.jpg"]?.["0"]?.kind).toBe("note");
+  });
+});
+
+describe("the Verified control and the page's progress", () => {
+  const DOC = {
+    batch_id: "adopt-1",
+    pages: ["p1.jpg"],
+    texts: { "p1.jpg": "one line\ntwo lines" },
+    layouts: {
+      "p1.jpg": {
+        page: "p1.jpg",
+        width: 100,
+        height: 200,
+        lines: [
+          { index: 0, text: "one line", box: [0, 0, 100, 30], kind: "body", words: [] },
+          { index: 1, text: "two lines", box: [0, 50, 100, 80], kind: "body", words: [] },
+        ],
+      },
+    },
+    status: "review",
+  };
+
+  beforeEach(() => {
+    localStorage.clear();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        json: async () => ({ batch_id: "adopt-1", label: "Pile", documents: [DOC], processing: {} }),
+      }),
+    );
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("is neutral until ticked; ticking marks the row verified and counts it", async () => {
+    const main = document.createElement("main");
+    render(main, { arg: "adopt-1", rest: ["review", "adopt-1", "0", "0"] });
+    await vi.waitFor(() => expect(main.querySelector(".rv-ok")).toBeTruthy());
+    expect(main.querySelector(".rv-ok").classList.contains("rv-ok--checked")).toBe(false);
+    expect(main.textContent).toContain("0 of 2 lines verified");
+    main.querySelector('.rv-line[data-index="0"] .rv-ok').dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    await vi.waitFor(() => expect(main.textContent).toContain("1 of 2 lines verified"));
+    expect(main.querySelector('.rv-line[data-index="0"]').classList.contains("rv-line--verified")).toBe(true);
+    expect(main.querySelector('.rv-line[data-index="0"] .rv-ok').classList.contains("rv-ok--checked")).toBe(true);
+  });
+
+  it("marks every verifiable row with one press", async () => {
+    const main = document.createElement("main");
+    render(main, { arg: "adopt-1", rest: ["review", "adopt-1", "0", "0"] });
+    await vi.waitFor(() => expect(main.textContent).toContain("0 of 2 lines verified"));
+    main.querySelector(".rv-progressbtn").click();
+    await vi.waitFor(() => expect(main.textContent).toContain("2 of 2 lines verified"));
+    expect([...main.querySelectorAll(".rv-ok")].every((ok) => ok.classList.contains("rv-ok--checked"))).toBe(true);
+  });
+});
+
+describe("the labelled pagers", () => {
+  const TWO = {
+    batch_id: "adopt-2",
+    label: "Two documents",
+    documents: [
+      {
+        pages: ["a1.jpg", "a2.jpg"],
+        texts: { "a1.jpg": "doc one page one", "a2.jpg": "doc one page two" },
+        layouts: {},
+        status: "review",
+      },
+      {
+        pages: ["b1.jpg", "b2.jpg"],
+        texts: { "b1.jpg": "doc two page one", "b2.jpg": "doc two page two" },
+        layouts: {},
+        status: "review",
+      },
+    ],
+    processing: {},
+  };
+
+  beforeEach(() => {
+    localStorage.clear();
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true, status: 200, json: async () => TWO }));
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("names both sequences, each with its arrows", async () => {
+    const main = document.createElement("main");
+    render(main, { arg: "adopt-2", rest: ["review", "adopt-2", "0", "0"] });
+    await vi.waitFor(() => expect(main.querySelector(".rv-pagers--wide")).toBeTruthy());
+    const labels = [...main.querySelectorAll(".rv-pagers--wide .rv-pager__label")].map((l) => l.textContent);
+    expect(labels).toEqual(["Document 1 of 2", "Page 1 of 2"]);
+    expect(main.querySelectorAll(".rv-pagers--wide .rv-pager__arrow")).toHaveLength(4);
+    // the phone's one linear pager walks every page in order
+    expect(main.querySelector(".rv-pagers--narrow .rv-pager__label").textContent).toBe("Page 1 of 4");
+  });
+
+  it("the document and page arrows move their own sequence", async () => {
+    const main = document.createElement("main");
+    render(main, { arg: "adopt-2", rest: ["review", "adopt-2", "0", "0"] });
+    await vi.waitFor(() => expect(main.querySelector(".rv-pagers--wide")).toBeTruthy());
+    // page next: the page pager's last arrow
+    const pageArrows = main.querySelectorAll(".rv-pagers--wide .rv-pager:nth-child(2) .rv-pager__arrow");
+    pageArrows[1].click();
+    await vi.waitFor(() =>
+      expect(main.querySelector(".rv-pagers--wide .rv-pager:nth-child(2) .rv-pager__label").textContent).toBe(
+        "Page 2 of 2",
+      ),
+    );
+    // document next: the document pager's last arrow
+    const docArrows = main.querySelectorAll(".rv-pagers--wide .rv-pager:nth-child(1) .rv-pager__arrow");
+    docArrows[1].click();
+    await vi.waitFor(() =>
+      expect(main.querySelector(".rv-pagers--wide .rv-pager:nth-child(1) .rv-pager__label").textContent).toBe(
+        "Document 2 of 2",
+      ),
+    );
+    expect(main.querySelector(".rv-pagers--narrow .rv-pager__label").textContent).toBe("Page 3 of 4");
+  });
+
+  it("the phone's linear pager crosses a document boundary in order", async () => {
+    const main = document.createElement("main");
+    render(main, { arg: "adopt-2", rest: ["review", "adopt-2", "0", "0"] });
+    await vi.waitFor(() => expect(main.querySelector(".rv-pagers--narrow")).toBeTruthy());
+    const arrows = main.querySelectorAll(".rv-pagers--narrow .rv-pager__arrow");
+    arrows[1].click();
+    await vi.waitFor(() =>
+      expect(main.querySelector(".rv-pagers--narrow .rv-pager__label").textContent).toBe("Page 2 of 4"),
+    );
+    main.querySelectorAll(".rv-pagers--narrow .rv-pager__arrow")[1].click();
+    await vi.waitFor(() =>
+      expect(main.querySelector(".rv-pagers--narrow .rv-pager__label").textContent).toBe("Page 3 of 4"),
+    );
+    // page 3 is document two's first page — the split has disappeared
+    expect(main.textContent).toContain("doc two page one");
+  });
+});
+
+describe("the point's pure helpers", () => {
+  it("charOffsetAfter lands on a word boundary", () => {
+    expect(charOffsetAfter("we played the Viols who", 0)).toBe(0);
+    expect(charOffsetAfter("we played the Viols who", 2)).toBe("we played".length);
+    expect(charOffsetAfter("we played the Viols who", 99)).toBe("we played the Viols who".length);
+  });
+
+  it("an interjection is inserted after its word in the confirmed text", () => {
+    expect(insertTextAfterWord("we played the Viols who", "my dear", 5)).toBe("we played the Viols who my dear");
+    expect(insertTextAfterWord("we played the Viols who", "my dear", 0)).toBe("my dear we played the Viols who");
+  });
+
+  it("only an unset point blocks; the note names the phrase", () => {
+    const doc = {
+      pages: ["p1.jpg"],
+      texts: {},
+      layouts: {
+        "p1.jpg": {
+          width: 100,
+          height: 100,
+          lines: [
+            { index: 0, text: "body line", box: [0, 0, 100, 20], kind: "body", words: [] },
+            {
+              index: 1,
+              text: "my dear",
+              box: [0, 30, 100, 50],
+              kind: "interjection",
+              words: [],
+              interjection: { target_row: 1, char_offset: 0, after: 0, state: "unset" },
+            },
+          ],
+        },
+      },
+    };
+    const unset = unplacedInterjections(doc, "p1.jpg", {}, {}, {});
+    expect(unset.map((l) => l.text)).toEqual(["my dear"]);
+    expect(unplacedNote(unset, {})).toContain("“my dear”");
+    // a proposed point is placed, accepted by the page's confirm
+    const proposed = {
+      lines: [
+        doc.layouts["p1.jpg"].lines[0],
+        {
+          ...doc.layouts["p1.jpg"].lines[1],
+          interjection: { target_row: 1, char_offset: 4, after: 1, state: "proposed" },
+        },
+      ],
+    };
+    expect(
+      unplacedInterjections(
+        { ...doc, layouts: { "p1.jpg": { ...doc.layouts["p1.jpg"], ...proposed } } },
+        "p1.jpg",
+        {},
+        {},
+        {},
+      ),
+    ).toEqual([]);
+  });
+
+  it("readingRows puts a pointed interjection inline and hides a wordless row", () => {
+    const doc = {
+      pages: ["p1.jpg"],
+      texts: {},
+      layouts: {
+        "p1.jpg": {
+          width: 100,
+          height: 100,
+          lines: [
+            { index: 0, text: "body line", box: [0, 0, 100, 20], kind: "body", words: [] },
+            { index: 1, text: "", box: [0, 20, 100, 30], kind: "body", words: [] },
+            {
+              index: 2,
+              text: "my dear",
+              box: [0, 40, 100, 50],
+              kind: "interjection",
+              words: [],
+              interjection: { target_row: 1, char_offset: 4, after: 1, state: "proposed" },
+            },
+          ],
+        },
+      },
+    };
+    const { rows, inline } = readingRows(doc, "p1.jpg", {}, {}, {});
+    expect(rows.map((r) => r.line.index)).toEqual([0]);
+    expect(inline.get(0).map((r) => r.line.index)).toEqual([2]);
   });
 });
 
 describe("a multi-orientation page renders (VR15)", () => {
   it("shows the line texts, a check button on EVERY line, and the skip button", async () => {
-    // the combined multi layout's shape (tools/layout.multi_layout): the
-    // words carry their text, and a line the rec read weakly flags its
-    // words — the review's red doubt + the check button. Without the text
-    // on the words, the lines render blank with no check buttons.
+    // the combined multi layout's shape (tools/layout.multi_layout): every
+    // line carries its text and its Verified control.
     const multiDoc = {
       batch_id: "adopt-1",
       pages: ["p1.jpg"],
@@ -962,20 +1252,13 @@ describe("a multi-orientation page renders (VR15)", () => {
               index: 0,
               text: "weak line",
               box: [1, 1, 50, 10],
-              conf: 0.9,
               orientation: 0,
-              words: [
-                { word: "weak", box: [1, 1, 20, 10], conf: 0.0 },
-                { word: "line", box: [21, 1, 50, 10], conf: 0.0 },
-              ],
             },
             {
               index: 1,
               text: "clean",
               box: [1, 20, 50, 30],
-              conf: 1.0,
               orientation: 270,
-              words: [{ word: "clean", box: [1, 20, 50, 30], conf: 1.0 }],
             },
           ],
           unmatched: [],
@@ -996,7 +1279,7 @@ describe("a multi-orientation page renders (VR15)", () => {
     const main = document.createElement("main");
     render(main, { name: "review", arg: "adopt-1", rest: ["review", "adopt-1", "0", "0"] });
     await vi.waitFor(() => expect(main.querySelector(".rv-line")).toBeTruthy());
-    // the line TEXTS render — the words carry their text
+    // the line texts render
     expect(main.textContent).toContain("weak");
     expect(main.textContent).toContain("clean");
     // the check (mark-fine) button is on EVERY line — the multi pages are
@@ -1133,8 +1416,6 @@ const LONG_DOC = (batchId, n) => ({
             index: i,
             text: `line number ${i}`,
             box: [0, i * 40, 100, i * 40 + 30],
-            conf: 1,
-            words: [],
           })),
         },
       },
@@ -1528,6 +1809,10 @@ describe("editing a line applies the correction", () => {
     await vi.waitFor(() => expect(main.querySelector(".rv-line")).toBeTruthy());
     const line = main.querySelector('.rv-line[data-index="0"]');
     line.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    // select, then choose: the first click selects; the text edits from the
+    // action bar's row panel
+    await vi.waitFor(() => expect(main.textContent).toContain("Edit the text"));
+    [...main.querySelectorAll(".rv-kindbtn")].find((b) => b.textContent === "Edit the text").click();
     await vi.waitFor(() => expect(main.querySelector(".rv-wfi")).toBeTruthy());
     const input = main.querySelector(".rv-wfi");
     input.value = "my correction";

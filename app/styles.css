@@ -1750,95 +1750,53 @@ summary:focus-visible {
 .rv-imgbox:active {
   cursor: grabbing;
 }
-/* The navigation chips live in the TOP bar (2026-08-16: one bar for the
-   whole chrome — back, title, and both sequences; the separate strip row
-   and the redundant count chip are gone). Content-sized, not stretched:
-   horizontal real estate is used minimally. */
-.rv-topbar .rv-navgroup {
+/* The pagers live in the top bar: the wide form names the two sequences
+   ("Document 1 of 3", "Page 1 of 2"); the phone collapses them into one
+   linear walk. Arrows are 44px targets (docs/UI.md). */
+.rv-pagers {
+  display: flex;
+  align-items: center;
+  gap: var(--gap-lg);
   flex-shrink: 0;
 }
-.rv-navgroup {
+.rv-pagers--narrow {
+  display: none;
+}
+.rv-pager {
   display: flex;
   align-items: center;
   gap: 4px;
 }
-.rv-navsep {
-  width: 1px;
-  height: 18px;
-  background: var(--line);
-  flex-shrink: 0;
+.rv-pager__label {
+  font-size: 0.82rem;
+  color: var(--muted);
+  white-space: nowrap;
 }
-.rv-navchip {
-  min-width: 26px;
-  height: 26px;
-  padding: 0 5px;
+.rv-pager__arrow {
+  min-width: var(--control-h);
+  height: var(--control-h);
   border: 1.5px solid var(--line);
-  border-radius: 50%;
+  border-radius: 999px;
   background: var(--card);
   color: var(--ink);
   font-family: var(--serif);
-  font-size: 0.78rem;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
+  font-size: 1rem;
+  line-height: 1;
   cursor: pointer;
-  position: relative;
 }
-.rv-navchip--doc {
-  border-radius: 7px;
+.rv-pager__arrow:disabled {
+  opacity: 0.35;
+  cursor: default;
 }
-.rv-navchip--cur {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: var(--on-accent);
-  font-weight: 700;
-}
-.rv-navchip--done {
-  border-color: #5a8a5a;
-  color: #3a6a3a;
-  background: #e3efe3;
-}
-/* a page being reworked on the backend — its chip pulses amber and is not
-   part of the review flow until the re-read lands (2026-08-16) */
-.rv-navchip--fixing {
-  border-color: #b8860b;
-  color: #6b5310;
-  background: #fdf3e3;
-}
-.rv-navchip--fixing::after {
-  content: "";
-  position: absolute;
-  top: -3px;
-  right: -3px;
-  width: 9px;
-  height: 9px;
-  border-radius: 50%;
-  background: #b8860b;
-  border: 1.5px solid var(--card);
-  animation: rv-pulse 1.2s ease-in-out infinite;
-}
-@keyframes rv-pulse {
-  0%,
-  100% {
-    opacity: 1;
+@media (max-width: 900px), (max-height: 500px) {
+  .rv-pagers--wide {
+    display: none;
   }
-  50% {
-    opacity: 0.35;
+  .rv-pagers--narrow {
+    display: flex;
   }
 }
-/* the flag dot: a page with lines still to check — visible before the
-   "Next flagged" button moves there (walk finding 4, 2026-08-16) */
-.rv-navchip--flag::after {
-  content: "";
-  position: absolute;
-  top: -3px;
-  right: -3px;
-  width: 9px;
-  height: 9px;
-  border-radius: 50%;
-  background: #c44;
-  border: 1.5px solid var(--card);
-}
+
 .rv-layer {
   position: absolute;
   top: 0;
@@ -1857,13 +1815,6 @@ summary:focus-visible {
    the finger drags */
 .rv-layer--smooth {
   transition: transform 180ms ease-out;
-}
-.rv-legend {
-  padding: 6px 10px;
-  font-size: 0.8rem;
-  color: var(--muted);
-  background: var(--card);
-  border-top: 1px solid var(--line);
 }
 .rv-txpane {
   flex: 1;
@@ -1929,23 +1880,6 @@ summary:focus-visible {
   height: 15px;
   cursor: pointer;
 }
-.rv-wc {
-  background: rgba(204, 68, 68, 0.18);
-  border: none;
-  /* the spell-check convention: a wavy red underline reads as "this word
-     is doubtful" at rest, not only in edit (walk finding 5, 2026-08-16) */
-  text-decoration: underline wavy #c44 1.5px;
-  text-underline-offset: 3px;
-  padding: 0 3px;
-  border-radius: 2px;
-  color: var(--ink);
-  font-family: inherit;
-  font-size: inherit;
-  cursor: pointer;
-}
-.rv-wc:hover {
-  background: rgba(204, 68, 68, 0.26);
-}
 .rv-wfw {
   display: flex;
   align-items: center;
@@ -2010,6 +1944,7 @@ summary:focus-visible {
 }
 .rv-txa {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: var(--gap);
@@ -2020,6 +1955,11 @@ summary:focus-visible {
 }
 .rv-txa-right {
   display: flex;
+  gap: var(--gap);
+}
+.rv-txa-actions {
+  display: flex;
+  flex-wrap: wrap;
   gap: var(--gap);
 }
 /* the document's own facts, asked at the confirm (an item cannot exist
@@ -2183,6 +2123,20 @@ summary:focus-visible {
   flex: 1;
   min-height: var(--control-h);
 }
+/* the row screen's image toolbar: the rotate acts, over the chrome — never
+   over the ink (user) */
+.rv-rowtools {
+  display: flex;
+  gap: var(--gap);
+  padding: var(--gap-sm) var(--gap-lg);
+  background: var(--card);
+  border-bottom: 1px solid var(--line);
+  flex-shrink: 0;
+}
+.rv-rowtools .rv-btn {
+  flex: 1;
+  min-height: var(--control-h);
+}
 
 /* Phone portrait: the rotate prompt instead of the surface — and the
    topbar simplifies to back + title (the chip/subtitle make a silly
@@ -2193,7 +2147,7 @@ summary:focus-visible {
   }
   .rv-split,
   .rv-txa,
-  .rv-navgroup,
+  .rv-pagers,
   .rv-ts {
     display: none;
   }
@@ -2221,9 +2175,6 @@ summary:focus-visible {
   .rv-ts {
     display: none;
   }
-  .rv-legend {
-    display: none;
-  }
   .rv-txa {
     flex-wrap: wrap;
     justify-content: center;
@@ -2234,30 +2185,6 @@ summary:focus-visible {
 }
 
 /* -- review surface: the 2026-08-15 walk's fixes -- */
-.rv-zoom {
-  position: absolute;
-  bottom: calc(var(--gap) + 34px);
-  right: var(--gap);
-  display: flex;
-  gap: 6px;
-  z-index: 6;
-}
-.rv-zoom-btn {
-  min-width: 40px;
-  height: 40px;
-  border: none;
-  border-radius: 999px;
-  background: var(--card);
-  color: var(--ink);
-  font-family: var(--serif);
-  font-size: 0.85rem;
-  font-weight: 600;
-  box-shadow: var(--shadow);
-  cursor: pointer;
-}
-.rv-zoom-btn:active {
-  transform: scale(0.95);
-}
 .rv-struck {
   text-decoration: line-through;
   opacity: 0.75;
@@ -2287,13 +2214,8 @@ summary:focus-visible {
   transform: none;
 }
 @media (max-height: 500px) and (orientation: landscape) {
-  .rv-zoom {
-    bottom: var(--gap);
-  }
-  .rv-zoom-btn {
-    min-width: 36px;
-    height: 36px;
-    font-size: 0.8rem;
+  .rv-ts {
+    display: none;
   }
 }
 
@@ -2368,17 +2290,104 @@ summary:focus-visible {
   color: #3a6a3a;
 }
 
-/* -- the read's kinds and the interjection's point (review surface) --------- */
-.rv-kind {
-  flex: 0 0 auto;
-  width: 1.15em;
-  text-align: center;
-  font-size: 0.95em;
+/* -- the read's kinds: the row's kind is its placement, never a glyph ------ */
+.rv-line--marginalia {
+  width: 58%;
+}
+.rv-line--margin-left {
+  margin-right: auto;
+  border-left: 2px solid var(--line);
+  padding-left: 8px;
+}
+.rv-line--margin-right {
+  margin-left: auto;
+  border-right: 2px solid var(--line);
+  padding-right: 8px;
+}
+/* the phone: no margin column — an indented block with a vertical rule */
+@media (max-width: 700px), (max-height: 500px) {
+  .rv-line--marginalia {
+    width: auto;
+    margin: 0 0 1px 14%;
+    border: 0;
+    border-left: 2px solid var(--line);
+    padding-left: 8px;
+  }
+}
+
+/* the verified row: the control's state, and the row's own appearance */
+.rv-line--verified .rv-lt {
   color: var(--muted);
 }
-.rv-kind--interjection {
-  color: var(--mark);
+.rv-line--verified .rv-lt,
+.rv-int--verified .rv-int__text {
+  opacity: 0.75;
 }
+.rv-ok {
+  color: var(--muted);
+}
+.rv-ok--checked {
+  color: #3a6a3a;
+}
+.rv-ok--checked input {
+  accent-color: #3a6a3a;
+}
+
+/* the selected row's panel: what this line is, its four kinds, its text */
+.rv-rowpanelhost,
+.rv-progresshost {
+  display: contents;
+}
+.rv-rowpanelhost:empty,
+.rv-progresshost:empty {
+  display: none;
+}
+.rv-rowpanel {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--gap-sm);
+  width: 100%;
+}
+.rv-rowpanel__what {
+  font-size: 0.9rem;
+  color: var(--ink);
+}
+.rv-rowpanel__kinds {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.rv-kindbtn {
+  min-height: var(--control-h);
+  padding: 0 12px;
+  font-size: 0.82rem;
+}
+.rv-kindbtn--current {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+}
+.rv-rowpanel__note {
+  flex-basis: 100%;
+  font-size: 0.82rem;
+  color: var(--muted);
+}
+.rv-rowpanel__note--placing {
+  color: var(--accent);
+}
+.rv-progress {
+  font-size: 0.82rem;
+  color: var(--muted);
+}
+.rv-progressbtn {
+  min-height: var(--control-h);
+  padding: 0 12px;
+  font-size: 0.8rem;
+}
+
+/* the interjection read inline: the page row's tint is the mark; the
+   selected phrase is outlined, never underlined (an underline under a
+   phrase tight above the body line read as a strikethrough) */
 .rv-int {
   display: inline-flex;
   align-items: baseline;
@@ -2390,29 +2399,15 @@ summary:focus-visible {
   outline: 2px solid var(--mark);
 }
 .rv-int__text {
-  box-shadow: inset 0 -2px 0 var(--mark);
   cursor: text;
 }
 .rv-int__input {
   width: 12em;
 }
-.rv-pt {
-  border: 0;
-  background: none;
-  padding: 0;
-  color: var(--mark);
-  font: inherit;
-  cursor: pointer;
-  line-height: 1;
-}
-.rv-pt--confirmed {
-  opacity: 0.9;
-}
-.rv-pt--unset {
-  color: var(--muted);
-}
-.rv-note--point:empty {
-  display: none;
+
+/* placing a point: the page is the chooser */
+.rv-imgbox--placing {
+  cursor: crosshair;
 }
 
 /* the page's tint records and the point's caret */

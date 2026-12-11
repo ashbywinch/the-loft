@@ -669,20 +669,30 @@ def _attach_carets(layout: dict[str, Any], corrected: list[Row] | None) -> None:
         text = str(target.get("text") or "")
         after = len(text[: int(point["char_offset"])].split())
         boxes = _target_word_boxes(target, int(point["target_row"]), corrected)
-        x0, y0, x1, y1 = (float(value) for value in target["box"])
-        if boxes:
-            ordered = sorted(boxes, key=lambda box: box.x0)
-            if after <= 0:
-                gap = ordered[0].x0 - 6.0
-            elif after >= len(ordered):
-                gap = ordered[-1].x1 + 6.0
-            else:
-                gap = (ordered[after - 1].x1 + ordered[after].x0) / 2.0
-        else:
-            count = max(1, len(text.split()))
-            gap = x0 + (min(after, count) / count) * (x1 - x0)
+        gap = _caret_gap(text, after, boxes, target["box"])
         point["after"] = after
-        point["caret"] = [round(gap, 1), round((y0 + y1) / 2.0, 1)]
+        point["caret"] = [round(gap, 1), round((float(target["box"][1]) + float(target["box"][3])) / 2.0, 1)]
+
+
+def _caret_gap(text: str, after: int, boxes: list[Rectangle], box: list[float]) -> float:
+    """The page x of the point's gap.
+
+    The word boxes are used only when their count matches the target line's
+    words: a corrected row can carry a different word count from the reading's
+    line (a merged or dropped token), and indexing the line's word offset into
+    those boxes put the caret in the middle of a word. A mismatch falls back to
+    the line's own text count."""
+    x0, x1 = float(box[0]), float(box[2])
+    words = text.split()
+    if boxes and len(boxes) == len(words):
+        ordered = sorted(boxes, key=lambda word: word.x0)
+        if after <= 0:
+            return ordered[0].x0 - 6.0
+        if after >= len(ordered):
+            return ordered[-1].x1 + 6.0
+        return (ordered[after - 1].x1 + ordered[after].x0) / 2.0
+    count = max(1, len(words))
+    return x0 + (min(after, count) / count) * (x1 - x0)
 
 
 # lucidlint: ignore record-shape the target is the reading's own line record; RowsReading owns its shape

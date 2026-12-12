@@ -1,16 +1,15 @@
 [openai]
 custom_llm_provider = "openai"
-api_base = "https://gateway.ai.cloudflare.com/v1/e21a5be58ac1e8f7d5619539feb2dc3d/default/compat"  # the review path reads api_base from the CONFIG, not the env — unset, the handler fell back to the default endpoint (401 "Invalid API key", swallowed)
+api_base = "https://gateway.ai.cloudflare.com/v1/e21a5be58ac1e8f7d5619539feb2dc3d/default/compat"  # the review path reads api_base from the CONFIG, not the environment: unset, the handler calls the provider's default endpoint and every request 401s
 
 [litellm]
 # Cloudflare timeout/retry headers + the analytics tag — the action sends them
-# as HTTP headers (skill://cloudflare-ai-gateway). Sent as a JSON STRING: the
-# handler runs json.loads() on this value, so an inline TOML table fails every
-# call ("the JSON object must be str, bytes or bytearray, not DynaBox").
+# as HTTP headers (skill://cloudflare-ai-gateway). The value must be a JSON
+# STRING: the handler json.loads() it, so an inline TOML table breaks every call.
 extra_headers = '{"cf-aig-request-timeout": "1800000", "cf-aig-max-attempts": "0", "cf-aig-backoff": "exponential", "cf-aig-metadata": "{\"source\":\"review\",\"repo\":\"family-history-album\"}"}'
 
 [config]
-model = "openai/dynamic/fallback2"  # the handler strips the "openai/" prefix and sends "dynamic/fallback2" to api_base — the gateway's fallback2 DYNAMIC ROUTE (OpenCode primary → DeepSeek fallback). A raw provider model id (deepseek/deepseek-v4-flash, until 2026-10-17) bypasses the route: no failover, and the provider's "Insufficient Balance" killed every review (2026-10-17). The 2026-09-23 401 came from the missing [openai] custom_llm_provider, not the prefix.
+model = "openai/dynamic/fallback2"  # the handler strips the "openai/" prefix and sends "dynamic/fallback2" to api_base — the gateway's fallback2 DYNAMIC ROUTE (OpenCode primary → DeepSeek fallback). A raw provider model id bypasses the route, so a provider failure takes the review down with it instead of failing over; the route is what carries the failover.
 # `max_model_tokens` is pr-agent's INPUT budget: a diff under it is sent whole,
 # and a diff over it is compressed by the dynamic context. It must stay below
 # the model's real context window — at or above it, a large diff arrives whole,
@@ -25,8 +24,8 @@ fallback_models = []
 repo_context_from_default_branch = true  # the standards come from main: a PR must not supply the rule it is judged by
 # The renderer caps rendered context at repo_context_max_lines (default 500) and
 # STOPS at the first file that overruns - every later file is dropped silently.
-# These files are ~2864 lines together. Raise this whenever the list grows.
-# See pr_agent/algo/repo_context.py.
+# The cap must exceed the listed files' total length (~2.9k lines); raise it
+# whenever the list grows. See pr_agent/algo/repo_context.py.
 repo_context_max_lines = 3200
 repo_context_files = [
     "docs/PRD/PRD.md",
@@ -47,24 +46,24 @@ repo_context_files = [
 # (pipeline/evals/check_review_posted.py): a guide naming the head sha, a guide
 # posted or edited after this run started, the bot's own "Incremental Review
 # Skipped" (nothing changed since the last review), or a human /skip. The
-# check run is NOT the signal — the pinned action publishes it only on the
-# non-incremental path (pr_reviewer.py:420, inside `elif persistent_comment and
-# not is_incremental`), so demanding one forced a full review of the whole diff
-# on every push and re-derived findings that earlier rounds had settled.
+# comment is the signal, not the check run: the pinned action publishes a check
+# run only on the non-incremental path (pr_reviewer.py:420, inside `elif
+# persistent_comment and not is_incremental`), so a gate that reads the check
+# run demands a full review of the whole diff on every push.
 persistent_comment = true
 require_tests_review = true
 require_security_review = true
-# Measured, not chosen: 12 completed eleven consecutive reviews on one PR;
-# 50 truncated the answer on a 10-file PR three times (FallbackEligibleError,
-# the whole review lost). The cap bounds the answer's length, so it is set
-# where a review finishes rather than where it would be exhaustive.
+# The cap bounds the answer's LENGTH as well as the finding count: set too
+# high, a review of a large diff runs into the output budget and the whole
+# answer is lost (FallbackEligibleError). It is set where a review finishes,
+# not where it would be exhaustive.
 num_max_findings = 20
 # Publish each finding as a verified inline review comment (the pinned action
 # implements get_persistent_comment_bodies/get_recent_inline_comment_bodies).
 inline_key_issues = true
 # Fingerprint an inline finding so the identical one is never re-posted on a
-# later push. Without it a full re-review re-posts the same finding on the same
-# line: nine copies of one sentence arrived in a single review on #160.
+# later push. Without the fingerprint a full re-review re-posts the same
+# sentence on the same line, once per round.
 persistent_inline_comments = true
 extra_instructions = """
 - **Scope.** Read the diff against the files in repo_context_files. Cite the file that states a rule when you invoke it, and never call something compliant without checking it there. Each violation is its own finding with path:line.
@@ -83,12 +82,12 @@ extra_instructions = """
 
 
 [pr_code_suggestions]
-# Off. The suggestions generator uses the global [config] model chain and, on a
-# large numbered diff, the model returns empty content (finish_reason: length)
-# after ~30 minutes; the action then fails the whole review run for an advisory
-# tool. It is disabled by `github_action_config.auto_improve = false` below —
-# `push_commands` alone did not stop it, because the automatic open/ready run
-# uses its own command list.
+# Off. The suggestions generator uses the global [config] model chain, and on a
+# large numbered diff the model returns empty content (finish_reason: length);
+# the action then fails the whole review run for an advisory tool. It is
+# disabled by `github_action_config.auto_improve = false` below, because the
+# automatic open/ready run uses its own command list and ignores
+# `push_commands`.
 persistent_comment = true
 
 [github_action_config]
@@ -98,25 +97,23 @@ handle_push_trigger = true
 # reviewer's findings are the inline ones (`[pr_reviewer] inline_key_issues`).
 auto_improve = false
 # The agent harness pushes as omp-harness[bot]; the action's default bot-skip
-# would silently never review its pushes (the fail-loud verify job caught it:
-# "Skipping synchronize: bot commit detected"). Review every push.
+# would silently never review its pushes ("Skipping synchronize: bot commit
+# detected"), so every push is reviewed.
 push_trigger_ignore_bot_commits = false
 # A push reviews the commits since the last review: `/review -i` is the
 # incremental form (pr_reviewer.parse_incremental), and the gate counts the
 # resulting comment as coverage. A PR whose cumulative diff outgrows the token
-# cap no longer dies on a full re-read of a diff it already reviewed — each
-# push reads only its own commits.
-# /improve has NO incremental support in any pr-agent version (verified
-# v0.41.1 and main: pr_code_suggestions has no incremental machinery, and
-# -i on it is a no-op) — it is a full-PR pass by upstream design.
+# cap still gets a review: each push reads only its own commits.
+# /improve has NO incremental support in any pr-agent version
+# (pr_code_suggestions has no incremental machinery, and -i on it is a no-op) —
+# it is a full-PR pass by upstream design.
 push_commands = ["/review -i"]
 skip_commands = ["/skip"]
 
 
 [github]
 # A review is published as the "PR Reviewer Guide" comment, never as a check
-# run. The check run replaces the comment rather than joining it, so with it on
-# a full review — which is what a force-push or a first review produces, since
-# there is no previous review to increment from — leaves no comment for the
-# coverage gate to read.
+# run. The check run replaces the comment rather than joining it, so a full
+# review — a force-push, or a first review with nothing to increment from —
+# would leave no comment for the coverage gate to read.
 publish_as_check_run = false

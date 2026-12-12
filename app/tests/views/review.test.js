@@ -2672,13 +2672,25 @@ describe("confirming a document asks for its own facts (an item needs a title an
     document.body.append(main);
     try {
       await surface(main);
+      // the title field starts from the document's own first words — the
+      // same string the top bar shows — so the reviewer confirms it rather
+      // than retyping it
+      expect(main.querySelector(".rv-facts__title").value).toBe("line number 0");
       main.querySelector(".rv-btn--primary").click();
       await vi.waitFor(() => expect(main.querySelector(".rv-facts").classList.contains("is-failed")).toBe(true));
-      // the gate says what is missing, right above the field that fixes it,
-      // and the cursor is already there
-      expect(main.querySelector(".rv-gate").textContent).toContain("needs its title and date");
-      expect(document.activeElement).toBe(main.querySelector(".rv-facts__title"));
+      // the gate says what is MISSING (the date), not both facts, right
+      // above the field that fixes it, and the cursor is already there
+      expect(main.querySelector(".rv-gate").textContent).toContain("needs its date");
+      expect(document.activeElement).toBe(main.querySelector(".rv-facts__date"));
       expect(fetch.mock.calls.some(([url]) => String(url).includes("/confirmations"))).toBe(false);
+
+      // an empty title is named too, and both empty are named together
+      const title = main.querySelector(".rv-facts__title");
+      title.value = "";
+      title.dispatchEvent(new Event("input", { bubbles: true }));
+      await vi.waitFor(() => expect(main.querySelector(".rv-gate").textContent).toContain("needs its title and date"));
+      main.querySelector(".rv-btn--primary").click();
+      await vi.waitFor(() => expect(document.activeElement).toBe(main.querySelector(".rv-facts__title")));
     } finally {
       main.remove();
     }

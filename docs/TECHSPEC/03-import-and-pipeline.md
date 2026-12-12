@@ -709,7 +709,13 @@ is on the blocking row (the row's own sentence says it once) and in caret
 mode. Precedence: a page being re-read, then an unplaced phrase, then the
 facts — which appear only when the confirm was pressed with the title or date
 empty, and the empty field takes the cursor. The facts are a labelled Title
-and Date strip, not two unlabelled boxes.
+and Date strip, not two unlabelled boxes. The gate NAMES the missing fact
+("needs its date") rather than demanding both, and the title starts from the
+document's own evidence — its greeting, else its first words, the same string
+the top bar shows — so the reviewer confirms what the document already says
+instead of retyping it. The date is a fact only the reviewer knows; it is
+asked once per document and persists, so a page of the same document never
+asks again.
 
 **The phone posture.** The phone review is **landscape-only**:
 portrait shows a "turn your phone" prompt. The landscape phone uses a

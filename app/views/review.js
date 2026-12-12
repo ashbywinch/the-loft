@@ -1028,17 +1028,31 @@ function openReview(main, batch, docIndex) {
   renderSurface(main, makeSession(batch, docIndex));
 }
 
+/** The document's own title evidence: the greeting that opened it, else the
+ *  first words it says. The reviewer confirms or edits it — the app never
+ *  invents a title, it offers the document's own. */
+export function titleEvidence(doc) {
+  if (doc?.greeting) return doc.greeting;
+  const first = doc?.texts?.[doc?.pages?.[0]]
+    ?.split("\n")
+    .find((line) => line.trim())
+    ?.trim()
+    .slice(0, 48);
+  return first || "";
+}
+
 function docTitle(doc) {
-  if (doc.greeting) return doc.greeting;
-  if (doc.pages[0]) {
-    const first = doc.texts?.[doc.pages[0]]
-      ?.split("\n")
-      .find((l) => l.trim())
-      ?.trim()
-      .slice(0, 48);
-    if (first) return first;
-  }
-  return doc.pages[0] || "Document";
+  return titleEvidence(doc) || doc.pages?.[0] || "Document";
+}
+
+/** The facts a document still needs before it can be agreed — named, so the
+ *  gate says which one is missing instead of demanding both (user: "there
+ *  already is a title" while the gate said "title and date"). */
+export function missingFacts(facts) {
+  const missing = [];
+  if (!(facts?.title || "").trim()) missing.push("title");
+  if (!(facts?.date || "").trim()) missing.push("date");
+  return missing;
 }
 
 /** Every page of every document, in order — the phone's one linear pager. */
@@ -1338,16 +1352,20 @@ function renderSurface(main, session) {
   if (isLastPage) {
     session.docFacts = session.docFacts || {};
     const facts = (session.docFacts[session.docIndex] ||= loadDocFacts(batch.batchId, session.docIndex) || {
-      title: doc.title || "",
+      // the document already names itself (its greeting, else its first
+      // words): the field starts there, and the reviewer's Confirm is what
+      // makes it the item's title
+      title: doc.title || titleEvidence(doc),
       date: doc.date || "",
     });
     const persist = () => saveDocFacts(batch.batchId, session.docIndex, facts);
     // the facts gate is press-only: it appears when the confirm was pressed
     // with either field empty, and leaves as soon as both are filled
     const settled = () => {
-      if (!facts.title.trim() || !facts.date.trim()) return;
-      session.factsBlocked = false;
-      factsHost.classList.remove("is-failed");
+      if (!missingFacts(facts).length) {
+        session.factsBlocked = false;
+        factsHost.classList.remove("is-failed");
+      }
       refreshPointGate(session);
     };
     factsHost.append(
@@ -2929,7 +2947,8 @@ function refreshPointGate(session) {
       ? "this page is being read again."
       : `page ${reworking.join(", ")} is being read again.`;
   } else if (session.factsBlocked) {
-    why = "this document needs its title and date.";
+    const need = missingFacts(session.docFacts?.[session.docIndex] || {});
+    why = need.length ? `this document needs its ${need.join(" and ")}.` : "";
   }
   const hide = session.moving !== null || !isLastPage || onBlocker || (!waiting.length && !why);
   if (hide) return;
@@ -3682,9 +3701,7 @@ async function confirmNext(session) {
     return;
   }
   const facts = session.docFacts?.[session.docIndex] || {};
-  const title = (facts.title || "").trim();
-  const date = (facts.date || "").trim();
-  if (!title || !date) {
+  if (missingFacts(facts).length) {
     // the archive cannot hold a document without its own facts, and the app
     // never invents them: reveal the fields (a phone hides them behind the
     // selected row), put the cursor in the empty one, and say why at the gate
@@ -3697,13 +3714,17 @@ async function confirmNext(session) {
       renderRowPanel(session);
     }
     session.factsHost?.classList.add("is-failed");
-    session.factsHost?.querySelector(".rv-facts__title")?.focus();
+    const need = missingFacts(facts);
+    const field = need.length === 1 && need[0] === "date" ? ".rv-facts__date" : ".rv-facts__title";
+    session.factsHost?.querySelector(field)?.focus();
     refreshPointGate(session);
     return;
   }
   // approval is per page: a checked page never waits for its siblings. The
   // backend assembles the document's item from the approved pages and
   // catalogues it once every text page is approved.
+  const title = (facts.title || "").trim();
+  const date = (facts.date || "").trim();
   const base = {
     kind: "approval",
     batch_id: batch.batchId,

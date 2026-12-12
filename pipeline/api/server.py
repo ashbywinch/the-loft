@@ -978,7 +978,13 @@ class _Routes:
             _require_signed_in(session_user, request, message="sign in to read the drafts")
             try:
                 record = load_batch(batch_id, registry_dir)
-                by_pages = {tuple(b.pages): b.status or Document.DRAFT for b in (record.boundaries or [])}
+                # the REGISTRY's boundary is the review's record: its status,
+                # the item it became, and the confirmation's facts (title,
+                # date, precision). The work-file boundary is the grouping's
+                # draft, so the record's entry is laid over it — a reopened
+                # document then shows the facts the archive holds instead of
+                # an empty strip (user: "the date was lost").
+                by_pages = {tuple(b.pages): b for b in (record.boundaries or [])}
                 # The transcription review shows only documents with a text
                 # page, and only their TEXT pages (2026-08-17, user: "we just
                 # don't need to show users any of the photos when they're
@@ -1005,11 +1011,15 @@ class _Routes:
                         for p in text_pages
                         if readings.page_status(p) in (PageStatus.ROWS_ADJUSTED, PageStatus.TRANSCRIPTS_PROPOSED)
                     ]
+                    boundary = by_pages.get(tuple(document.get("pages", [])))
                     documents.append(
                         {
                             **document,
+                            **(boundary.to_dict() if boundary is not None else {}),
+                            # the review pages through TEXT pages only, whatever
+                            # the boundary's full set
                             "pages": text_pages,
-                            "status": by_pages.get(tuple(document.get("pages", [])), Document.DRAFT),
+                            "status": (boundary.status if boundary is not None else None) or Document.DRAFT,
                             "pages_ready": pages_ready,
                             "ready": bool(text_pages) and len(pages_ready) == len(text_pages),
                         }

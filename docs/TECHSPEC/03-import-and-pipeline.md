@@ -710,8 +710,13 @@ a note telling the reviewer to place a line. It is hidden while the reviewer
 is on the blocking row (the row's own sentence says it once) and in caret
 mode. Precedence: a page being re-read, then an unplaced phrase, then the
 facts — which appear only when the confirm was pressed with the title or date
-empty, and the empty field takes the cursor. The facts are a labelled Title
-and Date strip, not two unlabelled boxes. The gate NAMES the missing fact
+empty, and the empty field takes the cursor. The confirm posts the page
+APPROVALS and the DOCUMENT's confirmation (the boundary's agreed state, facts
+and text); a partially checked document posts only its ready pages' approvals,
+and its confirmation waits until every page has passed the row check. The
+boundary records the facts with the decision, so a reopened document shows
+what the archive holds instead of a cleared, empty strip. The facts are a
+labelled Title and Date strip, not two unlabelled boxes. The gate NAMES the missing fact
 ("needs its date") rather than demanding both, and the title starts from the
 document's own evidence — its greeting, else its first words, the same string
 the top bar shows — so the reviewer confirms what the document already says

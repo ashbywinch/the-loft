@@ -1442,6 +1442,48 @@ def test_sync_drafts_serves_the_guessed_texts(server: ServerFixture) -> None:
     assert body["documents"][0]["greeting"] == "Chère Maman."
 
 
+def test_sync_drafts_carries_a_confirmed_documents_facts(server: ServerFixture) -> None:
+    """A document agreed before the confirmation carried its facts: the
+    registry's boundary is the review's record, so the payload lays it over the
+    grouping's draft — a reopened document shows the date the archive holds
+    (user: "the date was lost")."""
+    import json as _json
+
+    _seed_sync_batch(server)
+    record = {
+        "batch_id": "adopt-0001",
+        "path": str(server.data_dir),
+        "status": "review",
+        "boundaries": [
+            {
+                "pages": ["p1.jpg"],
+                "greeting": "Chère Maman.",
+                "signoff": None,
+                "status": "confirmed",
+                "item_id": "doc-1962",
+                "batch_id": "adopt-0001",
+                "doc_index": 1,
+                "text": "Chère Maman.",
+                "confirmed_at": "2026-12-12T13:35:03Z",
+                "title": "A picture of life in Music College.",
+                "date": "1962",
+                "date_precision": "approx",
+            }
+        ],
+        "pages": {"p1.jpg": "hash-1", "p2.jpg": "hash-2"},
+    }
+    (server.registry_dir / "adopt-0001.json").write_text(_json.dumps(record), encoding="utf-8")
+
+    status, raw = server.get("/api/sync/batch/adopt-0001/drafts", cookie=server.cookie)
+
+    assert status == 200
+    document = _json.loads(raw.decode("utf-8"))["documents"][0]
+    assert document["status"] == "confirmed"
+    assert document["title"] == "A picture of life in Music College."
+    assert document["date"] == "1962"
+    assert document["date_precision"] == "approx"
+
+
 def test_sync_drafts_page_scope_returns_one_page(server: ServerFixture) -> None:
     """The row screen opens one page; it gets that page, not the batch's
     whole drafts payload (381 KB was a 12-second client parse on a phone)."""

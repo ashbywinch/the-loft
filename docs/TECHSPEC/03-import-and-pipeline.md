@@ -678,7 +678,10 @@ block with a rule at its edge. The grouping is stored per batch, document and
 page (`loft-review-regions`) like the corrections, and the page is unchanged:
 its rows keep their own tints, so a piece's ink is the tint of its rows.
 Corrections change only the edited line's words; confirming publishes the
-corrected text (`04-live-system.md` §17.5).
+corrected text (`04-live-system.md` §17.5). A grouped page's text carries its
+pieces: the lines inside a piece keep their line breaks, and a blank line
+marks each piece boundary, so the archive's text keeps the page's blocks; an
+ungrouped page is published exactly as the reading.
 One editor serves a row and an inline interjection alike — the same input,
 strike, underline, accept and discard. It is ONE implementation, so the two
 cannot diverge. An interjection's editor opens at its target row, which is

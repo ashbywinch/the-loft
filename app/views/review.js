@@ -430,32 +430,49 @@ export function clearRejection(batchId, docIndex) {
  *  pointed interjections read inside their target row, marginalia and notes
  *  as their own rows, rows with no words omitted. A page with no layout is
  *  its raw guess. */
-export function correctedPageText(doc, page, edits, kinds = {}, points = {}) {
+export function correctedPageText(doc, page, edits, kinds = {}, points = {}, regions = {}) {
   const { rows, inline } = readingRows(doc, page, edits?.[page] || {}, kinds?.[page], points?.[page]);
-  return rows
-    .map((row) => {
-      let text = row.text;
-      const list = [...(inline.get(row.line.index) || [])].sort(
-        (a, b) =>
-          pointAfter(b.line, effectivePoint(b.line, points?.[page]) || {}) -
-          pointAfter(a.line, effectivePoint(a.line, points?.[page]) || {}),
+  const texts = new Map();
+  for (const row of rows) {
+    let text = row.text;
+    const list = [...(inline.get(row.line.index) || [])].sort(
+      (a, b) =>
+        pointAfter(b.line, effectivePoint(b.line, points?.[page]) || {}) -
+        pointAfter(a.line, effectivePoint(a.line, points?.[page]) || {}),
+    );
+    for (const interjection of list) {
+      text = insertTextAfterWord(
+        text,
+        interjection.text,
+        pointAfter(interjection.line, effectivePoint(interjection.line, points?.[page]) || {}),
       );
-      for (const interjection of list) {
-        text = insertTextAfterWord(
-          text,
-          interjection.text,
-          pointAfter(interjection.line, effectivePoint(interjection.line, points?.[page]) || {}),
-        );
-      }
-      return text;
-    })
-    .join("\n");
+    }
+    texts.set(row.line.index, text);
+  }
+  const flat = rows.map((row) => texts.get(row.line.index)).join("\n");
+  // a page the reviewer grouped reads as pieces: its lines inside a piece,
+  // a blank line between pieces — the archive's text keeps the page's blocks.
+  // An ungrouped page is exactly the reading, one line per row.
+  if (!Array.isArray(regions?.[page]?.groups) || !regions[page].groups.length) return flat;
+  const { groups } = pageRegions(
+    regions[page],
+    rows.map((row) => row.line.index),
+  );
+  return groups
+    .map((group) =>
+      group
+        .map((index) => texts.get(index))
+        .filter((text) => text !== undefined)
+        .join("\n"),
+    )
+    .filter(Boolean)
+    .join("\n\n");
 }
 
-/** The corrected document text — pages joined with "\n", the same shape
- *  the CLI review gate confirms (tools/pipeline.py review()). */
-export function correctedDocumentText(doc, edits, kinds = {}, points = {}) {
-  return doc.pages.map((p) => correctedPageText(doc, p, edits, kinds, points)).join("\n");
+/** The corrected document text — the page's text, pages joined with "\n", the
+ *  shape the CLI review gate confirms (tools/pipeline.py review()). */
+export function correctedDocumentText(doc, edits, kinds = {}, points = {}, regions = {}) {
+  return doc.pages.map((p) => correctedPageText(doc, p, edits, kinds, points, regions)).join("\n");
 }
 
 // -- the outbox (the JS mirror of tools/sync.py Outbox: nothing confirmed
@@ -4183,7 +4200,7 @@ async function settleDocument(session) {
     const approval = {
       ...base,
       page,
-      text: correctedPageText(doc, page, session.edits, session.kinds, session.points),
+      text: correctedPageText(doc, page, session.edits, session.kinds, session.points, session.regions),
     };
     if (!(await confirmDocument(approval))) pushed = false;
   }
@@ -4205,7 +4222,7 @@ async function settleDocument(session) {
       signoff: doc.signoff ?? null,
       status: "confirmed",
       confirmed_at: new Date().toISOString(),
-      text: correctedDocumentText(doc, session.edits, session.kinds, session.points),
+      text: correctedDocumentText(doc, session.edits, session.kinds, session.points, session.regions),
       ...factsWire(facts),
     };
     if (!(await confirmDocument(confirmation))) pushed = false;

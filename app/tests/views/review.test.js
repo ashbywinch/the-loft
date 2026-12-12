@@ -101,6 +101,17 @@ describe("corrected text — the confirmation payload", () => {
     expect(correctedPageText(doc, "p1.jpg", {})).toBe("line one\nline two");
   });
 
+  it("a grouped page reads as pieces: its lines, then a blank line between pieces", () => {
+    // one piece of two lines: the rows keep the page's line breaks
+    expect(correctedPageText(DOC, "p1.jpg", {}, {}, {}, { "p1.jpg": { groups: [[0, 1]] } })).toBe("line one\nline two");
+    // two pieces: the blank line is the piece boundary
+    expect(correctedPageText(DOC, "p1.jpg", {}, {}, {}, { "p1.jpg": { groups: [[0], [1]] } })).toBe(
+      "line one\n\nline two",
+    );
+    // no grouping is exactly the reading, unchanged
+    expect(correctedPageText(DOC, "p1.jpg", {}, {}, {}, {})).toBe("line one\nline two");
+  });
+
   it("the document text joins pages with newlines (the CLI gate's shape)", () => {
     expect(correctedDocumentText(DOC, {})).toBe("line one\nline two\nline three");
     expect(correctedDocumentText(DOC, { "p1.jpg": { 0: "LINE ONE" } })).toBe("LINE ONE\nline two\nline three");

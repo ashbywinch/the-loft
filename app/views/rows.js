@@ -183,7 +183,7 @@ export async function render(main, ctx, state) {
       ),
       el("div", { class: "rv-topbar-titles" }, [el("div", { class: "rv-tt" }, "Rows")]),
     ]),
-    // the image toolbar sits over the chrome, never over the ink (user)
+    // the image toolbar sits over the chrome, never over the ink
     el("div", { class: "rv-rowtools" }, [rotateLeft, rotateRight]),
     el("div", { class: "rv-imgpane" }, [el("div", { class: "rv-imgbox" })]),
     el("footer", { class: "rv-rowbar" }, [bar]),

@@ -593,8 +593,7 @@ may be off; no image travels — it is never uploaded, the backend has it):
   carries its own moment (the exporter records the job row's `updated_at`,
   the old file writer the moment it wrote); a legacy bare state is judged by
   the file's mtime. A page read after a failed re-read therefore stops
-  showing the warning — one test batch carried an August failure over a
-  December reading for months (user, 2026-12-12).
+  showing the warning.
 
 **The navigation model.** The top bar carries two labelled pagers —
 "Document 1 of 3" and "Page 1 of 2", each with back/next arrows (44px
@@ -641,9 +640,8 @@ is one region per kind of fact, one message at a time: the selected row's
 context (its excerpt, the four kind choices — the pressed one says what the
 line is, so no "This line is…" sentence repeats it — and the text edit, which
 opens the editor on the selected row); the document's facts on EVERY page of
-the document (they are the document's, not the page's: showing them only on
-the last page made a date typed there look lost when the pager brought the
-reviewer back to page 1); the gate that names what blocks the confirm, each
+the document (they are the document's, not the page's, so a date typed on one
+page stays visible whichever page the pager shows); the gate that names what blocks the confirm, each
 phrase with its own button; and the footer (the verified count with "Mark all as verified", the
 escapes, and the one primary). On a phone the context is the four kind
 choices alone — the outlined row is the context — plus the unplaced sentence
@@ -670,9 +668,9 @@ Trove's per-line +/− (split/merge lines) applies where the reading merged two
 lines (the open item below). Corrections change only the edited line's
 words; confirming publishes the corrected text (`04-live-system.md` §17.5).
 One editor serves a row and an inline interjection alike — the same input,
-strike, underline, accept and discard. It is ONE implementation: the
-interjection's used to be its own, and drifted (no underline, no accept, no
-discard). An interjection's editor opens at its target row, which is where
+strike, underline, accept and discard. It is ONE implementation, so the two
+cannot diverge. An interjection's editor opens at its target row, which is
+where
 the phrase is read.
 The document's facts are ONE record (`DocumentFacts`): the title, the date and
 the precision its evidence supports, with one wire shape (`facts`) and one
@@ -688,9 +686,8 @@ The page draws no selection OUTLINE — no box, no caret: a selected row is
 shown by the page panning to its line and by that row's own tint painted
 more strongly (a fill). The selection's tint is found by the row's BOX
 (`tintAt`), never by its position: the correction's tints and the reading's
-lines are two different row lists, and an index may never mean both — which
-is what outlined the line below. The transcript's row band is found the same
-way.
+lines are two different row lists, and an index may never mean both. The
+transcript's row band is found the same way.
 An interjection's point is accepted by the page's confirm; only an UNSET
 point blocks it. An interjection's row
 cannot be verified without a point: its Verified opens the placement, and

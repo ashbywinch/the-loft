@@ -985,7 +985,7 @@ class PageJobState:
     @classmethod
     def from_dict(cls, raw: Mapping[str, Any]) -> PageJobState | None:
         """The record `to_dict` writes, or None when it names no known state.
-        A legacy bare state string is read by `page_job_state` instead."""
+        A bare state string is read by `page_job_state`, never here."""
         try:
             at = raw.get("at")
             return cls(JobState(raw.get("state")), float(at) if isinstance(at, (int, float)) else 0.0)

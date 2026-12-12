@@ -1077,12 +1077,12 @@ describe("the read's kinds and the interjection's point", () => {
     await vi.waitFor(() => expect(main.querySelector(".rv-wfi")).not.toBeNull());
     const input = main.querySelector(".rv-wfi");
     // the whole phrase is the editor's value, and it is the SAME editor a row
-    // gets — including the strike and underline the interjection used to lack
+    // gets — the same strike and underline controls
     expect(input.value).toBe("my dear");
     const controls = [...main.querySelectorAll(".rv-wfw .rv-fmtbtn")].map((b) => b.textContent);
     expect(controls).toEqual(["S̶", "U", "✓", "✕"]);
     // a tap to place the cursor is not a click on the target row: the edit
-    // must not close (the reviewer's report)
+    // must not close
     input.dispatchEvent(new MouseEvent("click", { bubbles: true }));
     expect(main.querySelector(".rv-wfi")).not.toBeNull();
     expect(main.querySelector(".rv-ctx__excerpt").textContent).toContain("my dear");
@@ -1106,8 +1106,8 @@ describe("the read's kinds and the interjection's point", () => {
     await vi.waitFor(() => expect(main.textContent).toContain("Edit the text"));
     [...main.querySelectorAll(".rv-kindbtn")].find((b) => b.textContent === "Body").click();
     // the phrase becomes a row of its own — and the row it was read inside
-    // stays, with its own words (user: marking an interjection body "deletes
-    // the row it was incorrectly interjected into")
+    // stays, with its own words: reclassifying a phrase never deletes the row
+    // it was read inside
     await vi.waitFor(() => expect(main.querySelector('.rv-line[data-index="1"]')).not.toBeNull());
     expect(main.querySelector('.rv-line[data-index="0"]').textContent).toContain("we played the Viols who");
     expect(main.querySelector('.rv-line[data-index="1"]').textContent).toContain("my dear");
@@ -2094,8 +2094,8 @@ describe("the approve tick — one click marks the line fine", () => {
     // editing is not saying the line is right
     expect(main.querySelector('.rv-line[data-index="0"] .rv-ok input').checked).toBe(false);
     expect(main.textContent).toContain("0 of 3 lines verified");
-    // tick it, then lift the tick: the correction must stay (user: unchecking
-    // "reverted all my changes to the line")
+    // tick it, then lift the tick: the correction stays — a verdict is not a
+    // correction
     main.querySelector('.rv-line[data-index="0"] .rv-ok').dispatchEvent(new MouseEvent("click", { bubbles: true }));
     await vi.waitFor(() => expect(main.querySelector('.rv-line[data-index="0"] .rv-ok input').checked).toBe(true));
     main.querySelector('.rv-line[data-index="0"] .rv-ok').dispatchEvent(new MouseEvent("click", { bubbles: true }));
@@ -2839,8 +2839,7 @@ describe("confirming a document asks for its own facts (an item needs a title an
     const [, options] = fetch.mock.calls.find(([url]) => String(url).includes("/confirmations"));
     const payload = JSON.parse(options.body);
     // the boundary the document was reviewed as, and the facts the archive
-    // will hold — this is what a reopened document shows instead of an empty
-    // strip (user: "the date was lost")
+    // will hold — what a reopened document renders instead of an empty strip
     expect(payload.status).toBe("confirmed");
     expect(payload.pages).toEqual(["p1.jpg"]);
     expect(payload.doc_index).toBe(1);

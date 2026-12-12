@@ -2234,7 +2234,7 @@ summary:focus-visible {
   min-height: var(--control-h);
 }
 /* the row screen's image toolbar: the rotate acts, over the chrome — never
-   over the ink (user) */
+   over the ink */
 .rv-rowtools {
   display: flex;
   gap: var(--gap);

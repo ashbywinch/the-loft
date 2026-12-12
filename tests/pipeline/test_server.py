@@ -1445,8 +1445,7 @@ def test_sync_drafts_serves_the_guessed_texts(server: ServerFixture) -> None:
 def test_sync_drafts_carries_a_confirmed_documents_facts(server: ServerFixture) -> None:
     """A document agreed before the confirmation carried its facts: the
     registry's boundary is the review's record, so the payload lays it over the
-    grouping's draft — a reopened document shows the date the archive holds
-    (user: "the date was lost")."""
+    grouping's draft — a reopened document shows the date the archive holds."""
     import json as _json
 
     _seed_sync_batch(server)

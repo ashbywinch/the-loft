@@ -981,14 +981,13 @@ class _Routes:
                 # the REGISTRY's boundary is the review's record: its status,
                 # the item it became, and the confirmation's facts (title,
                 # date, precision). The work-file boundary is the grouping's
-                # draft, so the record's entry is laid over it — a reopened
-                # document then shows the facts the archive holds instead of
-                # an empty strip (user: "the date was lost").
+                # draft, so the record's entry is laid over it: a reopened
+                # document shows the facts the archive holds rather than an
+                # empty strip.
                 by_pages = {tuple(b.pages): b for b in (record.boundaries or [])}
                 # The transcription review shows only documents with a text
-                # page, and only their TEXT pages (2026-08-17, user: "we just
-                # don't need to show users any of the photos when they're
-                # checking transcription"). A photo-only item has nothing to
+                # page, and only their TEXT pages: a photo carries no
+                # transcription to check. A photo-only item has nothing to
                 # transcribe — it belongs to the people/places identification
                 # flow, which reads the same structure with no filter (the
                 # photo docs stay "review" until that flow claims them). The

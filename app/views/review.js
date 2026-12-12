@@ -1099,9 +1099,9 @@ export function factsFromDocument(doc) {
 }
 
 /** The facts a document still needs before it can be agreed — named, so the
- *  gate says which one is missing instead of demanding both (user: "there
- *  already is a title" while the gate said "title and date"). A date the
- *  archive cannot prove counts as missing, and is named separately. */
+ *  gate says which one is missing instead of demanding both; a title already
+ *  given is never asked for again. A date the archive cannot prove counts as
+ *  missing, and is named separately. */
 export function missingFacts(facts) {
   const missing = [];
   if (!(facts?.title || "").trim()) missing.push("title");
@@ -1189,9 +1189,9 @@ function renderSurface(main, session) {
   // THE ROUND TRIP: once the archive holds this document's agreed text, that
   // copy REPLACES the draft plus the reviewer's amends. The working copy has
   // done its job — it produced the archive's text — so the surface renders
-  // the archive's copy from here, and the local draft/amends are dropped
-  // (user, 2026-12-12). Until it lands (`doc.text` absent), the working copy
-  // stays, so nothing is lost while the push is in flight.
+  // the archive's copy from here, and the local draft/amends are dropped.
+  // Until it lands (`doc.text` absent), the working copy stays, so nothing is
+  // lost while the push is in flight.
   const agreed = doc.status === "confirmed" && typeof doc.text === "string" ? doc.text : null;
   session.readOnly = agreed !== null;
   if (agreed !== null) {
@@ -1232,7 +1232,7 @@ function renderSurface(main, session) {
   const root = el("div", { class: "rv" });
   // One bar for the whole chrome: back, the document's name, and the
   // pagers. The wide form names the two sequences; the phone collapses them
-  // into one linear walk through every page of every document (user).
+  // into one linear walk through every page of every document.
   const topbar = el("div", { class: "rv-topbar" }, [
     el(
       "button",
@@ -1436,11 +1436,10 @@ function renderSurface(main, session) {
   session.factsBlocked = false;
   // the document's own facts: an item cannot exist without a title and a
   // date (the archive's item model), and only the reviewer knows them. Shown
-  // on EVERY page of the document, not just the last: they are the
-  // document's facts, and hiding them until the end made a date typed on the
-  // last page look lost when the pager brought the reviewer back to page 1
-  // (user, 2026-12-12). Keyed by document — a reviewer confirming document 2
-  // must never carry document 1's title into it.
+  // on EVERY page of the document: they belong to the document, not the page,
+  // so a date typed on one page stays visible whichever page the pager shows.
+  // Keyed by document — a reviewer confirming document 2 must never carry
+  // document 1's title into it.
   {
     if (session.readOnly) {
       factsHost.append(archivedFacts(doc));
@@ -2619,8 +2618,8 @@ function acceptEdit(session) {
 }
 
 /** The action bar's row panel's Edit action: the text edits from the
- *  selected state (user: select, then choose). The view is already focused
- *  by the selection. */
+ *  selected state (select, then choose). The view is already focused by the
+ *  selection. */
 function startEdit(session, lineIndex) {
   if (session.editing !== null && session.editing !== lineIndex) acceptEdit(session);
   if (session.selLine !== lineIndex) {
@@ -2693,7 +2692,7 @@ function applyEdit(session, lineIndex, text) {
 /** Mark a line fine: record that its CURRENT text is verified, with the text
  *  as the ticket. No correction is written — saying the line is right is not
  *  an edit, and a later edit leaves the row unverified until it is ticked
- *  again (user: an edit auto-marked verified before the line was right). */
+ *  again: an edit is never a verdict. */
 function applyMarkedFine(session, lineIndex) {
   const { batch, docIndex, pageIndex } = session;
   const doc = batch.documents[docIndex];
@@ -2807,9 +2806,8 @@ export function formatParts(text) {
 
 /** Render the transcription pane: the reading's rows in their kinds, the
  *  selected row's panel, the editing row as an input. The scroll position
- *  survives the re-render — replacing the children resets it, which drifts
- *  the panes apart until the next scroll re-aligns them (user: "the two
- *  views got out of sync somehow"). */
+ *  survives the re-render: replacing the children resets it, which drifts the
+ *  panes apart until the next scroll re-aligns them. */
 /** The number of words in the target line before the point. The server sends
  *  it with the caret; an older payload is read from the offset. */
 function pointAfter(line, point) {
@@ -3171,8 +3169,7 @@ function verifiedControl(session, lineIndex, kind) {
         }
         if (isChecked) {
           // un-ticking lifts the judgment and NOTHING else: the reviewer's
-          // correction to the row stays (user: unchecking "reverted all my
-          // changes to the line")
+          // correction to the row stays
           const next = { ...verifiedMap };
           delete next[lineIndex];
           session.verified[page] = next;
@@ -3280,8 +3277,7 @@ function goToPhrase(session, entry) {
 
 /** Pan the view the least distance that brings a display rect into it, at
  *  the CURRENT zoom. A rect already in view returns the same view — selecting
- *  a visible line must never move the page (user: a short line zoomed, which
- *  was unnecessary and dislocating). Exported for tests. */
+ *  a visible line never moves or zooms the page. Exported for tests. */
 export function panViewToBox(view, rect, pad = 8) {
   if (!view || !rect) return view;
   const inside =
@@ -3355,8 +3351,8 @@ function focusLine(session, lineIndex) {
   session.userMoved = true;
 }
 
-/** Select a row — the first click only selects (user: select, then choose;
- *  the text edits from the action bar's row panel, never from the first tap). */
+/** Select a row — the first click only selects (select, then choose; the text
+ *  edits from the action bar's row panel, never from the first tap). */
 function selectLine(session, lineIndex) {
   if (session.editing !== null && session.editing !== lineIndex) acceptEdit(session);
   session.moving = null;
@@ -3837,8 +3833,8 @@ function renderTx(session) {
     const sel = session.selLine === line.index ? " rv-line--sel" : "";
     const margin = row.margin ? ` rv-line--margin-${row.margin}` : "";
     const checked = verified ? " rv-line--verified" : "";
-    // one dense row: the text + the actions — no number gutter (the line
-    // numbers ate screen real estate for nothing — user: "why?")
+    // one dense row: the text + the actions — no number gutter (line numbers
+    // cost screen real estate and carry nothing the reviewer acts on)
     const lineEl = el("div", { class: `rv-line${sel} rv-line--${row.kind}${margin}${checked}` });
     lineEl.dataset.index = String(line.index); // the dual-pane link's anchor
     // the row wears the page row's own tint record as a full band (the
@@ -3967,9 +3963,8 @@ async function confirmNext(session) {
   // an agreed document is not confirmed again: its archive copy IS the record
   if (session.readOnly) return skipNext(session);
   // ONE confirm at a time. The press posts a page approval per page and then
-  // the document's confirmation; a second press while that runs posts the
-  // whole set again (user: "I clicked twice because nothing happened the
-  // first time").
+  // the document's confirmation; a second press while that runs would post
+  // the whole set again.
   if (session.confirming) return;
   session.confirming = true;
   session.confirmBtn?.setAttribute("aria-busy", "true");

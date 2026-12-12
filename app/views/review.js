@@ -3997,11 +3997,14 @@ async function settleDocument(session) {
   }
   // The working copy STAYS: the corrections, kinds, placements, ticks and
   // facts are what the surface renders, and the archive's item is a copy of
-  // them. Clearing it left a confirmed document drawing its raw draft — the
-  // reviewer's work appeared lost, and confirming again would have replaced
-  // the agreed text with that draft. The document's STATUS says it is agreed;
-  // the working copy is not spent by agreeing it (user, 2026-12-12).
-  doc.status = "confirmed";
+  // them. The document's STATUS says it is agreed; the working copy is not
+  // spent by agreeing it.
+  //
+  // The status is only "confirmed" when every push landed. A failed approval
+  // stays in the outbox for the next attempt, and the document remains in the
+  // review as unfinished — marking it done here would hide a page the archive
+  // never received.
+  if (pushed) doc.status = "confirmed";
   session.root
     .querySelector(".rv-pane")
     ?.replaceChildren(

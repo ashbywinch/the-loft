@@ -1014,7 +1014,12 @@ def _job_records(path: Path) -> PageJobRecords:
     try:
         raw = json.loads(path.read_text(encoding="utf-8"))
         written = path.stat().st_mtime
-    except (ValueError, OSError):
+    except FileNotFoundError:
+        return {}  # no file is no state — the caller's normal case
+    except (ValueError, OSError) as error:
+        # a corrupt or unreadable state file must not read as "nothing wrong":
+        # the page's failure would vanish from the surface
+        logger.warning(f"the page job state {path} is unreadable ({error}) — treating it as no state")
         return {}
     if not isinstance(raw, dict):
         return {}

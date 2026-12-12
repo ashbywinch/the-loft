@@ -756,6 +756,19 @@ def test_a_job_state_older_than_the_pages_reading_is_not_reported(tmp_path: Path
     assert page_job_state("adopt-0001", tmp_path) == {}
 
 
+def test_an_unreadable_job_state_is_a_logged_failure(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
+    """A corrupt state file must not read as "nothing wrong": the page's failed
+    re-read would vanish from the surface with no trace."""
+    batch = tmp_path / "adopt-0001"
+    (batch / "ocr-guess").mkdir(parents=True)
+    (batch / "ocr-guess" / ".jobs.json").write_text("{not json", encoding="utf-8")
+
+    with caplog.at_level("WARNING"):
+        assert page_job_state("adopt-0001", tmp_path) == {}
+
+    assert any("unreadable" in record.message for record in caplog.records)
+
+
 def test_a_job_state_newer_than_the_pages_reading_is_reported(tmp_path: Path) -> None:
     _read_page(tmp_path, written_at=time.time() - 60)
     set_page_job("adopt-0001", "p1.jpg", "failed", tmp_path)

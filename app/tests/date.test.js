@@ -1,5 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { ageInYears, dateLabel, daysFrom, monthDayDistance, sortByDate, yearOf } from "../date.js";
+import {
+  ageInYears,
+  dateLabel,
+  daysFrom,
+  monthDayDistance,
+  precisionFor,
+  sortByDate,
+  viableDate,
+  yearOf,
+} from "../date.js";
 
 const exact = { date: "1963-05-14", date_precision: "exact" };
 const month = { date: "1971-05-16", date_precision: "month" };
@@ -104,5 +113,33 @@ describe("ageInYears — calculated, never stored", () => {
   it("returns null when a date is missing or not point-placed", () => {
     expect(ageInYears(null, { date: "1980", precision: "year" })).toBeNull();
     expect(ageInYears({ date: "1892", precision: "year" }, { date: "1917", precision: "after" })).toBeNull();
+  });
+});
+
+describe("viableDate — the archive's flexible forms, validated honestly", () => {
+  it("accepts a year, a month, and a real calendar day", () => {
+    for (const value of ["1963", "1963-05", "1963-05-14", "1976-02-29"]) {
+      expect(viableDate(value)).toBe(true);
+    }
+  });
+
+  it("rejects a malformed or impossible date", () => {
+    for (const value of ["", "63", "1963-5", "1963-13", "2026-02-31", "1963-05-14-01", "about 1963"]) {
+      expect(viableDate(value)).toBe(false);
+    }
+  });
+});
+
+describe("precisionFor — certainty is the reviewer's, granularity is the form's", () => {
+  it("a year-only date is exact at year granularity, not uncertain", () => {
+    expect(precisionFor("1963")).toBe("year");
+    expect(precisionFor("1963-05")).toBe("month");
+    expect(precisionFor("1963-05-14")).toBe("exact");
+  });
+
+  it("the stated certainty wins over the form's granularity", () => {
+    expect(precisionFor("1963", "approx")).toBe("approx");
+    expect(precisionFor("1881", "before")).toBe("before");
+    expect(precisionFor("1917", "after")).toBe("after");
   });
 });

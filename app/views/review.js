@@ -23,6 +23,7 @@
  */
 
 import { el } from "../ui.js";
+import { dateLabel, precisionFor, viableDate } from "../date.js";
 import { navigate } from "../router.js";
 import { gateScreen } from "../gate.js";
 import { documentsToIdentify, drafts as draftItems, isMine, me, pendingImports, proposedPeople } from "../data.js";
@@ -1047,12 +1048,20 @@ function docTitle(doc) {
 
 /** The facts a document still needs before it can be agreed — named, so the
  *  gate says which one is missing instead of demanding both (user: "there
- *  already is a title" while the gate said "title and date"). */
+ *  already is a title" while the gate said "title and date"). A date the
+ *  archive cannot prove counts as missing, and is named separately. */
 export function missingFacts(facts) {
   const missing = [];
   if (!(facts?.title || "").trim()) missing.push("title");
-  if (!(facts?.date || "").trim()) missing.push("date");
+  if (!(facts?.date || "").trim() || !viableDate(facts.date)) missing.push("date");
   return missing;
+}
+
+/** A written date the archive cannot prove: non-empty, but not a real
+ *  calendar year / month / day. */
+export function invalidDate(facts) {
+  const date = (facts?.date || "").trim();
+  return Boolean(date) && !viableDate(date);
 }
 
 /** Every page of every document, in order — the phone's one linear pager. */
@@ -1383,21 +1392,70 @@ function renderSurface(main, session) {
             },
           }),
         ]),
-        el("label", { class: "rv-facts__field" }, [
+        el("label", { class: "rv-facts__field rv-facts__field--date" }, [
           el("span", { class: "rv-facts__label" }, "Date"),
-          el("input", {
-            class: "field rv-facts__date",
-            type: "date",
-            value: facts.date,
-            oninput: (e) => {
-              facts.date = e.target.value;
-              persist();
-              settled();
-            },
-          }),
+          el("span", { class: "rv-facts__pair" }, [
+            // the archive's flexible forms: 1963, 1963-05, 1963-05-14. A
+            // native date input forces a DAY, which a handwritten letter
+            // rarely gives (user: "I don't know what the date is and can
+            // only guess the year")
+            el("input", {
+              class: "field rv-facts__date",
+              type: "text",
+              inputmode: "numeric",
+              placeholder: "1963",
+              value: facts.date,
+              oninput: (e) => {
+                facts.date = e.target.value;
+                persist();
+                showDate();
+                settled();
+              },
+            }),
+            // the certainty is the model's own vocabulary (approx = about,
+            // before, after): a year-only date stays EXACT at year
+            // granularity, so uncertainty is its own field
+            el(
+              "select",
+              {
+                class: "field rv-facts__certainty",
+                "aria-label": "How certain is the date",
+                onchange: (e) => {
+                  facts.certainty = e.target.value;
+                  persist();
+                  showDate();
+                  settled();
+                },
+              },
+              [
+                ["exact", "Exact"],
+                ["approx", "About"],
+                ["before", "Before"],
+                ["after", "After"],
+              ].map(([value, label]) =>
+                el("option", { value, selected: (facts.certainty || "exact") === value }, label),
+              ),
+            ),
+          ]),
         ]),
       ]),
     );
+    // what the archive will show for this date, or why it cannot: the
+    // reviewer's own certainty and granularity, said back (FamilySearch shows
+    // the standardised date beneath the field for the same reason)
+    const hint = el("div", { class: "rv-facts__hint" });
+    factsHost.append(hint);
+    function showDate() {
+      const date = (facts.date || "").trim();
+      if (!date) {
+        hint.textContent = "a year is enough, if that is all you know";
+        return;
+      }
+      hint.textContent = viableDate(date)
+        ? dateLabel({ date, date_precision: precisionFor(date, facts.certainty) })
+        : "not a date — write 1963, 1963-05 or 1963-05-14";
+    }
+    showDate();
     if (doc.waitingPages?.length) {
       // the document is confirmed whole, and these pages still carry the
       // machine's draft rows — name them instead of offering the confirm
@@ -2947,8 +3005,13 @@ function refreshPointGate(session) {
       ? "this page is being read again."
       : `page ${reworking.join(", ")} is being read again.`;
   } else if (session.factsBlocked) {
-    const need = missingFacts(session.docFacts?.[session.docIndex] || {});
-    why = need.length ? `this document needs its ${need.join(" and ")}.` : "";
+    const facts = session.docFacts?.[session.docIndex] || {};
+    const need = missingFacts(facts);
+    why = invalidDate(facts)
+      ? "this document needs a date like 1963, 1963-05 or 1963-05-14."
+      : need.length
+        ? `this document needs its ${need.join(" and ")}.`
+        : "";
   }
   const hide = session.moving !== null || !isLastPage || onBlocker || (!waiting.length && !why);
   if (hide) return;
@@ -3730,7 +3793,9 @@ async function confirmNext(session) {
     batch_id: batch.batchId,
     title,
     date,
-    date_precision: date.length === 10 ? "exact" : date.length === 7 ? "month" : "year",
+    // the sentence the reviewer actually stated: about / before / after,
+    // else the granularity they typed (a year is exact at year precision)
+    date_precision: precisionFor(date, facts.certainty),
   };
   let pushed = true;
   for (const page of doc.pages) {

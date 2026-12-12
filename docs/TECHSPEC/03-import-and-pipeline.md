@@ -717,6 +717,20 @@ instead of retyping it. The date is a fact only the reviewer knows; it is
 asked once per document and persists, so a page of the same document never
 asks again.
 
+A handwritten letter often gives a year and nothing finer, so the date is the
+archive's FLEXIBLE form — `1963`, `1963-05`, `1963-05-14` (`viable_date` on
+the server, `viableDate` in the app, the same three forms) — not a native
+date input, which forces a day. Beside it a certainty select carries the
+model's own GEDCOM-aligned vocabulary: Exact / About / Before / After
+(`approx` / `before` / `after`). Granularity comes from the form and
+certainty from the reviewer: a year-only date is EXACT at year precision,
+never uncertain, and "about 1963" is `approx` with the date still `1963`.
+A quiet line beneath says what the archive will show — the same label the
+item page renders (`1963`, `May 1963`, `circa 1963`, `before 1881`) — or
+that the typed date is not a real calendar date. Ranges (`between`, and its
+`date2`) are in the model but not in the confirmation payload, so the strip
+does not offer them yet.
+
 **The phone posture.** The phone review is **landscape-only**:
 portrait shows a "turn your phone" prompt. The landscape phone uses a
 **horizontal split** — the letter image spans the full landscape width on

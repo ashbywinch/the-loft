@@ -53,6 +53,36 @@ export function ageInYears(birth, death) {
   return { exact: age };
 }
 
+/** A real calendar date in the archive's flexible forms — `1963`,
+ *  `1963-05`, `1963-05-14` — the mirror of `tools/dated_fact.py`'s
+ *  `viable_date`: the same three forms, the same impossible dates rejected.
+ *  Granularity is the precision's business; the form only has to be true. */
+export function viableDate(value) {
+  const match = /^(\d{4})(?:-(\d{2})(?:-(\d{2}))?)?$/.exec((value || "").trim());
+  if (!match) return false;
+  const [, year, month, day] = match;
+  if (month && (Number(month) < 1 || Number(month) > 12)) return false;
+  if (day) {
+    const at = new Date(Number(year), Number(month) - 1, Number(day));
+    if (at.getFullYear() !== Number(year) || at.getMonth() !== Number(month) - 1 || at.getDate() !== Number(day)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/** What the archive records for a typed date and the reviewer's certainty:
+ *  the certainty when it says something (about / before / after), else the
+ *  date's own granularity — a year-only date is exact at year granularity,
+ *  never uncertain. */
+export function precisionFor(date, certainty = "exact") {
+  if (certainty !== "exact") return certainty;
+  const length = (date || "").trim().length;
+  if (length === 10) return "exact";
+  if (length === 7) return "month";
+  return "year";
+}
+
 /** Human label honouring precision: "14 May 1963" / "May 1963" / "1963" / "circa 1963". */
 export function dateLabel(item) {
   const year = yearOf(item);

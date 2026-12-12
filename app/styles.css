@@ -2049,6 +2049,23 @@ summary:focus-visible {
 .rv-facts__title {
   min-width: 14ch;
 }
+/* the date pair: the archive's flexible form (a year is a date) and the
+   reviewer's certainty — the two together ARE the precision */
+.rv-facts__pair {
+  display: flex;
+  align-items: center;
+  gap: var(--gap-sm);
+}
+.rv-facts__date {
+  width: 13ch;
+}
+.rv-facts__certainty {
+  min-height: var(--control-h);
+}
+.rv-facts__hint {
+  font-size: 0.8rem;
+  color: var(--muted);
+}
 .rv-facts.is-failed .field {
   border-color: #b3261e;
 }

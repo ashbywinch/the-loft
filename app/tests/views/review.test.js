@@ -2696,6 +2696,53 @@ describe("confirming a document asks for its own facts (an item needs a title an
     }
   });
 
+  it("takes a year the reviewer only knows as a year, and says how it will read", async () => {
+    const main = document.createElement("main");
+    await surface(main);
+    const date = main.querySelector(".rv-facts__date");
+    date.value = "1963";
+    date.dispatchEvent(new Event("input", { bubbles: true }));
+    // the strip says back what the archive will show — the same label the
+    // item page renders
+    await vi.waitFor(() => expect(main.querySelector(".rv-facts__hint").textContent).toBe("1963"));
+    main.querySelector(".rv-btn--primary").click();
+    await vi.waitFor(() => expect(fetch.mock.calls.some(([url]) => String(url).includes("/approvals"))).toBe(true));
+    const [, options] = fetch.mock.calls.find(([url]) => String(url).includes("/approvals"));
+    const payload = JSON.parse(options.body);
+    expect(payload.date).toBe("1963");
+    expect(payload.date_precision).toBe("year");
+  });
+
+  it("records the reviewer's certainty — about a year is not a guess at a day", async () => {
+    const main = document.createElement("main");
+    await surface(main);
+    const date = main.querySelector(".rv-facts__date");
+    date.value = "1963";
+    date.dispatchEvent(new Event("input", { bubbles: true }));
+    const certainty = main.querySelector(".rv-facts__certainty");
+    certainty.value = "approx";
+    certainty.dispatchEvent(new Event("change", { bubbles: true }));
+    await vi.waitFor(() => expect(main.querySelector(".rv-facts__hint").textContent).toBe("circa 1963"));
+    main.querySelector(".rv-btn--primary").click();
+    await vi.waitFor(() => expect(fetch.mock.calls.some(([url]) => String(url).includes("/approvals"))).toBe(true));
+    const [, options] = fetch.mock.calls.find(([url]) => String(url).includes("/approvals"));
+    const payload = JSON.parse(options.body);
+    expect(payload.date).toBe("1963");
+    expect(payload.date_precision).toBe("approx");
+  });
+
+  it("names an impossible date and refuses to confirm it", async () => {
+    const main = document.createElement("main");
+    await surface(main);
+    const date = main.querySelector(".rv-facts__date");
+    date.value = "1963-13";
+    date.dispatchEvent(new Event("input", { bubbles: true }));
+    await vi.waitFor(() => expect(main.querySelector(".rv-facts__hint").textContent).toContain("not a date"));
+    main.querySelector(".rv-btn--primary").click();
+    await vi.waitFor(() => expect(main.querySelector(".rv-gate").textContent).toContain("needs a date like"));
+    expect(fetch.mock.calls.some(([url]) => String(url).includes("/approvals"))).toBe(false);
+  });
+
   it("sends the title and the date with the confirmation", async () => {
     const main = document.createElement("main");
     await surface(main);

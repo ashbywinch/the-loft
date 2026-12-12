@@ -2845,6 +2845,50 @@ describe("confirming a document asks for its own facts (an item needs a title an
     expect(payload.text).toBeTruthy();
   });
 
+  it("a confirmed document reads as the archive's copy, and the working copy is dropped", async () => {
+    localStorage.clear();
+    // the reviewer's working copy of this document
+    saveEdits("b10", 0, { "p1.jpg": { 0: { text: "my correction", original: "page one" } } });
+    fetch.mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => {
+        const doc = LONG_DOC("b10", 2).documents[0];
+        return {
+          batch_id: "b10",
+          label: "Long pile",
+          processing: {},
+          documents: [
+            {
+              ...doc,
+              status: "confirmed",
+              item_id: "doc-1962",
+              title: "A picture of life in Music College.",
+              date: "1962",
+              date_precision: "approx",
+              text: "A picture of life in Music College.\nAgreed second line.",
+            },
+          ],
+        };
+      },
+    });
+    const main = document.createElement("main");
+    render(main, { arg: "b10", rest: ["review", "b10", "0", "0"] });
+    await vi.waitFor(() => expect(main.querySelector(".rv-line")).not.toBeNull());
+    // the archive's copy is the reading; nothing to edit or verify
+    expect(main.textContent).toContain("Agreed second line.");
+    expect(main.querySelector(".rv-ok")).toBeNull();
+    expect(main.querySelector(".rv-wfi")).toBeNull();
+    expect(main.textContent).toContain("agreed — the reading is the archive's own copy");
+    // the facts are the archive's, read only
+    expect(main.querySelector(".rv-facts__title")).toBeNull();
+    expect(main.querySelector(".rv-facts").textContent).toContain("A picture of life in Music College.");
+    expect(main.querySelector(".rv-facts").textContent).toContain("circa 1962");
+    // and the working copy has been replaced, not kept beside it
+    const edits = JSON.parse(localStorage.getItem("loft-review-edits") || "{}");
+    expect(edits["b10"]?.["0"]?.["p1.jpg"]?.["0"]).toBeUndefined();
+  });
+
   it("a reopened confirmed document shows the facts the archive kept", async () => {
     // the boundary now carries the confirmation; the local copy was cleared
     fetch.mockResolvedValue({

@@ -1061,6 +1061,22 @@ const MONTH_OPTIONS = [
   ["12", "Dec"],
 ];
 
+/** A confirmed document's facts as the archive holds them: a reading, never
+ *  a field — the working copy has been replaced by the archive's copy. */
+function archivedFacts(doc) {
+  const date = doc.date ? dateLabel({ date: doc.date, date_precision: doc.date_precision || "year" }) : "not known";
+  return el("div", { class: "rv-facts__row" }, [
+    el("div", { class: "rv-facts__field" }, [
+      el("span", { class: "rv-facts__label" }, "Title"),
+      el("span", { class: "rv-facts__value" }, doc.title || titleEvidence(doc)),
+    ]),
+    el("div", { class: "rv-facts__field" }, [
+      el("span", { class: "rv-facts__label" }, "Date"),
+      el("span", { class: "rv-facts__value" }, date),
+    ]),
+  ]);
+}
+
 /** The facts as the wire carries them: ONE object under `facts`, the same
  *  shape the server's DocumentFacts reads (the flat keys an older build sent
  *  still parse). */
@@ -1167,6 +1183,31 @@ function renderSurface(main, session) {
     return;
   }
   const page = doc.pages[session.pageIndex];
+  // THE ROUND TRIP: once the archive holds this document's agreed text, that
+  // copy REPLACES the draft plus the reviewer's amends. The working copy has
+  // done its job — it produced the archive's text — so the surface renders
+  // the archive's copy from here, and the local draft/amends are dropped
+  // (user, 2026-12-12). Until it lands (`doc.text` absent), the working copy
+  // stays, so nothing is lost while the push is in flight.
+  const agreed = doc.status === "confirmed" && typeof doc.text === "string" ? doc.text : null;
+  session.readOnly = agreed !== null;
+  if (agreed !== null) {
+    const empty =
+      !Object.keys(session.edits?.[page] || {}).length &&
+      !Object.keys(session.kinds?.[page] || {}).length &&
+      !Object.keys(session.points?.[page] || {}).length &&
+      !Object.keys(session.verified?.[page] || {}).length;
+    if (!empty) {
+      clearEdits(batch.batchId, docIndex);
+      clearKinds(batch.batchId, docIndex);
+      clearPoints(batch.batchId, docIndex);
+      clearVerified(batch.batchId, docIndex);
+      session.edits = {};
+      session.kinds = {};
+      session.points = {};
+      session.verified = {};
+    }
+  }
   // a page being reworked on the backend must not be shown — land on the
   // next available page instead (user: "it shouldn't have
   // shown me it at all once we'd established that it needed rework")
@@ -1398,151 +1439,155 @@ function renderSurface(main, session) {
   // (user, 2026-12-12). Keyed by document — a reviewer confirming document 2
   // must never carry document 1's title into it.
   {
-    session.docFacts = session.docFacts || {};
-    const facts = (session.docFacts[session.docIndex] ||=
-      loadDocFacts(batch.batchId, session.docIndex) || factsFromDocument(doc));
-    const persist = () => saveDocFacts(batch.batchId, session.docIndex, facts);
-    // the date as its parts — the form's own state, never free text
-    const parts = dateParts(facts.date);
-    // the facts gate is press-only: it appears when the confirm was pressed
-    // with either field empty, and leaves as soon as both are filled
-    const settled = () => {
-      if (!missingFacts(facts).length) {
-        session.factsBlocked = false;
-        factsHost.classList.remove("is-failed");
-      }
-      refreshPointGate(session);
-    };
-    const titleField = el("label", { class: "rv-facts__field" }, [
-      el("span", { class: "rv-facts__label" }, "Title"),
-      el("input", {
-        class: "field rv-facts__title",
-        type: "text",
-        value: facts.title,
-        oninput: (e) => {
-          facts.title = e.target.value;
-          persist();
-          settled();
-        },
-      }),
-    ]);
-    const dateField = el("div", { class: "rv-facts__field rv-facts__field--date" }, [
-      el("span", { class: "rv-facts__label" }, "Date"),
-      el("span", { class: "rv-facts__pair" }, [
-        // the date is entered as PARTS — year, month, day — never as free
-        // text: a phone keyboard has no hyphen, a month is often known only
-        // as a word, and turning prose into a date is a library's job, not a
-        // form's. A year alone is a complete answer.
-        el("label", { class: "rv-facts__part" }, [
-          el("span", { class: "rv-facts__partlabel" }, "Year"),
-          el("input", {
-            class: "field rv-facts__year",
-            type: "text",
-            inputmode: "numeric",
-            maxlength: "4",
-            placeholder: "1963",
-            "aria-describedby": "rv-facts-date-hint",
-            value: parts.year,
-            oninput: (e) => {
-              parts.year = e.target.value.replace(/\D/g, "").slice(0, 4);
-              applyParts();
-            },
-          }),
-        ]),
-        el("label", { class: "rv-facts__part" }, [
-          el("span", { class: "rv-facts__partlabel" }, "Month"),
+    if (session.readOnly) {
+      factsHost.append(archivedFacts(doc));
+    } else {
+      session.docFacts = session.docFacts || {};
+      const facts = (session.docFacts[session.docIndex] ||=
+        loadDocFacts(batch.batchId, session.docIndex) || factsFromDocument(doc));
+      const persist = () => saveDocFacts(batch.batchId, session.docIndex, facts);
+      // the date as its parts — the form's own state, never free text
+      const parts = dateParts(facts.date);
+      // the facts gate is press-only: it appears when the confirm was pressed
+      // with either field empty, and leaves as soon as both are filled
+      const settled = () => {
+        if (!missingFacts(facts).length) {
+          session.factsBlocked = false;
+          factsHost.classList.remove("is-failed");
+        }
+        refreshPointGate(session);
+      };
+      const titleField = el("label", { class: "rv-facts__field" }, [
+        el("span", { class: "rv-facts__label" }, "Title"),
+        el("input", {
+          class: "field rv-facts__title",
+          type: "text",
+          value: facts.title,
+          oninput: (e) => {
+            facts.title = e.target.value;
+            persist();
+            settled();
+          },
+        }),
+      ]);
+      const dateField = el("div", { class: "rv-facts__field rv-facts__field--date" }, [
+        el("span", { class: "rv-facts__label" }, "Date"),
+        el("span", { class: "rv-facts__pair" }, [
+          // the date is entered as PARTS — year, month, day — never as free
+          // text: a phone keyboard has no hyphen, a month is often known only
+          // as a word, and turning prose into a date is a library's job, not a
+          // form's. A year alone is a complete answer.
+          el("label", { class: "rv-facts__part" }, [
+            el("span", { class: "rv-facts__partlabel" }, "Year"),
+            el("input", {
+              class: "field rv-facts__year",
+              type: "text",
+              inputmode: "numeric",
+              maxlength: "4",
+              placeholder: "1963",
+              "aria-describedby": "rv-facts-date-hint",
+              value: parts.year,
+              oninput: (e) => {
+                parts.year = e.target.value.replace(/\D/g, "").slice(0, 4);
+                applyParts();
+              },
+            }),
+          ]),
+          el("label", { class: "rv-facts__part" }, [
+            el("span", { class: "rv-facts__partlabel" }, "Month"),
+            el(
+              "select",
+              {
+                class: "field rv-facts__month",
+                onchange: (e) => {
+                  parts.month = e.target.value;
+                  applyParts();
+                },
+              },
+              [["", "—"], ...MONTH_OPTIONS].map(([value, label]) => el("option", { value }, label)),
+            ),
+          ]),
+          el("label", { class: "rv-facts__part" }, [
+            el("span", { class: "rv-facts__partlabel" }, "Day"),
+            el("input", {
+              class: "field rv-facts__day",
+              type: "text",
+              inputmode: "numeric",
+              maxlength: "2",
+              placeholder: "—",
+              value: parts.day,
+              oninput: (e) => {
+                parts.day = e.target.value.replace(/\D/g, "").slice(0, 2);
+                applyParts();
+              },
+            }),
+          ]),
+          // the certainty is the model's own vocabulary (approx = about,
+          // before, after): a year-only date stays EXACT at year granularity,
+          // so uncertainty is its own field
           el(
             "select",
             {
-              class: "field rv-facts__month",
+              class: "field rv-facts__certainty",
+              "aria-label": "How certain is the date",
               onchange: (e) => {
-                parts.month = e.target.value;
-                applyParts();
+                facts.certainty = e.target.value;
+                persist();
+                showDate();
+                settled();
               },
             },
-            [["", "—"], ...MONTH_OPTIONS].map(([value, label]) => el("option", { value }, label)),
+            [
+              ["exact", "Exact"],
+              ["approx", "About"],
+              ["before", "Before"],
+              ["after", "After"],
+            ].map(([value, label]) => el("option", { value }, label)),
           ),
         ]),
-        el("label", { class: "rv-facts__part" }, [
-          el("span", { class: "rv-facts__partlabel" }, "Day"),
-          el("input", {
-            class: "field rv-facts__day",
-            type: "text",
-            inputmode: "numeric",
-            maxlength: "2",
-            placeholder: "—",
-            value: parts.day,
-            oninput: (e) => {
-              parts.day = e.target.value.replace(/\D/g, "").slice(0, 2);
-              applyParts();
-            },
-          }),
-        ]),
-        // the certainty is the model's own vocabulary (approx = about,
-        // before, after): a year-only date stays EXACT at year granularity,
-        // so uncertainty is its own field
-        el(
-          "select",
-          {
-            class: "field rv-facts__certainty",
-            "aria-label": "How certain is the date",
-            onchange: (e) => {
-              facts.certainty = e.target.value;
-              persist();
-              showDate();
-              settled();
-            },
-          },
-          [
-            ["exact", "Exact"],
-            ["approx", "About"],
-            ["before", "Before"],
-            ["after", "After"],
-          ].map(([value, label]) => el("option", { value }, label)),
-        ),
-      ]),
-    ]);
-    factsHost.append(el("div", { class: "rv-facts__row" }, [titleField, dateField]));
-    session.factsParts = parts;
-    // what the archive will show for this date, or why it cannot: the
-    // reviewer's own certainty and granularity, said back (FamilySearch shows
-    // the standardised date beneath the field for the same reason)
-    const hint = el("div", { class: "rv-facts__hint", id: "rv-facts-date-hint" });
-    factsHost.append(hint);
-    function applyParts() {
-      facts.date = dateFromParts(parts);
-      persist();
+      ]);
+      factsHost.append(el("div", { class: "rv-facts__row" }, [titleField, dateField]));
+      session.factsParts = parts;
+      // what the archive will show for this date, or why it cannot: the
+      // reviewer's own certainty and granularity, said back (FamilySearch shows
+      // the standardised date beneath the field for the same reason)
+      const hint = el("div", { class: "rv-facts__hint", id: "rv-facts-date-hint" });
+      factsHost.append(hint);
+      function applyParts() {
+        facts.date = dateFromParts(parts);
+        persist();
+        showDate();
+        settled();
+      }
+      function showDate() {
+        if (!parts.year) {
+          hint.textContent = "a year is enough, if that is all you know";
+          return;
+        }
+        if (parts.day && !parts.month) {
+          hint.textContent = "add a month before the day";
+          return;
+        }
+        if (!facts.date) {
+          hint.textContent = "that day does not exist in that month";
+          return;
+        }
+        hint.textContent = dateLabel({ date: facts.date, date_precision: precisionFor(facts.date, facts.certainty) });
+      }
       showDate();
-      settled();
-    }
-    function showDate() {
-      if (!parts.year) {
-        hint.textContent = "a year is enough, if that is all you know";
-        return;
+      if (doc.waitingPages?.length) {
+        // the document is confirmed whole, and these pages still carry the
+        // machine's draft rows — name them instead of offering the confirm
+        factsHost.append(
+          el(
+            "div",
+            { class: "rv-facts__waiting rv-waiting" },
+            `${doc.waitingPages.length} page${doc.waitingPages.length === 1 ? "" : "s"} of this document (${doc.waitingPages.join(", ")}) ${
+              doc.waitingPages.length === 1 ? "has" : "have"
+            } not passed the row check — check the rows to finish it.`,
+          ),
+        );
       }
-      if (parts.day && !parts.month) {
-        hint.textContent = "add a month before the day";
-        return;
-      }
-      if (!facts.date) {
-        hint.textContent = "that day does not exist in that month";
-        return;
-      }
-      hint.textContent = dateLabel({ date: facts.date, date_precision: precisionFor(facts.date, facts.certainty) });
-    }
-    showDate();
-    if (doc.waitingPages?.length) {
-      // the document is confirmed whole, and these pages still carry the
-      // machine's draft rows — name them instead of offering the confirm
-      factsHost.append(
-        el(
-          "div",
-          { class: "rv-facts__waiting rv-waiting" },
-          `${doc.waitingPages.length} page${doc.waitingPages.length === 1 ? "" : "s"} of this document (${doc.waitingPages.join(", ")}) ${
-            doc.waitingPages.length === 1 ? "has" : "have"
-          } not passed the row check — check the rows to finish it.`,
-        ),
-      );
     }
   }
   session.ctxHost = ctxHost;
@@ -3062,6 +3107,10 @@ function verifiedControl(session, lineIndex, kind) {
 /** The page's confirm gate, updated in place after a kind change or a
  *  placement. The note names the phrase; only unset points block. */
 function refreshPointGate(session) {
+  if (session.readOnly) {
+    session.gateHost?.replaceChildren();
+    return;
+  }
   const { batch, docIndex, pageIndex } = session;
   const doc = batch?.documents?.[docIndex];
   const page = doc?.pages?.[pageIndex];
@@ -3285,6 +3334,13 @@ function renderRowPanel(session) {
   if (!host || !pane) return;
   host.replaceChildren();
   session.moveHost?.replaceChildren();
+  if (session.readOnly) {
+    pane.dataset.state = "default";
+    host.append(
+      el("div", { class: "rv-ctx__note" }, "This document is agreed — the reading is the archive's own copy of it."),
+    );
+    return;
+  }
   const moving = session.moving !== null;
   pane.dataset.state = moving ? "move" : session.selLine === null ? "default" : "row";
   if (moving) {
@@ -3415,6 +3471,7 @@ function renderProgress(session) {
   const host = session.statusHost;
   if (!host) return;
   host.replaceChildren();
+  if (session.readOnly) return;
   const { batch, docIndex, pageIndex } = session;
   const doc = batch?.documents?.[docIndex];
   const page = doc?.pages?.[pageIndex];
@@ -3643,6 +3700,18 @@ function moveInterjectionTo(session, line, after) {
  *  every word is a button and the phrase is placed before the tapped one. */
 function renderTx(session) {
   const { batch, docIndex, pageIndex } = session;
+  if (session.readOnly) {
+    // the archive's copy: the agreed text as it stands, nothing to edit
+    const txb = session.txBody;
+    const agreed = batch.documents[docIndex].text || "";
+    txb.replaceChildren(
+      ...agreed
+        .split("\n")
+        .filter((line) => line.trim())
+        .map((line) => el("div", { class: "rv-line rv-line--body" }, line)),
+    );
+    return;
+  }
   const doc = batch.documents[docIndex];
   const page = doc.pages[pageIndex];
   const layout = doc.layouts?.[page] || null;
@@ -3809,6 +3878,26 @@ export function pagesAwaitingReRead(doc, processing) {
 }
 
 async function confirmNext(session) {
+  // an agreed document is not confirmed again: its archive copy IS the record
+  if (session.readOnly) return skipNext(session);
+  // ONE confirm at a time. The press posts a page approval per page and then
+  // the document's confirmation; a second press while that runs posts the
+  // whole set again (user: "I clicked twice because nothing happened the
+  // first time").
+  if (session.confirming) return;
+  session.confirming = true;
+  session.confirmBtn?.setAttribute("aria-busy", "true");
+  if (session.confirmBtn) session.confirmBtn.disabled = true;
+  try {
+    await settleDocument(session);
+  } finally {
+    session.confirming = false;
+    session.confirmBtn?.removeAttribute("aria-busy");
+    refreshPointGate(session);
+  }
+}
+
+async function settleDocument(session) {
   const { batch, docIndex } = session;
   const doc = batch.documents[docIndex];
   const page = doc.pages[session.pageIndex];

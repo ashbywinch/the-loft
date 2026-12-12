@@ -18,6 +18,7 @@ from pipeline.api.sync import (
     Outbox,
     demote_stale_jobs,
     draft_payloads,
+    migrate_job_states,
     page_job_state,
     record_confirmation,
     reprocess_page_transcription,
@@ -788,6 +789,33 @@ def test_a_legacy_bare_state_is_judged_by_the_files_moment(tmp_path: Path) -> No
     receipt = _read_page(tmp_path, written_at=time.time() + 60)
     assert page_job_state("adopt-0001", tmp_path) == {}
     assert receipt.exists()
+
+
+def test_migrate_job_states_rewrites_a_bare_state_at_the_files_mtime(tmp_path: Path) -> None:
+    """The old file held a bare state string; the record carries `at`. The
+    migration converts it once, and the mtime is the moment it was written."""
+    batch = tmp_path / "adopt-0001"
+    (batch / "ocr-guess").mkdir(parents=True)
+    jobs = batch / "ocr-guess" / ".jobs.json"
+    jobs.write_text('{"p1.jpg": "failed"}', encoding="utf-8")
+
+    migrate_job_states(tmp_path)
+
+    record = json.loads(jobs.read_text(encoding="utf-8"))["p1.jpg"]
+    assert record["state"] == "failed"
+    assert record["at"] == pytest.approx(jobs.stat().st_mtime, abs=1)
+
+
+def test_migrate_job_states_leaves_a_record_shaped_file_alone(tmp_path: Path) -> None:
+    batch = tmp_path / "adopt-0001"
+    (batch / "ocr-guess").mkdir(parents=True)
+    jobs = batch / "ocr-guess" / ".jobs.json"
+    original = '{"p1.jpg": {"state": "transcribing", "at": 1.0}}'
+    jobs.write_text(original, encoding="utf-8")
+
+    migrate_job_states(tmp_path)
+
+    assert jobs.read_text(encoding="utf-8") == original
 
 
 def test_demote_stale_jobs_marks_killed_transcriptions_failed(tmp_path: Path) -> None:

@@ -100,6 +100,7 @@ from pipeline.api.sync import (
     document_readiness,
     draft_payloads,
     identify_document,
+    migrate_job_states,
     page_job_state,
     pages_pending,
     record_confirmation,
@@ -1665,6 +1666,10 @@ class Server:
 
     def serve(self) -> None:
         """Run until interrupted — the surface the `loft serve` command starts."""
+        # a `.jobs.json` written before states carried their moment is
+        # rewritten once, here — the record shape is the only shape a reader
+        # meets, so the old one is converted, never tolerated
+        migrate_job_states(LoftPaths.WORK_DIR)
         # a previous run's reprocess threads died with the process — any page
         # left "transcribing" demotes to "failed" (its text is stale; the
         # warning shows, never a silent half-done page, 2026-08-16). The live

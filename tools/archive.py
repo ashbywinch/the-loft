@@ -14,10 +14,14 @@ in 2060 can follow the chain (docs/archive-durability.md).
 
 from __future__ import annotations
 
+import fcntl
+import hashlib
 import json
 import re
+import tempfile
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, NamedTuple, TypeVar, cast, overload
@@ -165,6 +169,25 @@ TTable = TypeVar("TTable", PeopleTable, PlacesTable, OrgsTable, ThemesTable, Imp
 def _escapes(filename: str) -> bool:
     """Whether a bare filename could leave its directory: a separator or '..'."""
     return "/" in filename or "\\" in filename or ".." in filename
+
+
+@contextmanager
+def _publish_file_lock(data_dir: Path) -> Iterator[None]:
+    """A host-wide exclusive lock for one projection directory.
+
+    Keyed by the resolved output path in the temp directory, so the server and
+    a CLI run (different processes, same `app/data`) serialize; the lock file
+    never lands in the repo. The lock is a POSIX facility, like the host the
+    archive runs on."""
+    key = hashlib.sha1(str(Path(data_dir).resolve()).encode()).hexdigest()[:12]
+    path = Path(tempfile.gettempdir()) / f"loft-publish-{key}.lock"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("w") as handle:
+        fcntl.flock(handle, fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(handle, fcntl.LOCK_UN)
 
 
 class ArchiveError(RuntimeError):
@@ -1235,9 +1258,13 @@ class Archive:
 
     def publish(self, data_dir: Path = Path("app/data")) -> None:
         """Regenerate the projection (app/data) from the archive — the
-        curator's publish act; the derivation is Projection's machinery. One
-        build at a time: they share the staging folder."""
-        with self._publish_lock:
+        curator's publish act; the derivation is Projection's machinery.
+
+        One writer at a time, ACROSS PROCESSES: the server publishes on every
+        approval and confirmation, and a `loft publish` run beside it stages
+        into the same `assets.tmp`. The thread lock covers this process; the
+        file lock covers the CLI beside the server (2026-12-12)."""
+        with self._publish_lock, _publish_file_lock(data_dir):
             Projection(self, data_dir).build()
 
     def _ensure_import_session(self) -> None:

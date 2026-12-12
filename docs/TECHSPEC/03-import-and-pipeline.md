@@ -727,12 +727,15 @@ and its confirmation waits until every page has passed the row check. The
 boundary records the facts with the decision, so a reopened document shows
 what the archive holds.
 
-**Agreeing a document does not spend the reviewer's working copy.** The
-corrections, kinds, placements, ticks and facts stay in place; the archive's
-item is a copy of them and the document's STATUS says it is agreed. Clearing
-the copy left a confirmed document drawing its raw draft — the reviewer's work
-appeared lost, and confirming again would have replaced the agreed text with
-that draft (user, 2026-12-12). The facts are a
+**The archive's copy replaces the working copy once it makes the round
+trip.** Until the confirmation is in the archive (`text` absent from the
+payload) the corrections, kinds, placements, ticks and facts stay in place, so
+nothing is lost while the push is in flight. Once the payload carries the
+agreed text, that copy IS the reading: the surface renders the archive's text
+and its facts read-only, and the local draft and amends are dropped. The
+document keeps its agreed status and is navigated, never confirmed again.
+
+The facts are a
 labelled Title and Date strip, not two unlabelled boxes. The gate NAMES the missing fact
 ("needs its date") rather than demanding both, and the title starts from the
 document's own evidence — its greeting, else its first words, the same string

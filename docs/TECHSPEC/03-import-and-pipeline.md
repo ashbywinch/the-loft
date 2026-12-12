@@ -664,9 +664,21 @@ correction: the two are separate records, and only the verdict is removed.
 The row's dimming follows the same rule: it greys the row's own words and
 never an unverified interjection read inside it, because that phrase is its
 own line with its own verdict.
-Trove's per-line +/− (split/merge lines) applies where the reading merged two
-lines (the open item below). Corrections change only the edited line's
-words; confirming publishes the corrected text (`04-live-system.md` §17.5).
+**Pieces.** The reading's rows are the page's text lines; a piece is one or
+more of them read as ONE piece of writing — a paragraph, a quotation, a
+heading, a note in the margin. The read proposes one piece per line; the
+reviewer groups them in the transcript, where the row panel offers "Join with
+the piece above", "Join with the piece below" and "Split after this line"
+(Trove's per-line split/merge, on text instead of geometry). The piece is
+typed and verified as a whole: the four kind choices write the kind to every
+line the piece holds, so one piece never carries two kinds, and the piece has
+ONE 44px `Verified` tick — checked only when every line of it is verified,
+writing or lifting each line's own record. A piece of two or more lines is one
+block with a rule at its edge. The grouping is stored per batch, document and
+page (`loft-review-regions`) like the corrections, and the page is unchanged:
+its rows keep their own tints, so a piece's ink is the tint of its rows.
+Corrections change only the edited line's words; confirming publishes the
+corrected text (`04-live-system.md` §17.5).
 One editor serves a row and an inline interjection alike — the same input,
 strike, underline, accept and discard. It is ONE implementation, so the two
 cannot diverge. An interjection's editor opens at its target row, which is

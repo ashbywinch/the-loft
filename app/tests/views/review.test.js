@@ -28,10 +28,10 @@ import {
   outboxPending,
   panViewToBox,
   pageRegions,
-  mergeRegions,
-  splitRegion,
+  pieceOf,
+  joinPieces,
+  splitPiece,
   regionKey,
-  regionKind,
   reconcilePoints,
   rowAdjustmentBody,
   ROWS_ORIGIN_KEY,
@@ -1390,6 +1390,57 @@ describe("the read's kinds and the interjection's point", () => {
   });
 });
 
+describe("the reading's pieces in the transcript", () => {
+  function stub() {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        json: async () => ({
+          batch_id: "adopt-1",
+          label: "Pile",
+          documents: [{ ...DOC, status: "review" }],
+          processing: {},
+        }),
+      }),
+    );
+  }
+
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("joins two lines into one piece: one block, one tick, one kind", async () => {
+    localStorage.clear();
+    stub();
+    const main = document.createElement("main");
+    render(main, { arg: "adopt-1", rest: ["review", "adopt-1", "0", "0"] });
+    await vi.waitFor(() => expect(main.querySelector('.rv-line[data-index="0"]')).toBeTruthy());
+    main.querySelector('.rv-line[data-index="0"]').dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    await vi.waitFor(() => expect(main.querySelector(".rv-ctx__piece")).toBeTruthy());
+    [...main.querySelectorAll(".rv-ctx__piece .rv-kindbtn")]
+      .find((button) => button.textContent === "Join with the piece below")
+      .click();
+    // one block holds both lines, and the tick is drawn once
+    await vi.waitFor(() => expect(main.querySelectorAll(".rv-block--piece").length).toBe(1));
+    const block = main.querySelector(".rv-block--piece");
+    expect([...block.querySelectorAll(".rv-line")].map((row) => row.dataset.index)).toEqual(["0", "1"]);
+    expect(block.querySelectorAll(".rv-ok").length).toBe(1);
+    expect(main.querySelector(".rv-ctx__piece .rv-ctx__note").textContent).toBe("One piece of 2 lines.");
+    // typing the piece types every line of it
+    [...main.querySelectorAll(".rv-ctx__kinds .rv-kindbtn")].find((button) => button.textContent === "Note").click();
+    await vi.waitFor(() => expect(main.querySelectorAll(".rv-block--piece .rv-line--note").length).toBe(2));
+    // one tick verifies both lines of the piece
+    main.querySelector(".rv-block--piece .rv-ok").dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    await vi.waitFor(() => expect(main.textContent).toContain("2 of 2 lines verified"));
+    expect(main.querySelectorAll(".rv-block--piece .rv-ok--checked").length).toBe(1);
+    // and the split act returns the two lines to their own pieces
+    [...main.querySelectorAll(".rv-ctx__piece .rv-kindbtn")]
+      .find((button) => button.textContent === "Split after this line")
+      .click();
+    await vi.waitFor(() => expect(main.querySelectorAll(".rv-block--piece").length).toBe(0));
+  });
+});
+
 describe("the reading's kinds by placement", () => {
   const KIND_DOC = {
     batch_id: "adopt-1",
@@ -1477,9 +1528,13 @@ describe("the reading's kinds by placement", () => {
     expect(main.querySelector(".rv-wfi")).toBeNull();
     expect(main.querySelector(".rv-kindbtn--current").textContent).toBe("Body");
     expect(main.querySelector(".rv-kindbtn--current").getAttribute("aria-pressed")).toBe("true");
-    // the four kind choices and the text edit
-    const labels = [...main.querySelectorAll(".rv-kindbtn")].map((b) => b.textContent);
+    // the four kind choices and the text edit, then this piece's own acts
+    const labels = [...main.querySelectorAll(".rv-ctx__kinds .rv-kindbtn")].map((b) => b.textContent);
     expect(labels).toEqual(["Body", "Interjection", "Marginalia", "Note", "Edit the text"]);
+    // a one-line piece can be joined, and there is nothing to split off
+    const piece = [...main.querySelectorAll(".rv-ctx__piece .rv-kindbtn")].map((b) => b.textContent);
+    expect(piece).toEqual(["Join with the piece below"]);
+    expect(main.querySelector(".rv-ctx__piece .rv-ctx__note").textContent).toBe("This piece is one line.");
     // a second click lets the row go
     main.querySelector('.rv-line[data-index="0"]').dispatchEvent(new MouseEvent("click", { bubbles: true }));
     await vi.waitFor(() => expect(main.querySelector(".rv-ctx__excerpt")).toBeNull());
@@ -2989,46 +3044,52 @@ describe("the document's facts survive a lost page and stay once agreed", () => 
 });
 
 describe("the reading's regions — the reviewer's grouping of lines into pieces", () => {
-  it("a page with no grouping is one region per line", () => {
-    const regions = pageRegions(undefined, [0, 1, 2]);
-    expect(regions.groups).toEqual([[0], [1], [2]]);
-    expect(regions.types).toEqual({});
+  it("a page with no grouping is one piece per line", () => {
+    expect(pageRegions(undefined, [0, 1, 2]).groups).toEqual([[0], [1], [2]]);
   });
 
   it("keeps the stored grouping, drops lines that vanished, and adds new ones", () => {
-    const page = { groups: [[0, 1], [3], [9]], types: { 0: "note" } };
+    const page = { groups: [[0, 1], [3], [9]] };
     // line 3 vanished from the re-read; line 4 is new
     expect(pageRegions(page, [0, 1, 4]).groups).toEqual([[0, 1], [4]]);
   });
 
-  it("merges a region with the one after it, keeping the earlier kind", () => {
-    const page = { groups: [[0, 1], [2, 3], [4]], types: { 0: "note", 2: "body", 4: "note" } };
-    const merged = mergeRegions(page, 0);
-    expect(merged.groups).toEqual([[0, 1, 2, 3], [4]]);
-    expect(merged.types).toEqual({ 0: "note", 4: "note" });
-    // the last region has nothing after it
-    expect(mergeRegions(page, 2)).toBe(page);
+  it("finds the piece that holds a line, and a lone line is its own piece", () => {
+    const page = {
+      groups: [
+        [0, 1],
+        [2, 3],
+      ],
+    };
+    expect(pieceOf(page, 3)).toEqual([2, 3]);
+    expect(pieceOf(page, 7)).toEqual([7]);
   });
 
-  it("splits a region after a line, both halves keeping its kind", () => {
-    const page = { groups: [[0, 1, 2, 3]], types: { 0: "marginalia" } };
-    const split = splitRegion(page, 1);
-    expect(split.groups).toEqual([
+  it("joins a piece with the one above or below it", () => {
+    const page = { groups: [[0, 1], [2, 3], [4]] };
+    expect(joinPieces(page, 2, "above").groups).toEqual([[0, 1, 2, 3], [4]]);
+    expect(joinPieces(page, 2, "below").groups).toEqual([
+      [0, 1],
+      [2, 3, 4],
+    ]);
+    // no neighbour in that direction: the page is unchanged
+    expect(joinPieces(page, 0, "above")).toBe(page);
+    expect(joinPieces(page, 4, "below")).toBe(page);
+  });
+
+  it("splits a piece after a line", () => {
+    const page = { groups: [[0, 1, 2, 3]] };
+    expect(splitPiece(page, 1).groups).toEqual([
       [0, 1],
       [2, 3],
     ]);
-    expect(regionKind([2, 3], [], (key) => split.types[key])).toBe("marginalia");
-    // splitting after the last line of a region changes nothing
-    expect(splitRegion(page, 3)).toBe(page);
+    // splitting after the last line of a piece changes nothing
+    expect(splitPiece(page, 3)).toBe(page);
+    // a line in no piece has nothing to split
+    expect(splitPiece(page, 9)).toBe(page);
   });
 
-  it("types a region by the reviewer's choice, else the read's kind of its first line", () => {
-    const lines = [
-      { index: 0, kind: "body" },
-      { index: 1, kind: "note" },
-    ];
-    expect(regionKind([0, 1], lines, () => "")).toBe("body");
-    expect(regionKind([0, 1], lines, () => "note")).toBe("note");
+  it("keys a piece by its first line", () => {
     expect(regionKey([7, 8])).toBe("7");
   });
 });

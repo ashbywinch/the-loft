@@ -998,6 +998,7 @@ function makeSession(batch, docIndex) {
     kinds: loadKinds(batch.batchId, docIndex), // page -> {lineIndex: {kind, original}} — the reviewer's reclassification
     points: loadPoints(batch.batchId, docIndex), // page -> {lineIndex: {point, original}} — the reviewer's placement
     verified: loadVerified(batch.batchId, docIndex), // page -> {lineIndex: the text the reviewer verified}
+    regions: loadRegions(batch.batchId, docIndex), // page -> {groups: [[lineIndex, …]]} — the reviewer's pieces
     moving: null, // the interjection line being moved in the transcript
     ctxHost: null, // the pane's selected-row region (its kinds and its acts)
     moveHost: null, // the pane's caret-mode bar
@@ -1199,16 +1200,19 @@ function renderSurface(main, session) {
       !Object.keys(session.edits?.[page] || {}).length &&
       !Object.keys(session.kinds?.[page] || {}).length &&
       !Object.keys(session.points?.[page] || {}).length &&
-      !Object.keys(session.verified?.[page] || {}).length;
+      !Object.keys(session.verified?.[page] || {}).length &&
+      !Object.keys(session.regions?.[page] || {}).length;
     if (!empty) {
       clearEdits(batch.batchId, docIndex);
       clearKinds(batch.batchId, docIndex);
       clearPoints(batch.batchId, docIndex);
       clearVerified(batch.batchId, docIndex);
+      clearRegions(batch.batchId, docIndex);
       session.edits = {};
       session.kinds = {};
       session.points = {};
       session.verified = {};
+      session.regions = {};
     }
   }
   // a page being reworked on the backend must not be shown — land on the
@@ -2693,16 +2697,18 @@ function applyEdit(session, lineIndex, text) {
  *  as the ticket. No correction is written — saying the line is right is not
  *  an edit, and a later edit leaves the row unverified until it is ticked
  *  again: an edit is never a verdict. */
-function applyMarkedFine(session, lineIndex) {
+function applyMarkedFine(session, lineIndex, group = [lineIndex]) {
   const { batch, docIndex, pageIndex } = session;
   const doc = batch.documents[docIndex];
   const page = doc.pages[pageIndex];
-  const line = pageLines(doc, page).find((one) => one.index === lineIndex);
-  if (!line) return;
-  session.verified[page] = {
-    ...(session.verified[page] || {}),
-    [lineIndex]: editedText(line, session.edits[page] || {}),
-  };
+  const lines = pageLines(doc, page);
+  const edits = session.edits[page] || {};
+  const next = { ...(session.verified[page] || {}) };
+  for (const index of group) {
+    const line = lines.find((one) => one.index === index);
+    if (line) next[index] = editedText(line, edits);
+  }
+  session.verified[page] = next;
   saveVerified(batch.batchId, docIndex, session.verified);
   renderTx(session);
   renderRowPanel(session);
@@ -2951,9 +2957,10 @@ export function verifiedProgress(doc, page, verified, edits, kinds = {}, points 
 
 // -- the reading's regions: the reviewer's grouping of lines into pieces ------
 // A region is the archive's text block (ALTO's TextBlock, Transkribus's text
-// region): a set of lines that are ONE piece of writing, typed once. The read
-// proposes none; the reviewer groups in the transcript (merge / split), and the
-// kind and the Verified tick belong to the region, not to each line.
+// region): the lines that are ONE piece of writing. The read proposes none;
+// the reviewer groups in the transcript, and the piece is typed and verified
+// as a whole — its kind is written to every line it holds, so one piece can
+// never carry two kinds.
 
 const REGIONS_KEY = "loft-review-regions";
 
@@ -2970,8 +2977,9 @@ export function clearRegions(batchId, docIndex) {
 }
 
 /** One page's regions: the stored grouping restricted to the lines that still
- *  exist, in page order; a page with no stored grouping is one region per
- *  line (nothing is grouped until the reviewer groups it). */
+ *  exist, in page order, with any ungrouped line its own piece. A page with
+ *  no stored grouping is one piece per line — nothing is grouped until the
+ *  reviewer groups it. */
 export function pageRegions(page, indices) {
   const stored = page?.groups;
   const known = new Set(indices);
@@ -2985,52 +2993,46 @@ export function pageRegions(page, indices) {
   const seen = new Set(groups.flat());
   for (const index of indices) if (!seen.has(index)) groups.push([index]);
   groups.sort((a, b) => a[0] - b[0]);
-  return { groups, types: page?.types || {} };
+  return { groups };
 }
 
 /** A region's key is its first line's index — stable while the region keeps
- *  its first line, which a merge and a split both do. */
+ *  its first line, which a join and a split both do. */
 export function regionKey(group) {
   return String(group[0]);
 }
 
-/** Merge a region with the one after it; the earlier region's kind is kept. */
-export function mergeRegions(page, index) {
-  const groups = (page?.groups || []).map((group) => [...group]);
-  if (index < 0 || index >= groups.length - 1) return page;
-  const merged = [...groups[index], ...groups[index + 1]];
-  const types = { ...(page?.types || {}) };
-  delete types[regionKey(groups[index + 1])];
-  const next = {
-    groups: [...groups.slice(0, index), merged, ...groups.slice(index + 2)],
-    types,
-  };
-  return next;
+/** The piece that holds a line; a line no page grouping names is its own
+ *  piece. */
+export function pieceOf(page, lineIndex) {
+  return (page?.groups || []).find((group) => group.includes(lineIndex)) || [lineIndex];
 }
 
-/** Split the region that holds `lineIndex` AFTER that line; both halves
- *  inherit the region's kind. Returns the page unchanged when the split would
- *  make an empty half. */
-export function splitRegion(page, lineIndex) {
+/** Join the piece that holds `lineIndex` with its neighbour above or below.
+ *  Returns the page unchanged when there is no neighbour to join. */
+export function joinPieces(page, lineIndex, direction) {
+  const groups = (page?.groups || []).map((group) => [...group]);
+  const at = groups.findIndex((group) => group.includes(lineIndex));
+  if (at < 0) return page;
+  const other = direction === "above" ? at - 1 : at + 1;
+  if (other < 0 || other >= groups.length) return page;
+  const joinAt = Math.min(at, other);
+  const merged = [...groups[joinAt], ...groups[joinAt + 1]];
+  return { groups: [...groups.slice(0, joinAt), merged, ...groups.slice(joinAt + 2)] };
+}
+
+/** Split the piece that holds `lineIndex` AFTER that line. Returns the page
+ *  unchanged when the line ends its piece (nothing to split off). */
+export function splitPiece(page, lineIndex) {
   const groups = (page?.groups || []).map((group) => [...group]);
   const at = groups.findIndex((group) => group.includes(lineIndex));
   if (at < 0) return page;
   const group = groups[at];
   const cut = group.indexOf(lineIndex);
-  if (cut === group.length - 1) return page; // nothing after it to split off
-  const head = group.slice(0, cut + 1);
-  const tail = group.slice(cut + 1);
-  const types = { ...(page?.types || {}) };
-  types[regionKey(tail)] = types[regionKey(group)] ?? "";
-  const next = { groups: [...groups.slice(0, at), head, tail, ...groups.slice(at + 1)], types };
-  return next;
-}
-
-/** A region's kind: the reviewer's choice, else the read's kind of its first
- *  line (a region is ONE piece, so one kind). */
-export function regionKind(group, lines, kindOf) {
-  const key = regionKey(group);
-  return kindOf(key) || (lines.find((line) => line.index === group[0])?.kind ?? "body");
+  if (cut === group.length - 1) return page;
+  return {
+    groups: [...groups.slice(0, at), group.slice(0, cut + 1), group.slice(cut + 1), ...groups.slice(at + 1)],
+  };
 }
 
 /** The interjections the page cannot be confirmed with: the reviewer's
@@ -3144,20 +3146,43 @@ function inlineInterjection(session, row) {
  *  row only repeated the action — docs/UI.md's .link-toggle names the item);
  *  the checkbox's accessible name carries the row. An interjection whose
  *  point is unset cannot be ticked (its row opens the placement instead). */
-function verifiedControl(session, lineIndex, kind) {
+/** The Verified tick of a piece: one tick for the whole group of lines. It
+ *  is checked only when every line in the piece is verified, and presses
+ *  write or lift each line's own record — the verdict is per line at rest,
+ *  one act at the surface. */
+function verifiedControl(session, lineIndex, kind, group = [lineIndex]) {
   const { batch, docIndex, pageIndex } = session;
-  const page = batch.documents[docIndex].pages[pageIndex];
-  const line = pageLines(batch.documents[docIndex], page).find((one) => one.index === lineIndex);
+  const doc = batch.documents[docIndex];
+  const page = doc.pages[pageIndex];
+  const lines = pageLines(doc, page);
+  const edits = session.edits[page] || {};
+  const line = lines.find((one) => one.index === lineIndex);
   const verifiedMap = session.verified[page] || {};
-  const isChecked = line ? isVerified(verifiedMap, line, session.edits[page] || {}) : false;
+  const members = group.filter((index) => lines.some((one) => one.index === index));
+  const isChecked =
+    members.length > 0 &&
+    members.every((index) =>
+      isVerified(
+        verifiedMap,
+        lines.find((one) => one.index === index),
+        edits,
+      ),
+    );
   const blocked = kind === "interjection" && !placedPoint(effectivePoint(line || {}, session.points?.[page]));
-  const text = line ? editedText(line, session.edits[page] || {}) : "";
-  const name = text ? `Verify: ${text.length > 48 ? `${text.slice(0, 48)}…` : text}` : "Verify this line";
+  const text = line ? editedText(line, edits) : "";
+  const one = members.length <= 1;
+  const name = one
+    ? text
+      ? `Verify: ${text.length > 48 ? `${text.slice(0, 48)}…` : text}`
+      : "Verify this line"
+    : `Verify this piece (${members.length} lines)`;
   return el(
     "label",
     {
       class: "rv-ok" + (isChecked ? " rv-ok--checked" : ""),
-      title: isChecked ? "Mark this line as not verified" : "Mark this line as verified",
+      title: isChecked
+        ? `Mark this ${one ? "line" : "piece"} as not verified`
+        : `Mark this ${one ? "line" : "piece"} as verified`,
       onclick: (event) => {
         event.stopPropagation();
         if (blocked) {
@@ -3171,7 +3196,7 @@ function verifiedControl(session, lineIndex, kind) {
           // un-ticking lifts the judgment and NOTHING else: the reviewer's
           // correction to the row stays
           const next = { ...verifiedMap };
-          delete next[lineIndex];
+          for (const index of members) delete next[index];
           session.verified[page] = next;
           saveVerified(batch.batchId, docIndex, session.verified);
           renderTx(session);
@@ -3179,7 +3204,7 @@ function verifiedControl(session, lineIndex, kind) {
           renderProgress(session);
           refreshPointGate(session);
         } else {
-          applyMarkedFine(session, lineIndex);
+          applyMarkedFine(session, lineIndex, members);
         }
       },
     },
@@ -3377,15 +3402,66 @@ function toggleSelect(session, lineIndex) {
 /** The reviewer's reclassification of one row — a body line made an
  *  interjection, a note made marginalia. It persists with the review and
  *  the action bar's own sentence follows it. */
+/** One page's pieces as the transcript shows them — the rows with words
+ *  (an inline interjection is not a piece of its own) — and the piece that
+ *  holds the given line. */
+function pieceGroups(session, page, lineIndex) {
+  const doc = session.batch.documents[session.docIndex];
+  const { rows } = readingRows(doc, page, session.edits[page] || {}, session.kinds[page], session.points[page]);
+  const { groups } = pageRegions(
+    session.regions?.[page],
+    rows.map((row) => row.line.index),
+  );
+  return { rows, groups, group: groups.find((one) => one.includes(lineIndex)) || [lineIndex] };
+}
+
+/** Store a new grouping for the page and redraw the surface it changed. */
+function setPieces(session, page, regions) {
+  const { batch, docIndex } = session;
+  session.regions[page] = regions;
+  saveRegions(batch.batchId, docIndex, session.regions);
+  renderTx(session);
+  renderRowPanel(session);
+  renderProgress(session);
+  refreshPointGate(session);
+}
+
+/** Join the selected line's piece with its neighbour above or below. */
+function joinPiece(session, lineIndex, direction) {
+  const page = session.batch.documents[session.docIndex].pages[session.pageIndex];
+  const { groups } = pieceGroups(session, page, lineIndex);
+  const next = joinPieces({ groups }, lineIndex, direction);
+  if (next.groups === groups) return;
+  setPieces(session, page, next);
+}
+
+/** Split the selected line's piece after that line. */
+function splitPieceAt(session, lineIndex) {
+  const page = session.batch.documents[session.docIndex].pages[session.pageIndex];
+  const { groups } = pieceGroups(session, page, lineIndex);
+  const next = splitPiece({ groups }, lineIndex);
+  if (next.groups === groups) return;
+  setPieces(session, page, next);
+}
+
+/** Type the PIECE a line belongs to: its kind is written to every line the
+ *  piece holds, so a piece can never carry two kinds (one region, one type —
+ *  the layout tools' TextRegion). */
 function setLineKind(session, lineIndex, kind) {
   const { batch, docIndex, pageIndex } = session;
   const doc = batch.documents[docIndex];
   const page = doc.pages[pageIndex];
-  const line = pageLines(doc, page).find((one) => one.index === lineIndex);
+  const lines = pageLines(doc, page);
+  const line = lines.find((one) => one.index === lineIndex);
   if (!line) return;
+  const { group } = pieceGroups(session, page, lineIndex);
   session.kinds[page] = { ...(session.kinds[page] || {}) };
-  if ((line.kind || "body") === kind) delete session.kinds[page][lineIndex];
-  else session.kinds[page][lineIndex] = { kind, original: line.text };
+  for (const index of group) {
+    const member = lines.find((one) => one.index === index);
+    if (!member) continue;
+    if ((member.kind || "body") === kind) delete session.kinds[page][index];
+    else session.kinds[page][index] = { kind, original: member.text };
+  }
   saveKinds(batch.batchId, docIndex, session.kinds);
   renderTx(session);
   renderRowPanel(session);
@@ -3474,6 +3550,39 @@ function renderRowPanel(session) {
   });
   kinds.append(edit);
   host.append(kinds);
+  // the piece: its size, and the acts that shape the grouping. Pieces are made
+  // here, in the transcript — the layout tools' merge and split, on text
+  // rather than drawn geometry.
+  const { rows: pieceRows, groups, group } = pieceGroups(session, page, line.index);
+  if (pieceRows.some((row) => row.line.index === line.index)) {
+    const at = groups.findIndex((one) => one.includes(line.index));
+    const piece = el("div", { class: "rv-ctx__piece" });
+    piece.append(
+      el(
+        "div",
+        { class: "rv-ctx__note" },
+        group.length > 1 ? `One piece of ${group.length} lines.` : "This piece is one line.",
+      ),
+    );
+    const pieceActs = el("div", { class: "rv-ctx__pieceacts" });
+    const pieceAct = (label, act) => {
+      const button = el("button", { class: "btn rv-kindbtn", type: "button" }, label);
+      button.addEventListener("click", (event) => {
+        event.stopPropagation();
+        act();
+      });
+      return button;
+    };
+    if (at > 0) pieceActs.append(pieceAct("Join with the piece above", () => joinPiece(session, line.index, "above")));
+    if (at >= 0 && at < groups.length - 1) {
+      pieceActs.append(pieceAct("Join with the piece below", () => joinPiece(session, line.index, "below")));
+    }
+    if (group.indexOf(line.index) < group.length - 1) {
+      pieceActs.append(pieceAct("Split after this line", () => splitPieceAt(session, line.index)));
+    }
+    if (pieceActs.children.length) piece.append(pieceActs);
+    host.append(piece);
+  }
   if (kind === "interjection") {
     const point = effectivePoint(line, session.points?.[page]);
     const placed = placedPoint(point);
@@ -3824,9 +3933,30 @@ function renderTx(session) {
 
   session.txBody.replaceChildren();
   const { rows, inline } = readingRows(doc, page, session.edits[page] || {}, session.kinds[page], session.points[page]);
+  // one block per piece: the rows of a group share a block element, so the
+  // piece's typing and its one Verified read as one thing
+  const visible = rows.filter((row) => !(session.moving !== null && row.kind === "interjection"));
+  const pieces = pageRegions(
+    session.regions?.[page],
+    visible.map((row) => row.line.index),
+  );
+  const pieceAt = new Map();
+  for (const group of pieces.groups) for (const index of group) pieceAt.set(index, group);
+  const blocks = new Map();
+  const anchors = new Map();
+  for (const row of visible) {
+    const group = pieceAt.get(row.line.index) || [row.line.index];
+    const key = regionKey(group);
+    if (!blocks.has(key)) {
+      const blockEl = el("div", { class: "rv-block" + (group.length > 1 ? " rv-block--piece" : "") });
+      blockEl.dataset.piece = key;
+      blocks.set(key, blockEl);
+      anchors.set(key, row.line.index);
+      session.txBody.append(blockEl);
+    }
+  }
 
-  rows.forEach((row) => {
-    if (session.moving !== null && row.kind === "interjection") return;
+  visible.forEach((row) => {
     const line = row.line;
     const shown = row.text;
     const verified = isVerified(session.verified[page] || {}, line, session.edits[page] || {});
@@ -3879,7 +4009,10 @@ function renderTx(session) {
         );
       }
       lineEl.append(textEl);
-      lineEl.append(verifiedControl(session, line.index, row.kind));
+      const group = pieceAt.get(line.index) || [line.index];
+      if (anchors.get(regionKey(group)) === line.index) {
+        lineEl.append(verifiedControl(session, line.index, row.kind, group));
+      }
       if (editingHere) lineEl.append(textEditor(session, editingHere.line, editingHere.text));
       // one click selects (no edit); the action bar edits from the selection
       lineEl.addEventListener("click", () => {
@@ -3887,7 +4020,7 @@ function renderTx(session) {
         toggleSelect(session, line.index);
       });
     }
-    session.txBody.append(lineEl);
+    blocks.get(regionKey(pieceAt.get(line.index) || [line.index]))?.append(lineEl);
   });
   // restore the scroll — a re-render of the same content must not move the
   // reader (P18: no dislocating moves); the selected line's scrollIntoView

@@ -1989,6 +1989,27 @@ summary:focus-visible {
   flex-wrap: wrap;
   gap: 4px;
 }
+/* a piece of two or more lines: one block, marked by the rule at its edge —
+   the transcript's grouping, never an outline on the handwriting page */
+.rv-block--piece {
+  border-left: 3px solid var(--accent-soft);
+  border-radius: var(--r-md);
+  margin: 6px 0;
+}
+.rv-block--piece .rv-line {
+  margin-bottom: 0;
+}
+.rv-ctx__pieceacts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.rv-ctx__piece {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--gap-sm);
+}
 .rv-ctx__place {
   display: flex;
   flex-wrap: wrap;

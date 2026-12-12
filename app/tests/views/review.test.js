@@ -3,6 +3,7 @@ import {
   bandAnchor,
   bandMargin,
   boxToDisplay,
+  cleanup,
   clearEdits,
   correctedDocumentText,
   correctedPageText,
@@ -1129,6 +1130,33 @@ describe("the read's kinds and the interjection's point", () => {
     [...main.querySelectorAll(".rv-kindbtn")].find((b) => b.textContent === "Body").click();
     await vi.waitFor(() => expect(main.querySelector('.rv-line[data-index="1"] .rv-wfi')).not.toBeNull());
     expect(main.querySelector('.rv-line[data-index="0"]').textContent).toContain("we played the Viols who");
+    vi.unstubAllGlobals();
+  });
+
+  it("leaving the surface with an open edit keeps it — the browser's back too", async () => {
+    localStorage.clear();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        json: async () => ({ batch_id: "adopt-1", label: "Pile", documents: [{ ...pointing, status: "review" }] }),
+      }),
+    );
+    const main = document.createElement("main");
+    render(main, { name: "review", arg: "adopt-1", rest: ["review", "adopt-1", "0", "0"] });
+    await vi.waitFor(() => expect(main.querySelector('.rv-line[data-index="0"]')).not.toBeNull());
+    main.querySelector('.rv-line[data-index="0"]').dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    await vi.waitFor(() => expect(main.textContent).toContain("Edit the text"));
+    [...main.querySelectorAll(".rv-kindbtn")].find((b) => b.textContent === "Edit the text").click();
+    await vi.waitFor(() => expect(main.querySelector(".rv-wfi")).not.toBeNull());
+    const input = main.querySelector(".rv-wfi");
+    input.value = "we played the Viols";
+    // the reader leaves by the BROWSER's back, not the app's: the router's
+    // cleanup is the only thing that runs, and it must accept the correction
+    cleanup();
+    const edits = JSON.parse(localStorage.getItem("loft-review-edits") || "{}");
+    expect(edits["adopt-1"]?.["0"]?.["p1.jpg"]?.["0"]?.text).toBe("we played the Viols");
     vi.unstubAllGlobals();
   });
 

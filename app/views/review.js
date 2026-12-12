@@ -3843,6 +3843,17 @@ async function confirmNext(session) {
 let currentSession = null; // the live surface (cleanup disconnects its observer)
 
 export function cleanup() {
+  // Leaving the surface must never cost the reviewer's work. The in-app back
+  // and the pagers already accept an open edit; the router's cleanup is the
+  // path the BROWSER's back (and any other route change) takes, and it was
+  // the one place a half-typed correction vanished. Everything else the
+  // reviewer changed is persisted as it happens (edits, kinds, placements,
+  // ticks, the document's facts), and cleared only by the confirmation.
+  if (currentSession) {
+    acceptEdit(currentSession);
+    saveCurrentResumePosition(currentSession);
+    void queueRotation(currentSession);
+  }
   // the pane's ResizeObserver and the reprocess poll are the only
   // long-lived resources — the DOM itself is discarded by the router's
   // replaceChildren

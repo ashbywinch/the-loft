@@ -648,10 +648,19 @@ own text is its label, and the checkbox's accessible name carries the row, so
 the word is not repeated beside every line; the progress line is what names
 the property. It is neutral until ticked, then the green tick and the row's
 dimmed state say it, alongside a "N of M lines verified" progress count and a
-bulk "Mark all as verified".
+bulk "Mark all as verified". The tick is a VERDICT on the row's current text,
+stored as its own record keyed by that text — correcting a line is not saying
+it is right, so an edit never ticks the row, and an edit after the tick leaves
+it unverified until it is ticked again. Lifting a tick never discards the
+correction: the two are separate records, and only the verdict is removed.
 Trove's per-line +/− (split/merge lines) applies where the reading merged two
 lines (the open item below). Corrections change only the edited line's
 words; confirming publishes the corrected text (`04-live-system.md` §17.5).
+The page draws no selection mark — no outline, no caret, no line box: a
+selected row is shown by the reading's own outline and by the page panning to
+its line. The correction's tints and the reading's lines are two different
+row lists, so an index may never mean both; the transcript paints a row's
+tint band only when the tint list is the reading's own row list.
 An interjection's point is accepted by the page's confirm; only an UNSET
 point blocks it. An interjection's row
 cannot be verified without a point: its Verified opens the placement, and

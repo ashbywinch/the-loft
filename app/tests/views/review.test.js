@@ -20,6 +20,8 @@ import {
   lineIndexForY,
   loadEdits,
   loadKinds,
+  loadVerified,
+  saveVerified,
   outboxAdd,
   outboxDrop,
   outboxPending,
@@ -723,7 +725,7 @@ describe("the dual-pane link — the image-y to line mapping", () => {
   });
 });
 
-describe("marking a line fine — the verbatim text counts as verified", () => {
+describe("marking a line fine — a verdict, not an edit", () => {
   it("the edit = the line's own text keeps the confirmed text unchanged", () => {
     saveEdits("adopt-1", 0, { "p1.jpg": { 0: { text: "line one", original: "line one" } } });
     expect(correctedDocumentText(DOC, { "p1.jpg": { 0: { text: "line one", original: "line one" } } })).toBe(
@@ -734,13 +736,13 @@ describe("marking a line fine — the verbatim text counts as verified", () => {
   it("a line checked off stays handled in a fresh session — the reviewer never redoes it (VR13)", () => {
     localStorage.clear();
     // session 1: the reviewer marks the line fine without editing — the
-    // persisted effect is an edit equal to the line's own verbatim text
-    saveEdits("adopt-1", 0, { "p1.jpg": { 0: { text: "line one", original: "line one" } } });
+    // verdict is its own record, and the text it judged is its ticket
+    saveVerified("adopt-1", 0, { "p1.jpg": { 0: "line one" } });
     // session 2: the reviewer returns — the handled line is still handled
-    const edits = loadEdits("adopt-1", 0);
-    expect(verifiedProgress(DOC, "p1.jpg", edits["p1.jpg"])).toEqual({ done: 1, total: 2 });
-    // and the confirmed text is exactly what the reviewer verified (verbatim)
-    expect(correctedDocumentText(DOC, edits)).toBe("line one\nline two\nline three");
+    const verified = loadVerified("adopt-1", 0);
+    expect(verifiedProgress(DOC, "p1.jpg", verified["p1.jpg"], {})).toEqual({ done: 1, total: 2 });
+    // and no correction was invented: the confirmed text is the read's own
+    expect(correctedDocumentText(DOC, loadEdits("adopt-1", 0))).toBe("line one\nline two\nline three");
   });
 });
 
@@ -1045,6 +1047,60 @@ describe("the read's kinds and the interjection's point", () => {
     await vi.waitFor(() => expect(main.querySelector(".rv-pane").dataset.state).toBe("move"));
     expect(main.querySelector(".rv-caret")).not.toBeNull();
     expect(main.querySelector(".rv-move__what").textContent).toContain("my dear");
+    vi.unstubAllGlobals();
+  });
+
+  it("an interjection's edit keeps the whole phrase visible and open when the reviewer taps it", async () => {
+    localStorage.clear();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        json: async () => ({ batch_id: "adopt-1", label: "Pile", documents: [{ ...pointing, status: "review" }] }),
+      }),
+    );
+    const main = document.createElement("main");
+    render(main, { name: "review", arg: "adopt-1", rest: ["review", "adopt-1", "0", "0"] });
+    await vi.waitFor(() => expect(main.querySelector(".rv-int")).not.toBeNull());
+    main.querySelector(".rv-int__text").dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    await vi.waitFor(() => expect(main.textContent).toContain("Edit the text"));
+    [...main.querySelectorAll(".rv-kindbtn")].find((b) => b.textContent === "Edit the text").click();
+    await vi.waitFor(() => expect(main.querySelector(".rv-wfi")).not.toBeNull());
+    const input = main.querySelector(".rv-wfi");
+    // the phrase is the whole phrase, sized to its text — not a 12em window
+    expect(input.value).toBe("my dear");
+    expect(parseInt(input.style.width, 10)).toBeGreaterThanOrEqual(input.value.length);
+    // a tap to place the cursor is not a click on the target row: the edit
+    // must not close (the reviewer's report)
+    input.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    expect(main.querySelector(".rv-wfi")).not.toBeNull();
+    expect(main.querySelector(".rv-ctx__excerpt").textContent).toContain("my dear");
+    vi.unstubAllGlobals();
+  });
+
+  it("selecting a line paints nothing on the page — no outline, no claim", async () => {
+    localStorage.clear();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        json: async () => ({ batch_id: "adopt-1", label: "Pile", documents: [{ ...pointing, status: "review" }] }),
+      }),
+    );
+    const main = document.createElement("main");
+    render(main, { name: "review", arg: "adopt-1", rest: ["review", "adopt-1", "0", "0"] });
+    await vi.waitFor(() => expect(main.querySelector('.rv-line[data-index="0"]')).not.toBeNull());
+    main.querySelector('.rv-line[data-index="0"]').dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    await vi.waitFor(() => expect(main.querySelector(".rv-ctx__excerpt")).not.toBeNull());
+    // the tints are the page's own records; the selection adds no path, no
+    // --mark stroke and no stale line box (user: "outlines all the
+    // handwriting words in red. Why?!")
+    expect(main.querySelector(".rv-claim")).toBeNull();
+    expect(main.querySelectorAll(".rv-lb").length).toBe(0);
+    const strokes = [...main.querySelectorAll(".rv-tints path")].map((path) => path.style.stroke);
+    expect(strokes.every((stroke) => !stroke)).toBe(true);
     vi.unstubAllGlobals();
   });
 
@@ -1767,9 +1823,12 @@ describe("the verify control — a 44px checkbox named by its row", () => {
       const fresh = main.querySelector(".rv-ok input");
       expect(fresh.checked).toBe(true);
     });
-    const edits = JSON.parse(localStorage.getItem("loft-review-edits") || "{}");
-    const stored = edits["b1"]?.["0"]?.["p1.jpg"]?.["0"];
-    expect(stored?.text ?? stored).toBe("line number 0");
+    const verified = JSON.parse(localStorage.getItem("loft-review-verified") || "{}");
+    expect(verified["b1"]?.["0"]?.["p1.jpg"]?.["0"]).toBe("line number 0");
+    // a verdict is not a correction: the line has no edit record
+    expect(
+      JSON.parse(localStorage.getItem("loft-review-edits") || "{}")["b1"]?.["0"]?.["p1.jpg"]?.["0"],
+    ).toBeUndefined();
   });
 });
 
@@ -1780,7 +1839,7 @@ describe("the approve tick — one click marks the line fine", () => {
   });
   afterEach(() => vi.unstubAllGlobals());
 
-  it("the FIRST click on an unchecked line's ○ marks it ✓ and records the edit", async () => {
+  it("the FIRST click on an unchecked line's ○ marks it ✓ and records the verdict", async () => {
     const main = document.createElement("main");
     render(main, { arg: "b1", rest: ["review", "b1", "0", "0"] });
     await vi.waitFor(() => expect(main.querySelector(".rv-ok")).toBeTruthy());
@@ -1793,9 +1852,58 @@ describe("the approve tick — one click marks the line fine", () => {
       const fresh = main.querySelector(".rv-ok");
       expect(fresh.classList.contains("rv-ok--checked")).toBe(true);
     });
+    const verified = JSON.parse(localStorage.getItem("loft-review-verified") || "{}");
+    expect(verified["b1"]?.["0"]?.["p1.jpg"]?.["0"]).toBe("line number 0");
+    expect(
+      JSON.parse(localStorage.getItem("loft-review-edits") || "{}")["b1"]?.["0"]?.["p1.jpg"]?.["0"],
+    ).toBeUndefined();
+  });
+
+  it("an edit is not a verdict, and lifting a tick keeps the correction", async () => {
+    const main = document.createElement("main");
+    render(main, { arg: "b1", rest: ["review", "b1", "0", "0"] });
+    await vi.waitFor(() => expect(main.querySelector(".rv-line")).toBeTruthy());
+    // correct line 0 through the pane's own Edit
+    main.querySelector('.rv-line[data-index="0"]').dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    await vi.waitFor(() => expect(main.textContent).toContain("Edit the text"));
+    [...main.querySelectorAll(".rv-kindbtn")].find((b) => b.textContent === "Edit the text").click();
+    await vi.waitFor(() => expect(main.querySelector(".rv-wfi")).toBeTruthy());
+    const input = main.querySelector(".rv-wfi");
+    input.value = "my correction";
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    await vi.waitFor(() =>
+      expect(main.querySelector('.rv-line[data-index="0"] .rv-lt').textContent).toBe("my correction"),
+    );
+    // editing is not saying the line is right
+    expect(main.querySelector('.rv-line[data-index="0"] .rv-ok input').checked).toBe(false);
+    expect(main.textContent).toContain("0 of 3 lines verified");
+    // tick it, then lift the tick: the correction must stay (user: unchecking
+    // "reverted all my changes to the line")
+    main.querySelector('.rv-line[data-index="0"] .rv-ok').dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    await vi.waitFor(() => expect(main.querySelector('.rv-line[data-index="0"] .rv-ok input').checked).toBe(true));
+    main.querySelector('.rv-line[data-index="0"] .rv-ok').dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    await vi.waitFor(() => expect(main.querySelector('.rv-line[data-index="0"] .rv-ok input').checked).toBe(false));
+    expect(main.querySelector('.rv-line[data-index="0"] .rv-lt').textContent).toBe("my correction");
     const edits = JSON.parse(localStorage.getItem("loft-review-edits") || "{}");
-    const stored = edits["b1"]?.["0"]?.["p1.jpg"]?.["0"];
-    expect(stored?.text ?? stored).toBe("line number 0");
+    expect(edits["b1"]?.["0"]?.["p1.jpg"]?.["0"]?.text).toBe("my correction");
+  });
+
+  it("an edit after the tick leaves the row unverified — the ticket is the text it judged", async () => {
+    const main = document.createElement("main");
+    render(main, { arg: "b1", rest: ["review", "b1", "0", "0"] });
+    await vi.waitFor(() => expect(main.querySelector(".rv-ok")).toBeTruthy());
+    main.querySelector('.rv-line[data-index="0"] .rv-ok').dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    await vi.waitFor(() => expect(main.textContent).toContain("1 of 3 lines verified"));
+    // the reviewer then changes the line: the tick no longer holds
+    main.querySelector('.rv-line[data-index="0"]').dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    await vi.waitFor(() => expect(main.textContent).toContain("Edit the text"));
+    [...main.querySelectorAll(".rv-kindbtn")].find((b) => b.textContent === "Edit the text").click();
+    await vi.waitFor(() => expect(main.querySelector(".rv-wfi")).toBeTruthy());
+    const input = main.querySelector(".rv-wfi");
+    input.value = "a different reading";
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    await vi.waitFor(() => expect(main.textContent).toContain("0 of 3 lines verified"));
+    expect(main.querySelector('.rv-line[data-index="0"] .rv-ok input').checked).toBe(false);
   });
 });
 
@@ -1835,9 +1943,8 @@ describe("the approve tick on a LAYOUT-LESS page (the refused set)", () => {
       const fresh = main.querySelector(".rv-ok");
       expect(fresh.classList.contains("rv-ok--checked")).toBe(true);
     });
-    const edits = JSON.parse(localStorage.getItem("loft-review-edits") || "{}");
-    const stored = edits["b2"]?.["0"]?.["p1.jpg"]?.["0"];
-    expect(stored?.text ?? stored).toBe("raw line one");
+    const verified = JSON.parse(localStorage.getItem("loft-review-verified") || "{}");
+    expect(verified["b2"]?.["0"]?.["p1.jpg"]?.["0"]).toBe("raw line one");
   });
 });
 

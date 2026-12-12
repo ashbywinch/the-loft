@@ -2465,7 +2465,8 @@ summary:focus-visible {
   cursor: text;
 }
 .rv-int__input {
-  width: 12em;
+  min-width: 12ch;
+  max-width: 100%;
 }
 
 /* the page's tint records (the point is moved on the transcript, not drawn

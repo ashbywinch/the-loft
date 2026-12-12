@@ -2,11 +2,13 @@
  * The transcription-review surface (TECHSPEC/03 §16.16 + the locked wireframe):
  * the reviewer checks the machine's drafts against the pages
  * before they are archived. The page image (a plain <img> in a scaled
- * layer) shows the reading's row tints and the interjection's caret; the
+ * layer) shows the page's row tints and, on selection, pans to the row;
+ * it draws no selection mark (no outline, no caret, no line box). The
  * transcription pane shows the VLM's verbatim lines in their kinds
- * (body, interjection, marginalia, note), each row tinted by the page's own
- * row record. A row is selected, then chosen: its kind and its text are
- * edited from the action bar, and its Verified tick records the reading.
+ * (body, interjection, marginalia, note). A row is selected, then chosen:
+ * its kind and its text are edited from the pane, and its Verified tick
+ * records a verdict — a correction is not a verdict, and lifting the tick
+ * leaves the correction in place.
  * The only gate is confirmation — Confirm & Next records the
  * corrected document through the sync seam (POST /api/sync/confirmations)
  * with a localStorage outbox as the catch-up when the backend is
@@ -23,7 +25,7 @@ import { el } from "../ui.js";
 import { navigate } from "../router.js";
 import { gateScreen } from "../gate.js";
 import { documentsToIdentify, drafts as draftItems, isMine, me, pendingImports, proposedPeople } from "../data.js";
-import { paintTints, tintPath } from "./rows.js";
+import { paintTints } from "./rows.js";
 
 const OUTBOX_KEY = "loft-review-outbox";
 const EDITS_KEY = "loft-review-edits";
@@ -31,6 +33,11 @@ const EDITS_KEY = "loft-review-edits";
 const KINDS_KEY = "loft-review-kinds";
 /** The reviewer's placed points, keyed like the edits. */
 const POINTS_KEY = "loft-review-points";
+/** The reviewer's verification, keyed page → line → the text that was
+ *  verified. The text is the record's point: a line re-read under the tick
+ *  no longer matches, so a stale tick cannot outlive the text it was a
+ *  judgement about. */
+const VERIFIED_KEY = "loft-review-verified";
 /** Where the row screen was opened from: the batch it returns to on finishing. */
 export const ROWS_ORIGIN_KEY = "loft-rows-origin";
 
@@ -172,6 +179,25 @@ export function saveKinds(batchId, docIndex, kinds) {
 
 export function loadPoints(batchId, docIndex) {
   return loadReviewMap(POINTS_KEY, batchId, docIndex);
+}
+
+export function loadVerified(batchId, docIndex) {
+  return loadReviewMap(VERIFIED_KEY, batchId, docIndex);
+}
+
+export function saveVerified(batchId, docIndex, verified) {
+  saveReviewMap(VERIFIED_KEY, batchId, docIndex, verified);
+}
+
+export function clearVerified(batchId, docIndex) {
+  clearReviewMap(VERIFIED_KEY, batchId, docIndex);
+}
+
+/** Whether a row is verified: its ticket holds the row's CURRENT text. An
+ *  edit after the tick leaves it unverified — correcting a line is not
+ *  saying it is right, and saying it is right is not an edit. */
+export function isVerified(verified, line, edits) {
+  return verified?.[line.index] === editedText(line, edits);
 }
 
 export function savePoints(batchId, docIndex, points) {
@@ -943,6 +969,7 @@ function makeSession(batch, docIndex) {
     edits: loadEdits(batch.batchId, docIndex), // page -> {lineIndex: correctedText} — resumable (VR9)
     kinds: loadKinds(batch.batchId, docIndex), // page -> {lineIndex: {kind, original}} — the reviewer's reclassification
     points: loadPoints(batch.batchId, docIndex), // page -> {lineIndex: {point, original}} — the reviewer's placement
+    verified: loadVerified(batch.batchId, docIndex), // page -> {lineIndex: the text the reviewer verified}
     moving: null, // the interjection line being moved in the transcript
     ctxHost: null, // the pane's selected-row region (its kinds and its acts)
     moveHost: null, // the pane's caret-mode bar
@@ -1039,6 +1066,7 @@ function goToPosition(session, targetDoc, targetPage) {
   session.edits = loadEdits(batch.batchId, targetDoc);
   session.kinds = loadKinds(batch.batchId, targetDoc);
   session.points = loadPoints(batch.batchId, targetDoc);
+  session.verified = loadVerified(batch.batchId, targetDoc);
   session.selLine = null;
   session.editing = null;
   session.moving = null;
@@ -1619,9 +1647,15 @@ export function wheelZoomOrPan(view, layout) {
  *  to the pane with the view's rectangle at the pane's origin. */
 const SVG_NS = "http://www.w3.org/2000/svg";
 
-/** The page's tint records as the SVG layer the row screen paints, with a
- *  group over them for the selected interjection's claim. The tints are the
- *  pipeline's records — no colour rule is computed here. */
+/** The page's tint records as the SVG layer the row screen paints. The
+ *  tints are the pipeline's records — no colour rule is computed here.
+ *
+ *  There is no selection mark: a selected row is shown by the reading's own
+ *  outline and by the page panning to its line. Painting the row's tint on
+ *  selection drew a red outline around every word of the line — and it
+ *  indexed the correction's tints by the READING's row number, so it often
+ *  outlined the line below (user: "why?!", "the line below"). The two row
+ *  lists are different artefacts; an index may not mean both. */
 function tintLayer(doc, page, size) {
   const svg = document.createElementNS(SVG_NS, "svg");
   svg.setAttribute("class", "rv-tints");
@@ -1630,34 +1664,8 @@ function tintLayer(doc, page, size) {
   svg.setAttribute("height", String(size.h));
   const rows = document.createElementNS(SVG_NS, "g");
   paintTints(rows, doc.tints?.[page] || []);
-  const claim = document.createElementNS(SVG_NS, "g");
-  claim.setAttribute("class", "rv-claim");
-  svg.append(rows, claim);
-  return { svg, claim };
-}
-
-/** The selected row's own ink: its tint record at a stronger opacity, with an
- *  outline — the reviewer's claim on the row, never a pale box from the read's
- *  stale line geometry. */
-function paintClaim(session) {
-  const group = session.claimGroup;
-  if (!group) return;
-  group.replaceChildren();
-  const { batch, docIndex, pageIndex } = session;
-  const doc = batch?.documents?.[docIndex];
-  const page = doc?.pages?.[pageIndex];
-  const line = (doc?.layouts?.[page]?.lines || []).find((one) => one.index === session.selLine);
-  if (!line) return;
-  const tint = (doc.tints?.[page] || [])[line.index];
-  if (!tint) return;
-  const [red, green, blue, alpha] = tint.colour;
-  const path = document.createElementNS(SVG_NS, "path");
-  path.setAttribute("d", tintPath(tint.rects));
-  path.setAttribute("fill", `rgb(${red} ${green} ${blue})`);
-  path.setAttribute("fill-opacity", String(Math.min(1, (alpha / 255) * 1.9)));
-  path.style.stroke = "var(--mark)";
-  path.style.strokeWidth = "3";
-  group.append(path);
+  svg.append(rows);
+  return { svg };
 }
 
 function renderView(session) {
@@ -1723,9 +1731,7 @@ function openViewer(session, imgBox) {
     layer.style.height = `${img.naturalHeight}px`;
     const tints = tintLayer(doc, page, session.imgSize);
     layer.append(tints.svg);
-    session.claimGroup = tints.claim;
     if (layout) {
-      paintClaim(session);
       // the page's writing starts at the first line box — the initial band
       // anchors there (the top margin is blank, user); a page
       // whose content association found no boxes anchors at the detector's
@@ -2336,7 +2342,6 @@ function syncSelection(session, lineIndex) {
   session.selLine = lineIndex;
   session.visibleLine = lineIndex;
   session.editing = null;
-  paintClaim(session);
 }
 
 /** Accept the open edit — the user's model: one click edits,
@@ -2366,9 +2371,9 @@ function startEdit(session, lineIndex) {
   renderRowPanel(session);
 }
 
-/** Apply the line's corrected text — the line is now verified, the fix
- *  persists (resumable, VR9), and the row's panel and the page's progress
- *  follow. */
+/** Apply the line's corrected text. The correction is not a verdict: it
+ *  persists (resumable, VR9) and the row's panel and the page's progress
+ *  follow, but the row is verified only when the reviewer ticks it. */
 function applyEdit(session, lineIndex, text) {
   const { batch, docIndex, pageIndex } = session;
   const doc = batch.documents[docIndex];
@@ -2424,27 +2429,25 @@ function applyEdit(session, lineIndex, text) {
   });
 }
 
-/** Mark a flagged line as CHECKED without changing its text — the line is
- *  verified (its flags stop counting) and the verbatim text stays in the
- *  confirmation (user: a line can be fine even with red
- *  squiggles on it). The shared verified path: the edit is the line's own
- *  text. */
+/** Mark a line fine: record that its CURRENT text is verified, with the text
+ *  as the ticket. No correction is written — saying the line is right is not
+ *  an edit, and a later edit leaves the row unverified until it is ticked
+ *  again (user: an edit auto-marked verified before the line was right). */
 function applyMarkedFine(session, lineIndex) {
   const { batch, docIndex, pageIndex } = session;
   const doc = batch.documents[docIndex];
   const page = doc.pages[pageIndex];
-  const layout = doc.layouts?.[page];
-  const line = layout?.lines.find((l) => l.index === lineIndex);
-  if (line) {
-    applyEdit(session, lineIndex, line.text);
-    return;
-  }
-  // A LAYOUT-LESS page (the refused set — doc 0's pages): the surface
-  // falls back to the raw guess lines, which still get approve buttons —
-  // the first click must apply, never silently return.
-  const fallback = (doc.texts?.[page] || "").split("\n").filter(Boolean);
-  const text = fallback[lineIndex];
-  if (text !== undefined) applyEdit(session, lineIndex, text);
+  const line = pageLines(doc, page).find((one) => one.index === lineIndex);
+  if (!line) return;
+  session.verified[page] = {
+    ...(session.verified[page] || {}),
+    [lineIndex]: editedText(line, session.edits[page] || {}),
+  };
+  saveVerified(batch.batchId, docIndex, session.verified);
+  renderTx(session);
+  renderRowPanel(session);
+  renderProgress(session);
+  refreshPointGate(session);
 }
 /** Wrap the input's selection in a format marker (~~ strike, ~ underline)
  *  and keep the selection on the wrapped text — the edit row's format
@@ -2623,10 +2626,13 @@ export function readingRows(doc, page, edits, kinds = {}, points = {}) {
 
 /** A page's progress: the rows with words, and how many the reviewer has
  *  verified. Every reading row counts once, including an inline interjection. */
-export function verifiedProgress(doc, page, edits, kinds = {}, points = {}) {
+export function verifiedProgress(doc, page, verified, edits, kinds = {}, points = {}) {
   const { rows, inline } = readingRows(doc, page, edits, kinds, points);
   const all = [...rows, ...[...inline.values()].flat()];
-  return { done: all.filter((row) => edits?.[row.line.index] !== undefined).length, total: all.length };
+  return {
+    done: all.filter((row) => isVerified(verified, row.line, edits)).length,
+    total: all.length,
+  };
 }
 
 /** The interjections the page cannot be confirmed with: the reviewer's
@@ -2712,13 +2718,15 @@ function appendFormatted(node, text) {
  *  (editable when selected) and the reviewer's Verified checkbox. */
 function inlineInterjection(session, row) {
   const { batch, docIndex, pageIndex } = session;
-  const page = batch.documents[docIndex].pages[pageIndex];
-  const verified = (session.edits[page] || {})[row.line.index] !== undefined;
+  const doc = batch.documents[docIndex];
+  const page = doc.pages[pageIndex];
+  const verified = isVerified(session.verified[page] || {}, row.line, session.edits[page] || {});
   const wrap = el("span", {
     class:
       "rv-int" + (session.selLine === row.line.index ? " rv-int--sel" : "") + (verified ? " rv-int--verified" : ""),
   });
-  const tint = (batch.documents[docIndex].tints?.[page] || [])[row.line.index];
+  const pageTints = doc.tints?.[page] || [];
+  const tint = pageTints.length === pageLines(doc, page).length ? pageTints[row.line.index] : null;
   if (tint) {
     const [red, green, blue, alpha] = tint.colour;
     wrap.style.background = `rgba(${red}, ${green}, ${blue}, ${alpha / 255})`;
@@ -2728,6 +2736,11 @@ function inlineInterjection(session, row) {
       class: "rv-wfi rv-int__input",
       value: row.text,
       enterkeyhint: "done",
+      // an interjection's input lives inside its TARGET row, whose click
+      // selects that row — a tap to place the cursor would leave the edit
+      onclick: (event) => event.stopPropagation(),
+      onpointerdown: (event) => event.stopPropagation(),
+      onmousedown: (event) => event.stopPropagation(),
       onkeydown: (event) => {
         if (event.key === "Enter") applyEdit(session, row.line.index, event.target.value);
         else if (event.key === "Escape") {
@@ -2737,8 +2750,12 @@ function inlineInterjection(session, row) {
         }
       },
     });
+    // the whole phrase is visible while it is edited: an input sized to the
+    // text, not a fixed 12em window onto the first few words
+    input.style.width = `${Math.min(80, Math.max(12, row.text.length + 2))}ch`;
     wrap.append(input);
     input.focus();
+    input.setSelectionRange(row.text.length, row.text.length);
   } else {
     const text = el("span", { class: "rv-int__text" });
     appendFormatted(text, row.text);
@@ -2760,8 +2777,9 @@ function inlineInterjection(session, row) {
 function verifiedControl(session, lineIndex, kind) {
   const { batch, docIndex, pageIndex } = session;
   const page = batch.documents[docIndex].pages[pageIndex];
-  const isChecked = (session.edits[page] || {})[lineIndex] !== undefined;
   const line = pageLines(batch.documents[docIndex], page).find((one) => one.index === lineIndex);
+  const verifiedMap = session.verified[page] || {};
+  const isChecked = line ? isVerified(verifiedMap, line, session.edits[page] || {}) : false;
   const blocked = kind === "interjection" && !placedPoint(effectivePoint(line || {}, session.points?.[page]));
   const text = line ? editedText(line, session.edits[page] || {}) : "";
   const name = text ? `Verify: ${text.length > 48 ? `${text.slice(0, 48)}…` : text}` : "Verify this line";
@@ -2780,10 +2798,13 @@ function verifiedControl(session, lineIndex, kind) {
           return;
         }
         if (isChecked) {
-          const edits = { ...(session.edits[page] || {}) };
-          delete edits[lineIndex];
-          session.edits[page] = edits;
-          saveEdits(batch.batchId, docIndex, session.edits);
+          // un-ticking lifts the judgment and NOTHING else: the reviewer's
+          // correction to the row stays (user: unchecking "reverted all my
+          // changes to the line")
+          const next = { ...verifiedMap };
+          delete next[lineIndex];
+          session.verified[page] = next;
+          saveVerified(batch.batchId, docIndex, session.verified);
           renderTx(session);
           renderRowPanel(session);
           renderProgress(session);
@@ -3145,6 +3166,7 @@ function renderProgress(session) {
   const { done, total } = verifiedProgress(
     doc,
     page,
+    session.verified[page] || {},
     session.edits[page] || {},
     session.kinds?.[page],
     session.points?.[page],
@@ -3172,16 +3194,17 @@ function markAllVerified(session) {
   const { batch, docIndex, pageIndex } = session;
   const doc = batch.documents[docIndex];
   const page = doc.pages[pageIndex];
-  const pageEdits = { ...(session.edits[page] || {}) };
+  const pageVerified = { ...(session.verified[page] || {}) };
   for (const line of pageLines(doc, page)) {
-    if (pageEdits[line.index] !== undefined) continue;
-    if (!rowHasWords(editedText(line, pageEdits))) continue;
+    const text = editedText(line, session.edits[page] || {});
+    if (isVerified(pageVerified, line, session.edits[page] || {})) continue;
+    if (!rowHasWords(text)) continue;
     const kind = effectiveKind(line, session.kinds?.[page]);
     if (kind === "interjection" && !placedPoint(effectivePoint(line, session.points?.[page]))) continue;
-    pageEdits[line.index] = { text: editedText(line, session.edits[page] || {}), original: line.text };
+    pageVerified[line.index] = text;
   }
-  session.edits[page] = pageEdits;
-  saveEdits(batch.batchId, docIndex, session.edits);
+  session.verified[page] = pageVerified;
+  saveVerified(batch.batchId, docIndex, session.verified);
   renderTx(session);
   renderRowPanel(session);
   renderProgress(session);
@@ -3399,7 +3422,7 @@ function renderTx(session) {
     if (session.moving !== null && row.kind === "interjection") return;
     const line = row.line;
     const shown = row.text;
-    const verified = (session.edits[page] || {})[line.index] !== undefined;
+    const verified = isVerified(session.verified[page] || {}, line, session.edits[page] || {});
     const sel = session.selLine === line.index ? " rv-line--sel" : "";
     const margin = row.margin ? ` rv-line--margin-${row.margin}` : "";
     const checked = verified ? " rv-line--verified" : "";
@@ -3410,7 +3433,13 @@ function renderTx(session) {
     // the row wears the page row's own tint record as a full band (the
     // 44px touch row is the row's shape; a tint on the text alone read as
     // a thin stripe floating in the row)
-    const rowTint = (batch.documents[docIndex].tints?.[page] || [])[line.index];
+    // the tint band is the page's own record, and the tint list is indexed by
+    // the row list it was built from: a page whose tint count is not this
+    // reading's row count (a drawn correction awaiting its re-read) has no
+    // row-to-tint correspondence, so it paints no band rather than the
+    // wrong row's colour
+    const pageTints = batch.documents[docIndex].tints?.[page] || [];
+    const rowTint = pageTints.length === pageLines(doc, page).length ? pageTints[line.index] : null;
     if (rowTint) {
       const [red, green, blue, alpha] = rowTint.colour;
       lineEl.style.background = `rgba(${red}, ${green}, ${blue}, ${alpha / 255})`;
@@ -3669,6 +3698,7 @@ async function confirmNext(session) {
     clearEdits(batch.batchId, docIndex);
     clearKinds(batch.batchId, docIndex);
     clearPoints(batch.batchId, docIndex);
+    clearVerified(batch.batchId, docIndex);
     clearDocFacts(batch.batchId, docIndex); // the facts are the archive's now
   }
   doc.status = "confirmed";

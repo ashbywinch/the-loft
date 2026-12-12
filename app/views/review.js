@@ -1161,6 +1161,9 @@ function goToPosition(session, targetDoc, targetPage) {
   const { batch } = session;
   if (!batch.documents[targetDoc]) return;
   acceptEdit(session);
+  // fire-and-forget BY CONTRACT: queueRotation never rejects (a failure leaves
+  // the intent owed and the next commit retries), and navigation must not wait
+  // on the network for a rotation the surface already applied locally
   void queueRotation(session);
   saveCurrentResumePosition(session);
   session.docIndex = targetDoc;

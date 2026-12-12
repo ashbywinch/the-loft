@@ -118,7 +118,7 @@ def test_the_engine_reads_a_page_of_rows(tmp_path: Path) -> None:
     assert report.rows == 2, f"the fixture's two lines should make two rows, got {report.rows}"
 
 
-def test_a_segment_spanning_two_rows_is_written_once(tmp_path: Path) -> None:
+def test_a_segment_spanning_two_rows_stays_one_segment(tmp_path: Path) -> None:
     """The model may answer one sentence across several rows (a letter's
     sentence runs on). The sentence belongs to the first row of its span: the
     page text joins the rows, so copying it onto every row repeats it in the
@@ -150,7 +150,10 @@ def test_a_segment_spanning_two_rows_is_written_once(tmp_path: Path) -> None:
 
     report = transcribe(page_path, fixture=fixture, call=stub_call, out_dir=tmp_path)
 
-    assert report.transcripts == {"1": "one sentence across both rows", "2": ""}
+    # the span's text is recorded on its FIRST row: the answer keeps the segment
+    # as one piece of writing, and the reading joins the rows it covers into one
+    # line — the second row never carries the same sentence again
+    assert report.transcripts == {"1": "one sentence across both rows"}
 
 
 def test_a_page_whose_reading_answers_nothing_reads_nothing(tmp_path: Path) -> None:

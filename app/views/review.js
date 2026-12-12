@@ -2948,6 +2948,90 @@ export function verifiedProgress(doc, page, verified, edits, kinds = {}, points 
   };
 }
 
+// -- the reading's regions: the reviewer's grouping of lines into pieces ------
+// A region is the archive's text block (ALTO's TextBlock, Transkribus's text
+// region): a set of lines that are ONE piece of writing, typed once. The read
+// proposes none; the reviewer groups in the transcript (merge / split), and the
+// kind and the Verified tick belong to the region, not to each line.
+
+const REGIONS_KEY = "loft-review-regions";
+
+export function loadRegions(batchId, docIndex) {
+  return loadReviewMap(REGIONS_KEY, batchId, docIndex);
+}
+
+export function saveRegions(batchId, docIndex, regions) {
+  saveReviewMap(REGIONS_KEY, batchId, docIndex, regions);
+}
+
+export function clearRegions(batchId, docIndex) {
+  clearReviewMap(REGIONS_KEY, batchId, docIndex);
+}
+
+/** One page's regions: the stored grouping restricted to the lines that still
+ *  exist, in page order; a page with no stored grouping is one region per
+ *  line (nothing is grouped until the reviewer groups it). */
+export function pageRegions(page, indices) {
+  const stored = page?.groups;
+  const known = new Set(indices);
+  const groups = [];
+  if (Array.isArray(stored)) {
+    for (const group of stored) {
+      const lines = (group || []).filter((index) => known.has(index));
+      if (lines.length) groups.push(lines);
+    }
+  }
+  const seen = new Set(groups.flat());
+  for (const index of indices) if (!seen.has(index)) groups.push([index]);
+  groups.sort((a, b) => a[0] - b[0]);
+  return { groups, types: page?.types || {} };
+}
+
+/** A region's key is its first line's index — stable while the region keeps
+ *  its first line, which a merge and a split both do. */
+export function regionKey(group) {
+  return String(group[0]);
+}
+
+/** Merge a region with the one after it; the earlier region's kind is kept. */
+export function mergeRegions(page, index) {
+  const groups = (page?.groups || []).map((group) => [...group]);
+  if (index < 0 || index >= groups.length - 1) return page;
+  const merged = [...groups[index], ...groups[index + 1]];
+  const types = { ...(page?.types || {}) };
+  delete types[regionKey(groups[index + 1])];
+  const next = {
+    groups: [...groups.slice(0, index), merged, ...groups.slice(index + 2)],
+    types,
+  };
+  return next;
+}
+
+/** Split the region that holds `lineIndex` AFTER that line; both halves
+ *  inherit the region's kind. Returns the page unchanged when the split would
+ *  make an empty half. */
+export function splitRegion(page, lineIndex) {
+  const groups = (page?.groups || []).map((group) => [...group]);
+  const at = groups.findIndex((group) => group.includes(lineIndex));
+  if (at < 0) return page;
+  const group = groups[at];
+  const cut = group.indexOf(lineIndex);
+  if (cut === group.length - 1) return page; // nothing after it to split off
+  const head = group.slice(0, cut + 1);
+  const tail = group.slice(cut + 1);
+  const types = { ...(page?.types || {}) };
+  types[regionKey(tail)] = types[regionKey(group)] ?? "";
+  const next = { groups: [...groups.slice(0, at), head, tail, ...groups.slice(at + 1)], types };
+  return next;
+}
+
+/** A region's kind: the reviewer's choice, else the read's kind of its first
+ *  line (a region is ONE piece, so one kind). */
+export function regionKind(group, lines, kindOf) {
+  const key = regionKey(group);
+  return kindOf(key) || (lines.find((line) => line.index === group[0])?.kind ?? "body");
+}
+
 /** The interjections the page cannot be confirmed with: the reviewer's
  *  effective kind is interjection, the row has words, and its point has no
  *  place (unset, or no target row the reading holds). A proposed point is

@@ -27,6 +27,11 @@ import {
   outboxDrop,
   outboxPending,
   panViewToBox,
+  pageRegions,
+  mergeRegions,
+  splitRegion,
+  regionKey,
+  regionKind,
   reconcilePoints,
   rowAdjustmentBody,
   ROWS_ORIGIN_KEY,
@@ -2981,5 +2986,50 @@ describe("the document's facts survive a lost page and stay once agreed", () => 
     const stored = JSON.parse(localStorage.getItem("loft-review-docfacts") || "{}");
     expect(stored?.["b6"]?.["0"]?.title).toBe("A letter to Maman");
     expect(stored?.["b6"]?.["0"]?.date).toBe("1963-05-14");
+  });
+});
+
+describe("the reading's regions — the reviewer's grouping of lines into pieces", () => {
+  it("a page with no grouping is one region per line", () => {
+    const regions = pageRegions(undefined, [0, 1, 2]);
+    expect(regions.groups).toEqual([[0], [1], [2]]);
+    expect(regions.types).toEqual({});
+  });
+
+  it("keeps the stored grouping, drops lines that vanished, and adds new ones", () => {
+    const page = { groups: [[0, 1], [3], [9]], types: { 0: "note" } };
+    // line 3 vanished from the re-read; line 4 is new
+    expect(pageRegions(page, [0, 1, 4]).groups).toEqual([[0, 1], [4]]);
+  });
+
+  it("merges a region with the one after it, keeping the earlier kind", () => {
+    const page = { groups: [[0, 1], [2, 3], [4]], types: { 0: "note", 2: "body", 4: "note" } };
+    const merged = mergeRegions(page, 0);
+    expect(merged.groups).toEqual([[0, 1, 2, 3], [4]]);
+    expect(merged.types).toEqual({ 0: "note", 4: "note" });
+    // the last region has nothing after it
+    expect(mergeRegions(page, 2)).toBe(page);
+  });
+
+  it("splits a region after a line, both halves keeping its kind", () => {
+    const page = { groups: [[0, 1, 2, 3]], types: { 0: "marginalia" } };
+    const split = splitRegion(page, 1);
+    expect(split.groups).toEqual([
+      [0, 1],
+      [2, 3],
+    ]);
+    expect(regionKind([2, 3], [], (key) => split.types[key])).toBe("marginalia");
+    // splitting after the last line of a region changes nothing
+    expect(splitRegion(page, 3)).toBe(page);
+  });
+
+  it("types a region by the reviewer's choice, else the read's kind of its first line", () => {
+    const lines = [
+      { index: 0, kind: "body" },
+      { index: 1, kind: "note" },
+    ];
+    expect(regionKind([0, 1], lines, () => "")).toBe("body");
+    expect(regionKind([0, 1], lines, () => "note")).toBe("note");
+    expect(regionKey([7, 8])).toBe("7");
   });
 });

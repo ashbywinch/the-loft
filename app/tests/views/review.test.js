@@ -2771,6 +2771,34 @@ describe("confirming a document asks for its own facts (an item needs a title an
     expect(fetch.mock.calls.some(([url]) => String(url).includes("/approvals"))).toBe(false);
   });
 
+  it("shows the document's facts on every page — a date typed on one page is not lost on another", async () => {
+    const twoPages = {
+      ...LONG_DOC("b7", 2),
+      documents: [
+        {
+          ...LONG_DOC("b7", 2).documents[0],
+          pages: ["p1.jpg", "p2.jpg"],
+          texts: { "p1.jpg": "page one", "p2.jpg": "page two" },
+          layouts: {},
+        },
+      ],
+    };
+    fetch.mockResolvedValue({ ok: true, status: 200, json: async () => twoPages });
+    const main = document.createElement("main");
+    render(main, { arg: "b7", rest: ["review", "b7", "0", "0"] });
+    await vi.waitFor(() => expect(main.querySelector(".rv-line")).not.toBeNull());
+    // page 1 of 2 — not the document's last page — still carries the facts
+    await vi.waitFor(() => expect(main.querySelector(".rv-facts__date")).not.toBeNull());
+    const date = main.querySelector(".rv-facts__date");
+    date.value = "1963";
+    date.dispatchEvent(new Event("input", { bubbles: true }));
+    // on to page 2: the same document, the same date
+    main.querySelector('[aria-label="Next page"]').click();
+    await vi.waitFor(() => expect(main.querySelector(".rv-facts__date").value).toBe("1963"));
+    main.querySelector('[aria-label="Previous page"]').click();
+    await vi.waitFor(() => expect(main.querySelector(".rv-facts__date").value).toBe("1963"));
+  });
+
   it("sends the title and the date with the confirmation", async () => {
     const main = document.createElement("main");
     await surface(main);

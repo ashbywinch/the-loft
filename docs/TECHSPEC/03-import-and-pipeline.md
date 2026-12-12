@@ -640,9 +640,11 @@ that refits the view). The review pane below the reading
 is one region per kind of fact, one message at a time: the selected row's
 context (its excerpt, the four kind choices — the pressed one says what the
 line is, so no "This line is…" sentence repeats it — and the text edit, which
-opens the editor on the selected row); the document's facts on the last
-page; the gate that names what blocks the confirm, each phrase with its own
-button; and the footer (the verified count with "Mark all as verified", the
+opens the editor on the selected row); the document's facts on EVERY page of
+the document (they are the document's, not the page's: showing them only on
+the last page made a date typed there look lost when the pager brought the
+reviewer back to page 1); the gate that names what blocks the confirm, each
+phrase with its own button; and the footer (the verified count with "Mark all as verified", the
 escapes, and the one primary). On a phone the context is the four kind
 choices alone — the outlined row is the context — plus the unplaced sentence
 when the phrase has no place, because it is the reason the document cannot be

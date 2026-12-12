@@ -1354,11 +1354,14 @@ function renderSurface(main, session) {
     foot,
   ]);
   session.factsBlocked = false;
-  // the document's own facts, asked where the document is agreed: an item
-  // cannot exist without a title and a date (the archive's item model), and
-  // only the reviewer knows them. Keyed by document — a reviewer confirming
-  // document 2 must never carry document 1's title into it.
-  if (isLastPage) {
+  // the document's own facts: an item cannot exist without a title and a
+  // date (the archive's item model), and only the reviewer knows them. Shown
+  // on EVERY page of the document, not just the last: they are the
+  // document's facts, and hiding them until the end made a date typed on the
+  // last page look lost when the pager brought the reviewer back to page 1
+  // (user, 2026-12-12). Keyed by document — a reviewer confirming document 2
+  // must never carry document 1's title into it.
+  {
     session.docFacts = session.docFacts || {};
     const facts = (session.docFacts[session.docIndex] ||= loadDocFacts(batch.batchId, session.docIndex) || {
       // the document already names itself (its greeting, else its first

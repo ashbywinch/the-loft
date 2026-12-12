@@ -1,4 +1,9 @@
 {
+  "worktree": {
+    "servicePorts": {
+      "range": "33881-33881"
+    }
+  },
   "scripts": {
     "loft-dev": {
       "type": "service",

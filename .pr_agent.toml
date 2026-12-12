@@ -11,14 +11,15 @@ extra_headers = '{"cf-aig-request-timeout": "1800000", "cf-aig-max-attempts": "0
 
 [config]
 model = "openai/dynamic/fallback2"  # the handler strips the "openai/" prefix and sends "dynamic/fallback2" to api_base — the gateway's fallback2 DYNAMIC ROUTE (OpenCode primary → DeepSeek fallback). A raw provider model id (deepseek/deepseek-v4-flash, until 2026-10-17) bypasses the route: no failover, and the provider's "Insufficient Balance" killed every review (2026-10-17). The 2026-09-23 401 came from the missing [openai] custom_llm_provider, not the prefix.
-# The route answers deepseek-v4-flash (1M context); the fallback's context is
-# not the first model's. At ~120k tokens of diff plus the standards the route
-# returned an empty answer (finish_reason: length) and no review posted
-# (measured: PR 242). The context claim stays 1M; the INPUT cap is kept below
-# the first model's window so pr-agent's dynamic context compresses the diff
-# and a review posts.
-custom_model_max_tokens = 1000000
-max_model_tokens = 100000
+# `max_model_tokens` is pr-agent's INPUT budget: a diff under it is sent whole,
+# and a diff over it is compressed by the dynamic context. It must stay below
+# the model's real context window — at or above it, a large diff arrives whole,
+# the answer is truncated (finish_reason: length) and no review posts. The cap
+# is the org standard's 128k, so every house repo reviews a large PR the same
+# way. `custom_model_max_tokens` is the model's own context claim and is not
+# the input budget.
+custom_model_max_tokens = 128000
+max_model_tokens = 128000
 ai_timeout = 1800
 fallback_models = []
 repo_context_from_default_branch = true  # the standards come from main: a PR must not supply the rule it is judged by

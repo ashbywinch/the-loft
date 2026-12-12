@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import time
 from dataclasses import replace
-from datetime import UTC, datetime
+from datetime import datetime
 from pathlib import Path
 
 from document.words import Words
@@ -21,15 +21,16 @@ from tools.atomic import atomic_write
 def _recorded_at(stamp: str) -> float:
     """A job's `updated_at` as epoch seconds; now when it is unreadable.
 
-    A stamp that carries no offset is UTC — the store writes UTC, and a naive
-    value read back must not be taken as the host's local time (it would skew
-    the age comparison against the page's reading time)."""
+    Every writer stamps `datetime.now(UTC).isoformat()`, so a stamp without
+    an offset is a corrupt record, not a local time: it is unreadable, and
+    takes the fallback. Guessing a zone would place it wrong AND hide the
+    writer that produced it."""
     try:
         parsed = datetime.fromisoformat(stamp)
     except (TypeError, ValueError):
         return time.time()
     if parsed.tzinfo is None:
-        parsed = parsed.replace(tzinfo=UTC)
+        return time.time()
     return parsed.timestamp()
 
 

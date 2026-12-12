@@ -138,13 +138,16 @@ def test_the_exporter_removes_the_file_when_no_job_waits(store: Any, tmp_path: P
     assert not new_path.exists()
 
 
-def test_a_stamp_without_an_offset_is_utc_not_local() -> None:
-    """The exporter's epoch must be absolute: a naive stamp read as local time
-    would skew the job state's age against the page's reading time."""
+def test_a_stamp_without_an_offset_is_unreadable_not_local_time() -> None:
+    """Every writer stamps UTC with an offset, so an offset-less stamp is a
+    corrupt record: it must not be guessed in the host's zone (a wrong age
+    against the page's reading time) nor assumed to be UTC (which would hide
+    the writer that produced it)."""
+    import time
     from datetime import UTC, datetime
 
     from loft.live.compat_pages.page_compatibility import _recorded_at
 
-    # 2026-01-01T00:00:00 UTC, and the same stamp with the offset stated
-    assert _recorded_at("2026-01-01T00:00:00") == datetime(2026, 1, 1, tzinfo=UTC).timestamp()
     assert _recorded_at("2026-01-01T00:00:00+00:00") == datetime(2026, 1, 1, tzinfo=UTC).timestamp()
+    before = time.time()
+    assert _recorded_at("2026-01-01T00:00:00") >= before  # the unreadable fallback: now

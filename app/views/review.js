@@ -1368,7 +1368,12 @@ function renderSurface(main, session) {
       // words): the field starts there, and the reviewer's Confirm is what
       // makes it the item's title
       title: doc.title || titleEvidence(doc),
+      // a document already agreed carries its facts in the boundary record:
+      // the local copy is cleared on confirmation, so without this the
+      // reopened document showed an empty date for an item that HAS one
+      // (user: "the date was lost")
       date: doc.date || "",
+      certainty: ["approx", "before", "after"].includes(doc.date_precision) ? doc.date_precision : "exact",
     });
     const persist = () => saveDocFacts(batch.batchId, session.docIndex, facts);
     // the facts gate is press-only: it appears when the confirm was pressed
@@ -3808,6 +3813,31 @@ async function confirmNext(session) {
       text: correctedPageText(doc, page, session.edits, session.kinds, session.points),
     };
     if (!(await confirmDocument(approval))) pushed = false;
+  }
+  if (pushed && !doc.waitingPages?.length) {
+    // the DOCUMENT's confirmation, not only its pages' approvals: the
+    // registry's boundary records the agreed state and the facts, which is
+    // what a reopened document reads back (and what stops it looking like an
+    // unfilled draft). Only when EVERY page has passed the row check — the
+    // surface shows a partially checked document as its ready pages alone,
+    // and confirming that subset would agree a document missing a page. A
+    // re-agreement supersedes the item the page set already became; the
+    // server owns that id.
+    const confirmation = {
+      kind: "confirmation",
+      batch_id: batch.batchId,
+      doc_index: docIndex + 1,
+      pages: [...doc.pages],
+      greeting: doc.greeting ?? null,
+      signoff: doc.signoff ?? null,
+      status: "confirmed",
+      confirmed_at: new Date().toISOString(),
+      text: correctedDocumentText(doc, session.edits, session.kinds, session.points),
+      title,
+      date,
+      date_precision: precisionFor(date, facts.certainty),
+    };
+    if (!(await confirmDocument(confirmation))) pushed = false;
   }
   if (pushed) {
     clearEdits(batch.batchId, docIndex);

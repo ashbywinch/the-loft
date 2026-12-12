@@ -327,6 +327,45 @@ def test_record_confirmation_mints_the_item_and_updates_the_registry(tmp_path: P
     assert (tmp_path / "archive" / "assets" / "doc-1963-05-14" / "item.json").is_file()
 
 
+def test_the_confirmation_records_the_documents_facts_on_its_boundary(tmp_path: Path) -> None:
+    """The facts travel with the decision: a reopened document reads them back
+    from the boundary instead of finding its local copy cleared and showing an
+    empty date (user: "the date was lost")."""
+    registry = tmp_path / "registry"
+    _registered_batch(tmp_path, registry)
+    payload = {
+        "batch_id": "adopt-0001",
+        "doc_index": 1,
+        "pages": ["p1.jpg"],
+        "status": "confirmed",
+        "text": "Chère Maman.",
+        "confirmed_at": "2026-12-12T13:35:03Z",
+        "title": "A picture of life in Music College.",
+        "date": "1962",
+        "date_precision": "approx",
+    }
+    document = Boundary.from_dict(payload)
+
+    _ = record_confirmation(
+        "adopt-0001",
+        1,
+        document,
+        payload["text"],
+        archive=_archive(tmp_path),
+        title=payload["title"],
+        date=payload["date"],
+        date_precision=payload["date_precision"],
+        registry_dir=registry,
+    )
+
+    record = json.loads((registry / "adopt-0001.json").read_text(encoding="utf-8"))
+    boundary = next(b for b in record["boundaries"] if b["pages"] == ["p1.jpg"])
+    assert boundary["title"] == "A picture of life in Music College."
+    assert boundary["date"] == "1962"
+    assert boundary["date_precision"] == "approx"
+    assert boundary["status"] == "confirmed"
+
+
 def test_record_confirmation_replaces_by_pages(tmp_path: Path) -> None:
     registry = tmp_path / "registry"
     _registered_batch(tmp_path, registry)

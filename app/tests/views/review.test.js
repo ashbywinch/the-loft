@@ -2607,6 +2607,8 @@ describe("a document whose pages have not all passed the row check", () => {
     const payload = JSON.parse(options.body);
     expect(payload.page).toBe("a.jpg");
     expect(payload.text).toBe("checked page text");
+    // b.jpg has not passed its row check: a document confirmation now would
+    // agree a document missing a page
     expect(fetch.mock.calls.some(([url]) => String(url).includes("/confirmations"))).toBe(false);
   });
 });
@@ -2797,6 +2799,65 @@ describe("confirming a document asks for its own facts (an item needs a title an
     await vi.waitFor(() => expect(main.querySelector(".rv-facts__date").value).toBe("1963"));
     main.querySelector('[aria-label="Previous page"]').click();
     await vi.waitFor(() => expect(main.querySelector(".rv-facts__date").value).toBe("1963"));
+  });
+
+  it("confirms the DOCUMENT with its facts, so a reopened document reads them back", async () => {
+    const main = document.createElement("main");
+    await surface(main);
+    const title = main.querySelector(".rv-facts__title");
+    title.value = "A letter to Maman";
+    title.dispatchEvent(new Event("input", { bubbles: true }));
+    const date = main.querySelector(".rv-facts__date");
+    date.value = "1963";
+    date.dispatchEvent(new Event("input", { bubbles: true }));
+    main.querySelector(".rv-btn--primary").click();
+    await vi.waitFor(() => expect(fetch.mock.calls.some(([url]) => String(url).includes("/confirmations"))).toBe(true));
+    const [, options] = fetch.mock.calls.find(([url]) => String(url).includes("/confirmations"));
+    const payload = JSON.parse(options.body);
+    // the boundary the document was reviewed as, and the facts the archive
+    // will hold — this is what a reopened document shows instead of an empty
+    // strip (user: "the date was lost")
+    expect(payload.status).toBe("confirmed");
+    expect(payload.pages).toEqual(["p1.jpg"]);
+    expect(payload.doc_index).toBe(1);
+    expect(payload.title).toBe("A letter to Maman");
+    expect(payload.date).toBe("1963");
+    expect(payload.date_precision).toBe("year");
+    expect(payload.text).toBeTruthy();
+  });
+
+  it("a reopened confirmed document shows the facts the archive kept", async () => {
+    // the boundary now carries the confirmation; the local copy was cleared
+    fetch.mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => {
+        const doc = LONG_DOC("b9", 2).documents[0];
+        return {
+          batch_id: "b9",
+          label: "Long pile",
+          processing: {},
+          documents: [
+            {
+              ...doc,
+              status: "confirmed",
+              item_id: "doc-1962",
+              title: "A picture of life in Music College.",
+              date: "1962",
+              date_precision: "approx",
+              confirmed_at: "2026-12-12T13:35:03Z",
+            },
+          ],
+        };
+      },
+    });
+    const main = document.createElement("main");
+    render(main, { arg: "b9", rest: ["review", "b9", "0", "0"] });
+    await vi.waitFor(() => expect(main.querySelector(".rv-facts__date")).not.toBeNull());
+    expect(main.querySelector(".rv-facts__title").value).toBe("A picture of life in Music College.");
+    expect(main.querySelector(".rv-facts__date").value).toBe("1962");
+    expect(main.querySelector(".rv-facts__certainty").value).toBe("approx");
+    expect(main.querySelector(".rv-facts__hint").textContent).toBe("circa 1962");
   });
 
   it("sends the title and the date with the confirmation", async () => {

@@ -1881,11 +1881,11 @@ const SVG_NS = "http://www.w3.org/2000/svg";
  *  tints are the pipeline's records — no colour rule is computed here.
  *
  *  There is no selection mark: a selected row is shown by the reading's own
- *  outline and by the page panning to its line. Painting the row's tint on
- *  selection drew a red outline around every word of the line — and it
- *  indexed the correction's tints by the READING's row number, so it often
- *  outlined the line below (user: "why?!", "the line below"). The two row
- *  lists are different artefacts; an index may not mean both. */
+ *  outline and by the page panning to its line. The tints are a page record:
+ *  painting a selected row's tint as an outline redraws the reading's
+ *  geometry over the ink, and indexing the correction's tints by the
+ *  READING's row number names a different row. The two row lists are
+ *  different artefacts; an index may not mean both. */
 function tintLayer(doc, page, size) {
   const svg = document.createElementNS(SVG_NS, "svg");
   svg.setAttribute("class", "rv-tints");
@@ -1901,10 +1901,9 @@ function tintLayer(doc, page, size) {
 }
 
 /** The selected row's ink: the page's own tint record for that row, at a
- *  stronger opacity, so the reviewer can see what is selected. No outline —
- *  the outline drew a red box around every word of the line — and no lookup
- *  by position: the tint is found by the row's box (tintAt), because the
- *  tint list is not the reading's row list. */
+ *  stronger opacity, so the reviewer can see what is selected. No outline,
+ *  and no lookup by position: the tint is found by the row's box (tintAt),
+ *  because the tint list is not the reading's row list. */
 function paintClaim(session) {
   const group = session.claimGroup;
   if (!group) return;

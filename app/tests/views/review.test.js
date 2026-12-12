@@ -749,7 +749,7 @@ describe("marking a line fine — a verdict, not an edit", () => {
   });
 });
 
-describe("the document list shows only awaiting documents (user)", () => {
+describe("the document list shows only awaiting documents", () => {
   beforeEach(() => localStorage.clear());
 
   it("a confirmed document is not listed — the list is the work still to do", async () => {
@@ -1233,8 +1233,8 @@ describe("the read's kinds and the interjection's point", () => {
     img.dispatchEvent(new Event("load"));
     main.querySelector('.rv-line[data-index="0"]').dispatchEvent(new MouseEvent("click", { bubbles: true }));
     await vi.waitFor(() => expect(main.querySelector(".rv-ctx__excerpt")).not.toBeNull());
-    // the selection is the page's own tint for the row's ink: a fill, no
-    // stroke (the outline drew a red box around every word — user: "why?!")
+    // the selection is the page's own tint for the row's ink: a fill, never
+    // a stroke over the ink
     const claim = main.querySelectorAll(".rv-claim path");
     expect(claim.length).toBe(1);
     expect(claim[0].style.stroke).toBe("");

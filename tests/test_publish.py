@@ -61,8 +61,8 @@ def test_publish_writes_every_derived_file(tmp_path: Path) -> None:
 
 def test_two_publishes_at_once_do_not_race(tmp_path: Path) -> None:
     """The server's approval and confirmation handlers publish in parallel:
-    both staged into one `assets.tmp` and the loser failed on a folder the
-    winner had just created (500 in the live app, 2026-12-12)."""
+    two builds staging into one `assets.tmp` fail on a folder the other has
+    just created."""
     import threading
 
     archive = sample_identity(tmp_path)

@@ -329,8 +329,7 @@ def test_record_confirmation_mints_the_item_and_updates_the_registry(tmp_path: P
 
 def test_the_confirmation_records_the_documents_facts_on_its_boundary(tmp_path: Path) -> None:
     """The facts travel with the decision: a reopened document reads them back
-    from the boundary instead of finding its local copy cleared and showing an
-    empty date (user: "the date was lost")."""
+    from the boundary, not from a local copy the confirmation cleared."""
     registry = tmp_path / "registry"
     _registered_batch(tmp_path, registry)
     payload = {
@@ -748,9 +747,9 @@ def _read_page(tmp_path: Path, written_at: float) -> Path:
 
 
 def test_a_job_state_older_than_the_pages_reading_is_not_reported(tmp_path: Path) -> None:
-    """The July-in-December warning: a failed re-read from months ago sat over
-    a page that had been read since, so the surface said the text was stale
-    when it was the current reading (user, 2026-12-12)."""
+    """A failed re-read the page's later reading has superseded is not a
+    warning about the current text: the state is older than the reading it
+    would call stale."""
     _read_page(tmp_path, written_at=time.time() + 60)
     set_page_job("adopt-0001", "p1.jpg", "failed", tmp_path)
 

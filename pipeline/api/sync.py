@@ -1046,9 +1046,8 @@ def page_job_state(batch_id: str, work_dir: Path) -> dict[str, str]:
 
     A state speaks about the text it produced, so it is only reported while it
     is NEWER than that text: a state older than the page's reading cannot say
-    the reading is stale. Page 02 of a test batch showed "this page's re-read
-    failed" for months — an August job state over a December reading — because
-    nothing cleared a failure once a later read landed (user, 2026-12-12)."""
+    the reading is stale, and a failure that a later read has superseded must
+    not keep warning about text it never produced."""
     path = _job_state_path(batch_id, work_dir)
     if not path.exists():
         return {}

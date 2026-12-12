@@ -4,9 +4,9 @@ One record for the one concept: the title, the date and what that date can
 prove. It is the value that crosses every seam (the page approval, the
 document confirmation, the boundary record, the drafts payload), so a fact is
 added here once and read from here everywhere — rather than re-declared at
-each payload and silently dropped by one (the review's date reached the item
-but not the boundary, and the reopened document showed an empty strip,
-2026-12-12).
+each payload and silently dropped by one: a fact recorded at one seam and
+read at another must be the same value, or the surface shows an empty field
+for a fact the archive holds.
 """
 
 from __future__ import annotations

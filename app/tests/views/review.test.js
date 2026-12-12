@@ -1083,6 +1083,81 @@ describe("the read's kinds and the interjection's point", () => {
     vi.unstubAllGlobals();
   });
 
+  it("reclassifying an interjection to body keeps both rows — the phrase's and its target's", async () => {
+    localStorage.clear();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        json: async () => ({ batch_id: "adopt-1", label: "Pile", documents: [{ ...pointing, status: "review" }] }),
+      }),
+    );
+    const main = document.createElement("main");
+    render(main, { name: "review", arg: "adopt-1", rest: ["review", "adopt-1", "0", "0"] });
+    await vi.waitFor(() => expect(main.querySelector(".rv-int")).not.toBeNull());
+    main.querySelector(".rv-int__text").dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    await vi.waitFor(() => expect(main.textContent).toContain("Edit the text"));
+    [...main.querySelectorAll(".rv-kindbtn")].find((b) => b.textContent === "Body").click();
+    // the phrase becomes a row of its own — and the row it was read inside
+    // stays, with its own words (user: marking an interjection body "deletes
+    // the row it was incorrectly interjected into")
+    await vi.waitFor(() => expect(main.querySelector('.rv-line[data-index="1"]')).not.toBeNull());
+    expect(main.querySelector('.rv-line[data-index="0"]').textContent).toContain("we played the Viols who");
+    expect(main.querySelector('.rv-line[data-index="1"]').textContent).toContain("my dear");
+    expect(main.querySelector(".rv-int")).toBeNull();
+    vi.unstubAllGlobals();
+  });
+
+  it("reclassifying while the phrase is being edited still keeps both rows", async () => {
+    localStorage.clear();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        json: async () => ({ batch_id: "adopt-1", label: "Pile", documents: [{ ...pointing, status: "review" }] }),
+      }),
+    );
+    const main = document.createElement("main");
+    render(main, { name: "review", arg: "adopt-1", rest: ["review", "adopt-1", "0", "0"] });
+    await vi.waitFor(() => expect(main.querySelector(".rv-int")).not.toBeNull());
+    main.querySelector(".rv-int__text").dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    await vi.waitFor(() => expect(main.textContent).toContain("Edit the text"));
+    [...main.querySelectorAll(".rv-kindbtn")].find((b) => b.textContent === "Edit the text").click();
+    await vi.waitFor(() => expect(main.querySelector(".rv-wfi")).not.toBeNull());
+    [...main.querySelectorAll(".rv-kindbtn")].find((b) => b.textContent === "Body").click();
+    await vi.waitFor(() => expect(main.querySelector('.rv-line[data-index="1"] .rv-wfi')).not.toBeNull());
+    expect(main.querySelector('.rv-line[data-index="0"]').textContent).toContain("we played the Viols who");
+    vi.unstubAllGlobals();
+  });
+
+  it("ticking a row does not scroll the transcript", async () => {
+    localStorage.clear();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        json: async () => ({ batch_id: "adopt-1", label: "Pile", documents: [{ ...pointing, status: "review" }] }),
+      }),
+    );
+    const main = document.createElement("main");
+    render(main, { name: "review", arg: "adopt-1", rest: ["review", "adopt-1", "0", "0"] });
+    await vi.waitFor(() => expect(main.querySelector('.rv-line[data-index="0"]')).not.toBeNull());
+    main.querySelector('.rv-line[data-index="0"]').dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    await vi.waitFor(() => expect(main.querySelector(".rv-ctx__excerpt")).not.toBeNull());
+    const spy = vi.spyOn(Element.prototype, "scrollIntoView");
+    main.querySelector('.rv-line[data-index="0"] > .rv-ok').dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    await vi.waitFor(() =>
+      expect(main.querySelector('.rv-line[data-index="0"]').classList.contains("rv-line--verified")).toBe(true),
+    );
+    // the same row's panel re-rendered at the same height: no movement
+    expect(spy).not.toHaveBeenCalled();
+    spy.mockRestore();
+    vi.unstubAllGlobals();
+  });
+
   it("verifying a row does not mark its inline interjection verified", async () => {
     localStorage.clear();
     vi.stubGlobal(

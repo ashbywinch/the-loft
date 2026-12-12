@@ -3203,8 +3203,17 @@ function renderRowPanel(session) {
     host.append(el("div", { class: "rv-ctx__place" }, [note, move]));
   }
   // the panel just changed the action bar's height; the row it describes must
-  // stay in view (the phone's pane is short)
-  session.txBody?.querySelector(".rv-line--sel, .rv-int--sel")?.scrollIntoView({ block: "nearest" });
+  // stay in view (the phone's pane is short). A re-render for the SAME row at
+  // the same height (a tick, a progress update) must not move the reader:
+  // ticking a row scrolled the transcript "randomly" whenever the selected
+  // row sat at the edge of the pane.
+  const height = host.offsetHeight;
+  const moved = session.selLine !== session.lastPanelSel || height !== session.lastPanelHeight;
+  session.lastPanelSel = session.selLine;
+  session.lastPanelHeight = height;
+  if (moved) {
+    session.txBody?.querySelector(".rv-line--sel, .rv-int--sel")?.scrollIntoView({ block: "nearest" });
+  }
 }
 
 /** Caret mode's own bar: the phrase being moved, one instruction, and the

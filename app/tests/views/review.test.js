@@ -1003,8 +1003,9 @@ describe("the read's kinds and the interjection's point", () => {
     render(main, { name: "review", arg: "adopt-1", rest: ["review", "adopt-1", "0", "0"] });
     await vi.waitFor(() => expect(main.querySelector('.rv-line[data-index="1"]')).not.toBeNull());
     main.querySelector('.rv-line[data-index="1"] .rv-ok').dispatchEvent(new MouseEvent("click", { bubbles: true }));
-    await vi.waitFor(() => expect(main.textContent).toContain("Place this phrase"));
-    expect(main.textContent).toContain("This line is an interjection.");
+    // the tick opens the placement: the transcript becomes the target surface
+    await vi.waitFor(() => expect(main.textContent).toContain("Tap the word this phrase should come before."));
+    expect(main.querySelectorAll(".rv-word").length).toBeGreaterThan(0);
     vi.unstubAllGlobals();
   });
 
@@ -1131,6 +1132,21 @@ describe("the reading's kinds by placement", () => {
     // a second click lets the row go
     main.querySelector('.rv-line[data-index="0"]').dispatchEvent(new MouseEvent("click", { bubbles: true }));
     await vi.waitFor(() => expect(main.textContent).not.toContain("This line is body writing."));
+  });
+
+  it("a body line made an interjection opens the target mode", async () => {
+    localStorage.clear();
+    stub();
+    const main = document.createElement("main");
+    render(main, { arg: "adopt-1", rest: ["review", "adopt-1", "0", "0"] });
+    await vi.waitFor(() => expect(main.querySelector('.rv-line[data-index="0"]')).toBeTruthy());
+    main.querySelector('.rv-line[data-index="0"]').dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    await vi.waitFor(() => expect(main.textContent).toContain("This line is body writing."));
+    [...main.querySelectorAll(".rv-kindbtn")].find((b) => b.textContent === "Interjection").click();
+    await vi.waitFor(() => expect(main.textContent).toContain("Tap the word this phrase should come before."));
+    expect(main.querySelectorAll(".rv-word").length).toBeGreaterThan(0);
+    // the row panel carries the one message; the page-level gate note is hidden
+    expect(main.querySelector(".rv-note--point")?.textContent ?? "").toBe("");
   });
 
   it("a kind choice reclassifies the row and persists", async () => {

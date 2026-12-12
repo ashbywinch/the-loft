@@ -2033,35 +2033,6 @@ summary:focus-visible {
   background: var(--accent);
   color: var(--on-accent);
 }
-.rv-lb {
-  position: absolute;
-  border: 1.5px solid var(--line);
-  border-radius: 3px;
-  background: rgba(180, 85, 45, 0.06);
-  /* The boxes must pass drags through to the pane — a box that swallows
-     the pointer blocks panning exactly where the reviewer grabs the letter
-     (user 2026-08-16). Selection happens on the transcription lines (the
-     walk's actual behaviour); the boxes are visual guides. The reviewer
-     can also tap a box to jump to its line (VR17, 2026-08-17). */
-  pointer-events: auto;
-}
-.rv-lb--sel {
-  border-color: var(--accent);
-  background: rgba(180, 85, 45, 0.16);
-  border-width: 2px;
-}
-/* a positional box (box_source: "positional" — the fallback's reading-order
-   assignment): real geometry, approximate line alignment — dashed so the
-   reviewer reads the provenance at a glance (2026-08-16) */
-.rv-lb--pos {
-  border-style: dashed;
-  background: rgba(180, 85, 45, 0.03);
-}
-
-/* The row correction: the drawn row lines and the rows they made.
-   The strokes and bands live in the layer's page-px space; both pass
-   pointers through except while drawing (a stroke layer that eats
-   pointers blocks the pan exactly where the reviewer grabs the page). */
 .rv-draw {
   position: absolute;
   inset: 0;

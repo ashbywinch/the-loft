@@ -955,7 +955,6 @@ function makeSession(batch, docIndex) {
     img: null, // the page <img>
     imgSize: null, // {w, h} — the image's natural size, once loaded
     view: null, // the visible rectangle in display px {x, y, width, height}
-    overlays: [], // the line-box overlay elements
     contentTop: 0, // the writing's first line-box top (rot 0) — the band anchor
     resizer: null, // the pane resize observer (re-fit when it becomes visible)
     userMoved: false, // the reviewer has panned/zoomed — stop auto-fitting
@@ -1605,9 +1604,9 @@ function tintLayer(doc, page, size) {
   return { svg, claim };
 }
 
-/** The selected interjection's own words: its tint record at a stronger
- *  opacity, with an outline — the reviewer's claim on the ink, not a box
- *  around the row. */
+/** The selected row's own ink: its tint record at a stronger opacity, with an
+ *  outline — the reviewer's claim on the row, never a pale box from the read's
+ *  stale line geometry. */
 function paintClaim(session) {
   const group = session.claimGroup;
   if (!group) return;
@@ -1616,9 +1615,7 @@ function paintClaim(session) {
   const doc = batch?.documents?.[docIndex];
   const page = doc?.pages?.[pageIndex];
   const line = (doc?.layouts?.[page]?.lines || []).find((one) => one.index === session.selLine);
-  if (!line || effectiveKind(line, session.kinds?.[page]) !== "interjection") return;
-  const point = effectivePoint(line, session.points?.[page]);
-  if (!placedPoint(point)) return;
+  if (!line) return;
   const tint = (doc.tints?.[page] || [])[line.index];
   if (!tint) return;
   const [red, green, blue, alpha] = tint.colour;
@@ -1673,7 +1670,6 @@ function openViewer(session, imgBox) {
   session.img = null;
   session.imgSize = null;
   session.view = null;
-  session.overlays = [];
   session.contentTop = 0;
   session.userMoved = false;
   session.readRotation = 0; // the per-line read rotation resets per page
@@ -1697,35 +1693,6 @@ function openViewer(session, imgBox) {
     layer.append(tints.svg);
     session.claimGroup = tints.claim;
     if (layout) {
-      layout.lines.forEach((line) => {
-        if (!line.box) return;
-        // a positional box (the content association found no
-        // text anchor — the fallback assigned the next unmatched detection
-        // in reading order) renders dashed: the geometry is real, the line
-        // alignment is approximate — the reviewer must see the difference
-        const box = el("div", { class: "rv-lb" + (line.box_source === "positional" ? " rv-lb--pos" : "") });
-        box.dataset.line = String(line.index);
-        box.style.left = `${line.box[0]}px`;
-        box.style.top = `${line.box[1]}px`;
-        box.style.width = `${line.box[2] - line.box[0]}px`;
-        box.style.height = `${line.box[3] - line.box[1]}px`;
-        layer.append(box);
-        box.addEventListener("click", (e) => {
-          e.stopPropagation();
-          const idx = Number(box.dataset.line);
-          if (!isNaN(idx)) {
-            // keep the same page — the box is on this page
-            selectLine(session, idx);
-            // scroll the text to this line
-            const txLine = session.txBody?.querySelector(`.rv-line[data-index="${idx}"], .rv-int--sel`);
-            if (txLine) txLine.scrollIntoView({ block: "nearest" });
-          }
-        });
-        session.overlays.push(box);
-      });
-      session.overlays.forEach((box) => {
-        box.classList.toggle("rv-lb--sel", box.dataset.line === String(session.selLine));
-      });
       paintClaim(session);
       // the page's writing starts at the first line box — the initial band
       // anchors there (the top margin is blank, user); a page
@@ -2337,9 +2304,6 @@ function syncSelection(session, lineIndex) {
   session.selLine = lineIndex;
   session.visibleLine = lineIndex;
   session.editing = null;
-  session.overlays.forEach((box) => {
-    box.classList.toggle("rv-lb--sel", box.dataset.line === String(lineIndex));
-  });
   paintClaim(session);
 }
 
@@ -2791,6 +2755,9 @@ function verifiedControl(session, lineIndex, kind) {
           // the tick opens the placement: there is nothing to verify until
           // the phrase says where it goes
           selectLine(session, lineIndex);
+          session.moving = lineIndex;
+          renderTx(session);
+          renderRowPanel(session);
           return;
         }
         if (isChecked) {
@@ -2825,13 +2792,21 @@ function refreshPointGate(session) {
   if (session.confirmBtn) {
     session.confirmBtn.disabled = session.pageProcessing === "transcribing" || waiting.length > 0;
   }
+  const selectedWaiting = waiting.some((entry) => {
+    const line = entry.line ?? entry;
+    const pageOf = entry.page ?? page;
+    return pageOf === page && line.index === session.selLine;
+  });
   if (session.pointNote) {
-    session.pointNote.textContent = !waiting.length
+    // the row panel (or the move banner) is the message when the reviewer is
+    // on the row; the page-level note would say the same thing twice
+    const hide = !waiting.length || selectedWaiting || session.moving !== null;
+    session.pointNote.textContent = hide
       ? ""
       : lastPage
         ? unplacedDocumentNote(waiting, session.edits)
         : unplacedNote(waiting, session.edits[page] || {});
-    session.pointNote.hidden = waiting.length === 0;
+    session.pointNote.hidden = hide;
   }
 }
 
@@ -2947,6 +2922,11 @@ function setLineKind(session, lineIndex, kind) {
   if ((line.kind || "body") === kind) delete session.kinds[page][lineIndex];
   else session.kinds[page][lineIndex] = { kind, original: line.text };
   saveKinds(batch.batchId, docIndex, session.kinds);
+  // a line just made an interjection has no point: open the placement now,
+  // rather than showing a message with no obvious next act
+  if (kind === "interjection" && !placedPoint(effectivePoint(line, session.points?.[page]))) {
+    session.moving = lineIndex;
+  }
   renderTx(session);
   renderRowPanel(session);
   renderProgress(session);
@@ -3047,7 +3027,7 @@ function renderRowPanel(session) {
         el(
           "div",
           { class: "rv-rowpanel__note" },
-          `“${text}” does not say where it goes — place it before it can be verified.`,
+          `“${text}” has no place yet. Place it, then tap the word it should come before.`,
         ),
       );
     } else {
@@ -3064,7 +3044,7 @@ function renderRowPanel(session) {
     }
     const move = el(
       "button",
-      { class: "btn rv-kindbtn", type: "button" },
+      { class: `btn rv-kindbtn${placed ? "" : " btn-primary"}`, type: "button" },
       placed ? "Move this phrase" : "Place this phrase",
     );
     move.addEventListener("click", (event) => {

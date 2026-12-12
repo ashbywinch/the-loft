@@ -57,57 +57,45 @@ export function ageInYears(birth, death) {
  *  `1963-05`, `1963-05-14` — the mirror of `tools/dated_fact.py`'s
  *  `viable_date`: the same three forms, the same impossible dates rejected.
  *  Granularity is the precision's business; the form only has to be true. */
-export function viableDate(value) {
-  const match = /^(\d{4})(?:-(\d{2})(?:-(\d{2}))?)?$/.exec((value || "").trim());
-  if (!match) return false;
-  const [, year, month, day] = match;
-  if (month && (Number(month) < 1 || Number(month) > 12)) return false;
-  if (day) {
-    const at = new Date(Number(year), Number(month) - 1, Number(day));
-    if (at.getFullYear() !== Number(year) || at.getMonth() !== Number(month) - 1 || at.getDate() !== Number(day)) {
-      return false;
-    }
-  }
-  return true;
+export function dayExists(year, month, day) {
+  // the platform's calendar answers the only question a day raises: does it
+  // exist in that month? Numbers in, a calendar out — no text is parsed, no
+  // locale is guessed (docs/coding-standards.md: no hand-written date parser)
+  if (![year, month, day].every(Number.isInteger)) return false;
+  if (year < 1 || month < 1 || month > 12 || day < 1 || day > 31) return false;
+  const at = new Date(year, month - 1, day);
+  return at.getFullYear() === year && at.getMonth() === month - 1 && at.getDate() === day;
 }
 
-const MONTH_NAMES = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+/** A date's parts from the archive's own canonical form — a split of
+ *  `1963[-05[-14]]`, not a reading of a date expression. */
+export function dateParts(value) {
+  const [year = "", month = "", day = "", ...rest] = (value || "").trim().split("-");
+  return { year, month, day, extra: rest.length };
+}
 
-/** The archive's form of what the reviewer typed: `1963`, `1963-05`,
- *  `1963-05-14` — and the forms people actually type for a month, because a
- *  phone keyboard offers no hyphen and "May 1963" is a natural answer. The
- *  reviewer's words are normalised for the wire, never interpreted away: the
- *  hint shows the result. Returns "" when it is not a date. */
-export function normalizeDate(input) {
-  const text = (input || "").trim().toLowerCase().replace(/,\s*/g, " ");
-  if (!text) return "";
-  if (viableDate(text)) return text;
-  // "1963-5" — a month without its leading zero
-  const shortMonth = /^(\d{4})-(\d{1,2})$/.exec(text);
-  if (shortMonth)
-    return viableDate(`${shortMonth[1]}-${shortMonth[2].padStart(2, "0")}`)
-      ? `${shortMonth[1]}-${shortMonth[2].padStart(2, "0")}`
-      : "";
-  // "may 1963" / "may 63"
-  const named = /^([a-z]{3,9})\s+(\d{4})$/.exec(text);
-  if (named) {
-    const month = MONTH_NAMES.findIndex((name) => named[1].startsWith(name));
-    if (month >= 0) return `${named[2]}-${String(month + 1).padStart(2, "0")}`;
-  }
-  // "1963 may"
-  const namedAfter = /^(\d{4})\s+([a-z]{3,9})$/.exec(text);
-  if (namedAfter) {
-    const month = MONTH_NAMES.findIndex((name) => namedAfter[2].startsWith(name));
-    if (month >= 0) return `${namedAfter[1]}-${String(month + 1).padStart(2, "0")}`;
-  }
-  // "5/1963" and "14/5/1963"
-  const slashed = /^(?:(\d{1,2})\/)?(\d{1,2})\/(\d{4})$/.exec(text);
-  if (slashed) {
-    const [, day, month, year] = slashed;
-    const iso = `${year}-${month.padStart(2, "0")}${day ? `-${day.padStart(2, "0")}` : ""}`;
-    return viableDate(iso) ? iso : "";
-  }
-  return "";
+const isFourDigits = (value) => value.length === 4 && [...value].every((c) => c >= "0" && c <= "9");
+const isTwoDigits = (value) => value.length === 2 && [...value].every((c) => c >= "0" && c <= "9");
+
+/** The archive's form from the parts — the app ASSEMBLES its own date, it
+ *  never parses one: four digits for the year, a month from the list, a day
+ *  the platform's calendar confirms. A year alone is complete; a day with no
+ *  month is not a date. */
+export function dateFromParts(parts) {
+  const year = parts?.year || "";
+  const month = parts?.month || "";
+  const day = parts?.day || "";
+  if (!isFourDigits(year)) return "";
+  if (!month) return day ? "" : year;
+  if (!isTwoDigits(month) || Number(month) < 1 || Number(month) > 12) return "";
+  if (!day) return `${year}-${month}`;
+  if (!isTwoDigits(day)) return "";
+  return dayExists(Number(year), Number(month), Number(day)) ? `${year}-${month}-${day}` : "";
+}
+
+/** Whether a stored date is one the archive can hold. */
+export function validDateValue(value) {
+  return dateFromParts(dateParts(value)) === (value || "").trim();
 }
 
 /** What the archive records for a typed date and the reviewer's certainty:

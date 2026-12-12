@@ -1,14 +1,15 @@
 import { describe, expect, it } from "vitest";
-import dates from "../../document/fixtures/dates.json";
 import {
   ageInYears,
+  dateFromParts,
   dateLabel,
+  dateParts,
+  dayExists,
   daysFrom,
   monthDayDistance,
-  normalizeDate,
   precisionFor,
   sortByDate,
-  viableDate,
+  validDateValue,
   yearOf,
 } from "../date.js";
 
@@ -118,17 +119,16 @@ describe("ageInYears — calculated, never stored", () => {
   });
 });
 
-describe("viableDate — the archive's flexible forms, validated honestly", () => {
-  it("accepts a year, a month, and a real calendar day", () => {
-    for (const value of ["1963", "1963-05", "1963-05-14", "1976-02-29"]) {
-      expect(viableDate(value)).toBe(true);
-    }
+describe("dayExists — the platform's calendar, not a parser", () => {
+  it("accepts a real day, including a leap day", () => {
+    expect(dayExists(1976, 2, 29)).toBe(true);
+    expect(dayExists(1963, 5, 14)).toBe(true);
   });
 
-  it("rejects a malformed or impossible date", () => {
-    for (const value of ["", "63", "1963-5", "1963-13", "2026-02-31", "1963-05-14-01", "about 1963"]) {
-      expect(viableDate(value)).toBe(false);
-    }
+  it("rejects a day the month does not have", () => {
+    expect(dayExists(2026, 2, 31)).toBe(false);
+    expect(dayExists(1963, 13, 1)).toBe(false);
+    expect(dayExists(1963, 5, 0)).toBe(false);
   });
 });
 
@@ -146,38 +146,22 @@ describe("precisionFor — certainty is the reviewer's, granularity is the form'
   });
 });
 
-describe("normalizeDate — the reviewer's words into the archive's form", () => {
-  it("keeps the three ISO forms", () => {
-    expect(normalizeDate("1963")).toBe("1963");
-    expect(normalizeDate("1963-05")).toBe("1963-05");
-    expect(normalizeDate("1963-05-14")).toBe("1963-05-14");
+describe("the date is assembled from its parts — nothing is parsed", () => {
+  it("builds the archive's forms exactly", () => {
+    expect(dateFromParts({ year: "1963" })).toBe("1963");
+    expect(dateFromParts({ year: "1963", month: "05" })).toBe("1963-05");
+    expect(dateFromParts({ year: "1963", month: "05", day: "14" })).toBe("1963-05-14");
   });
 
-  it("accepts the ways people write a month without a hyphen", () => {
-    expect(normalizeDate("1963-5")).toBe("1963-05");
-    expect(normalizeDate("May 1963")).toBe("1963-05");
-    expect(normalizeDate("may, 1963")).toBe("1963-05");
-    expect(normalizeDate("1963 May")).toBe("1963-05");
-    expect(normalizeDate("5/1963")).toBe("1963-05");
-    expect(normalizeDate("14/5/1963")).toBe("1963-05-14");
+  it("refuses what is not a date: a day with no month, an impossible day, a short year", () => {
+    expect(dateFromParts({ year: "1963", day: "14" })).toBe("");
+    expect(dateFromParts({ year: "2026", month: "02", day: "31" })).toBe("");
+    expect(dateFromParts({ year: "63" })).toBe("");
   });
 
-  it("refuses what is not a date", () => {
-    expect(normalizeDate("")).toBe("");
-    expect(normalizeDate("sometime in the war")).toBe("");
-    expect(normalizeDate("1963-13")).toBe("");
-    expect(normalizeDate("2026-02-31")).toBe("");
-  });
-});
-
-describe("the shared date fixture — the app and the archive agree", () => {
-  // document/fixtures/dates.json is read by the server's test too: one rule,
-  // two languages, no drift by memory
-  it("accepts every valid form the archive accepts", () => {
-    for (const value of dates.valid) expect(viableDate(value)).toBe(true);
-  });
-
-  it("rejects every form the archive rejects", () => {
-    for (const value of dates.invalid) expect(viableDate(value)).toBe(false);
+  it("round-trips the archive's stored form", () => {
+    expect(dateFromParts(dateParts("1963-05-14"))).toBe("1963-05-14");
+    expect(validDateValue("1963-05-14")).toBe(true);
+    expect(validDateValue("1963-5")).toBe(false);
   });
 });

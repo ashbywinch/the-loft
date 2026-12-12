@@ -8,7 +8,6 @@ facts, a dated fact and the item all read this one definition.
 from __future__ import annotations
 
 import datetime
-import re
 
 # The date-precision vocabulary (GEDCOM alignment): exact /
 # month / year express granularity (a year-only date is exact at year
@@ -17,27 +16,23 @@ import re
 # ``between`` carries the upper bound in date2.
 PRECISIONS = frozenset({"exact", "month", "year", "approx", "before", "after", "between"})
 
-_DATE_RE = re.compile(r"(\d{4})(?:-(\d{2})(?:-(\d{2}))?)?")
-
 
 def viable_date(value: str, months_in_year: int = 12) -> bool:
-    """A real calendar date in the archive's flexible forms: YYYY,
-    YYYY-MM, or YYYY-MM-DD with valid month and day — 2026-99-99 and
-    2026-02-31 are not dates. The granularity stays the precision's
-    business; the form just has to be true."""
-    m = _DATE_RE.fullmatch(value)
-    if not m:
-        return False
-    # capture groups: 1 year, 2 month, 3 day — (\d{4})(?:-(\d{2})(?:-(\d{2}))?)?
-    month, day = m.group(2), m.group(3)
-    if month and not 1 <= int(month) <= months_in_year:
-        return False
-    if day:
+    """A real calendar date in the archive's flexible forms: `YYYY`,
+    `YYYY-MM`, `YYYY-MM-DD` — 2026-02-31 is not a date. The stdlib parses each
+    form, so an impossible day is the date parser's own answer, never a
+    hand-rolled calendar check; the granularity stays the precision's business
+    (docs/coding-standards.md: dates are parsed by a library)."""
+    for shape in ("%Y-%m-%d", "%Y-%m", "%Y"):
         try:
-            datetime.date(int(m.group(1)), int(month), int(day))
+            parsed = datetime.datetime.strptime(value, shape)
         except ValueError:
-            return False
-    return True
+            continue
+        # the canonical round-trip is the shape's check: strptime accepts
+        # "1963-5", strftime never produces it
+        if parsed.strftime(shape) == value:
+            return True
+    return False
 
 
 def granularity_length(

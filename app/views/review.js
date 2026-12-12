@@ -23,7 +23,7 @@
  */
 
 import { el } from "../ui.js";
-import { dateLabel, normalizeDate, precisionFor, viableDate } from "../date.js";
+import { dateFromParts, dateLabel, dateParts, precisionFor, validDateValue } from "../date.js";
 import { navigate } from "../router.js";
 import { gateScreen } from "../gate.js";
 import { documentsToIdentify, drafts as draftItems, isMine, me, pendingImports, proposedPeople } from "../data.js";
@@ -1046,6 +1046,21 @@ function docTitle(doc) {
   return titleEvidence(doc) || doc.pages?.[0] || "Document";
 }
 
+const MONTH_OPTIONS = [
+  ["01", "Jan"],
+  ["02", "Feb"],
+  ["03", "Mar"],
+  ["04", "Apr"],
+  ["05", "May"],
+  ["06", "Jun"],
+  ["07", "Jul"],
+  ["08", "Aug"],
+  ["09", "Sep"],
+  ["10", "Oct"],
+  ["11", "Nov"],
+  ["12", "Dec"],
+];
+
 /** The facts as the wire carries them: ONE object under `facts`, the same
  *  shape the server's DocumentFacts reads (the flat keys an older build sent
  *  still parse). */
@@ -1074,7 +1089,7 @@ export function factsFromDocument(doc) {
 export function missingFacts(facts) {
   const missing = [];
   if (!(facts?.title || "").trim()) missing.push("title");
-  if (!(facts?.date || "").trim() || !viableDate(facts.date)) missing.push("date");
+  if (!(facts?.date || "").trim() || !validDateValue(facts.date)) missing.push("date");
   return missing;
 }
 
@@ -1082,7 +1097,7 @@ export function missingFacts(facts) {
  *  calendar year / month / day. */
 export function invalidDate(facts) {
   const date = (facts?.date || "").trim();
-  return Boolean(date) && !viableDate(date);
+  return Boolean(date) && !validDateValue(date);
 }
 
 /** Every page of every document, in order — the phone's one linear pager. */
@@ -1387,6 +1402,8 @@ function renderSurface(main, session) {
     const facts = (session.docFacts[session.docIndex] ||=
       loadDocFacts(batch.batchId, session.docIndex) || factsFromDocument(doc));
     const persist = () => saveDocFacts(batch.batchId, session.docIndex, facts);
+    // the date as its parts — the form's own state, never free text
+    const parts = dateParts(facts.date);
     // the facts gate is press-only: it appears when the confirm was pressed
     // with either field empty, and leaves as soon as both are filled
     const settled = () => {
@@ -1396,89 +1413,119 @@ function renderSurface(main, session) {
       }
       refreshPointGate(session);
     };
-    factsHost.append(
-      el("div", { class: "rv-facts__row" }, [
-        el("label", { class: "rv-facts__field" }, [
-          el("span", { class: "rv-facts__label" }, "Title"),
+    const titleField = el("label", { class: "rv-facts__field" }, [
+      el("span", { class: "rv-facts__label" }, "Title"),
+      el("input", {
+        class: "field rv-facts__title",
+        type: "text",
+        value: facts.title,
+        oninput: (e) => {
+          facts.title = e.target.value;
+          persist();
+          settled();
+        },
+      }),
+    ]);
+    const dateField = el("div", { class: "rv-facts__field rv-facts__field--date" }, [
+      el("span", { class: "rv-facts__label" }, "Date"),
+      el("span", { class: "rv-facts__pair" }, [
+        // the date is entered as PARTS — year, month, day — never as free
+        // text: a phone keyboard has no hyphen, a month is often known only
+        // as a word, and turning prose into a date is a library's job, not a
+        // form's. A year alone is a complete answer.
+        el("label", { class: "rv-facts__part" }, [
+          el("span", { class: "rv-facts__partlabel" }, "Year"),
           el("input", {
-            class: "field rv-facts__title",
+            class: "field rv-facts__year",
             type: "text",
-            value: facts.title,
+            inputmode: "numeric",
+            maxlength: "4",
+            placeholder: "1963",
+            "aria-describedby": "rv-facts-date-hint",
+            value: parts.year,
             oninput: (e) => {
-              facts.title = e.target.value;
-              persist();
-              settled();
+              parts.year = e.target.value.replace(/\D/g, "").slice(0, 4);
+              applyParts();
             },
           }),
         ]),
-        el("label", { class: "rv-facts__field rv-facts__field--date" }, [
-          el("span", { class: "rv-facts__label" }, "Date"),
-          el("span", { class: "rv-facts__pair" }, [
-            // the archive's flexible forms: 1963, 1963-05, 1963-05-14. A
-            // native date input forces a DAY, which a handwritten letter
-            // rarely gives (user: "I don't know what the date is and can
-            // only guess the year")
-            el("input", {
-              class: "field rv-facts__date",
-              type: "text",
-              // no inputmode=numéric: a phone's number pad has no hyphen,
-              // and a month is often written as a word ("May 1963")
-              placeholder: "1963, May 1963 or 1963-05",
-              "aria-describedby": "rv-facts-date-hint",
-              value: facts.date,
-              oninput: (e) => {
-                // the wire keeps the archive's ISO form; what the reviewer
-                // typed stays in the field, and the hint shows what it means
-                typed = e.target.value;
-                facts.date = normalizeDate(typed);
-                persist();
-                showDate();
-                settled();
+        el("label", { class: "rv-facts__part" }, [
+          el("span", { class: "rv-facts__partlabel" }, "Month"),
+          el(
+            "select",
+            {
+              class: "field rv-facts__month",
+              onchange: (e) => {
+                parts.month = e.target.value;
+                applyParts();
               },
-            }),
-            // the certainty is the model's own vocabulary (approx = about,
-            // before, after): a year-only date stays EXACT at year
-            // granularity, so uncertainty is its own field
-            el(
-              "select",
-              {
-                class: "field rv-facts__certainty",
-                "aria-label": "How certain is the date",
-                onchange: (e) => {
-                  facts.certainty = e.target.value;
-                  persist();
-                  showDate();
-                  settled();
-                },
-              },
-              [
-                ["exact", "Exact"],
-                ["approx", "About"],
-                ["before", "Before"],
-                ["after", "After"],
-              ].map(([value, label]) =>
-                el("option", { value, selected: (facts.certainty || "exact") === value }, label),
-              ),
-            ),
-          ]),
+            },
+            [["", "—"], ...MONTH_OPTIONS].map(([value, label]) => el("option", { value }, label)),
+          ),
         ]),
+        el("label", { class: "rv-facts__part" }, [
+          el("span", { class: "rv-facts__partlabel" }, "Day"),
+          el("input", {
+            class: "field rv-facts__day",
+            type: "text",
+            inputmode: "numeric",
+            maxlength: "2",
+            placeholder: "—",
+            value: parts.day,
+            oninput: (e) => {
+              parts.day = e.target.value.replace(/\D/g, "").slice(0, 2);
+              applyParts();
+            },
+          }),
+        ]),
+        // the certainty is the model's own vocabulary (approx = about,
+        // before, after): a year-only date stays EXACT at year granularity,
+        // so uncertainty is its own field
+        el(
+          "select",
+          {
+            class: "field rv-facts__certainty",
+            "aria-label": "How certain is the date",
+            onchange: (e) => {
+              facts.certainty = e.target.value;
+              persist();
+              showDate();
+              settled();
+            },
+          },
+          [
+            ["exact", "Exact"],
+            ["approx", "About"],
+            ["before", "Before"],
+            ["after", "After"],
+          ].map(([value, label]) => el("option", { value }, label)),
+        ),
       ]),
-    );
+    ]);
+    factsHost.append(el("div", { class: "rv-facts__row" }, [titleField, dateField]));
+    session.factsParts = parts;
     // what the archive will show for this date, or why it cannot: the
     // reviewer's own certainty and granularity, said back (FamilySearch shows
     // the standardised date beneath the field for the same reason)
     const hint = el("div", { class: "rv-facts__hint", id: "rv-facts-date-hint" });
     factsHost.append(hint);
-    // what the reviewer typed, so a wrong entry is answered as typed rather
-    // than looking like an empty field
-    let typed = facts.date || "";
+    function applyParts() {
+      facts.date = dateFromParts(parts);
+      persist();
+      showDate();
+      settled();
+    }
     function showDate() {
-      if (!typed.trim()) {
-        hint.textContent = "a year is enough — or add a month: May 1963, 1963-05";
+      if (!parts.year) {
+        hint.textContent = "a year is enough, if that is all you know";
         return;
       }
-      if (!viableDate(facts.date)) {
-        hint.textContent = "not a date — write 1963, May 1963 or 1963-05";
+      if (parts.day && !parts.month) {
+        hint.textContent = "add a month before the day";
+        return;
+      }
+      if (!facts.date) {
+        hint.textContent = "that day does not exist in that month";
         return;
       }
       hint.textContent = dateLabel({ date: facts.date, date_precision: precisionFor(facts.date, facts.certainty) });
@@ -1509,6 +1556,13 @@ function renderSurface(main, session) {
 
   root.append(topbar, rotate, split, actionBar);
   main.replaceChildren(root);
+  if (session.factsParts) {
+    const month = root.querySelector(".rv-facts__month");
+    if (month) month.value = session.factsParts.month || "";
+    const certainty = root.querySelector(".rv-facts__certainty");
+    const facts = session.docFacts?.[session.docIndex];
+    if (certainty && facts) certainty.value = facts.certainty || "exact";
+  }
 
   session.root = root;
   session.txBody = txBody;
@@ -3806,7 +3860,8 @@ async function confirmNext(session) {
     }
     session.factsHost?.classList.add("is-failed");
     const need = missingFacts(facts);
-    const field = need.length === 1 && need[0] === "date" ? ".rv-facts__date" : ".rv-facts__title";
+    // the empty field takes the cursor: a missing date is the YEAR field
+    const field = need.length === 1 && need[0] === "date" ? ".rv-facts__year" : ".rv-facts__title";
     session.factsHost?.querySelector(field)?.focus();
     refreshPointGate(session);
     return;

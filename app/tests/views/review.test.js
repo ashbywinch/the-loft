@@ -1971,6 +1971,19 @@ describe("layout staleness — the drafts' revisions vs the rendered layout", ()
  *  pages, and scrolling the image leaves the transcript behind.
  *  Behavior, not implementation. */
 
+/** Enter a date the way the strip now takes it: its parts. */
+function typeDate(main, { year = "", month = "", day = "" } = {}) {
+  for (const [selector, value] of [
+    [".rv-facts__year", year],
+    [".rv-facts__month", month],
+    [".rv-facts__day", day],
+  ]) {
+    const field = main.querySelector(selector);
+    field.value = value;
+    field.dispatchEvent(new Event(selector === ".rv-facts__month" ? "change" : "input", { bubbles: true }));
+  }
+}
+
 const LONG_DOC = (batchId, n) => ({
   batch_id: batchId,
   label: "Long pile",
@@ -2594,11 +2607,9 @@ describe("a document whose pages have not all passed the row check", () => {
     // only the checked page is in the review; the archive needs the
     // document's own facts before it can hold any page of it
     const title = main.querySelector(".rv-facts__title");
-    const date = main.querySelector(".rv-facts__date");
     title.value = "A letter";
     title.dispatchEvent(new Event("input", { bubbles: true }));
-    date.value = "1915-05-02";
-    date.dispatchEvent(new Event("input", { bubbles: true }));
+    typeDate(main, { year: "1915", month: "05", day: "02" });
     const confirm = main.querySelector(".rv-pane .rv-btn--primary");
     expect(confirm.textContent).toContain("Confirm");
     confirm.click();
@@ -2711,7 +2722,7 @@ describe("confirming a document asks for its own facts (an item needs a title an
       // the gate says what is MISSING (the date), not both facts, right
       // above the field that fixes it, and the cursor is already there
       expect(main.querySelector(".rv-gate").textContent).toContain("needs its date");
-      expect(document.activeElement).toBe(main.querySelector(".rv-facts__date"));
+      expect(document.activeElement).toBe(main.querySelector(".rv-facts__year"));
       expect(fetch.mock.calls.some(([url]) => String(url).includes("/confirmations"))).toBe(false);
 
       // an empty title is named too, and both empty are named together
@@ -2729,9 +2740,7 @@ describe("confirming a document asks for its own facts (an item needs a title an
   it("takes a year the reviewer only knows as a year, and says how it will read", async () => {
     const main = document.createElement("main");
     await surface(main);
-    const date = main.querySelector(".rv-facts__date");
-    date.value = "1963";
-    date.dispatchEvent(new Event("input", { bubbles: true }));
+    typeDate(main, { year: "1963" });
     // the strip says back what the archive will show — the same label the
     // item page renders
     await vi.waitFor(() => expect(main.querySelector(".rv-facts__hint").textContent).toBe("1963"));
@@ -2743,12 +2752,10 @@ describe("confirming a document asks for its own facts (an item needs a title an
     expect(payload.facts.date_precision).toBe("year");
   });
 
-  it("takes a month written as a word — no hyphen, no number pad", async () => {
+  it("takes a month chosen from a list — no hyphen, no number pad", async () => {
     const main = document.createElement("main");
     await surface(main);
-    const date = main.querySelector(".rv-facts__date");
-    date.value = "May 1963";
-    date.dispatchEvent(new Event("input", { bubbles: true }));
+    typeDate(main, { year: "1963", month: "05" });
     // the hint shows the archive's reading of the reviewer's words
     await vi.waitFor(() => expect(main.querySelector(".rv-facts__hint").textContent).toBe("May 1963"));
     main.querySelector(".rv-btn--primary").click();
@@ -2762,9 +2769,7 @@ describe("confirming a document asks for its own facts (an item needs a title an
   it("records the reviewer's certainty — about a year is not a guess at a day", async () => {
     const main = document.createElement("main");
     await surface(main);
-    const date = main.querySelector(".rv-facts__date");
-    date.value = "1963";
-    date.dispatchEvent(new Event("input", { bubbles: true }));
+    typeDate(main, { year: "1963" });
     const certainty = main.querySelector(".rv-facts__certainty");
     certainty.value = "approx";
     certainty.dispatchEvent(new Event("change", { bubbles: true }));
@@ -2780,10 +2785,10 @@ describe("confirming a document asks for its own facts (an item needs a title an
   it("names an impossible date and refuses to confirm it", async () => {
     const main = document.createElement("main");
     await surface(main);
-    const date = main.querySelector(".rv-facts__date");
-    date.value = "1963-13";
-    date.dispatchEvent(new Event("input", { bubbles: true }));
-    await vi.waitFor(() => expect(main.querySelector(".rv-facts__hint").textContent).toContain("not a date"));
+    typeDate(main, { year: "2026", month: "02", day: "31" });
+    await vi.waitFor(() =>
+      expect(main.querySelector(".rv-facts__hint").textContent).toContain("that day does not exist"),
+    );
     main.querySelector(".rv-btn--primary").click();
     // the entry is answered where it is made; the gate names the fact the
     // document still lacks
@@ -2808,15 +2813,13 @@ describe("confirming a document asks for its own facts (an item needs a title an
     render(main, { arg: "b7", rest: ["review", "b7", "0", "0"] });
     await vi.waitFor(() => expect(main.querySelector(".rv-line")).not.toBeNull());
     // page 1 of 2 — not the document's last page — still carries the facts
-    await vi.waitFor(() => expect(main.querySelector(".rv-facts__date")).not.toBeNull());
-    const date = main.querySelector(".rv-facts__date");
-    date.value = "1963";
-    date.dispatchEvent(new Event("input", { bubbles: true }));
+    await vi.waitFor(() => expect(main.querySelector(".rv-facts__year")).not.toBeNull());
+    typeDate(main, { year: "1963" });
     // on to page 2: the same document, the same date
     main.querySelector('[aria-label="Next page"]').click();
-    await vi.waitFor(() => expect(main.querySelector(".rv-facts__date").value).toBe("1963"));
+    await vi.waitFor(() => expect(main.querySelector(".rv-facts__year").value).toBe("1963"));
     main.querySelector('[aria-label="Previous page"]').click();
-    await vi.waitFor(() => expect(main.querySelector(".rv-facts__date").value).toBe("1963"));
+    await vi.waitFor(() => expect(main.querySelector(".rv-facts__year").value).toBe("1963"));
   });
 
   it("confirms the DOCUMENT with its facts, so a reopened document reads them back", async () => {
@@ -2825,9 +2828,7 @@ describe("confirming a document asks for its own facts (an item needs a title an
     const title = main.querySelector(".rv-facts__title");
     title.value = "A letter to Maman";
     title.dispatchEvent(new Event("input", { bubbles: true }));
-    const date = main.querySelector(".rv-facts__date");
-    date.value = "1963";
-    date.dispatchEvent(new Event("input", { bubbles: true }));
+    typeDate(main, { year: "1963" });
     main.querySelector(".rv-btn--primary").click();
     await vi.waitFor(() => expect(fetch.mock.calls.some(([url]) => String(url).includes("/confirmations"))).toBe(true));
     const [, options] = fetch.mock.calls.find(([url]) => String(url).includes("/confirmations"));
@@ -2871,9 +2872,9 @@ describe("confirming a document asks for its own facts (an item needs a title an
     });
     const main = document.createElement("main");
     render(main, { arg: "b9", rest: ["review", "b9", "0", "0"] });
-    await vi.waitFor(() => expect(main.querySelector(".rv-facts__date")).not.toBeNull());
+    await vi.waitFor(() => expect(main.querySelector(".rv-facts__year")).not.toBeNull());
     expect(main.querySelector(".rv-facts__title").value).toBe("A picture of life in Music College.");
-    expect(main.querySelector(".rv-facts__date").value).toBe("1962");
+    expect(main.querySelector(".rv-facts__year").value).toBe("1962");
     expect(main.querySelector(".rv-facts__certainty").value).toBe("approx");
     expect(main.querySelector(".rv-facts__hint").textContent).toBe("circa 1962");
   });
@@ -2882,11 +2883,9 @@ describe("confirming a document asks for its own facts (an item needs a title an
     const main = document.createElement("main");
     await surface(main);
     const title = main.querySelector(".rv-facts__title");
-    const date = main.querySelector(".rv-facts__date");
     title.value = "A letter to Maman";
     title.dispatchEvent(new Event("input", { bubbles: true }));
-    date.value = "1963-05-14";
-    date.dispatchEvent(new Event("input", { bubbles: true }));
+    typeDate(main, { year: "1963", month: "05", day: "14" });
     main.querySelector(".rv-btn--primary").click();
     await vi.waitFor(() => expect(fetch.mock.calls.some(([url]) => String(url).includes("/approvals"))).toBe(true));
     const [, options] = fetch.mock.calls.find(([url]) => String(url).includes("/approvals"));
@@ -2918,18 +2917,18 @@ describe("the document's facts survive a lost page and clear once agreed", () =>
     render(main, { arg: "b6", rest: ["review", "b6", "0", "0"] });
     await vi.waitFor(() => expect(main.querySelector(".rv-facts")).toBeTruthy());
     const title = main.querySelector(".rv-facts__title");
-    const date = main.querySelector(".rv-facts__date");
     title.value = "A letter to Maman";
     title.dispatchEvent(new Event("input", { bubbles: true }));
-    date.value = "1963-05-14";
-    date.dispatchEvent(new Event("input", { bubbles: true }));
+    typeDate(main, { year: "1963", month: "05", day: "14" });
 
     // a lost page: the surface re-renders fresh, as a reload would
     const again = document.createElement("main");
     render(again, { arg: "b6", rest: ["review", "b6", "0", "0"] });
     await vi.waitFor(() => expect(again.querySelector(".rv-facts")).toBeTruthy());
     expect(again.querySelector(".rv-facts__title").value).toBe("A letter to Maman");
-    expect(again.querySelector(".rv-facts__date").value).toBe("1963-05-14");
+    expect(again.querySelector(".rv-facts__year").value).toBe("1963");
+    expect(again.querySelector(".rv-facts__month").value).toBe("05");
+    expect(again.querySelector(".rv-facts__day").value).toBe("14");
 
     again.querySelector(".rv-btn--primary").click();
     await vi.waitFor(() => expect(fetch.mock.calls.some(([url]) => String(url).includes("/approvals"))).toBe(true));

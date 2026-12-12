@@ -3,17 +3,27 @@
 from __future__ import annotations
 
 import json
+import time
 from dataclasses import replace
+from datetime import datetime
 from pathlib import Path
 
 from document.words import Words
 from loft.live.compat_pages.adjusted_rows import adjusted_rows
 from loft.live.compat_pages.direct_receipt import DirectReceipt
 from loft.live.protocols import PageStore
-from pipeline.api.sync import BatchReadings
+from pipeline.api.sync import BatchReadings, JobState, PageJobState
 from pipeline.page_text import text_of_lines
 from pipeline.rows.rows import Rows
 from tools.atomic import atomic_write
+
+
+def _recorded_at(stamp: str) -> float:
+    """A job's `updated_at` as epoch seconds; now when it is unreadable."""
+    try:
+        return datetime.fromisoformat(stamp).timestamp()
+    except (TypeError, ValueError):
+        return time.time()
 
 
 class PageCompatibility:
@@ -119,14 +129,18 @@ class PageCompatibility:
 
     def write_jobs(self, batch_id: str) -> tuple[str, ...]:
         """Write the batch's `.jobs.json` from the latest live job per page —
-        the states the review surface polls ("transcribing"/"failed")."""
-        state: dict[str, str] = {}
+        the states the review surface polls ("transcribing"/"failed"), each
+        with the moment it was recorded. The payload ignores a state older
+        than the page's text: a state cannot outlive the reading it speaks
+        about (sync.page_job_state)."""
+        state: dict[str, dict[str, object]] = {}
         for job in self.store.jobs.latest_for_batch(batch_id):
             page_name = job.entity_id.split("/", 1)[1] if "/" in job.entity_id else job.entity_id
+            at = _recorded_at(job.updated_at)
             if job.status in ("pending", "running"):
-                state[page_name] = "transcribing"
+                state[page_name] = PageJobState(JobState.TRANSCRIBING, at).to_dict()
             elif job.status == "failed":
-                state[page_name] = "failed"
+                state[page_name] = PageJobState(JobState.FAILED, at).to_dict()
         jobs_path = BatchReadings(self.work_dir, batch_id).guess_dir / ".jobs.json"
         if not state:
             jobs_path.unlink(missing_ok=True)

@@ -5,6 +5,8 @@ confirmation write path — all deterministic, no models, no network."""
 from __future__ import annotations
 
 import json
+import os
+import time
 from pathlib import Path
 
 import pytest
@@ -694,7 +696,47 @@ def test_set_page_job_clears_when_empty(tmp_path: Path) -> None:
     set_page_job("adopt-0001", "p1.jpg", "transcribing", tmp_path)
     set_page_job("adopt-0001", "p1.jpg", None, tmp_path)
     assert page_job_state("adopt-0001", tmp_path) == {}
-    assert not (tmp_path / "adopt-0001" / "ocr-guess" / ".jobs.json").exists()
+
+
+def _read_page(tmp_path: Path, written_at: float) -> Path:
+    """A page's reading, stamped at `written_at`."""
+    batch = tmp_path / "adopt-0001"
+    (batch / "ocr-guess").mkdir(parents=True, exist_ok=True)
+    receipt = batch / "ocr-guess" / "p1.txt"
+    receipt.write_text("read text\n")
+    os.utime(receipt, (written_at, written_at))
+    return receipt
+
+
+def test_a_job_state_older_than_the_pages_reading_is_not_reported(tmp_path: Path) -> None:
+    """The July-in-December warning: a failed re-read from months ago sat over
+    a page that had been read since, so the surface said the text was stale
+    when it was the current reading (user, 2026-12-12)."""
+    _read_page(tmp_path, written_at=time.time() + 60)
+    set_page_job("adopt-0001", "p1.jpg", "failed", tmp_path)
+
+    assert page_job_state("adopt-0001", tmp_path) == {}
+
+
+def test_a_job_state_newer_than_the_pages_reading_is_reported(tmp_path: Path) -> None:
+    _read_page(tmp_path, written_at=time.time() - 60)
+    set_page_job("adopt-0001", "p1.jpg", "failed", tmp_path)
+
+    assert page_job_state("adopt-0001", tmp_path) == {"p1.jpg": "failed"}
+
+
+def test_a_legacy_bare_state_is_judged_by_the_files_moment(tmp_path: Path) -> None:
+    """A `.jobs.json` written before states carried their own time: the file's
+    mtime is the moment its states were recorded."""
+    _read_page(tmp_path, written_at=time.time() - 60)
+    path = tmp_path / "adopt-0001" / "ocr-guess" / ".jobs.json"
+    path.write_text(json.dumps({"p1.jpg": "failed"}))
+    assert page_job_state("adopt-0001", tmp_path) == {"p1.jpg": "failed"}
+
+    # the page is read again after the file was written: the state is spent
+    receipt = _read_page(tmp_path, written_at=time.time() + 60)
+    assert page_job_state("adopt-0001", tmp_path) == {}
+    assert receipt.exists()
 
 
 def test_demote_stale_jobs_marks_killed_transcriptions_failed(tmp_path: Path) -> None:

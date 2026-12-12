@@ -587,6 +587,14 @@ may be off; no image travels — it is never uploaded, the backend has it):
   restart mid-job demotes the page to "failed" (the stale text stays
   visible WITH the warning — never a silent half-done page). The stale
   local edits for the re-read page are cleared on completion.
+  A job state speaks about the text it produced, so the payload reports it
+  only while the state is NEWER than the page's reading: a state older than
+  the text was written before that text and cannot call it stale. Each state
+  carries its own moment (the exporter records the job row's `updated_at`,
+  the old file writer the moment it wrote); a legacy bare state is judged by
+  the file's mtime. A page read after a failed re-read therefore stops
+  showing the warning — one test batch carried an August failure over a
+  December reading for months (user, 2026-12-12).
 
 **The navigation model.** The top bar carries two labelled pagers —
 "Document 1 of 3" and "Page 1 of 2", each with back/next arrows (44px

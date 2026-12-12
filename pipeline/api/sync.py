@@ -15,9 +15,11 @@ from __future__ import annotations
 import json
 import logging
 import re
-from collections.abc import Callable
+import time
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from enum import StrEnum
 from pathlib import Path
 from typing import Any, NamedTuple
 
@@ -962,29 +964,92 @@ def _job_state_path(batch_id: str, work_dir: Path) -> Path:
     return BatchArtefacts(work_dir, batch_id).guess_dir / ".jobs.json"
 
 
+class JobState(StrEnum):
+    """The re-read states the review surface polls: a re-read running, or the
+    last one failed. Anything else is not a state the surface acts on."""
+
+    TRANSCRIBING = "transcribing"
+    FAILED = "failed"
+
+
+@dataclass(frozen=True)
+class PageJobState:
+    """One page's re-read state and the moment it was recorded.
+
+    The moment is part of the record: it is what decides whether the state
+    still speaks about the page's text (`page_job_state`)."""
+
+    state: JobState
+    at: float
+
+    def to_dict(self) -> dict[str, Any]:
+        return {"state": self.state.value, "at": self.at}
+
+    @classmethod
+    def from_dict(cls, raw: Mapping[str, Any]) -> PageJobState | None:
+        """The record `to_dict` writes, or None when it names no known state.
+        A legacy bare state string is read by `page_job_state` instead."""
+        try:
+            at = raw.get("at")
+            return cls(JobState(raw.get("state")), float(at) if isinstance(at, (int, float)) else 0.0)
+        except ValueError:
+            return None
+
+
+def _page_reading_time(work_dir: Path, batch_id: str, page: str) -> float:
+    """When the page's current reading was written; 0 when it has none."""
+    artefacts = BatchArtefacts(work_dir, batch_id)
+    times = [path.stat().st_mtime for path in artefacts.read_receipts(page) if path.exists()]
+    return max(times, default=0.0)
+
+
 def page_job_state(batch_id: str, work_dir: Path) -> dict[str, str]:
-    """The pages currently being reprocessed (the rotate's async job) —
-    the drafts payload exposes the names so the surface can grey the
-    document with a note while the transcription re-runs (2026-08-16)."""
+    """The pages whose re-read is running, or whose last one failed.
+
+    A state speaks about the text it produced, so it is only reported while it
+    is NEWER than that text: a state older than the page's reading cannot say
+    the reading is stale. Page 02 of a test batch showed "this page's re-read
+    failed" for months — an August job state over a December reading — because
+    nothing cleared a failure once a later read landed (user, 2026-12-12)."""
     path = _job_state_path(batch_id, work_dir)
     if not path.exists():
         return {}
     try:
-        state = json.loads(path.read_text(encoding="utf-8"))
-        return state if isinstance(state, dict) else {}
+        raw = json.loads(path.read_text(encoding="utf-8"))
+        fallback = path.stat().st_mtime
     except (ValueError, OSError):
         return {}
+    if not isinstance(raw, dict):
+        return {}
+    live: dict[str, str] = {}
+    for page, entry in raw.items():
+        if isinstance(entry, dict):
+            record = PageJobState.from_dict(entry)
+            if record is None:
+                continue
+            state, at = record.state.value, record.at
+        else:
+            # a legacy entry is a bare state string, written when the file was
+            try:
+                state, at = JobState(entry).value, fallback
+            except ValueError:
+                continue
+        if at < _page_reading_time(work_dir, batch_id, page):
+            continue
+        live[page] = state
+    return live
 
 
 def set_page_job(batch_id: str, page: str, state: str | None, work_dir: Path) -> None:
     """Record or clear a page's reprocess state (atomic — the payload reads
-    it live)."""
+    it live). Each state carries the moment it was set: that is what decides
+    whether it still speaks about the page's text (see `page_job_state`)."""
     path = _job_state_path(batch_id, work_dir)
-    current = page_job_state(batch_id, work_dir)
+    current: dict[str, Any] = dict(page_job_state(batch_id, work_dir))
     if state is None:
         current.pop(page, None)
     else:
-        current[page] = state
+        current[page] = PageJobState(JobState(state), time.time()).to_dict()
     if current:
         atomic_write(path, json.dumps(current, indent=1) + "\n")
     else:

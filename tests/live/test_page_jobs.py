@@ -9,6 +9,7 @@ the surface already poll. The suite runs on both stores (TECHSPEC/08 §19.7).
 
 from __future__ import annotations
 
+import json
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -94,9 +95,19 @@ def test_a_restart_demotes_a_running_job(store: Any) -> None:
     assert current.last_error == "server restart"
 
 
+def _states(path: Path) -> dict[str, str]:
+    """The file's page → state map, whatever moment each state carries."""
+    return {page: entry["state"] for page, entry in json.loads(path.read_text()).items()}
+
+
 def test_the_exporter_writes_the_same_jobs_file_as_the_old_writer(store: Any, tmp_path: Path) -> None:
-    """The strong check: the old file writer and the flipped path write the
-    same `.jobs.json` for the same page states."""
+    """The old file writer and the flipped path write the same `.jobs.json`
+    STATES for the same page states.
+
+    The moments differ by design: the exporter records the job row's
+    `updated_at`, the file writer the moment it wrote. The payload compares
+    that moment with the page's reading per entry, so the states are the
+    contract and the stamps are each writer's own."""
     old_dir = tmp_path / "old"
     new_dir = tmp_path / "new"
     old_path = _jobs_path(old_dir)
@@ -104,12 +115,13 @@ def test_the_exporter_writes_the_same_jobs_file_as_the_old_writer(store: Any, tm
     set_page_job(BATCH, PAGE, "transcribing", old_dir)
     PageWrites(store).start_job(PAGE_ID, "reread", actor="p-editor")
     assert PageCompatibility(store, new_dir).write_jobs(BATCH)
-    assert new_path.read_bytes() == old_path.read_bytes()
+    assert _states(new_path) == _states(old_path) == {PAGE: "transcribing"}
+    assert all(isinstance(entry["at"], float) for entry in json.loads(new_path.read_text()).values())
 
     set_page_job(BATCH, PAGE, "failed", old_dir)
     PageWrites(store).fail_job(PAGE_ID, "the re-read failed", actor="p-editor")
     assert PageCompatibility(store, new_dir).write_jobs(BATCH)
-    assert new_path.read_bytes() == old_path.read_bytes()
+    assert _states(new_path) == _states(old_path) == {PAGE: "failed"}
 
 
 def test_the_exporter_removes_the_file_when_no_job_waits(store: Any, tmp_path: Path) -> None:

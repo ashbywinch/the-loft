@@ -7,6 +7,7 @@ import {
   correctedDocumentText,
   correctedPageText,
   charOffsetAfter,
+  gapAtOffset,
   insertTextAfterWord,
   readingRows,
   unplacedInterjections,
@@ -834,6 +835,38 @@ describe("the read's kinds and the interjection's point", () => {
     },
   };
 
+  /** jsdom has no caret API. In a browser `caretPositionFromPoint(x, y)`
+   *  reports the text node and offset under the pointer; stub exactly that,
+   *  then tap the reading, so the click lands `offset` characters in. */
+  function tapCaret(textEl, at) {
+    let remaining = at;
+    let node = null;
+    let offset = 0;
+    const walker = document.createTreeWalker(textEl, NodeFilter.SHOW_TEXT);
+    while (walker.nextNode()) {
+      const one = walker.currentNode;
+      if (remaining <= one.textContent.length) {
+        node = one;
+        offset = remaining;
+        break;
+      }
+      remaining -= one.textContent.length;
+    }
+    if (!node) {
+      node = textEl;
+      offset = 0;
+    }
+    Object.defineProperty(document, "caretPositionFromPoint", {
+      configurable: true,
+      value: () => ({ offsetNode: node, offset }),
+    });
+    try {
+      textEl.closest(".rv-line").dispatchEvent(new MouseEvent("click", { bubbles: true, clientX: 1, clientY: 1 }));
+    } finally {
+      delete document.caretPositionFromPoint;
+    }
+  }
+
   it("reads the pointed interjection in its target line, at the point", async () => {
     vi.stubGlobal(
       "fetch",
@@ -860,7 +893,7 @@ describe("the read's kinds and the interjection's point", () => {
     vi.unstubAllGlobals();
   });
 
-  it("moves an interjection to the word the reviewer taps", async () => {
+  it("moves an interjection to the caret the reviewer taps", async () => {
     localStorage.clear();
     const moved = {
       ...pointing,
@@ -890,9 +923,9 @@ describe("the read's kinds and the interjection's point", () => {
     main.querySelector(".rv-int__text").dispatchEvent(new MouseEvent("click", { bubbles: true }));
     await vi.waitFor(() => expect(main.textContent).toContain("Move this phrase"));
     [...main.querySelectorAll(".rv-kindbtn")].find((b) => b.textContent === "Move this phrase").click();
-    await vi.waitFor(() => expect(main.textContent).toContain("Tap the word this phrase should come before."));
-    // tap the word the phrase should come before
-    [...main.querySelectorAll(".rv-word")].find((b) => b.textContent === "who").click();
+    await vi.waitFor(() => expect(main.textContent).toContain("Tap in the reading where this phrase should go"));
+    // tap just before "who" — the caret lands in the word's first half
+    tapCaret(main.querySelector('.rv-line[data-index="0"] .rv-lt--target'), 19);
     await vi.waitFor(() => {
       const row = main.querySelector('.rv-line[data-index="0"]');
       const text = row.textContent;
@@ -902,6 +935,36 @@ describe("the read's kinds and the interjection's point", () => {
     });
     const points = JSON.parse(localStorage.getItem("loft-review-points") || "{}");
     expect(points["adopt-1"]["0"]["p1.jpg"]["1"].point.after).toBe(4);
+    vi.unstubAllGlobals();
+  });
+
+  it("moves an interjection to the end of a line by tapping after its last word", async () => {
+    localStorage.clear();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        json: async () => ({ batch_id: "adopt-1", label: "Pile", documents: [{ ...pointing, status: "review" }] }),
+      }),
+    );
+    const main = document.createElement("main");
+    render(main, { name: "review", arg: "adopt-1", rest: ["review", "adopt-1", "0", "0"] });
+    await vi.waitFor(() => expect(main.querySelector(".rv-int")).not.toBeNull());
+    main.querySelector(".rv-int__text").dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    await vi.waitFor(() => expect(main.textContent).toContain("Move this phrase"));
+    [...main.querySelectorAll(".rv-kindbtn")].find((b) => b.textContent === "Move this phrase").click();
+    await vi.waitFor(() => expect(main.textContent).toContain("Tap in the reading where this phrase should go"));
+    // the caret after the last word IS the end of the line — no control needed
+    const textEl = main.querySelector('.rv-line[data-index="0"] .rv-lt--target');
+    tapCaret(textEl, textEl.textContent.length);
+    await vi.waitFor(() => {
+      const text = main.querySelector('.rv-line[data-index="0"]').textContent;
+      expect(text.indexOf("who")).toBeGreaterThan(-1);
+      expect(text.indexOf("who")).toBeLessThan(text.indexOf("my dear"));
+    });
+    const points = JSON.parse(localStorage.getItem("loft-review-points") || "{}");
+    expect(points["adopt-1"]["0"]["p1.jpg"]["1"].point.after).toBe(5);
     vi.unstubAllGlobals();
   });
 
@@ -1003,9 +1066,10 @@ describe("the read's kinds and the interjection's point", () => {
     render(main, { name: "review", arg: "adopt-1", rest: ["review", "adopt-1", "0", "0"] });
     await vi.waitFor(() => expect(main.querySelector('.rv-line[data-index="1"]')).not.toBeNull());
     main.querySelector('.rv-line[data-index="1"] .rv-ok').dispatchEvent(new MouseEvent("click", { bubbles: true }));
-    // the tick opens the placement: the transcript becomes the target surface
-    await vi.waitFor(() => expect(main.textContent).toContain("Tap the word this phrase should come before."));
-    expect(main.querySelectorAll(".rv-word").length).toBeGreaterThan(0);
+    // the tick opens the placement: the transcript becomes the caret surface
+    await vi.waitFor(() => expect(main.textContent).toContain("Tap in the reading where this phrase should go"));
+    expect(main.querySelector(".rv-lt--target")).not.toBeNull();
+    expect(main.querySelector(".rv-caret")).not.toBeNull();
     vi.unstubAllGlobals();
   });
 
@@ -1143,8 +1207,9 @@ describe("the reading's kinds by placement", () => {
     main.querySelector('.rv-line[data-index="0"]').dispatchEvent(new MouseEvent("click", { bubbles: true }));
     await vi.waitFor(() => expect(main.textContent).toContain("This line is body writing."));
     [...main.querySelectorAll(".rv-kindbtn")].find((b) => b.textContent === "Interjection").click();
-    await vi.waitFor(() => expect(main.textContent).toContain("Tap the word this phrase should come before."));
-    expect(main.querySelectorAll(".rv-word").length).toBeGreaterThan(0);
+    await vi.waitFor(() => expect(main.textContent).toContain("Tap in the reading where this phrase should go"));
+    expect(main.querySelector(".rv-lt--target")).not.toBeNull();
+    expect(main.querySelector(".rv-caret")).not.toBeNull();
     // the row panel carries the one message; the page-level gate note is hidden
     expect(main.querySelector(".rv-note--point")?.textContent ?? "").toBe("");
   });
@@ -1299,6 +1364,20 @@ describe("the labelled pagers", () => {
 });
 
 describe("the point's pure helpers", () => {
+  it("gapAtOffset is the nearest word gap to a caret — half a word each side", () => {
+    const text = "we played the Viols who";
+    expect(gapAtOffset(text, 0)).toBe(0);
+    // "we" runs 0..1; the caret's halfway point decides before or after
+    expect(gapAtOffset(text, 1)).toBe(1);
+    // the space after a word belongs to the gap it closes
+    expect(gapAtOffset(text, 2)).toBe(1);
+    // the caret before "who" is the gap after the fourth word
+    expect(gapAtOffset(text, 19)).toBe(4);
+    // the end of the line is a valid caret position — no special control
+    expect(gapAtOffset(text, text.length)).toBe(5);
+    expect(gapAtOffset("", 4)).toBe(0);
+  });
+
   it("charOffsetAfter lands on a word boundary", () => {
     expect(charOffsetAfter("we played the Viols who", 0)).toBe(0);
     expect(charOffsetAfter("we played the Viols who", 2)).toBe("we played".length);

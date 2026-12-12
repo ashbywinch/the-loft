@@ -650,8 +650,13 @@ An interjection's point is accepted by the page's confirm; only an UNSET
 point blocks it, and the gate's note names the phrase. An interjection's row
 cannot be verified without a point: its Verified opens the placement, and
 reclassifying the row lifts the requirement. The point is moved on the transcript, never on the handwriting page: select
-the phrase, choose "Move this phrase", and tap the word it should come before
-(or "End of line"). A line just reclassified as an interjection opens that
+the phrase, choose "Move this phrase", and tap in the reading where it should
+go. This is the caret model every text editor uses (Word's move-text command):
+the tap lands on the nearest word gap to the browser's own caret position
+(`caretPositionFromPoint`), a thin caret marks the insertion point, and a tap
+after the last word is the end of the line — there are no word buttons and no
+separate end-of-line control. The arrow keys move the caret and Enter places
+it. A line just reclassified as an interjection opens that
 target mode immediately, so the reviewer is not left with a note and no act. The transcript is the authority — the page shows no point
 mark, and no geometry compensates for the read's proposed position. The
 reviewer's move is a placement override (the same exact-text contract as the

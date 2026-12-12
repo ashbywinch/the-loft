@@ -1136,12 +1136,13 @@ function renderSurface(main, session) {
   // No floating controls: the page turns on the ROW screen (the reviewer's
   // drawn lines need the same turn), and fingers pinch to zoom.
 
-  const txBody = el("div", { class: "rv-txb" });
+  const txBody = el("div", { class: "rv-txb", tabindex: "-1" });
   const txPane = el("div", { class: "rv-txpane" }, [txBody]);
   const split = el("div", { class: "rv-split" }, [imgPane, txPane]);
   // the dual-pane link (user): scrolling the words pans the
   // picture so they stay matched (the reverse runs inside renderView)
   txBody.addEventListener("scroll", () => syncImageFromTx(session));
+  txBody.addEventListener("keydown", (event) => handleMoveKey(session, event));
   // clicking AWAY from a line accepts the open edit (user: one
   // click edits, a click away accepts — the line's own click handles
   // itself and stops propagation)
@@ -2487,6 +2488,15 @@ export function charOffsetAfter(text, after) {
   return wordEndAfter(text, after);
 }
 
+/** The word gap nearest a character offset: a tap in the first half of a word
+ *  places before it, in the second half after it; whitespace belongs to the
+ *  gap after the words before it. The caret model — no special word/end
+ *  targets. Exported for tests. */
+export function gapAtOffset(text, offset) {
+  const tokens = [...(text || "").matchAll(/\S+/g)];
+  return tokens.filter((token) => offset >= token.index + token[0].length / 2).length;
+}
+
 /** The phrase inserted after the `after`-th word of a line — the confirmed
  *  text's own reading of an interjection (what the screen shows). */
 export function insertTextAfterWord(text, phrase, after) {
@@ -2755,9 +2765,7 @@ function verifiedControl(session, lineIndex, kind) {
           // the tick opens the placement: there is nothing to verify until
           // the phrase says where it goes
           selectLine(session, lineIndex);
-          session.moving = lineIndex;
-          renderTx(session);
-          renderRowPanel(session);
+          startMove(session, lineIndex);
           return;
         }
         if (isChecked) {
@@ -2892,6 +2900,7 @@ function focusLine(session, lineIndex) {
 function selectLine(session, lineIndex) {
   if (session.editing !== null && session.editing !== lineIndex) acceptEdit(session);
   session.moving = null;
+  session.caret = null;
   syncSelection(session, lineIndex);
   focusLine(session, lineIndex);
   renderTx(session);
@@ -2922,15 +2931,15 @@ function setLineKind(session, lineIndex, kind) {
   if ((line.kind || "body") === kind) delete session.kinds[page][lineIndex];
   else session.kinds[page][lineIndex] = { kind, original: line.text };
   saveKinds(batch.batchId, docIndex, session.kinds);
-  // a line just made an interjection has no point: open the placement now,
-  // rather than showing a message with no obvious next act
-  if (kind === "interjection" && !placedPoint(effectivePoint(line, session.points?.[page]))) {
-    session.moving = lineIndex;
-  }
   renderTx(session);
   renderRowPanel(session);
   renderProgress(session);
   refreshPointGate(session);
+  // a line just made an interjection has no point: open the placement now,
+  // rather than showing a message with no obvious next act
+  if (kind === "interjection" && !placedPoint(effectivePoint(line, session.points?.[page]))) {
+    startMove(session, lineIndex);
+  }
 }
 
 export const KIND_LABELS = {
@@ -2959,9 +2968,7 @@ function renderRowPanel(session) {
     const cancel = el("button", { class: "btn rv-kindbtn", type: "button" }, "Cancel");
     cancel.addEventListener("click", (event) => {
       event.stopPropagation();
-      session.moving = null;
-      renderTx(session);
-      renderRowPanel(session);
+      cancelMove(session);
     });
     host.append(
       el("div", { class: "rv-rowpanel rv-rowpanel--interjection" }, [
@@ -2969,12 +2976,15 @@ function renderRowPanel(session) {
         el(
           "div",
           { class: "rv-rowpanel__note rv-rowpanel__note--placing" },
-          "Tap the word this phrase should come before.",
+          "Tap in the reading where this phrase should go. Arrow keys move the caret; Enter places it.",
         ),
         cancel,
       ]),
     );
-    session.txBody?.querySelector(".rv-line--sel, .rv-int--sel")?.scrollIntoView({ block: "nearest" });
+    const caretLine = session.caret?.lineIndex;
+    session.txBody
+      ?.querySelector(caretLine === undefined ? ".rv-line--sel" : `.rv-line[data-index="${caretLine}"]`)
+      ?.scrollIntoView({ block: "nearest" });
     return;
   }
   const panel = el(
@@ -3027,7 +3037,7 @@ function renderRowPanel(session) {
         el(
           "div",
           { class: "rv-rowpanel__note" },
-          `“${text}” has no place yet. Place it, then tap the word it should come before.`,
+          `“${text}” has no place yet. Place it, then tap where in the reading it should go.`,
         ),
       );
     } else {
@@ -3049,10 +3059,7 @@ function renderRowPanel(session) {
     );
     move.addEventListener("click", (event) => {
       event.stopPropagation();
-      session.moving = line.index;
-      session.editing = null;
-      renderTx(session);
-      renderRowPanel(session);
+      startMove(session, line.index);
     });
     panel.append(move);
   }
@@ -3115,6 +3122,145 @@ function markAllVerified(session) {
   renderRowPanel(session);
   renderProgress(session);
   refreshPointGate(session);
+}
+
+/** The rows a moving phrase can land in: every reading row with words that is
+ *  not itself an interjection. */
+function moveTargets(session) {
+  const { batch, docIndex, pageIndex } = session;
+  const doc = batch.documents[docIndex];
+  const page = doc.pages[pageIndex];
+  return pageLines(doc, page)
+    .filter(
+      (line) =>
+        rowHasWords(editedText(line, session.edits[page] || {})) &&
+        effectiveKind(line, session.kinds?.[page]) !== "interjection",
+    )
+    .map((line) => ({ line, text: editedText(line, session.edits[page] || {}) }));
+}
+
+/** The caret position the phrase is being moved to, or null before the first
+ *  move. Kept on the session so the pointer and the keyboard share it. */
+function startMove(session, lineIndex) {
+  const { batch, docIndex, pageIndex } = session;
+  const page = batch.documents[docIndex].pages[pageIndex];
+  const phrase = pageLines(batch.documents[docIndex], page).find((one) => one.index === lineIndex);
+  const point = phrase ? effectivePoint(phrase, session.points?.[page]) : null;
+  const targets = moveTargets(session);
+  const target = placedPoint(point) ? targets.find((one) => one.line.index === point.target_row - 1) : targets[0];
+  session.moving = lineIndex;
+  session.editing = null;
+  session.caret = target
+    ? {
+        lineIndex: target.line.index,
+        after: placedPoint(point)
+          ? Math.min(pointAfter(target.line, point), (target.text.match(/\S+/g) || []).length)
+          : 0,
+      }
+    : null;
+  renderTx(session);
+  renderRowPanel(session);
+  session.txBody?.focus();
+}
+
+function cancelMove(session) {
+  session.moving = null;
+  session.caret = null;
+  renderTx(session);
+  renderRowPanel(session);
+}
+
+/** A pointer's character offset inside a line's rendered text — the browser's
+ *  own caret model (caretPositionFromPoint, caretRangeFromPoint fallback).
+ *  A point past the text is its end; before it, its start. */
+function caretOffsetIn(textEl, x, y) {
+  let node = null;
+  let offset = 0;
+  if (document.caretPositionFromPoint) {
+    const pos = document.caretPositionFromPoint(x, y);
+    if (pos) {
+      node = pos.offsetNode;
+      offset = pos.offset;
+    }
+  } else if (document.caretRangeFromPoint) {
+    const range = document.caretRangeFromPoint(x, y);
+    if (range) {
+      node = range.startContainer;
+      offset = range.startOffset;
+    }
+  }
+  if (node && textEl.contains(node)) {
+    const range = document.createRange();
+    range.selectNodeContents(textEl);
+    // a stale offset from a node the last render replaced must not throw
+    const limit = node.nodeType === Node.TEXT_NODE ? node.length : node.childNodes.length;
+    range.setEnd(node, Math.min(offset, limit));
+    return range.toString().length;
+  }
+  const rect = textEl.getBoundingClientRect();
+  if (x < rect.left) return 0;
+  if (x > rect.right) return textEl.textContent.length;
+  return null;
+}
+
+/** A tap on the reading text: place the phrase at the nearest gap to the
+ *  caret the browser reports. Tapping after the last word is the end of the
+ *  line, because that is where the caret is. */
+function placeAtPointer(session, line, event, textEl) {
+  const { batch, docIndex, pageIndex } = session;
+  const page = batch.documents[docIndex].pages[pageIndex];
+  const offset = caretOffsetIn(textEl, event.clientX, event.clientY);
+  if (offset === null) return;
+  moveInterjectionTo(session, line, gapAtOffset(editedText(line, session.edits[page] || {}), offset));
+}
+
+/** Keyboard caret movement in move mode: Word's move-text model — arrows
+ *  move the caret by word and line, Enter places it, Escape cancels. */
+function handleMoveKey(session, event) {
+  if (session.moving === null) return;
+  if (event.key === "Escape") {
+    event.preventDefault();
+    cancelMove(session);
+    return;
+  }
+  if (event.key === "Enter") {
+    event.preventDefault();
+    if (session.caret) {
+      const target = moveTargets(session).find((one) => one.line.index === session.caret.lineIndex);
+      if (target) moveInterjectionTo(session, target.line, session.caret.after);
+    }
+    return;
+  }
+  const targets = moveTargets(session);
+  if (!targets.length) return;
+  let index = targets.findIndex((one) => one.line.index === session.caret?.lineIndex);
+  if (index < 0) index = 0;
+  const count = (target) => (target.text.match(/\S+/g) || []).length;
+  let after = session.caret?.after ?? 0;
+  if (event.key === "ArrowLeft") {
+    if (after > 0) after -= 1;
+    else if (index > 0) {
+      index -= 1;
+      after = count(targets[index]);
+    } else return;
+  } else if (event.key === "ArrowRight") {
+    if (after < count(targets[index])) after += 1;
+    else if (index < targets.length - 1) {
+      index += 1;
+      after = 0;
+    } else return;
+  } else if (event.key === "ArrowUp") {
+    if (index === 0) return;
+    index -= 1;
+    after = Math.min(after, count(targets[index]));
+  } else if (event.key === "ArrowDown") {
+    if (index === targets.length - 1) return;
+    index += 1;
+    after = Math.min(after, count(targets[index]));
+  } else return;
+  event.preventDefault();
+  session.caret = { lineIndex: targets[index].line.index, after };
+  renderTx(session);
 }
 
 /** Move the selected interjection to the gap before the target row's word
@@ -3284,41 +3430,17 @@ function renderTx(session) {
       input.after(doneBtn, cancelBtn);
       input.focus();
     } else if (session.moving !== null) {
-      // the target surface: tap the word the phrase should come before
-      const textEl = el("span", { class: "rv-lt rv-lt--targets" });
-      const tokens = [...shown.matchAll(/\S+/g)];
-      let last = 0;
-      tokens.forEach((token, index) => {
-        if (token.index > last) textEl.append(shown.slice(last, token.index));
-        const word = el(
-          "button",
-          {
-            class: "rv-word",
-            type: "button",
-            "aria-label": `Put the phrase before “${token[0]}”`,
-          },
-          [],
-        );
-        appendFormatted(word, token[0]);
-        word.addEventListener("click", (event) => {
-          event.stopPropagation();
-          moveInterjectionTo(session, line, index);
-        });
-        textEl.append(word);
-        last = token.index + token[0].length;
-      });
-      if (last < shown.length) textEl.append(shown.slice(last));
-      const end = el(
-        "button",
-        { class: "rv-word rv-word--end", type: "button", "aria-label": "Put the phrase at the end of this line" },
-        "End of line",
-      );
-      end.addEventListener("click", (event) => {
-        event.stopPropagation();
-        moveInterjectionTo(session, line, tokens.length);
-      });
-      textEl.append(end);
+      // the caret target surface: the reading text itself, as in any editor
+      const textEl = el("span", { class: "rv-lt rv-lt--target" });
+      appendFormatted(textEl, shown);
+      if (session.caret?.lineIndex === line.index) {
+        insertAfterWord(textEl, shown, session.caret.after, el("span", { class: "rv-caret", "aria-hidden": "true" }));
+      }
       lineEl.append(textEl);
+      lineEl.addEventListener("click", (event) => {
+        event.stopPropagation();
+        placeAtPointer(session, line, event, textEl);
+      });
     } else {
       const textEl = el("span", { class: "rv-lt" });
       appendFormatted(textEl, shown);

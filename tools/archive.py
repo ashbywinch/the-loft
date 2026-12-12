@@ -194,6 +194,12 @@ class Archive:
     # between them — see save_identity for the full story
     _save_lock = threading.RLock()
 
+    # the projection's build stages into one `assets.tmp`: two concurrent
+    # publishes (a page approval and a document confirmation in the same
+    # request burst) removed and re-created it under each other, and the
+    # loser failed on a folder the winner had just made (500, 2026-12-12)
+    _publish_lock = threading.Lock()
+
     def __init__(self, store: FileStore) -> None:
         self.store: FileStore = store
         self.identities: Identities | None = None
@@ -1229,8 +1235,10 @@ class Archive:
 
     def publish(self, data_dir: Path = Path("app/data")) -> None:
         """Regenerate the projection (app/data) from the archive — the
-        curator's publish act; the derivation is Projection's machinery."""
-        Projection(self, data_dir).build()
+        curator's publish act; the derivation is Projection's machinery. One
+        build at a time: they share the staging folder."""
+        with self._publish_lock:
+            Projection(self, data_dir).build()
 
     def _ensure_import_session(self) -> None:
         """Idempotent: write the pending document-import session once — the

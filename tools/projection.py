@@ -428,7 +428,7 @@ class Projection:
         items = resolved_items(archive=archive)
         for item_assets in asset_contents(archive, items):
             folder = staged / item_assets.item_id
-            folder.mkdir(parents=True)
+            folder.mkdir(parents=True, exist_ok=True)
             for filename, content in item_assets.files.items():
                 if isinstance(content, bytes):
                     (folder / filename).write_bytes(content)

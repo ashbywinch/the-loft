@@ -59,6 +59,45 @@ def test_publish_writes_every_derived_file(tmp_path: Path) -> None:
         assert (out / name).exists(), name
 
 
+def test_two_publishes_at_once_do_not_race(tmp_path: Path) -> None:
+    """The server's approval and confirmation handlers publish in parallel:
+    both staged into one `assets.tmp` and the loser failed on a folder the
+    winner had just created (500 in the live app, 2026-12-12)."""
+    import threading
+
+    archive = sample_identity(tmp_path)
+    for index in range(6):
+        archive.save_item(
+            Item.from_dict(
+                {
+                    "id": f"letter-{index}",
+                    "type": "letter",
+                    "title": f"L{index}",
+                    "date": "1962-01-01",
+                    "date_precision": "exact",
+                    "status": "catalogued",
+                    "assets": [],
+                }
+            )
+        )
+    out = tmp_path / "out"
+    failures: list[BaseException] = []
+
+    def publish() -> None:
+        try:
+            archive.publish(out)
+        except BaseException as exc:  # noqa: BLE001 — the test asserts no failure at all
+            failures.append(exc)
+
+    threads = [threading.Thread(target=publish) for _ in range(4)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    assert failures == []
+    assert (out / "index.json").is_file()
+
+
 def test_the_published_search_index_is_the_readers_haystack(tmp_path: Path) -> None:
     """The app's search is unchanged: a published item's document carries the
     title, description, story, transcription and the names it links, and a

@@ -1000,6 +1000,47 @@ def _page_reading_time(work_dir: Path, batch_id: str, page: str) -> float:
     return max(times, default=0.0)
 
 
+# one page's state per page name: the file's whole content, named
+type PageJobRecords = dict[str, PageJobState]
+
+
+def _job_records(path: Path) -> PageJobRecords:
+    """The file's states as records.
+
+    A bare state string is read at the file's mtime — the moment it was
+    written — so a file written before states carried their own moment still
+    reads truthfully; the next write rewrites it in the record's shape, and
+    `migrate_job_states` does that for files nobody writes again."""
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+        written = path.stat().st_mtime
+    except (ValueError, OSError):
+        return {}
+    if not isinstance(raw, dict):
+        return {}
+    records: PageJobRecords = {}
+    for page, entry in raw.items():
+        if isinstance(entry, dict):
+            record = PageJobState.from_dict(entry)
+            if record is not None:
+                records[page] = record
+            continue
+        if isinstance(entry, str):
+            try:
+                records[page] = PageJobState(JobState(entry), written)
+            except ValueError:
+                continue
+    return records
+
+
+def _write_job_records(path: Path, records: PageJobRecords) -> None:
+    """The one writer: a file never holds a bare state again."""
+    if not records:
+        path.unlink(missing_ok=True)
+        return
+    atomic_write(path, json.dumps({page: record.to_dict() for page, record in records.items()}, indent=1) + "\n")
+
+
 def page_job_state(batch_id: str, work_dir: Path) -> dict[str, str]:
     """The pages whose re-read is running, or whose last one failed.
 
@@ -1011,29 +1052,11 @@ def page_job_state(batch_id: str, work_dir: Path) -> dict[str, str]:
     path = _job_state_path(batch_id, work_dir)
     if not path.exists():
         return {}
-    try:
-        raw = json.loads(path.read_text(encoding="utf-8"))
-        fallback = path.stat().st_mtime
-    except (ValueError, OSError):
-        return {}
-    if not isinstance(raw, dict):
-        return {}
     live: dict[str, str] = {}
-    for page, entry in raw.items():
-        if isinstance(entry, dict):
-            record = PageJobState.from_dict(entry)
-            if record is None:
-                continue
-            state, at = record.state.value, record.at
-        else:
-            # a legacy entry is a bare state string, written when the file was
-            try:
-                state, at = JobState(entry).value, fallback
-            except ValueError:
-                continue
-        if at < _page_reading_time(work_dir, batch_id, page):
+    for page, record in _job_records(path).items():
+        if record.at < _page_reading_time(work_dir, batch_id, page):
             continue
-        live[page] = state
+        live[page] = record.state.value
     return live
 
 
@@ -1042,15 +1065,29 @@ def set_page_job(batch_id: str, page: str, state: str | None, work_dir: Path) ->
     it live). Each state carries the moment it was set: that is what decides
     whether it still speaks about the page's text (see `page_job_state`)."""
     path = _job_state_path(batch_id, work_dir)
-    current: dict[str, Any] = dict(page_job_state(batch_id, work_dir))
+    records = _job_records(path)
     if state is None:
-        current.pop(page, None)
+        records.pop(page, None)
     else:
-        current[page] = PageJobState(JobState(state), time.time()).to_dict()
-    if current:
-        atomic_write(path, json.dumps(current, indent=1) + "\n")
-    else:
-        path.unlink(missing_ok=True)
+        records[page] = PageJobState(JobState(state), time.time())
+    _write_job_records(path, records)
+
+
+def migrate_job_states(work_dir: Path) -> None:
+    """Rewrite a `.jobs.json` written before states carried their moment.
+
+    Run once at startup: the old file held a bare state string, the record now
+    carries `at`. The file's own mtime is the moment those states were written.
+    Migration is a one-off; leaving the conversion in the reader would keep the
+    old shape alive forever (docs/coding-standards.md: no backward-compat
+    shims)."""
+    for jobs_path in sorted(work_dir.glob("*/ocr-guess/.jobs.json")):
+        try:
+            raw = json.loads(jobs_path.read_text(encoding="utf-8"))
+        except (ValueError, OSError):
+            continue
+        if isinstance(raw, dict) and any(isinstance(entry, str) for entry in raw.values()):
+            _write_job_records(jobs_path, _job_records(jobs_path))
 
 
 def demote_stale_jobs(work_dir: Path) -> None:

@@ -24,11 +24,11 @@ def test_the_shared_fixture_pins_the_archive_date_forms() -> None:
         assert not viable_date(value), value
 
 
-def test_the_wire_is_one_object_and_the_flat_keys_still_parse() -> None:
-    facts = DocumentFacts.from_wire({"facts": FIXTURE["facts"]})
+def test_the_wire_is_the_record_shape() -> None:
+    """One shape: the payload's keys, the boundary record's keys and the
+    document row's keys are the same three."""
+    facts = DocumentFacts.from_wire(FIXTURE["facts"])
     assert facts.to_wire() == FIXTURE["facts"]
-    # an outbox entry written before the nested shape still reads
-    assert DocumentFacts.from_wire(FIXTURE["facts"]).to_wire() == FIXTURE["facts"]
 
 
 def test_validate_names_what_the_item_cannot_do_without() -> None:
@@ -62,7 +62,7 @@ def test_the_confirmation_round_trips_its_facts_to_the_boundary_record() -> None
         "status": "confirmed",
         "text": "Chère Maman.",
         "confirmed_at": "2026-12-12T13:35:03Z",
-        "facts": FIXTURE["facts"],
+        **FIXTURE["facts"],
     }
     request = ConfirmationRequest.from_dict(payload)
     assert request.facts.to_wire() == FIXTURE["facts"]

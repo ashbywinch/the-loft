@@ -38,16 +38,10 @@ class DocumentFacts:
 
     @classmethod
     def from_wire(cls, raw: Mapping[str, Any] | None) -> DocumentFacts:
-        """The facts a payload states: the nested `facts` object, or the flat
-        keys an older client sent (the outbox may still hold one)."""
+        """The facts a payload states: `title`, `date`, `date_precision` —
+        the SAME three keys the boundary record and the document row carry,
+        so one shape is read and written everywhere."""
         source = raw or {}
-        nested = source.get("facts")
-        if isinstance(nested, Mapping):
-            return cls(
-                title=str(nested.get("title") or ""),
-                date=str(nested.get("date") or ""),
-                date_precision=str(nested.get("date_precision") or ""),
-            )
         return cls(
             title=str(source.get("title") or ""),
             date=str(source.get("date") or ""),

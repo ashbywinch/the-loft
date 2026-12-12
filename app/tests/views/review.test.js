@@ -2748,8 +2748,8 @@ describe("confirming a document asks for its own facts (an item needs a title an
     await vi.waitFor(() => expect(fetch.mock.calls.some(([url]) => String(url).includes("/approvals"))).toBe(true));
     const [, options] = fetch.mock.calls.find(([url]) => String(url).includes("/approvals"));
     const payload = JSON.parse(options.body);
-    expect(payload.facts.date).toBe("1963");
-    expect(payload.facts.date_precision).toBe("year");
+    expect(payload.date).toBe("1963");
+    expect(payload.date_precision).toBe("year");
   });
 
   it("takes a month chosen from a list — no hyphen, no number pad", async () => {
@@ -2762,8 +2762,8 @@ describe("confirming a document asks for its own facts (an item needs a title an
     await vi.waitFor(() => expect(fetch.mock.calls.some(([url]) => String(url).includes("/approvals"))).toBe(true));
     const [, options] = fetch.mock.calls.find(([url]) => String(url).includes("/approvals"));
     const payload = JSON.parse(options.body);
-    expect(payload.facts.date).toBe("1963-05");
-    expect(payload.facts.date_precision).toBe("month");
+    expect(payload.date).toBe("1963-05");
+    expect(payload.date_precision).toBe("month");
   });
 
   it("records the reviewer's certainty — about a year is not a guess at a day", async () => {
@@ -2778,8 +2778,8 @@ describe("confirming a document asks for its own facts (an item needs a title an
     await vi.waitFor(() => expect(fetch.mock.calls.some(([url]) => String(url).includes("/approvals"))).toBe(true));
     const [, options] = fetch.mock.calls.find(([url]) => String(url).includes("/approvals"));
     const payload = JSON.parse(options.body);
-    expect(payload.facts.date).toBe("1963");
-    expect(payload.facts.date_precision).toBe("approx");
+    expect(payload.date).toBe("1963");
+    expect(payload.date_precision).toBe("approx");
   });
 
   it("names an impossible date and refuses to confirm it", async () => {
@@ -2839,9 +2839,9 @@ describe("confirming a document asks for its own facts (an item needs a title an
     expect(payload.status).toBe("confirmed");
     expect(payload.pages).toEqual(["p1.jpg"]);
     expect(payload.doc_index).toBe(1);
-    expect(payload.facts.title).toBe("A letter to Maman");
-    expect(payload.facts.date).toBe("1963");
-    expect(payload.facts.date_precision).toBe("year");
+    expect(payload.title).toBe("A letter to Maman");
+    expect(payload.date).toBe("1963");
+    expect(payload.date_precision).toBe("year");
     expect(payload.text).toBeTruthy();
   });
 
@@ -2890,10 +2890,10 @@ describe("confirming a document asks for its own facts (an item needs a title an
     await vi.waitFor(() => expect(fetch.mock.calls.some(([url]) => String(url).includes("/approvals"))).toBe(true));
     const [, options] = fetch.mock.calls.find(([url]) => String(url).includes("/approvals"));
     const payload = JSON.parse(options.body);
-    expect(payload.facts.title).toBe("A letter to Maman");
+    expect(payload.title).toBe("A letter to Maman");
     expect(payload.page).toBeTruthy();
-    expect(payload.facts.date).toBe("1963-05-14");
-    expect(payload.facts.date_precision).toBe("exact");
+    expect(payload.date).toBe("1963-05-14");
+    expect(payload.date_precision).toBe("exact");
   });
 });
 

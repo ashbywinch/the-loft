@@ -3873,7 +3873,7 @@ async function confirmNext(session) {
     kind: "approval",
     batch_id: batch.batchId,
     // one shape, one parser on the other side
-    facts: factsWire(facts),
+    ...factsWire(facts),
   };
   let pushed = true;
   for (const page of doc.pages) {
@@ -3903,7 +3903,7 @@ async function confirmNext(session) {
       status: "confirmed",
       confirmed_at: new Date().toISOString(),
       text: correctedDocumentText(doc, session.edits, session.kinds, session.points),
-      facts: factsWire(facts),
+      ...factsWire(facts),
     };
     if (!(await confirmDocument(confirmation))) pushed = false;
   }

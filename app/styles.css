@@ -1883,6 +1883,11 @@ summary:focus-visible {
   height: 18px;
   cursor: pointer;
 }
+.rv-line > .rv-wfw {
+  /* on its own line: an interjection's editor is appended after the row's
+     text and its Verified control, and must not squeeze into the gap */
+  flex: 1 1 100%;
+}
 .rv-wfw {
   display: flex;
   align-items: center;
@@ -2419,11 +2424,16 @@ summary:focus-visible {
   }
 }
 
-/* the verified row: the control's state, and the row's own appearance */
+/* the verified row: the control's state, and the row's own appearance. The
+   dimming is a colour, not an opacity, because an inline interjection is its
+   own line with its own verdict: the ROW's tick must not grey an unverified
+   phrase sitting in it (a child cannot undo a parent's opacity) */
 .rv-line--verified .rv-lt {
   color: var(--muted);
 }
-.rv-line--verified .rv-lt,
+.rv-line--verified .rv-lt .rv-int:not(.rv-int--verified) {
+  color: var(--ink);
+}
 .rv-int--verified .rv-int__text {
   opacity: 0.75;
 }
@@ -2463,10 +2473,6 @@ summary:focus-visible {
 }
 .rv-int__text {
   cursor: text;
-}
-.rv-int__input {
-  min-width: 12ch;
-  max-width: 100%;
 }
 
 /* the page's tint records (the point is moved on the transcript, not drawn

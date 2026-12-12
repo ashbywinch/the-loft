@@ -1070,14 +1070,43 @@ describe("the read's kinds and the interjection's point", () => {
     [...main.querySelectorAll(".rv-kindbtn")].find((b) => b.textContent === "Edit the text").click();
     await vi.waitFor(() => expect(main.querySelector(".rv-wfi")).not.toBeNull());
     const input = main.querySelector(".rv-wfi");
-    // the phrase is the whole phrase, sized to its text — not a 12em window
+    // the whole phrase is the editor's value, and it is the SAME editor a row
+    // gets — including the strike and underline the interjection used to lack
     expect(input.value).toBe("my dear");
-    expect(parseInt(input.style.width, 10)).toBeGreaterThanOrEqual(input.value.length);
+    const controls = [...main.querySelectorAll(".rv-wfw .rv-fmtbtn")].map((b) => b.textContent);
+    expect(controls).toEqual(["S̶", "U", "✓", "✕"]);
     // a tap to place the cursor is not a click on the target row: the edit
     // must not close (the reviewer's report)
     input.dispatchEvent(new MouseEvent("click", { bubbles: true }));
     expect(main.querySelector(".rv-wfi")).not.toBeNull();
     expect(main.querySelector(".rv-ctx__excerpt").textContent).toContain("my dear");
+    vi.unstubAllGlobals();
+  });
+
+  it("verifying a row does not mark its inline interjection verified", async () => {
+    localStorage.clear();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        json: async () => ({ batch_id: "adopt-1", label: "Pile", documents: [{ ...pointing, status: "review" }] }),
+      }),
+    );
+    const main = document.createElement("main");
+    render(main, { name: "review", arg: "adopt-1", rest: ["review", "adopt-1", "0", "0"] });
+    await vi.waitFor(() => expect(main.querySelector(".rv-int")).not.toBeNull());
+    main.querySelector('.rv-line[data-index="0"] > .rv-ok').dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    await vi.waitFor(() =>
+      expect(main.querySelector('.rv-line[data-index="0"]').classList.contains("rv-line--verified")).toBe(true),
+    );
+    // the phrase is its own line with its own verdict: the row's tick must
+    // not tick it, and its text must not wear the verified dimming
+    const inline = main.querySelector(".rv-int");
+    expect(inline.classList.contains("rv-int--verified")).toBe(false);
+    expect(inline.querySelector(".rv-ok input").checked).toBe(false);
+    const verified = JSON.parse(localStorage.getItem("loft-review-verified") || "{}");
+    expect(verified["adopt-1"]?.["0"]?.["p1.jpg"]?.["1"]).toBeUndefined();
     vi.unstubAllGlobals();
   });
 

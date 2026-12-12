@@ -632,7 +632,7 @@ that refits the view). The review pane below the reading
 is one region per kind of fact, one message at a time: the selected row's
 context (its excerpt, the four kind choices — the pressed one says what the
 line is, so no "This line is…" sentence repeats it — and the text edit, which
-opens the inline input on the selected row); the document's facts on the last
+opens the editor on the selected row); the document's facts on the last
 page; the gate that names what blocks the confirm, each phrase with its own
 button; and the footer (the verified count with "Mark all as verified", the
 escapes, and the one primary). On a phone the context is the four kind
@@ -653,9 +653,17 @@ stored as its own record keyed by that text — correcting a line is not saying
 it is right, so an edit never ticks the row, and an edit after the tick leaves
 it unverified until it is ticked again. Lifting a tick never discards the
 correction: the two are separate records, and only the verdict is removed.
+The row's dimming follows the same rule: it greys the row's own words and
+never an unverified interjection read inside it, because that phrase is its
+own line with its own verdict.
 Trove's per-line +/− (split/merge lines) applies where the reading merged two
 lines (the open item below). Corrections change only the edited line's
 words; confirming publishes the corrected text (`04-live-system.md` §17.5).
+One editor serves a row and an inline interjection alike — the same input,
+strike, underline, accept and discard. It is ONE implementation: the
+interjection's used to be its own, and drifted (no underline, no accept, no
+discard). An interjection's editor opens at its target row, which is where
+the phrase is read.
 The page draws no selection OUTLINE — no box, no caret: a selected row is
 shown by the page panning to its line and by that row's own tint painted
 more strongly (a fill). The selection's tint is found by the row's BOX

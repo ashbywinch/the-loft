@@ -194,23 +194,26 @@ export function clearVerified(batchId, docIndex) {
   clearReviewMap(VERIFIED_KEY, batchId, docIndex);
 }
 
-/** The page's tint record for a row, found by the row's own box. The tint
- *  list and the reading's rows are different row lists (a drawn correction
- *  vs the read), so a position can never join them — the row's ink can. The
- *  centre of the box decides first (the tint the row sits in), then any
- *  rectangle the box overlaps (a reading line wider than the drawn band).
- *  Exported for tests. */
+/** The page's tint record for a row: the one whose rectangles cover the most
+ *  of the row's box. The tint list and the reading's rows are different row
+ *  lists (a drawn correction vs the read), so a position can never join
+ *  them — the row's ink can, and the band a row mostly sits in is the colour
+ *  the page shows under it. Exported for tests. */
 export function tintAt(tints, box) {
   if (!box || !tints?.length) return null;
-  const cx = (box[0] + box[2]) / 2;
-  const cy = (box[1] + box[3]) / 2;
-  const covers = (r) => cx >= r.x0 && cx <= r.x1 && cy >= r.y0 && cy <= r.y1;
-  const overlaps = (r) => r.x0 <= box[2] && r.x1 >= box[0] && r.y0 <= box[3] && r.y1 >= box[1];
-  return (
-    tints.find((tint) => (tint.rects || []).some(covers)) ||
-    tints.find((tint) => (tint.rects || []).some(overlaps)) ||
-    null
-  );
+  const overlap = (r) =>
+    Math.max(0, Math.min(box[2], r.x1) - Math.max(box[0], r.x0)) *
+    Math.max(0, Math.min(box[3], r.y1) - Math.max(box[1], r.y0));
+  let best = null;
+  let bestArea = 0;
+  for (const tint of tints) {
+    const covered = (tint.rects || []).reduce((sum, rect) => sum + overlap(rect), 0);
+    if (covered > bestArea) {
+      best = tint;
+      bestArea = covered;
+    }
+  }
+  return best;
 }
 
 /** Whether a row is verified: its ticket holds the row's CURRENT text. An
@@ -2502,6 +2505,61 @@ function applyMarkedFine(session, lineIndex) {
   renderProgress(session);
   refreshPointGate(session);
 }
+/** The edit row's small control: a format or accept button that never
+ *  bubbles to the row's own click. */
+function formatButton(label, title, act) {
+  return el(
+    "button",
+    {
+      class: "rv-fmtbtn rv-fmtbtn--row",
+      type: "button",
+      title,
+      onclick: (event) => {
+        event.stopPropagation();
+        act();
+      },
+    },
+    label,
+  );
+}
+
+function cancelEdit(session) {
+  session.editing = null;
+  renderTx(session);
+  renderRowPanel(session);
+}
+
+/** The ONE text editor — a row's and an inline interjection's alike. It was
+ *  two implementations that drifted: the interjection had no strike, no
+ *  underline, no accept and no discard. One editor: the input, the two
+ *  format controls, accept and discard; the caller places it. */
+function textEditor(session, line, text) {
+  const input = el("input", {
+    class: "rv-wfi",
+    value: text,
+    // enterkeyhint "done": the mobile keyboard's action key becomes Done,
+    // which dismisses the keyboard
+    enterkeyhint: "done",
+    // an interjection's editor sits in ANOTHER row (its target), and the
+    // row's click selects that row — a tap to place the cursor must not
+    // leave the edit
+    onclick: (event) => event.stopPropagation(),
+    onpointerdown: (event) => event.stopPropagation(),
+    onmousedown: (event) => event.stopPropagation(),
+    onkeydown: (event) => {
+      if (event.key === "Enter") applyEdit(session, line.index, input.value);
+      else if (event.key === "Escape") cancelEdit(session);
+    },
+  });
+  return el("div", { class: "rv-wfw" }, [
+    input,
+    formatButton("S̶", "Strike through the selection (~~word~~)", () => wrapSelection(input, "~~")),
+    formatButton("U", "Underline the selection (~word~)", () => wrapSelection(input, "~")),
+    formatButton("✓", "Save correction (Enter)", () => applyEdit(session, line.index, input.value)),
+    formatButton("✕", "Discard correction (Escape)", () => cancelEdit(session)),
+  ]);
+}
+
 /** Wrap the input's selection in a format marker (~~ strike, ~ underline)
  *  and keep the selection on the wrapped text — the edit row's format
  *  buttons. With no selection, drop the markers at the cursor
@@ -2783,40 +2841,13 @@ function inlineInterjection(session, row) {
     const [red, green, blue, alpha] = tint.colour;
     wrap.style.background = `rgba(${red}, ${green}, ${blue}, ${alpha / 255})`;
   }
-  if (session.editing === row.line.index) {
-    const input = el("input", {
-      class: "rv-wfi rv-int__input",
-      value: row.text,
-      enterkeyhint: "done",
-      // an interjection's input lives inside its TARGET row, whose click
-      // selects that row — a tap to place the cursor would leave the edit
-      onclick: (event) => event.stopPropagation(),
-      onpointerdown: (event) => event.stopPropagation(),
-      onmousedown: (event) => event.stopPropagation(),
-      onkeydown: (event) => {
-        if (event.key === "Enter") applyEdit(session, row.line.index, event.target.value);
-        else if (event.key === "Escape") {
-          session.editing = null;
-          renderTx(session);
-          renderRowPanel(session);
-        }
-      },
-    });
-    // the whole phrase is visible while it is edited: an input sized to the
-    // text, not a fixed 12em window onto the first few words
-    input.style.width = `${Math.min(80, Math.max(12, row.text.length + 2))}ch`;
-    wrap.append(input);
-    input.focus();
-    input.setSelectionRange(row.text.length, row.text.length);
-  } else {
-    const text = el("span", { class: "rv-int__text" });
-    appendFormatted(text, row.text);
-    text.addEventListener("click", (event) => {
-      event.stopPropagation();
-      selectLine(session, row.line.index);
-    });
-    wrap.append(text);
-  }
+  const text = el("span", { class: "rv-int__text" });
+  appendFormatted(text, row.text);
+  text.addEventListener("click", (event) => {
+    event.stopPropagation();
+    selectLine(session, row.line.index);
+  });
+  wrap.append(text);
   wrap.append(verifiedControl(session, row.line.index, row.kind));
   return wrap;
 }
@@ -3494,82 +3525,7 @@ function renderTx(session) {
     }
 
     if (session.editing === line.index) {
-      const input = el("input", {
-        class: "rv-wfi",
-        value: shown,
-        // enterkeyhint "done": the mobile keyboard's action key becomes
-        // Done, which dismisses the keyboard (user: "no get rid
-        // of keyboard button on the keyboard — is that a setting?")
-        enterkeyhint: "done",
-        onkeydown: (e) => {
-          if (e.key === "Enter") applyEdit(session, line.index, input.value);
-          else if (e.key === "Escape") {
-            // the one way OUT without accepting — the edit is discarded
-            session.editing = null;
-            renderTx(session);
-            renderRowPanel(session);
-          }
-        },
-      });
-      lineEl.append(el("div", { class: "rv-wfw" }, [input]));
-
-      // The format controls live IN the edit row — no floating menu.
-      // The row adds what the platform cannot: the strike and
-      // underline conventions. They apply to the current selection; with no
-      // selection they drop the markers at the cursor.
-      const strikeBtn = el(
-        "button",
-        {
-          class: "rv-fmtbtn rv-fmtbtn--row",
-          title: "Strike through the selection (~~word~~)",
-          onclick: (e) => {
-            e.stopPropagation();
-            wrapSelection(input, "~~");
-          },
-        },
-        "S̶",
-      );
-      const underBtn = el(
-        "button",
-        {
-          class: "rv-fmtbtn rv-fmtbtn--row",
-          title: "Underline the selection (~word~)",
-          onclick: (e) => {
-            e.stopPropagation();
-            wrapSelection(input, "~");
-          },
-        },
-        "U",
-      );
-      input.after(strikeBtn, underBtn);
-      const doneBtn = el(
-        "button",
-        {
-          class: "rv-fmtbtn rv-fmtbtn--row",
-          title: "Save correction (Enter)",
-          onclick: (e) => {
-            e.stopPropagation();
-            applyEdit(session, line.index, input.value);
-          },
-        },
-        "✓",
-      );
-      const cancelBtn = el(
-        "button",
-        {
-          class: "rv-fmtbtn rv-fmtbtn--row",
-          title: "Discard correction (Escape)",
-          onclick: (e) => {
-            e.stopPropagation();
-            session.editing = null;
-            renderTx(session);
-            renderRowPanel(session);
-          },
-        },
-        "✕",
-      );
-      input.after(doneBtn, cancelBtn);
-      input.focus();
+      lineEl.append(textEditor(session, line, shown));
     } else if (session.moving !== null) {
       // the caret target surface: the reading text itself, as in any editor
       const textEl = el("span", { class: "rv-lt rv-lt--target" });
@@ -3585,7 +3541,12 @@ function renderTx(session) {
     } else {
       const textEl = el("span", { class: "rv-lt" });
       appendFormatted(textEl, shown);
-      for (const interjection of inline.get(line.index) || []) {
+      const inlineHere = inline.get(line.index) || [];
+      // an interjection being edited is not drawn in the sentence: its
+      // editor is the row's, below (one editor for both kinds of line)
+      const editingHere = inlineHere.find((one) => session.editing === one.line.index);
+      for (const interjection of inlineHere) {
+        if (session.editing === interjection.line.index) continue;
         insertAfterWord(
           textEl,
           shown,
@@ -3595,6 +3556,7 @@ function renderTx(session) {
       }
       lineEl.append(textEl);
       lineEl.append(verifiedControl(session, line.index, row.kind));
+      if (editingHere) lineEl.append(textEditor(session, editingHere.line, editingHere.text));
       // one click selects (no edit); the action bar edits from the selection
       lineEl.addEventListener("click", () => {
         if (session.editing === line.index) return;
@@ -3613,6 +3575,13 @@ function renderTx(session) {
     selected?.scrollIntoView({ block: "nearest" });
   }
   session.lastSelRendered = session.selLine;
+  // the editor takes the cursor once it is in the document (focus() on a
+  // detached element does nothing), at the end of its text
+  if (session.editing !== null) {
+    const input = txb.querySelector(".rv-wfi");
+    input?.focus();
+    input?.setSelectionRange(input.value.length, input.value.length);
+  }
 }
 
 /** Confirm & Next: the last page confirms the document through the sync

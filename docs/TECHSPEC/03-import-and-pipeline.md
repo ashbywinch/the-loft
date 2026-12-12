@@ -535,9 +535,10 @@ line off the writing's slope, or a row off the page is refused with its
 reason. The reviewer never sees a box the page cannot support.
 
 **The viewer.** The page-image pane is a plain `<img>` inside a
-transform-scaled layer (one `translate(...) scale(...) rotate(...)`; the
-line boxes are absolutely-positioned children of the same layer, so they
-stay pinned through pan/zoom/rotation by construction). The view is a
+transform-scaled layer (one `translate(...) scale(...) rotate(...)`). The
+page draws the rows' tint records and, for the selected row, the same record
+at a stronger opacity — no line-box outlines, which showed the read's
+pre-correction geometry and outlined the wrong ink. The view is a
 rectangle in display pixels (the rotated image's axes); drag-pan and pinch
 update it; the initial view is a width-fit band anchored
 at the reading's first line box (the scanned top margin is blank), or at the
@@ -650,7 +651,8 @@ point blocks it, and the gate's note names the phrase. An interjection's row
 cannot be verified without a point: its Verified opens the placement, and
 reclassifying the row lifts the requirement. The point is moved on the transcript, never on the handwriting page: select
 the phrase, choose "Move this phrase", and tap the word it should come before
-(or "End of line"). The transcript is the authority — the page shows no point
+(or "End of line"). A line just reclassified as an interjection opens that
+target mode immediately, so the reviewer is not left with a note and no act. The transcript is the authority — the page shows no point
 mark, and no geometry compensates for the read's proposed position. The
 reviewer's move is a placement override (the same exact-text contract as the
 edits), persisted with the review.
@@ -678,9 +680,10 @@ focused line's box, rotates to the line's reading orientation.
 Panning/zooming the image does NOT change the focus; the reviewer can
 explore the scan freely.
 
-*The image is the navigation surface.* The box overlays are touchable
-(`pointer-events: auto`). Tapping a box selects its reading row — the action
-bar's panel, never an inline edit; the image pane itself only pans and zooms.
+*The image is the navigation surface.* Tapping the page over a reading row
+selects that row — the action bar's panel, never an inline edit; the page
+itself only pans and zooms and draws the row tints (the selected row's tint
+is stronger). No line-box outlines are drawn.
 
 *The inline edit* has a visible Done (✓, commits) and Cancel (✕,
 discards) — the standard Inline Edit pattern. The Escape key cancels;

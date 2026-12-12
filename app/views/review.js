@@ -3907,13 +3907,12 @@ async function confirmNext(session) {
     };
     if (!(await confirmDocument(confirmation))) pushed = false;
   }
-  if (pushed) {
-    clearEdits(batch.batchId, docIndex);
-    clearKinds(batch.batchId, docIndex);
-    clearPoints(batch.batchId, docIndex);
-    clearVerified(batch.batchId, docIndex);
-    clearDocFacts(batch.batchId, docIndex); // the facts are the archive's now
-  }
+  // The working copy STAYS: the corrections, kinds, placements, ticks and
+  // facts are what the surface renders, and the archive's item is a copy of
+  // them. Clearing it left a confirmed document drawing its raw draft — the
+  // reviewer's work appeared lost, and confirming again would have replaced
+  // the agreed text with that draft. The document's STATUS says it is agreed;
+  // the working copy is not spent by agreeing it (user, 2026-12-12).
   doc.status = "confirmed";
   session.root
     .querySelector(".rv-pane")

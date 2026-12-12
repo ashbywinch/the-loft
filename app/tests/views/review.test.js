@@ -2897,7 +2897,7 @@ describe("confirming a document asks for its own facts (an item needs a title an
   });
 });
 
-describe("the document's facts survive a lost page and clear once agreed", () => {
+describe("the document's facts survive a lost page and stay once agreed", () => {
   beforeEach(() => {
     localStorage.clear();
     vi.stubGlobal(
@@ -2912,7 +2912,7 @@ describe("the document's facts survive a lost page and clear once agreed", () =>
   });
   afterEach(() => vi.unstubAllGlobals());
 
-  it("types them once, restores them on a reload, and clears them when confirmed", async () => {
+  it("types them once, restores them on a reload, and keeps them when confirmed", async () => {
     const main = document.createElement("main");
     render(main, { arg: "b6", rest: ["review", "b6", "0", "0"] });
     await vi.waitFor(() => expect(main.querySelector(".rv-facts")).toBeTruthy());
@@ -2932,7 +2932,10 @@ describe("the document's facts survive a lost page and clear once agreed", () =>
 
     again.querySelector(".rv-btn--primary").click();
     await vi.waitFor(() => expect(fetch.mock.calls.some(([url]) => String(url).includes("/approvals"))).toBe(true));
+    // the working copy is NOT spent by confirming: the surface keeps drawing
+    // what the reviewer agreed, and the archive holds a copy of it
     const stored = JSON.parse(localStorage.getItem("loft-review-docfacts") || "{}");
-    expect(stored?.["b6"]?.["0"]).toBeUndefined(); // the archive holds them now
+    expect(stored?.["b6"]?.["0"]?.title).toBe("A letter to Maman");
+    expect(stored?.["b6"]?.["0"]?.date).toBe("1963-05-14");
   });
 });

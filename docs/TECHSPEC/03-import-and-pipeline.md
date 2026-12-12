@@ -725,7 +725,14 @@ APPROVALS and the DOCUMENT's confirmation (the boundary's agreed state, facts
 and text); a partially checked document posts only its ready pages' approvals,
 and its confirmation waits until every page has passed the row check. The
 boundary records the facts with the decision, so a reopened document shows
-what the archive holds instead of a cleared, empty strip. The facts are a
+what the archive holds.
+
+**Agreeing a document does not spend the reviewer's working copy.** The
+corrections, kinds, placements, ticks and facts stay in place; the archive's
+item is a copy of them and the document's STATUS says it is agreed. Clearing
+the copy left a confirmed document drawing its raw draft — the reviewer's work
+appeared lost, and confirming again would have replaced the agreed text with
+that draft (user, 2026-12-12). The facts are a
 labelled Title and Date strip, not two unlabelled boxes. The gate NAMES the missing fact
 ("needs its date") rather than demanding both, and the title starts from the
 document's own evidence — its greeting, else its first words, the same string

@@ -2,8 +2,9 @@
  * The transcription-review surface (TECHSPEC/03 §16.16 + the locked wireframe):
  * the reviewer checks the machine's drafts against the pages
  * before they are archived. The page image (a plain <img> in a scaled
- * layer) shows the page's row tints and, on selection, pans to the row;
- * it draws no selection mark (no outline, no caret, no line box). The
+ * layer) shows the page's row tints and, on selection, pans to the row and
+ * tints its ink more strongly — a fill, never an outline, and never a
+ * position lookup (the tint list is not the reading's row list). The
  * transcription pane shows the VLM's verbatim lines in their kinds
  * (body, interjection, marginalia, note). A row is selected, then chosen:
  * its kind and its text are edited from the pane, and its Verified tick
@@ -25,7 +26,7 @@ import { el } from "../ui.js";
 import { navigate } from "../router.js";
 import { gateScreen } from "../gate.js";
 import { documentsToIdentify, drafts as draftItems, isMine, me, pendingImports, proposedPeople } from "../data.js";
-import { paintTints } from "./rows.js";
+import { paintTints, tintPath } from "./rows.js";
 
 const OUTBOX_KEY = "loft-review-outbox";
 const EDITS_KEY = "loft-review-edits";
@@ -193,6 +194,25 @@ export function clearVerified(batchId, docIndex) {
   clearReviewMap(VERIFIED_KEY, batchId, docIndex);
 }
 
+/** The page's tint record for a row, found by the row's own box. The tint
+ *  list and the reading's rows are different row lists (a drawn correction
+ *  vs the read), so a position can never join them — the row's ink can. The
+ *  centre of the box decides first (the tint the row sits in), then any
+ *  rectangle the box overlaps (a reading line wider than the drawn band).
+ *  Exported for tests. */
+export function tintAt(tints, box) {
+  if (!box || !tints?.length) return null;
+  const cx = (box[0] + box[2]) / 2;
+  const cy = (box[1] + box[3]) / 2;
+  const covers = (r) => cx >= r.x0 && cx <= r.x1 && cy >= r.y0 && cy <= r.y1;
+  const overlaps = (r) => r.x0 <= box[2] && r.x1 >= box[0] && r.y0 <= box[3] && r.y1 >= box[1];
+  return (
+    tints.find((tint) => (tint.rects || []).some(covers)) ||
+    tints.find((tint) => (tint.rects || []).some(overlaps)) ||
+    null
+  );
+}
+
 /** Whether a row is verified: its ticket holds the row's CURRENT text. An
  *  edit after the tick leaves it unverified — correcting a line is not
  *  saying it is right, and saying it is right is not an edit. */
@@ -248,9 +268,13 @@ export function reconcilePoints(points, layout, edits = {}) {
     const line = layout.lines.find((one) => one.index === Number(idx));
     const target = layout.lines.find((one) => one.index === (entry?.point?.target_row ?? 0) - 1);
     // the phrase AND the target's text are the placement's contract: editing
-    // the target moves its word gaps, so the old point no longer names one
+    // the target moves its word gaps, so the old point no longer names one.
+    // The target text is REQUIRED: an entry that cannot name the text its
+    // `after` was computed against (a record from before the contract, or a
+    // proposal the map never held) cannot be checked when the reading
+    // changes, and a guessed gap would insert the phrase at the wrong word.
     const targetHolds =
-      entry?.target_original === undefined || editedText(target || {}, edits) === entry.target_original;
+      typeof entry?.target_original === "string" && editedText(target || {}, edits) === entry.target_original;
     if (line && target && line.text === entry?.original && targetHolds) out[idx] = entry;
     else dropped = true;
   }
@@ -1664,8 +1688,34 @@ function tintLayer(doc, page, size) {
   svg.setAttribute("height", String(size.h));
   const rows = document.createElementNS(SVG_NS, "g");
   paintTints(rows, doc.tints?.[page] || []);
-  svg.append(rows);
-  return { svg };
+  const claim = document.createElementNS(SVG_NS, "g");
+  claim.setAttribute("class", "rv-claim");
+  svg.append(rows, claim);
+  return { svg, claim };
+}
+
+/** The selected row's ink: the page's own tint record for that row, at a
+ *  stronger opacity, so the reviewer can see what is selected. No outline —
+ *  the outline drew a red box around every word of the line — and no lookup
+ *  by position: the tint is found by the row's box (tintAt), because the
+ *  tint list is not the reading's row list. */
+function paintClaim(session) {
+  const group = session.claimGroup;
+  if (!group) return;
+  group.replaceChildren();
+  const { batch, docIndex, pageIndex } = session;
+  const doc = batch?.documents?.[docIndex];
+  const page = doc?.pages?.[pageIndex];
+  if (!doc || !page || session.selLine === null) return;
+  const line = pageLines(doc, page).find((one) => one.index === session.selLine);
+  const tint = tintAt(doc.tints?.[page] || [], line?.box);
+  if (!tint) return;
+  const [red, green, blue, alpha] = tint.colour;
+  const path = document.createElementNS(SVG_NS, "path");
+  path.setAttribute("d", tintPath(tint.rects));
+  path.setAttribute("fill", `rgb(${red} ${green} ${blue})`);
+  path.setAttribute("fill-opacity", String(Math.min(1, (alpha / 255) * 2.4)));
+  group.append(path);
 }
 
 function renderView(session) {
@@ -1731,6 +1781,8 @@ function openViewer(session, imgBox) {
     layer.style.height = `${img.naturalHeight}px`;
     const tints = tintLayer(doc, page, session.imgSize);
     layer.append(tints.svg);
+    session.claimGroup = tints.claim;
+    paintClaim(session);
     if (layout) {
       // the page's writing starts at the first line box — the initial band
       // anchors there (the top margin is blank, user); a page
@@ -2342,6 +2394,7 @@ function syncSelection(session, lineIndex) {
   session.selLine = lineIndex;
   session.visibleLine = lineIndex;
   session.editing = null;
+  paintClaim(session);
 }
 
 /** Accept the open edit — the user's model: one click edits,
@@ -2725,8 +2778,7 @@ function inlineInterjection(session, row) {
     class:
       "rv-int" + (session.selLine === row.line.index ? " rv-int--sel" : "") + (verified ? " rv-int--verified" : ""),
   });
-  const pageTints = doc.tints?.[page] || [];
-  const tint = pageTints.length === pageLines(doc, page).length ? pageTints[row.line.index] : null;
+  const tint = tintAt(doc.tints?.[page] || [], row.line.box);
   if (tint) {
     const [red, green, blue, alpha] = tint.colour;
     wrap.style.background = `rgba(${red}, ${green}, ${blue}, ${alpha / 255})`;
@@ -3433,13 +3485,9 @@ function renderTx(session) {
     // the row wears the page row's own tint record as a full band (the
     // 44px touch row is the row's shape; a tint on the text alone read as
     // a thin stripe floating in the row)
-    // the tint band is the page's own record, and the tint list is indexed by
-    // the row list it was built from: a page whose tint count is not this
-    // reading's row count (a drawn correction awaiting its re-read) has no
-    // row-to-tint correspondence, so it paints no band rather than the
-    // wrong row's colour
-    const pageTints = batch.documents[docIndex].tints?.[page] || [];
-    const rowTint = pageTints.length === pageLines(doc, page).length ? pageTints[line.index] : null;
+    // the row wears the page's own tint for its ink (tintAt), never the tint
+    // at its position: the tint list and the reading's rows are two row lists
+    const rowTint = tintAt(batch.documents[docIndex].tints?.[page] || [], line.box);
     if (rowTint) {
       const [red, green, blue, alpha] = rowTint.colour;
       lineEl.style.background = `rgba(${red}, ${green}, ${blue}, ${alpha / 255})`;

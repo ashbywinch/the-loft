@@ -26,9 +26,11 @@ import {
   outboxDrop,
   outboxPending,
   panViewToBox,
+  reconcilePoints,
   rowAdjustmentBody,
   ROWS_ORIGIN_KEY,
   strokeAt,
+  tintAt,
   rowAdjustmentLine,
   strokesFromAdjustments,
   deliverOwed,
@@ -1079,7 +1081,7 @@ describe("the read's kinds and the interjection's point", () => {
     vi.unstubAllGlobals();
   });
 
-  it("selecting a line paints nothing on the page — no outline, no claim", async () => {
+  it("selecting a line tints the page's own record for it — a fill, never an outline", async () => {
     localStorage.clear();
     vi.stubGlobal(
       "fetch",
@@ -1092,15 +1094,21 @@ describe("the read's kinds and the interjection's point", () => {
     const main = document.createElement("main");
     render(main, { name: "review", arg: "adopt-1", rest: ["review", "adopt-1", "0", "0"] });
     await vi.waitFor(() => expect(main.querySelector('.rv-line[data-index="0"]')).not.toBeNull());
+    // the tint layer is built when the page image loads
+    const img = main.querySelector(".rv-page");
+    Object.defineProperty(img, "naturalWidth", { value: 1200, configurable: true });
+    Object.defineProperty(img, "naturalHeight", { value: 200, configurable: true });
+    img.dispatchEvent(new Event("load"));
     main.querySelector('.rv-line[data-index="0"]').dispatchEvent(new MouseEvent("click", { bubbles: true }));
     await vi.waitFor(() => expect(main.querySelector(".rv-ctx__excerpt")).not.toBeNull());
-    // the tints are the page's own records; the selection adds no path, no
-    // --mark stroke and no stale line box (user: "outlines all the
-    // handwriting words in red. Why?!")
-    expect(main.querySelector(".rv-claim")).toBeNull();
+    // the selection is the page's own tint for the row's ink: a fill, no
+    // stroke (the outline drew a red box around every word — user: "why?!")
+    const claim = main.querySelectorAll(".rv-claim path");
+    expect(claim.length).toBe(1);
+    expect(claim[0].style.stroke).toBe("");
+    expect(claim[0].getAttribute("fill")).toContain("rgb(242 92 92");
+    // no stale line box from the read's old geometry
     expect(main.querySelectorAll(".rv-lb").length).toBe(0);
-    const strokes = [...main.querySelectorAll(".rv-tints path")].map((path) => path.style.stroke);
-    expect(strokes.every((stroke) => !stroke)).toBe(true);
     vi.unstubAllGlobals();
   });
 
@@ -1502,6 +1510,65 @@ describe("the labelled pagers", () => {
     );
     // page 3 is document two's first page — the split has disappeared
     expect(main.textContent).toContain("doc two page one");
+  });
+});
+
+describe("the page's tint for a row — geometry, not position", () => {
+  const TINTS = [
+    { colour: [242, 92, 92, 55], rects: [{ x0: 0, y0: 0, x1: 100, y1: 40 }] },
+    { colour: [92, 242, 92, 55], rects: [{ x0: 0, y0: 60, x1: 100, y1: 100 }] },
+  ];
+
+  it("finds the tint that covers the row's box centre", () => {
+    expect(tintAt(TINTS, [0, 65, 90, 95])).toBe(TINTS[1]);
+  });
+
+  it("falls back to the first tint the box overlaps (a reading line wider than the band)", () => {
+    expect(tintAt(TINTS, [0, 0, 900, 40])).toBe(TINTS[0]);
+  });
+
+  it("has no tint without a box or a record", () => {
+    expect(tintAt(TINTS, null)).toBeNull();
+    expect(tintAt([], [0, 0, 9, 9])).toBeNull();
+    expect(tintAt(TINTS, [0, 500, 900, 520])).toBeNull();
+  });
+});
+
+describe("a placement's reconcile — the contract is the phrase AND its target text", () => {
+  const LAYOUT = {
+    lines: [
+      { index: 0, text: "we played the Viols who", kind: "body" },
+      { index: 1, text: "my dear", kind: "interjection" },
+    ],
+  };
+  const POINT = {
+    point: { target_row: 1, char_offset: 22, after: 4, state: "proposed" },
+    original: "my dear",
+    target_original: "we played the Viols who",
+  };
+
+  it("keeps a placement while the phrase and the target still read as it recorded", () => {
+    expect(reconcilePoints({ 1: POINT }, LAYOUT)).toEqual({ 1: POINT });
+    // the same map by reference when nothing was dropped
+    const points = { 1: POINT };
+    expect(reconcilePoints(points, LAYOUT)).toBe(points);
+  });
+
+  it("drops it when the target row's text changed — its word gaps moved", () => {
+    const edited = { 0: { text: "we played the Viols whom", original: "we played the Viols who" } };
+    expect(reconcilePoints({ 1: POINT }, LAYOUT, edited)).toEqual({});
+  });
+
+  it("drops it when the phrase's own text changed", () => {
+    const relaid = { lines: [{ ...LAYOUT.lines[0] }, { ...LAYOUT.lines[1], text: "my dearest" }] };
+    expect(reconcilePoints({ 1: POINT }, relaid)).toEqual({});
+  });
+
+  it("drops a placement that cannot name the text it was computed against", () => {
+    // a record from before the contract, or one the map never held: `after`
+    // counts words of a text nobody recorded, so the gap it names is a guess
+    const unanchored = { point: POINT.point, original: "my dear" };
+    expect(reconcilePoints({ 1: unanchored }, LAYOUT)).toEqual({});
   });
 });
 

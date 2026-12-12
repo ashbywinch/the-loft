@@ -656,11 +656,13 @@ correction: the two are separate records, and only the verdict is removed.
 Trove's per-line +/− (split/merge lines) applies where the reading merged two
 lines (the open item below). Corrections change only the edited line's
 words; confirming publishes the corrected text (`04-live-system.md` §17.5).
-The page draws no selection mark — no outline, no caret, no line box: a
-selected row is shown by the reading's own outline and by the page panning to
-its line. The correction's tints and the reading's lines are two different
-row lists, so an index may never mean both; the transcript paints a row's
-tint band only when the tint list is the reading's own row list.
+The page draws no selection OUTLINE — no box, no caret: a selected row is
+shown by the page panning to its line and by that row's own tint painted
+more strongly (a fill). The selection's tint is found by the row's BOX
+(`tintAt`), never by its position: the correction's tints and the reading's
+lines are two different row lists, and an index may never mean both — which
+is what outlined the line below. The transcript's row band is found the same
+way.
 An interjection's point is accepted by the page's confirm; only an UNSET
 point blocks it. An interjection's row
 cannot be verified without a point: its Verified opens the placement, and

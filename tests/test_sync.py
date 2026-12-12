@@ -5,6 +5,8 @@ confirmation write path — all deterministic, no models, no network."""
 from __future__ import annotations
 
 import json
+import os
+import time
 from pathlib import Path
 
 import pytest
@@ -323,6 +325,44 @@ def test_record_confirmation_mints_the_item_and_updates_the_registry(tmp_path: P
     transcription = tmp_path / "archive" / "assets" / "doc-1963-05-14" / "transcription.txt"
     assert transcription.read_text(encoding="utf-8") == "Chère Maman."
     assert (tmp_path / "archive" / "assets" / "doc-1963-05-14" / "item.json").is_file()
+
+
+def test_the_confirmation_records_the_documents_facts_on_its_boundary(tmp_path: Path) -> None:
+    """The facts travel with the decision: a reopened document reads them back
+    from the boundary, not from a local copy the confirmation cleared."""
+    registry = tmp_path / "registry"
+    _registered_batch(tmp_path, registry)
+    payload = {
+        "batch_id": "adopt-0001",
+        "doc_index": 1,
+        "pages": ["p1.jpg"],
+        "status": "confirmed",
+        "text": "Chère Maman.",
+        "confirmed_at": "2026-12-12T13:35:03Z",
+        "title": "A picture of life in Music College.",
+        "date": "1962",
+        "date_precision": "approx",
+    }
+    document = Boundary.from_dict(payload)
+
+    _ = record_confirmation(
+        "adopt-0001",
+        1,
+        document,
+        payload["text"],
+        archive=_archive(tmp_path),
+        title=payload["title"],
+        date=payload["date"],
+        date_precision=payload["date_precision"],
+        registry_dir=registry,
+    )
+
+    record = json.loads((registry / "adopt-0001.json").read_text(encoding="utf-8"))
+    boundary = next(b for b in record["boundaries"] if b["pages"] == ["p1.jpg"])
+    assert boundary["title"] == "A picture of life in Music College."
+    assert boundary["date"] == "1962"
+    assert boundary["date_precision"] == "approx"
+    assert boundary["status"] == "confirmed"
 
 
 def test_record_confirmation_replaces_by_pages(tmp_path: Path) -> None:
@@ -694,7 +734,60 @@ def test_set_page_job_clears_when_empty(tmp_path: Path) -> None:
     set_page_job("adopt-0001", "p1.jpg", "transcribing", tmp_path)
     set_page_job("adopt-0001", "p1.jpg", None, tmp_path)
     assert page_job_state("adopt-0001", tmp_path) == {}
-    assert not (tmp_path / "adopt-0001" / "ocr-guess" / ".jobs.json").exists()
+
+
+def _read_page(tmp_path: Path, written_at: float) -> Path:
+    """A page's reading, stamped at `written_at`."""
+    batch = tmp_path / "adopt-0001"
+    (batch / "ocr-guess").mkdir(parents=True, exist_ok=True)
+    receipt = batch / "ocr-guess" / "p1.txt"
+    receipt.write_text("read text\n")
+    os.utime(receipt, (written_at, written_at))
+    return receipt
+
+
+def test_a_job_state_older_than_the_pages_reading_is_not_reported(tmp_path: Path) -> None:
+    """A failed re-read the page's later reading has superseded is not a
+    warning about the current text: the state is older than the reading it
+    would call stale."""
+    _read_page(tmp_path, written_at=time.time() + 60)
+    set_page_job("adopt-0001", "p1.jpg", "failed", tmp_path)
+
+    assert page_job_state("adopt-0001", tmp_path) == {}
+
+
+def test_an_unreadable_job_state_is_a_logged_failure(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
+    """A corrupt state file must not read as "nothing wrong": the page's failed
+    re-read would vanish from the surface with no trace."""
+    batch = tmp_path / "adopt-0001"
+    (batch / "ocr-guess").mkdir(parents=True)
+    (batch / "ocr-guess" / ".jobs.json").write_text("{not json", encoding="utf-8")
+
+    with caplog.at_level("WARNING"):
+        assert page_job_state("adopt-0001", tmp_path) == {}
+
+    assert any("unreadable" in record.message for record in caplog.records)
+
+
+def test_a_job_state_newer_than_the_pages_reading_is_reported(tmp_path: Path) -> None:
+    _read_page(tmp_path, written_at=time.time() - 60)
+    set_page_job("adopt-0001", "p1.jpg", "failed", tmp_path)
+
+    assert page_job_state("adopt-0001", tmp_path) == {"p1.jpg": "failed"}
+
+
+def test_a_legacy_bare_state_is_judged_by_the_files_moment(tmp_path: Path) -> None:
+    """A `.jobs.json` written before states carried their own time: the file's
+    mtime is the moment its states were recorded."""
+    _read_page(tmp_path, written_at=time.time() - 60)
+    path = tmp_path / "adopt-0001" / "ocr-guess" / ".jobs.json"
+    path.write_text(json.dumps({"p1.jpg": "failed"}))
+    assert page_job_state("adopt-0001", tmp_path) == {"p1.jpg": "failed"}
+
+    # the page is read again after the file was written: the state is spent
+    receipt = _read_page(tmp_path, written_at=time.time() + 60)
+    assert page_job_state("adopt-0001", tmp_path) == {}
+    assert receipt.exists()
 
 
 def test_demote_stale_jobs_marks_killed_transcriptions_failed(tmp_path: Path) -> None:

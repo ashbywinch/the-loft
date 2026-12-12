@@ -19,6 +19,7 @@ Semantic tokens only — components never hard-code values:
 | `--line` | borders and dividers |
 | `--accent`, `--accent-soft` | the action colour and its wash |
 | `--on-accent` | text on the accent fill (never raw `#fff`) |
+| `--mark` | the selected interjection phrase's mark |
 | `--shadow` | the one elevation |
 | `--r-sm/md/lg/xl` | radii — components pick one, never a literal |
 | `--control-h` | the 44px touch-target height |
@@ -73,6 +74,26 @@ Semantic tokens only — components never hard-code values:
 - `.map-ring` (+ `.map-ring-wide`) — the uncertainty ring for imprecise
   places: translucent fill, soft stroke, sized by precision tier; a pin is
   only ever drawn for a point that IS the place.
+- `.rv-lt--target` / `.rv-caret` — the transcript's move mode: the reading
+  text itself is the target, and a thin blinking `--mark` caret marks the
+  insertion point, as in any text editor (Word's move-text command); a tap
+  anywhere in a line lands on the nearest word gap, and a tap after the last
+  word is the end of the line — no word buttons, no end-of-line control. A
+  single-pointer alternative to dragging (WCAG 2.5.7), paused under
+  `prefers-reduced-motion`. The selected phrase is `.rv-int--sel`, outlined
+  in `--mark`.
+- `.rv-pane` — the review surface's bottom pane: one region per kind of fact,
+  one message at a time, `data-state` (`default` / `row` / `move`) deciding
+  which show. `.rv-ctx` (the selected row: excerpt, kinds, its placement
+  sentence and act), `.rv-move` (caret mode's bar: the phrase, one
+  instruction, Cancel — it replaces the rest of the pane), `.rv-facts` (the
+  last page's labelled Title/Date strip and the waiting-pages line),
+  `.rv-gate` (what blocks the confirm, each phrase with its own Place button;
+  a 3px `--accent` left rule marks it), `.rv-foot` (status, escapes, the one
+  primary). One primary per state, always the far right of the footer.
+- `.rv-ok` — the review row's 44px verify checkbox: the row's own text is
+  the label and the accessible name carries it, so the word is not repeated
+  beside every line; the tick and the row's dimmed state are the state.
 - `.rv-rows` / `.rv-tints` / `.rv-tint path` — the row review's page-only
   surface (`#/rows/…`): the pipeline's tint records painted as SVG paths
   (fill and opacity from the record), one page and one primary control in

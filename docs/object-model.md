@@ -133,13 +133,12 @@ image where the front end needs it. The review's case-sheet draws stay
 where they are for the moment (parked).
 
 **The transcription and its report.** `Vlm(VlmOptions)` performs the
-page's vision readings — text, orientation, the row-kind metadata —
-with the self-report: token usage plus the
-guessed-word flags (the model's own "I am guessing at this word" notes)
-— the review surface can mark guessy words without trusting machine
-confidence beyond a flag. The per-page **reading blob** is the read
-record and the cache: input-sha skip (a page whose image is unchanged is
-never re-read), token usage per page, alongside the page itself.
+page's vision readings — text, orientation, the row-kind metadata — and
+records token usage. The per-page **reading blob** is the read record and
+the cache: input-sha skip (a page whose image is unchanged is never
+re-read), token usage per page, alongside the page itself. The model's
+model does not self-report per-word doubt: the reading carries text and
+kinds, not word-level flags.
 `VlmOptions` is the constructor config: model, base URL, prompt,
 timeouts, cache toggles.
 
@@ -339,7 +338,7 @@ classDiagram
         class Rows { from_words(words, page); adjust(lines); text + stage per row }
         class Rectangle
         class Verdict
-        class Vlm { transcribe, orientation, kinds, selfreport }
+        class Vlm { transcribe, orientation, kinds }
         class VlmOptions
     }
     namespace "loft/pipeline" {

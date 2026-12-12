@@ -105,16 +105,25 @@ class Transcriber:
         "between two lines, or two chips are close together — the tint decides it: match "
         "the chip to the line whose tint is the SAME colour as the chip, and read that line "
         "as that number's row.\n\n"
-        "For every numbered row, return its writing. A number may cover several rows when "
-        "the writing is one continuous piece (a sentence broken across rows); never give a "
-        'row two transcripts. A row you cannot read comes back with "transcript": "" — '
-        "never guess at it and never dwell on it; an empty transcript is the correct answer "
-        "for writing you cannot make out.\n\n"
+        "For every numbered row, return its writing. Group the rows that are ONE piece of "
+        "writing into ONE segment, listing its rows in order — a sentence broken across "
+        "rows, a quotation or a quoted passage, an address, a date line, a marginal note "
+        "that runs down the margin, an inserted phrase. Do not return a block of writing "
+        "as one segment per row; never give a row two transcripts. A row you cannot read "
+        'comes back with "transcript": "" — never guess at it and never dwell on it; an '
+        "empty transcript is the correct answer for writing you cannot make out.\n\n"
         "Types:\n"
         "- body: the running text\n"
         "- injection: writing squeezed above/between rows, meant to be inserted into other "
         "text — it REQUIRES injection_after: the row number it follows\n"
-        "- marginalia: a note in the margin, with NO injection_after\n\n"
+        "- marginalia: writing in the margin LEFT or RIGHT of the body's whole text "
+        "block — running down beside the body, outside it (bar a few letters that stray "
+        "in). Anything ABOVE or BELOW the body's text is not marginalia: a postscript is "
+        "body writing; a heading, address or date line is a note. Marginalia has NO "
+        "injection_after\n"
+        "- note: a separated block that is not the running text and not in the margin — a "
+        "quoted passage, an address or a date block, a boxed or bracketed aside. It may "
+        "cover several rows. It has NO injection_after.\n\n"
         "Transcribe verbatim, reading the handwriting; a word the writer crossed out is "
         "~~word~~, an underlined word is ~word~. Never tidy the spelling, never drop words.\n\n"
         "The page may arrive as several images: bands of the same page, top to "
@@ -128,7 +137,8 @@ class Transcriber:
         '  {"rows": [2, 3], "type": "body", "transcript": "a sentence that runs on"},\n'
         '  {"rows": [4], "type": "injection", "transcript": "my dear", "injection_after": 3},\n'
         '  {"rows": [5], "type": "marginalia", "transcript": "Send this first"},\n'
-        '  {"rows": [6], "type": "body", "transcript": ""}\n'
+        '  {"rows": [6, 7, 8], "type": "note", "transcript": "a quoted passage that runs over three rows"},\n'
+        '  {"rows": [9], "type": "body", "transcript": ""}\n'
         "]}\n"
         "Every numbered row must appear exactly once. No prose before or after the JSON."
     )
@@ -204,10 +214,14 @@ class Transcriber:
             strips=len(bands.numbered),
             usage=usage,
             renders=[str(path) for path in bands.paths],
+            # the per-row map the layout consumes: a grouped segment's text
+            # belongs to its span, recorded on its FIRST row — the rows it
+            # covers are joined into one line by the reading, never given the
+            # same text twice
             transcripts={
-                str(number): str(segment.get("transcript", ""))
+                str(segment["rows"][0]): str(segment.get("transcript", ""))
                 for segment in json.loads(answer).get("segments", [])
-                for number in segment.get("rows", [])
+                if segment.get("rows")
             },
             # a band's refusal is a working note — those rows were shown alone and
             # may well have been read there; the verdict below is the COMBINED
@@ -251,22 +265,23 @@ class Transcriber:
     def answer(self, band_transcripts: list[RowTranscript], alone: dict[int, str]) -> str:
         """The page's transcript: every row, the bands' text where it settled a row
         and the row-alone text where it did not."""
-        transcripts: list[RowTranscript] = []
+        # the bands' segments ARE the page's segments: a piece of writing that
+        # spans rows stays one segment (its rows in order), which is what makes
+        # a multi-line note, quotation or marginal block a single item instead
+        # of a row-per-row split
+        transcripts: list[RowTranscript] = [
+            RowTranscript(rows=tuple(one.rows), text=one.text, kind=one.kind, injection_after=one.injection_after)
+            for one in band_transcripts
+        ]
+        covered = {number for one in transcripts for number in one.rows}
         for row in sorted(self.rows, key=lambda r: r.number):
-            text = alone.get(row.number)
-            kind = "body"
-            after = None
-            if text is None:
-                for one in band_transcripts:
-                    if row.number in one.rows:
-                        # a segment that spans rows is one sentence: it belongs
-                        # to the first row of its span, never copied onto every
-                        # row it covers (the page text joins the rows)
-                        text = one.text if min(one.rows) == row.number else ""
-                        kind, after = one.kind, one.injection_after
-                        break
-            transcripts.append(RowTranscript(rows=(row.number,), text=text or "", kind=kind, injection_after=after))
-        return json.dumps({"segments": [transcript.to_dict() for transcript in transcripts]})
+            if row.number in covered:
+                continue
+            transcripts.append(
+                RowTranscript(rows=(row.number,), text=alone.get(row.number) or "", kind="body", injection_after=None)
+            )
+        transcripts.sort(key=lambda one: min(one.rows))
+        return json.dumps({"segments": [one.to_dict() for one in transcripts]})
 
 
 def transcribe(
@@ -588,7 +603,9 @@ def band_prompt(index: int, of: int, numbers: list[int], so_far: list[str]) -> s
     above = "\n".join(so_far)
     prompt = (
         f"This image is band {index + 1} of {of} of one page, and it carries exactly {carried} — no others. "
-        "Return a reading for each of those rows and nothing else"
+        "Return the writing on those rows, as ONE segment per piece of writing: rows that are one "
+        "quotation, address, date block, marginal note or sentence broken across rows are ONE segment, "
+        "its rows listed in order. Never split one piece of writing into a segment per row"
     )
     return prompt + (f". The writing above it, already read, is:\n{above}" if above else ".")
 

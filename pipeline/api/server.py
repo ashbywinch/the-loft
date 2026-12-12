@@ -21,7 +21,7 @@ import socket
 import subprocess
 import threading
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -978,11 +978,16 @@ class _Routes:
             _require_signed_in(session_user, request, message="sign in to read the drafts")
             try:
                 record = load_batch(batch_id, registry_dir)
-                by_pages = {tuple(b.pages): b.status or Document.DRAFT for b in (record.boundaries or [])}
+                # the REGISTRY's boundary is the review's record: its status,
+                # the item it became, and the confirmation's facts (title,
+                # date, precision). The work-file boundary is the grouping's
+                # draft, so the record's entry is laid over it: a reopened
+                # document shows the facts the archive holds rather than an
+                # empty strip.
+                by_pages = {tuple(b.pages): b for b in (record.boundaries or [])}
                 # The transcription review shows only documents with a text
-                # page, and only their TEXT pages (2026-08-17, user: "we just
-                # don't need to show users any of the photos when they're
-                # checking transcription"). A photo-only item has nothing to
+                # page, and only their TEXT pages: a photo carries no
+                # transcription to check. A photo-only item has nothing to
                 # transcribe — it belongs to the people/places identification
                 # flow, which reads the same structure with no filter (the
                 # photo docs stay "review" until that flow claims them). The
@@ -1005,11 +1010,15 @@ class _Routes:
                         for p in text_pages
                         if readings.page_status(p) in (PageStatus.ROWS_ADJUSTED, PageStatus.TRANSCRIPTS_PROPOSED)
                     ]
+                    boundary = by_pages.get(tuple(document.get("pages", [])))
                     documents.append(
                         {
                             **document,
+                            **(boundary.to_dict() if boundary is not None else {}),
+                            # the review pages through TEXT pages only, whatever
+                            # the boundary's full set
                             "pages": text_pages,
-                            "status": by_pages.get(tuple(document.get("pages", [])), Document.DRAFT),
+                            "status": (boundary.status if boundary is not None else None) or Document.DRAFT,
                             "pages_ready": pages_ready,
                             "ready": bool(text_pages) and len(pages_ready) == len(text_pages),
                         }
@@ -1263,10 +1272,11 @@ class _Routes:
                     page,
                     text,
                     context=ApprovalContext(archive, work_dir, registry_dir),
-                    facts=DocumentFacts(
-                        title=str(payload.get("title", "")),
-                        date=str(payload.get("date", "")),
-                        date_precision=str(payload.get("date_precision", "")),
+                    # one record, one wire shape (the nested `facts` object;
+                    # a flat title/date/date_precision from an older outbox
+                    # still parses)
+                    facts=replace(
+                        DocumentFacts.from_wire(payload),
                         by=str(getattr(session_user(request), "email", "") or ""),
                     ),
                 )
@@ -1296,9 +1306,9 @@ class _Routes:
                     confirmation.boundary,
                     confirmation.text,
                     archive=archive,
-                    title=confirmation.title,
-                    date=confirmation.date,
-                    date_precision=confirmation.date_precision,
+                    title=confirmation.facts.title,
+                    date=confirmation.facts.date,
+                    date_precision=confirmation.facts.date_precision,
                     registry_dir=registry_dir,
                     actor=mine.person or "review",
                 )

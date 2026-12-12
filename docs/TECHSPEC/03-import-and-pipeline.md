@@ -388,10 +388,10 @@ flowchart TB
 | read (rows) | handwriting: the reader's rows and words, the human row check, then the transcription review | `readings`, `page_rows` |
 | review | the reviewer verifies/corrects the draft | `items`, `item_content` |
 
-**The review surface's boxes.** The boxes and per-word flags the review
-surface needs are the reading path's output (§16.17): the ink reader supplies
-the line and word geometry; the VLM supplies the text and the self-report
-flags. A page that reaches review without a reading is a stage failure.
+**The review surface's boxes.** The boxes the review surface needs are the
+reading path's output (§16.17): the ink reader supplies the line and word
+geometry; the VLM supplies the text and each line's kind. A page that reaches
+review without a reading is a stage failure.
 
 **The grouping scorer (VR6 — the grouping is part of the review; AC21 —
 two-sided item).** The group stage's model groups TEXT pages only by
@@ -520,14 +520,14 @@ version: the DB's transaction is the unit, and an old blob stays in
 
 ### 16.16 The transcription-validation review surface
 
-**The reviewer's alignment and flags come from the reading.** The boxes are
-the ink reader's; the text is the VLM's; the flags are the model's
-self-report on its own numbered text (§16.17). No recognition engine runs
-beside the app. The review surface reads each page's rows from the read
+**The reviewer's alignment comes from the reading.** The boxes are the ink
+reader's; the text and each line's kind are the VLM's. No recognition engine
+runs beside the app. The review surface reads each page's rows from the read
 model (`04-live-system.md` §17.6); the drafts payload carries each page's
-rows: box, text, kind and the self-reported flags. The reviewer edits text
-and draws row lines; the boxes stay anchored to the page geometry, not to the
-corrected words.
+rows: box, text and kind. The reviewer edits text and draws row lines; the
+boxes stay anchored to the page geometry, not to the corrected words. There
+is no word-level confidence signal: the review reads row by row, and the
+rows' own tints (the pipeline's `RowTint` records) are the only colour rule.
 
 **A bad correction never reaches the review.** The drawn lines are validated
 (`Rows.validate`) before they are persisted: a line that caught no writing, a
@@ -535,26 +535,30 @@ line off the writing's slope, or a row off the page is refused with its
 reason. The reviewer never sees a box the page cannot support.
 
 **The viewer.** The page-image pane is a plain `<img>` inside a
-transform-scaled layer (one `translate(...) scale(...) rotate(...)`; the
-line boxes are absolutely-positioned children of the same layer, so they
-stay pinned through pan/zoom/rotation by construction). The view is a
-rectangle in display pixels (the rotated image's axes); drag-pan, pinch and
-the Fit/−/+ buttons update it; the initial view is a width-fit band anchored
+transform-scaled layer (one `translate(...) scale(...) rotate(...)`). The
+page draws the rows' tint records and, for the selected row, the same record
+at a stronger opacity — no line-box outlines, which showed the read's
+pre-correction geometry and outlined the wrong ink. The view is a
+rectangle in display pixels (the rotated image's axes); drag-pan and pinch
+update it; the initial view is a width-fit band anchored
 at the reading's first line box (the scanned top margin is blank), or at the
 writing's extent on a page with no reading. The plain `<img>` decodes and paints in any browser, so a
 screenshot or a canvas pixel-read can verify the actual pixels — the
 perceptual-success standard (ux-standards P15) forbids an unverifiable
 render. The deep-zoom pyramid stays a future step (OpenSeadragon 6.1.0:
 BSD-3, zero-dependency vanilla, native overlays).
-The transcription pane, confidence flags, and confirm/reject controls are
-our vanilla code. The full transcription apps from the research
+The transcription pane and confirm/reject controls are our vanilla code. The full transcription apps from the research
 (eScriptorium, FromThePage) are rejected: different stacks (Django+Vue,
 Rails+IIIF) contradicting the vanilla decision; Transkribus is proprietary.
 
 **The orientation rule.** The orient stage sets the page's initial rotation
 (one small model call, §16.14); its call can be wrong on a cursive page. The
-reviewer's ↻ is the authority: the press is a PIPELINE correction, not a view
-toggle, and the reading is redone on the corrected image. It is built for the
+reviewer's rotate is the authority: the two labelled presses ("Rotate
+left"/"Rotate right") live on the ROW screen's image toolbar, not the
+transcript; a rotation is a PIPELINE correction, not a view toggle, and the
+reading is redone on the corrected image. The reviewer's drawn row lines turn
+with the page: the normalised points take the same quarter-turn transform and
+are posted again in the new frame, so the lines stay on the writing. It is built for the
 sync's reality (the front end and back end are different boxes; the backend
 may be off; no image travels — it is never uploaded, the backend has it):
 
@@ -576,27 +580,29 @@ may be off; no image travels — it is never uploaded, the backend has it):
 - **The fast half is synchronous**: the derivative and the boxes are that
   transaction; the corrected page shows immediately.
 - **The slow half is the async job**: the page's text is re-read by the
-  vision model on the corrected image (the old row set is stale), the
-  self-report re-runs, the row set rebuilds. The drafts payload carries a
+  vision model on the corrected image (the old row set is stale), and the row
+  set rebuilds. The drafts payload carries a
   per-page job state; the surface greys the document with a note, blocks
   the confirm, and polls — the reviewer navigates on meanwhile. A server
   restart mid-job demotes the page to "failed" (the stale text stays
   visible WITH the warning — never a silent half-done page). The stale
   local edits for the re-read page are cleared on completion.
+  A job state speaks about the text it produced, so the payload reports it
+  only while the state is NEWER than the page's reading: a state older than
+  the text was written before that text and cannot call it stale. Each state
+  carries its own moment (the exporter records the job row's `updated_at`,
+  the old file writer the moment it wrote); a legacy bare state is judged by
+  the file's mtime. A page read after a failed re-read therefore stops
+  showing the warning.
 
-**The navigation model.** The review surface shows two nested
-sequences — pages inside a document, documents inside the batch — as ONE
-compact strip under the top bar: the batch's documents as chips showing
-the document's greeting (or a numbered fallback), with ✓ confirmed and ✗
-rejected status marks; the current document's pages as numbered chips (the
-current page filled; a red dot marks pages with lines still to check). Tap
-a chip to navigate. The strip replaces the top-bar subtitle and the
-Prev/Next page buttons: the document boundary is visible before the last
-page, and a cross-page "Next flagged" jump is visible before it happens
-(the flag dot shows where it lands). Numbers and status marks only — no
-added words (prior art: spatial page maps — CHI space-filling thumbnails;
-per-page review status — FromThePage). Flagged words render with a wavy red
-underline (the spell-check convention) at rest, not only in edit.
+**The navigation model.** The top bar carries two labelled pagers —
+"Document 1 of 3" and "Page 1 of 2", each with back/next arrows (44px
+targets). The document pager moves between documents, the page pager within
+the current one. On a phone the two sequences collapse into ONE linear pager
+("Page 3 of 7") that walks every page of every document in order; the "←
+pile" back stays. The overall batch progress is a separate, later finding.
+The pager replaced the chip strip and its flag dots along with the
+word-level confidence signal.
 
 **The reading order (VR15, AC20 — coherent, not dislocating).** The
 transcription presents the text in a coherent order. The reader returns the
@@ -612,10 +618,9 @@ none is irrevocable:
 
 - **Confirmed** — the reviewer is confident in the transcription. The
   document is published to the archive and removed from the pending queue
-  ("✓ Confirm & Next →" button). The confirm button is always available
-  (it is not blocked by unchecked lines, unverified lines, or any other
-  pre-condition — the reviewer's own confidence is the only gate; VR5,
-  AC27, AC28).
+  ("✓ Confirm & Next →" button). The confirm is blocked only by an UNSET
+  interjection point (the note names the phrase) or by a page being re-read;
+  unverified rows never block it.
 - **Rejected** — the document does not belong in the archive (an
   accidental import such as petrol receipts, an unreadable scan, one too
   embarrassing to keep — user). The rejection is a
@@ -623,20 +628,151 @@ none is irrevocable:
   pending queue; the reviewer can bring it back. Not yet implemented.
 - **Deferred** — the document belongs in the archive but the reviewer
   cannot finish it now (needs to ask a family member, come back later).
-  It stays in the pending queue, unconfirmed ("Skip →" button,
-  implemented).
+  It stays in the pending queue, unconfirmed ("Skip →" on the last page;
+  earlier pages advance with "Next page →", implemented).
 
-**The correction interaction (grounded in the prior art).** The
-reviewer's correction model follows Trove/Transkribus: **per-line inline
-editing anchored to the image**. Selecting a transcription line enters edit
-on that line (the text becomes directly editable in place) while the line's
-box stays highlighted on the image — the image pane keeps the current line's
-region in view (auto-pan/zoom to the box), so the reviewer compares the
-line's letters against the original while typing. The flagged low-confidence
-words are the entry points (WordCheck-style): the reviewer can jump to the
-next flagged word. Trove's per-line +/− (split/merge lines) applies where
-the reading merged two lines (the open item below). Corrections change only
-the edited line's words; confirming publishes the corrected text (`04-live-system.md` §17.5).
+**The correction interaction: select, then choose.** One click selects a
+row — it never starts an edit, and it never changes the reviewer's zoom: a
+row already in view leaves the image exactly where it is, and one out of view
+pans the shortest distance at the current zoom (a rotated row is the one case
+that refits the view). The review pane below the reading
+is one region per kind of fact, one message at a time: the selected row's
+context (its excerpt, the four kind choices — the pressed one says what the
+line is, so no "This line is…" sentence repeats it — and the text edit, which
+opens the editor on the selected row); the document's facts on EVERY page of
+the document (they are the document's, not the page's, so a date typed on one
+page stays visible whichever page the pager shows); the gate that names what blocks the confirm, each
+phrase with its own button; and the footer (the verified count with "Mark all as verified", the
+escapes, and the one primary). On a phone the context is the four kind
+choices alone — the outlined row is the context — plus the unplaced sentence
+when the phrase has no place, because it is the reason the document cannot be
+confirmed. The row's kind is what it is FOR, and it is shown
+by placement, never by a glyph: body stays in the flow; an interjection is
+read inline at its point; marginalia sits in a margin column on the page's
+own side (on a phone, an indented block with a vertical rule); notes sit in
+the main column with the body. A row with no words is not shown and carries
+no kind. Each row carries a 44px `Verified` checkbox at its end — the row's
+own text is its label, and the checkbox's accessible name carries the row, so
+the word is not repeated beside every line; the progress line is what names
+the property. It is neutral until ticked, then the green tick and the row's
+dimmed state say it, alongside a "N of M lines verified" progress count and a
+bulk "Mark all as verified". The tick is a VERDICT on the row's current text,
+stored as its own record keyed by that text — correcting a line is not saying
+it is right, so an edit never ticks the row, and an edit after the tick leaves
+it unverified until it is ticked again. Lifting a tick never discards the
+correction: the two are separate records, and only the verdict is removed.
+The row's dimming follows the same rule: it greys the row's own words and
+never an unverified interjection read inside it, because that phrase is its
+own line with its own verdict.
+**Pieces.** The reading's rows are the page's text lines; a piece is one or
+more of them read as ONE piece of writing — a paragraph, a quotation, a
+heading, a note in the margin. The read proposes one piece per line; the
+reviewer groups them in the transcript, where the row panel offers "Join with
+the piece above", "Join with the piece below" and "Split after this line"
+(Trove's per-line split/merge, on text instead of geometry). The piece is
+typed and verified as a whole: the four kind choices write the kind to every
+line the piece holds, so one piece never carries two kinds, and the piece has
+ONE 44px `Verified` tick — checked only when every line of it is verified,
+writing or lifting each line's own record. A piece of two or more lines is one
+block with a rule at its edge. The grouping is stored per batch, document and
+page (`loft-review-regions`) like the corrections, and the page is unchanged:
+its rows keep their own tints, so a piece's ink is the tint of its rows.
+Corrections change only the edited line's words; confirming publishes the
+corrected text (`04-live-system.md` §17.5). A grouped page's text carries its
+pieces: the lines inside a piece keep their line breaks, and a blank line
+marks each piece boundary, so the archive's text keeps the page's blocks; an
+ungrouped page is published exactly as the reading.
+One editor serves a row and an inline interjection alike — the same input,
+strike, underline, accept and discard. It is ONE implementation, so the two
+cannot diverge. An interjection's editor opens at its target row, which is
+where
+the phrase is read.
+The document's facts are ONE record (`DocumentFacts`): the title, the date and
+the precision its evidence supports, with one wire shape (`facts`) and one
+validator — the page approval, the document confirmation, the boundary record
+and the drafts payload all read it. A fact is therefore added in one place;
+the archive's date forms and the precision vocabulary are the domain's
+(`document/date_form.py`), and the same fixture
+(`document/fixtures/dates.json`) is read by the app's tests and the server's,
+so the two languages cannot drift. A round-trip test carries a confirmation's
+facts to the boundary record and back out of the payload.
+
+The page draws no selection OUTLINE — no box, no caret: a selected row is
+shown by the page panning to its line and by that row's own tint painted
+more strongly (a fill). The selection's tint is found by the row's BOX
+(`tintAt`), never by its position: the correction's tints and the reading's
+lines are two different row lists, and an index may never mean both. The
+transcript's row band is found the same way.
+An interjection's point is accepted by the page's confirm; only an UNSET
+point blocks it. An interjection's row
+cannot be verified without a point: its Verified opens the placement, and
+reclassifying the row lifts the requirement. The point is moved on the transcript, never on the handwriting page: select
+the phrase, choose "Move this phrase", and tap in the reading where it should
+go. This is the caret model every text editor uses (Word's move-text command):
+the tap lands on the nearest word gap to the browser's own caret position
+(`caretPositionFromPoint`), a thin caret marks the insertion point, and a tap
+after the last word is the end of the line — there are no word buttons and no
+separate end-of-line control. The arrow keys move the caret and Enter places
+it. A line just reclassified as an interjection opens that
+target mode immediately, so the reviewer is not left with a note and no act,
+and caret mode replaces the pane with one bar — "Moving “…”", one
+instruction, and Cancel — so the reading is the only thing to act on. The transcript is the authority — the page shows no point
+mark, and no geometry compensates for the read's proposed position. The
+reviewer's move is a placement override (the same exact-text contract as the
+edits), persisted with the review.
+
+**The gate lives where the confirm lives.** The document is published whole,
+so its phrases are checked on the LAST page — the only page whose press
+confirms. An earlier page's "Next page →" is never disabled by an unplaced
+phrase and carries no gate; Skip there would be the same call as Next, so the
+last page is the one with "Skip →" beside "Bin →". The gate names each phrase
+with its own button ("Place “my dear”", "Place “X” on page 2") that goes to
+it, selects the row and opens the caret — the sentence's verb is the act, not
+a note telling the reviewer to place a line. It is hidden while the reviewer
+is on the blocking row (the row's own sentence says it once) and in caret
+mode. Precedence: a page being re-read, then an unplaced phrase, then the
+facts — which appear only when the confirm was pressed with the title or date
+empty, and the empty field takes the cursor. The confirm posts the page
+APPROVALS and the DOCUMENT's confirmation (the boundary's agreed state, facts
+and text); a partially checked document posts only its ready pages' approvals,
+and its confirmation waits until every page has passed the row check. The
+boundary records the facts with the decision, so a reopened document shows
+what the archive holds.
+
+**The archive's copy replaces the working copy once it makes the round
+trip.** Until the confirmation is in the archive (`text` absent from the
+payload) the corrections, kinds, placements, ticks and facts stay in place, so
+nothing is lost while the push is in flight. Once the payload carries the
+agreed text, that copy IS the reading: the surface renders the archive's text
+and its facts read-only, and the local draft and amends are dropped. The
+document keeps its agreed status and is navigated, never confirmed again.
+
+The facts are a
+labelled Title and Date strip, not two unlabelled boxes. The gate NAMES the missing fact
+("needs its date") rather than demanding both, and the title starts from the
+document's own evidence — its greeting, else its first words, the same string
+the top bar shows — so the reviewer confirms what the document already says
+instead of retyping it. The date is a fact only the reviewer knows; it is
+asked once per document and persists, so a page of the same document never
+asks again.
+
+A handwritten letter often gives a year and nothing finer, so the date is the
+archive's FLEXIBLE form — `1963`, `1963-05`, `1963-05-14` (`viable_date` on
+the server, `viableDate` in the app, the same three forms) — not a native
+date input, which forces a day. The field also takes the ways people write a
+month when no hyphen key is offered: `1963-5`, `May 1963`, `may, 1963`,
+`1963 May`, `5/1963`, `14/5/1963` (`normalizeDate`) — normalised for the
+wire, with the result shown back in the hint. A wrong entry is answered as
+typed, never silently cleared. Beside it a certainty select carries the
+model's own GEDCOM-aligned vocabulary: Exact / About / Before / After
+(`approx` / `before` / `after`). Granularity comes from the form and
+certainty from the reviewer: a year-only date is EXACT at year precision,
+never uncertain, and "about 1963" is `approx` with the date still `1963`.
+A quiet line beneath says what the archive will show — the same label the
+item page renders (`1963`, `May 1963`, `circa 1963`, `before 1881`) — or
+that the typed date is not a real calendar date. Ranges (`between`, and its
+`date2`) are in the model but not in the confirmation payload, so the strip
+does not offer them yet.
 
 **The phone posture.** The phone review is **landscape-only**:
 portrait shows a "turn your phone" prompt. The landscape phone uses a
@@ -659,22 +795,21 @@ the focus model:
 Scrolling the text changes the focus. The image follows — pans to the
 focused line's box, rotates to the line's reading orientation.
 Panning/zooming the image does NOT change the focus; the reviewer can
-explore the scan freely. A "return" button in the image toolbar
-re-centres on the focused line.
+explore the scan freely.
 
-*The image is the navigation surface.* The box overlays are touchable
-(`pointer-events: auto`). Tapping a box scrolls the text to the
-corresponding line and rotates the image to make it readable. The image
-pane's click handler that silently edits the text is removed.
+*The image is the navigation surface.* Tapping the page over a reading row
+selects that row — the action bar's panel, never an inline edit; the page
+itself only pans and zooms and draws the row tints (the selected row's tint
+is stronger). No line-box outlines are drawn.
 
 *The inline edit* has a visible Done (✓, commits) and Cancel (✕,
 discards) — the standard Inline Edit pattern. The Escape key cancels;
 the keyboard's Done key commits. The edit row shows the format buttons + Done + Cancel.
 
-*The verification tick* is a toggle: unchecked (○ outline) and checked
-(✓ filled). Clicking a checked line unchecks it (the edit is removed,
-the line returns to its unchecked state). The line's background turns
-cream when checked.
+*The verification tick* is a 44px checkbox at the row's end, named by the
+row for assistive technology and carrying no repeated visible text. Clicking
+a checked row unchecks it (the edit is removed, the row returns to its
+unchecked state); a checked row's text dims.
 
 *The image pane's initial view* fits the document's full content area
 (all boxes' min/max y, not just the first line) at a readable zoom
@@ -767,8 +902,8 @@ correction ("rows are right") is not a re-read.
 **What the model does and does not do.** The VLM supplies the text, the
 page's rotation (through the orient stage) and the row kinds; it does not
 supply the line or word boxes. The line and word geometry is the ink reader's.
-The self-report (`tools/selfreport.py`) marks the words the model is least
-sure of; no flag is not a claim of certainty.
+There is no model self-report and no per-word confidence: the reading's rows
+carry text and kinds, and no word-level doubt signal.
 
 **The gold reference.** Page-01 (41 rows over 364 words) is the adjudicated
 reference. The correction path (`Rows.adjust`) is tested against it; the

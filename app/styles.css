@@ -11,6 +11,9 @@
   --accent: #b4552d;
   --accent-soft: #f0d9c4;
   --on-accent: #fffdf5;
+  /* the interjection's own mark: the point's caret and the selected phrase
+     (the mockup's mark, not the action accent) */
+  --mark: #d6006e;
   --shadow: 0 1px 3px rgba(80, 60, 30, 0.12), 0 6px 18px rgba(80, 60, 30, 0.06);
   --serif: Georgia, "Iowan Old Style", "Times New Roman", serif;
   --r-sm: 10px;
@@ -1750,95 +1753,53 @@ summary:focus-visible {
 .rv-imgbox:active {
   cursor: grabbing;
 }
-/* The navigation chips live in the TOP bar (2026-08-16: one bar for the
-   whole chrome — back, title, and both sequences; the separate strip row
-   and the redundant count chip are gone). Content-sized, not stretched:
-   horizontal real estate is used minimally. */
-.rv-topbar .rv-navgroup {
+/* The pagers live in the top bar: the wide form names the two sequences
+   ("Document 1 of 3", "Page 1 of 2"); the phone collapses them into one
+   linear walk. Arrows are 44px targets (docs/UI.md). */
+.rv-pagers {
+  display: flex;
+  align-items: center;
+  gap: var(--gap-lg);
   flex-shrink: 0;
 }
-.rv-navgroup {
+.rv-pagers--narrow {
+  display: none;
+}
+.rv-pager {
   display: flex;
   align-items: center;
   gap: 4px;
 }
-.rv-navsep {
-  width: 1px;
-  height: 18px;
-  background: var(--line);
-  flex-shrink: 0;
+.rv-pager__label {
+  font-size: 0.82rem;
+  color: var(--muted);
+  white-space: nowrap;
 }
-.rv-navchip {
-  min-width: 26px;
-  height: 26px;
-  padding: 0 5px;
+.rv-pager__arrow {
+  min-width: var(--control-h);
+  height: var(--control-h);
   border: 1.5px solid var(--line);
-  border-radius: 50%;
+  border-radius: 999px;
   background: var(--card);
   color: var(--ink);
   font-family: var(--serif);
-  font-size: 0.78rem;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
+  font-size: 1rem;
+  line-height: 1;
   cursor: pointer;
-  position: relative;
 }
-.rv-navchip--doc {
-  border-radius: 7px;
+.rv-pager__arrow:disabled {
+  opacity: 0.35;
+  cursor: default;
 }
-.rv-navchip--cur {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: var(--on-accent);
-  font-weight: 700;
-}
-.rv-navchip--done {
-  border-color: #5a8a5a;
-  color: #3a6a3a;
-  background: #e3efe3;
-}
-/* a page being reworked on the backend — its chip pulses amber and is not
-   part of the review flow until the re-read lands (2026-08-16) */
-.rv-navchip--fixing {
-  border-color: #b8860b;
-  color: #6b5310;
-  background: #fdf3e3;
-}
-.rv-navchip--fixing::after {
-  content: "";
-  position: absolute;
-  top: -3px;
-  right: -3px;
-  width: 9px;
-  height: 9px;
-  border-radius: 50%;
-  background: #b8860b;
-  border: 1.5px solid var(--card);
-  animation: rv-pulse 1.2s ease-in-out infinite;
-}
-@keyframes rv-pulse {
-  0%,
-  100% {
-    opacity: 1;
+@media (max-width: 700px), (max-height: 500px) {
+  .rv-pagers--wide {
+    display: none;
   }
-  50% {
-    opacity: 0.35;
+  .rv-pagers--narrow {
+    display: flex;
   }
 }
-/* the flag dot: a page with lines still to check — visible before the
-   "Next flagged" button moves there (walk finding 4, 2026-08-16) */
-.rv-navchip--flag::after {
-  content: "";
-  position: absolute;
-  top: -3px;
-  right: -3px;
-  width: 9px;
-  height: 9px;
-  border-radius: 50%;
-  background: #c44;
-  border: 1.5px solid var(--card);
-}
+
 .rv-layer {
   position: absolute;
   top: 0;
@@ -1857,13 +1818,6 @@ summary:focus-visible {
    the finger drags */
 .rv-layer--smooth {
   transition: transform 180ms ease-out;
-}
-.rv-legend {
-  padding: 6px 10px;
-  font-size: 0.8rem;
-  color: var(--muted);
-  background: var(--card);
-  border-top: 1px solid var(--line);
 }
 .rv-txpane {
   flex: 1;
@@ -1884,19 +1838,21 @@ summary:focus-visible {
 }
 .rv-line {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   gap: 6px;
-  padding: 2px var(--gap);
+  padding: 0 var(--gap);
   border-radius: var(--r-md);
   margin-bottom: 1px;
   border-left: 3px solid transparent;
   cursor: pointer;
+  min-height: var(--control-h);
 }
 .rv-line:hover {
-  background: var(--paper);
+  filter: brightness(0.97);
 }
 .rv-line--sel {
-  background: var(--accent-soft);
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
   border-left-color: var(--accent);
 }
 .rv-lt {
@@ -1905,46 +1861,32 @@ summary:focus-visible {
   font-size: 0.88rem;
   line-height: 1.3;
 }
-/* "Verified" — mark a flagged line as checked without editing it
-   (user, 2026-08-16: a line can be fine even with red squiggles). The
-   pattern library's labelled checkbox (docs/UI.md: "labelled checkbox,
-   obvious state") — the old icon-only circle told a first-time
-   reviewer nothing and the tooltip was invisible on mobile
-   (user, 2026-08-28). */
+/* The row's verify checkbox: a 44px target, 18px visual box. The row's
+   text is the label and the accessible name carries it (docs/UI.md
+   .link-toggle names the item, not the action), so the word is not
+   repeated beside every line. */
 .rv-ok {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  justify-content: center;
   flex-shrink: 0;
-  font-size: 0.72rem;
-  line-height: 1;
-  color: #3a6a3a;
+  width: var(--control-h);
+  min-height: var(--control-h);
+  padding: 0;
   cursor: pointer;
   user-select: none;
 }
 .rv-ok input {
   margin: 0;
   accent-color: #3a6a3a;
-  width: 15px;
-  height: 15px;
+  width: 18px;
+  height: 18px;
   cursor: pointer;
 }
-.rv-wc {
-  background: rgba(204, 68, 68, 0.18);
-  border: none;
-  /* the spell-check convention: a wavy red underline reads as "this word
-     is doubtful" at rest, not only in edit (walk finding 5, 2026-08-16) */
-  text-decoration: underline wavy #c44 1.5px;
-  text-underline-offset: 3px;
-  padding: 0 3px;
-  border-radius: 2px;
-  color: var(--ink);
-  font-family: inherit;
-  font-size: inherit;
-  cursor: pointer;
-}
-.rv-wc:hover {
-  background: rgba(204, 68, 68, 0.26);
+.rv-line > .rv-wfw {
+  /* on its own line: an interjection's editor is appended after the row's
+     text and its Verified control, and must not squeeze into the gap */
+  flex: 1 1 100%;
 }
 .rv-wfw {
   display: flex;
@@ -2008,36 +1950,194 @@ summary:focus-visible {
 .fmt-underline {
   text-decoration: underline;
 }
-.rv-txa {
+/* the review pane: one region per kind of fact, one message at a time.
+   context (a selected row) · move (caret mode) · facts (the last page) ·
+   gate (what blocks the confirm, where the confirm is) · foot (status,
+   escapes, the one primary). The move bar replaces the rest of the pane:
+   the reading above is the target, and it is the only act. */
+.rv-pane {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--gap);
+  flex-direction: column;
+  gap: var(--gap-sm);
   padding: var(--gap) var(--gap-lg);
   border-top: 1px solid var(--line);
   background: var(--card);
   flex-shrink: 0;
 }
-.rv-txa-right {
-  display: flex;
-  gap: var(--gap);
+.rv-pane[data-state="move"] .rv-ctx,
+.rv-pane[data-state="move"] .rv-facts,
+.rv-pane[data-state="move"] .rv-foot {
+  display: none;
 }
-/* the document's own facts, asked at the confirm (an item cannot exist
-   without a title and a date) */
-.rv-docfacts {
+.rv-ctx,
+.rv-facts {
   display: flex;
-  gap: var(--gap);
-  align-items: center;
+  flex-direction: column;
+  gap: var(--gap-sm);
+}
+.rv-ctx:empty,
+.rv-facts:empty,
+.rv-gate:empty {
+  display: none;
+}
+.rv-ctx__excerpt {
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+.rv-ctx__kinds {
+  display: flex;
   flex-wrap: wrap;
+  gap: 4px;
 }
-.rv-docfacts .field {
+/* a piece of two or more lines: one block, marked by the rule at its edge —
+   the transcript's grouping, never an outline on the handwriting page */
+.rv-block--piece {
+  border-left: 3px solid var(--accent-soft);
+  border-radius: var(--r-md);
+  margin: 6px 0;
+}
+.rv-block--piece .rv-line {
+  margin-bottom: 0;
+}
+.rv-ctx__pieceacts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.rv-ctx__piece {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--gap-sm);
+}
+.rv-ctx__place {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--gap-sm);
+}
+.rv-ctx__note {
+  flex: 1 1 24ch;
+  font-size: 0.82rem;
+  color: var(--muted);
+}
+.rv-ctx__note--unplaced {
+  color: var(--ink);
+}
+.rv-move {
+  display: none;
+  flex-direction: column;
+  gap: var(--gap-sm);
+  padding: var(--gap-sm) var(--gap);
+  border-radius: var(--r-md);
+  background: var(--accent-soft);
+}
+.rv-pane[data-state="move"] .rv-move {
+  display: flex;
+}
+.rv-move__row {
+  display: flex;
+  align-items: center;
+  gap: var(--gap);
+}
+.rv-move__what {
+  font-weight: 600;
+}
+.rv-move__how {
+  font-size: 0.85rem;
+}
+.rv-move__cancel {
+  margin-left: auto;
+}
+.rv-facts__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--gap);
+}
+.rv-facts__field {
+  display: flex;
+  align-items: center;
+  gap: var(--gap-sm);
+}
+.rv-facts__label {
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+.rv-facts .field {
   height: var(--control-h);
 }
-.rv-docfacts__title {
+.rv-facts__title {
   min-width: 14ch;
 }
-.rv-docfacts.is-failed .field {
+/* the date pair: the archive's flexible form (a year is a date) and the
+   reviewer's certainty — the two together ARE the precision */
+.rv-facts__pair {
+  display: flex;
+  align-items: center;
+  gap: var(--gap-sm);
+}
+.rv-facts__date {
+  width: 13ch;
+}
+.rv-facts__certainty {
+  min-height: var(--control-h);
+}
+.rv-facts__hint {
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+.rv-facts.is-failed .field {
   border-color: #b3261e;
+}
+.rv-facts__waiting {
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+.rv-gate {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--gap-sm);
+  padding-left: var(--gap);
+  border-left: 3px solid var(--accent);
+  font-size: 0.85rem;
+}
+.rv-gate__lead,
+.rv-gate__why {
+  color: var(--muted);
+}
+.rv-gate__acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--gap-sm);
+}
+.rv-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--gap);
+}
+.rv-foot__status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--gap-sm);
+}
+.rv-foot__status:empty {
+  display: none;
+}
+.rv-foot__acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--gap-sm);
+  margin-left: auto;
+}
+.rv-foot__primary {
+  display: flex;
+  gap: var(--gap-sm);
+  padding-left: var(--gap);
+  border-left: 1px solid var(--line);
 }
 .rv-fn {
   display: inline-flex;
@@ -2090,35 +2190,6 @@ summary:focus-visible {
   background: var(--accent);
   color: var(--on-accent);
 }
-.rv-lb {
-  position: absolute;
-  border: 1.5px solid var(--line);
-  border-radius: 3px;
-  background: rgba(180, 85, 45, 0.06);
-  /* The boxes must pass drags through to the pane — a box that swallows
-     the pointer blocks panning exactly where the reviewer grabs the letter
-     (user 2026-08-16). Selection happens on the transcription lines (the
-     walk's actual behaviour); the boxes are visual guides. The reviewer
-     can also tap a box to jump to its line (VR17, 2026-08-17). */
-  pointer-events: auto;
-}
-.rv-lb--sel {
-  border-color: var(--accent);
-  background: rgba(180, 85, 45, 0.16);
-  border-width: 2px;
-}
-/* a positional box (box_source: "positional" — the fallback's reading-order
-   assignment): real geometry, approximate line alignment — dashed so the
-   reviewer reads the provenance at a glance (2026-08-16) */
-.rv-lb--pos {
-  border-style: dashed;
-  background: rgba(180, 85, 45, 0.03);
-}
-
-/* The row correction: the drawn row lines and the rows they made.
-   The strokes and bands live in the layer's page-px space; both pass
-   pointers through except while drawing (a stroke layer that eats
-   pointers blocks the pan exactly where the reviewer grabs the page). */
 .rv-draw {
   position: absolute;
   inset: 0;
@@ -2183,6 +2254,20 @@ summary:focus-visible {
   flex: 1;
   min-height: var(--control-h);
 }
+/* the row screen's image toolbar: the rotate acts, over the chrome — never
+   over the ink */
+.rv-rowtools {
+  display: flex;
+  gap: var(--gap);
+  padding: var(--gap-sm) var(--gap-lg);
+  background: var(--card);
+  border-bottom: 1px solid var(--line);
+  flex-shrink: 0;
+}
+.rv-rowtools .rv-btn {
+  flex: 1;
+  min-height: var(--control-h);
+}
 
 /* Phone portrait: the rotate prompt instead of the surface — and the
    topbar simplifies to back + title (the chip/subtitle make a silly
@@ -2192,8 +2277,8 @@ summary:focus-visible {
     display: flex;
   }
   .rv-split,
-  .rv-txa,
-  .rv-navgroup,
+  .rv-pane,
+  .rv-pagers,
   .rv-ts {
     display: none;
   }
@@ -2221,12 +2306,16 @@ summary:focus-visible {
   .rv-ts {
     display: none;
   }
-  .rv-legend {
-    display: none;
+  .rv-pane {
+    gap: 4px;
+    padding: 4px var(--gap-lg);
   }
-  .rv-txa {
-    flex-wrap: wrap;
-    justify-content: center;
+  .rv-foot {
+    gap: var(--gap-sm);
+    font-size: 0.82rem;
+  }
+  .rv-foot__primary {
+    padding-left: var(--gap-sm);
   }
   .rv-wfi {
     min-width: 100px;
@@ -2234,30 +2323,6 @@ summary:focus-visible {
 }
 
 /* -- review surface: the 2026-08-15 walk's fixes -- */
-.rv-zoom {
-  position: absolute;
-  bottom: calc(var(--gap) + 34px);
-  right: var(--gap);
-  display: flex;
-  gap: 6px;
-  z-index: 6;
-}
-.rv-zoom-btn {
-  min-width: 40px;
-  height: 40px;
-  border: none;
-  border-radius: 999px;
-  background: var(--card);
-  color: var(--ink);
-  font-family: var(--serif);
-  font-size: 0.85rem;
-  font-weight: 600;
-  box-shadow: var(--shadow);
-  cursor: pointer;
-}
-.rv-zoom-btn:active {
-  transform: scale(0.95);
-}
 .rv-struck {
   text-decoration: line-through;
   opacity: 0.75;
@@ -2287,13 +2352,8 @@ summary:focus-visible {
   transform: none;
 }
 @media (max-height: 500px) and (orientation: landscape) {
-  .rv-zoom {
-    bottom: var(--gap);
-  }
-  .rv-zoom-btn {
-    min-width: 36px;
-    height: 36px;
-    font-size: 0.8rem;
+  .rv-ts {
+    display: none;
   }
 }
 
@@ -2361,9 +2421,130 @@ summary:focus-visible {
   line-height: 1;
 }
 
-/* The approval toggle's CHECKED state (2026-08-22, the prior-art standard):
- * the filled circle + white check — the unchecked outline circle reads as
- * the empty checkbox; the checked fill reads as the approval at a glance. */
-.rv-ok--checked {
-  color: #3a6a3a;
+/* The verify checkbox's CHECKED state: the platform tick in the archive's
+ * green; the row's own dimming carries the state beyond the box. */
+.rv-ok--checked input {
+  accent-color: #3a6a3a;
+}
+
+/* -- the read's kinds: the row's kind is its placement, never a glyph ------ */
+.rv-line--marginalia {
+  width: 58%;
+}
+.rv-line--margin-left {
+  margin-right: auto;
+  border-left: 2px solid var(--line);
+  padding-left: 8px;
+}
+.rv-line--margin-right {
+  margin-left: auto;
+  border-right: 2px solid var(--line);
+  padding-right: 8px;
+}
+/* the phone: no margin column — an indented block with a vertical rule */
+@media (max-width: 700px), (max-height: 500px) {
+  /* the selected row is outlined in the reading directly above: no excerpt
+     and no "reads after" sentence on a phone. The unplaced sentence stays —
+     it is the reason the document cannot be confirmed, and the act is beside
+     it. The facts give way to a selected row (the context wins) and come
+     back when nothing is selected or the confirm asked for them. */
+  .rv-ctx__excerpt,
+  .rv-ctx__note--placed,
+  .rv-pane[data-state="row"] .rv-facts {
+    display: none;
+  }
+  .rv-line--marginalia {
+    width: auto;
+    margin: 0 0 1px 14%;
+    border: 0;
+    border-left: 2px solid var(--line);
+    padding-left: 8px;
+  }
+}
+
+/* the verified row: the control's state, and the row's own appearance. The
+   dimming is a colour, not an opacity, because an inline interjection is its
+   own line with its own verdict: the ROW's tick must not grey an unverified
+   phrase sitting in it (a child cannot undo a parent's opacity) */
+.rv-line--verified .rv-lt {
+  color: var(--muted);
+}
+.rv-line--verified .rv-lt .rv-int:not(.rv-int--verified) {
+  color: var(--ink);
+}
+.rv-int--verified .rv-int__text {
+  opacity: 0.75;
+}
+
+/* the context's buttons: the four kinds and the text edit */
+.rv-kindbtn {
+  min-height: var(--control-h);
+  padding: 0 12px;
+  font-size: 0.82rem;
+}
+.rv-kindbtn--current {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+}
+.rv-progress {
+  font-size: 0.82rem;
+  color: var(--muted);
+}
+.rv-progressbtn {
+  min-height: var(--control-h);
+  padding: 0 12px;
+  font-size: 0.8rem;
+}
+
+/* the interjection read inline: the page row's tint is the mark; the
+   selected phrase is outlined, never underlined (an underline under a
+   phrase tight above the body line read as a strikethrough) */
+.rv-int {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.15rem;
+  padding: 0 0.15rem;
+  border-radius: 4px;
+}
+.rv-int--sel {
+  outline: 2px solid var(--mark);
+}
+.rv-int__text {
+  cursor: text;
+}
+
+/* the page's tint records (the point is moved on the transcript, not drawn
+   on the page) */
+.rv-tints {
+  position: absolute;
+  left: 0;
+  top: 0;
+  pointer-events: none;
+}
+
+/* the transcript's move mode: caret placement, as in any text editor (Word's
+   move-text command, a tapped caret). The reading text is the target; the thin
+   caret marks the insertion point. A single-pointer alternative to dragging
+   (WCAG 2.5.7). */
+.rv-lt--target {
+  cursor: text;
+}
+.rv-caret {
+  display: inline-block;
+  width: 2px;
+  height: 1.1em;
+  margin: 0 -1px;
+  vertical-align: text-bottom;
+  background: var(--mark);
+  animation: rv-caret-blink 1.1s step-end infinite;
+}
+@keyframes rv-caret-blink {
+  50% {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .rv-caret {
+    animation: none;
+  }
 }

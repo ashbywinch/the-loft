@@ -15,9 +15,11 @@ from __future__ import annotations
 import json
 import logging
 import re
-from collections.abc import Callable
+import time
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from enum import StrEnum
 from pathlib import Path
 from typing import Any, NamedTuple
 
@@ -38,6 +40,7 @@ from pipeline.api.row_correction import RowCorrection
 from pipeline.artefacts import BatchArtefacts
 from pipeline.batch_record import BatchRecord
 from pipeline.boundary import Boundary
+from pipeline.document_facts import DocumentFacts
 from pipeline.identification import Identification
 from pipeline.identify import identify
 from pipeline.layout import (
@@ -59,7 +62,6 @@ from pipeline.store import PipelineStore
 from pipeline.transcribe.printed import printed_transcript, structured_transcript
 from tools.archive import Archive, ArchiveError
 from tools.atomic import atomic_write
-from tools.dated_fact import PRECISIONS
 from tools.loft_paths import LoftPaths
 from tools.memory import ChatClient, Knowledge
 from tools.records import Item
@@ -331,16 +333,9 @@ class ConfirmationPayload:
         if payload["status"] == "confirmed":
             if not isinstance(payload["text"], str):
                 raise ValueError("confirmation text must be a string")
-            title = payload.get("title")
-            if not isinstance(title, str) or not title.strip():
-                raise ValueError("an agreed document needs a title")
-            if not isinstance(payload.get("date"), str) or not payload["date"].strip():
-                raise ValueError("an agreed document needs a date")
-            if payload.get("date_precision") not in PRECISIONS:
-                raise ValueError(
-                    f"confirmation date_precision must be one of {sorted(PRECISIONS)}, "
-                    f"got {payload.get('date_precision')!r}"
-                )
+            # the facts ride in one record: one parser, one validation, one
+            # wire shape, wherever a document's facts are stated
+            DocumentFacts.from_wire(payload).validate()
 
 
 class PendingConfirmation(NamedTuple):
@@ -414,6 +409,10 @@ def record_confirmation(
     becomes a path segment, and no write precedes the guard."""
     if not BATCH_ID.match(batch_id):
         raise ValueError(f"invalid batch id: {batch_id!r}")
+    # the facts are checked by the one record before anything is written — a
+    # rejected confirmation must not leave a half-minted item behind
+    if text is not None:
+        DocumentFacts(title=title, date=date, date_precision=date_precision).validate()
     # load (and so validate the batch was adopted) BEFORE any write — an
     # unknown batch must fabricate nothing and raise RegistryError -> 4xx,
     # not leave a stray archive item behind.
@@ -962,33 +961,137 @@ def _job_state_path(batch_id: str, work_dir: Path) -> Path:
     return BatchArtefacts(work_dir, batch_id).guess_dir / ".jobs.json"
 
 
+class JobState(StrEnum):
+    """The re-read states the review surface polls: a re-read running, or the
+    last one failed. Anything else is not a state the surface acts on."""
+
+    TRANSCRIBING = "transcribing"
+    FAILED = "failed"
+
+
+@dataclass(frozen=True)
+class PageJobState:
+    """One page's re-read state and the moment it was recorded.
+
+    The moment is part of the record: it is what decides whether the state
+    still speaks about the page's text (`page_job_state`)."""
+
+    state: JobState
+    at: float
+
+    def to_dict(self) -> dict[str, Any]:
+        return {"state": self.state.value, "at": self.at}
+
+    @classmethod
+    def from_dict(cls, raw: Mapping[str, Any]) -> PageJobState | None:
+        """The record `to_dict` writes, or None when it names no known state.
+        A bare state string is read by `page_job_state`, never here."""
+        try:
+            at = raw.get("at")
+            return cls(JobState(raw.get("state")), float(at) if isinstance(at, (int, float)) else 0.0)
+        except ValueError:
+            return None
+
+
+def _page_reading_time(work_dir: Path, batch_id: str, page: str) -> float:
+    """When the page's current reading was written; 0 when it has none."""
+    artefacts = BatchArtefacts(work_dir, batch_id)
+    times = [path.stat().st_mtime for path in artefacts.read_receipts(page) if path.exists()]
+    return max(times, default=0.0)
+
+
+# one page's state per page name: the file's whole content, named
+type PageJobRecords = dict[str, PageJobState]
+
+
+def _job_records(path: Path) -> PageJobRecords:
+    """The file's states as records.
+
+    A bare state string is read at the file's mtime — the moment it was
+    written — so a file written before states carried their own moment still
+    reads truthfully; the next write rewrites it in the record's shape, and
+    `migrate_job_states` does that for files nobody writes again."""
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+        written = path.stat().st_mtime
+    except FileNotFoundError:
+        return {}  # no file is no state — the caller's normal case
+    except (ValueError, OSError) as error:
+        # a corrupt or unreadable state file must not read as "nothing wrong":
+        # the page's failure would vanish from the surface
+        logger.warning(f"the page job state {path} is unreadable ({error}) — treating it as no state")
+        return {}
+    if not isinstance(raw, dict):
+        return {}
+    records: PageJobRecords = {}
+    for page, entry in raw.items():
+        if isinstance(entry, dict):
+            record = PageJobState.from_dict(entry)
+            if record is not None:
+                records[page] = record
+            continue
+        if isinstance(entry, str):
+            try:
+                records[page] = PageJobState(JobState(entry), written)
+            except ValueError:
+                continue
+    return records
+
+
+def _write_job_records(path: Path, records: PageJobRecords) -> None:
+    """The one writer: a file never holds a bare state again."""
+    if not records:
+        path.unlink(missing_ok=True)
+        return
+    atomic_write(path, json.dumps({page: record.to_dict() for page, record in records.items()}, indent=1) + "\n")
+
+
 def page_job_state(batch_id: str, work_dir: Path) -> dict[str, str]:
-    """The pages currently being reprocessed (the rotate's async job) —
-    the drafts payload exposes the names so the surface can grey the
-    document with a note while the transcription re-runs (2026-08-16)."""
+    """The pages whose re-read is running, or whose last one failed.
+
+    A state speaks about the text it produced, so it is only reported while it
+    is NEWER than that text: a state older than the page's reading cannot say
+    the reading is stale, and a failure that a later read has superseded must
+    not keep warning about text it never produced."""
     path = _job_state_path(batch_id, work_dir)
     if not path.exists():
         return {}
-    try:
-        state = json.loads(path.read_text(encoding="utf-8"))
-        return state if isinstance(state, dict) else {}
-    except (ValueError, OSError):
-        return {}
+    live: dict[str, str] = {}
+    for page, record in _job_records(path).items():
+        if record.at < _page_reading_time(work_dir, batch_id, page):
+            continue
+        live[page] = record.state.value
+    return live
 
 
 def set_page_job(batch_id: str, page: str, state: str | None, work_dir: Path) -> None:
     """Record or clear a page's reprocess state (atomic — the payload reads
-    it live)."""
+    it live). Each state carries the moment it was set: that is what decides
+    whether it still speaks about the page's text (see `page_job_state`)."""
     path = _job_state_path(batch_id, work_dir)
-    current = page_job_state(batch_id, work_dir)
+    records = _job_records(path)
     if state is None:
-        current.pop(page, None)
+        records.pop(page, None)
     else:
-        current[page] = state
-    if current:
-        atomic_write(path, json.dumps(current, indent=1) + "\n")
-    else:
-        path.unlink(missing_ok=True)
+        records[page] = PageJobState(JobState(state), time.time())
+    _write_job_records(path, records)
+
+
+def migrate_job_states(work_dir: Path) -> None:
+    """Rewrite a `.jobs.json` written before states carried their moment.
+
+    Run once at startup: the old file held a bare state string, the record now
+    carries `at`. The file's own mtime is the moment those states were written.
+    Migration is a one-off; leaving the conversion in the reader would keep the
+    old shape alive forever (docs/coding-standards.md: no backward-compat
+    shims)."""
+    for jobs_path in sorted(work_dir.glob("*/ocr-guess/.jobs.json")):
+        try:
+            raw = json.loads(jobs_path.read_text(encoding="utf-8"))
+        except (ValueError, OSError):
+            continue
+        if isinstance(raw, dict) and any(isinstance(entry, str) for entry in raw.values()):
+            _write_job_records(jobs_path, _job_records(jobs_path))
 
 
 def demote_stale_jobs(work_dir: Path) -> None:

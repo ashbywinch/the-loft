@@ -1,5 +1,6 @@
 import { describe, expect, it, afterEach, vi } from "vitest";
-import { paintTints, render, rowsRect, strokeLength, tintPath } from "../../views/rows.js";
+import { paintTints, render, rowsRect, strokeLength, tintPath, turnLines, turnStrokes } from "../../views/rows.js";
+import { ROWS_ORIGIN_KEY } from "../../views/review.js";
 
 /** One page's two tints, as the drafts payload carries them: the colour and
  *  the rectangles the pipeline draws (no formula is re-derived here). */
@@ -130,7 +131,11 @@ describe("the row review screen", () => {
     const paths = main.querySelectorAll(".rv-tint path");
     expect(paths).toHaveLength(2);
     expect(main.querySelector(".rv-rowbar .rv-btn--primary").textContent).toBe("Rows are right");
-    expect(main.querySelector(".rv-rowtools")).toBeNull(); // no toolbar on the page
+    // the image toolbar's rotate acts: labelled, over the chrome (not the ink)
+    const tools = main.querySelector(".rv-rowtools");
+    expect(tools).not.toBeNull();
+    const buttons = [...tools.querySelectorAll("button")];
+    expect(buttons.map((b) => b.textContent)).toEqual(["Rotate left", "Rotate right"]);
   });
 
   it("a drawn line posts the whole normalised set and repaints the answer's tints", async () => {
@@ -175,6 +180,19 @@ describe("the row review screen", () => {
     expect(fetch.mock.calls.some(([url]) => String(url).includes("/row-adjustments"))).toBe(false);
   });
 
+  it("finishing from the transcript's Rows link returns to that batch, not the hub", async () => {
+    const bothChecked = {
+      ...DRAFTS,
+      documents: [{ ...DRAFTS.documents[0], checked_pages: ["p1.jpg", "p2.jpg"] }],
+    };
+    stubFetch(bothChecked);
+    sessionStorage.setItem(ROWS_ORIGIN_KEY, JSON.stringify({ batchId: "b1", docIndex: 0, pageIndex: 0 }));
+    const { main } = await openPage();
+    main.querySelector(".rv-rowbar .rv-btn--primary").click();
+    await vi.waitFor(() => expect(location.hash).toBe("#/review/b1"));
+    expect(sessionStorage.getItem(ROWS_ORIGIN_KEY)).toBeNull();
+  });
+
   it("a tap on a drawn line removes it", async () => {
     stubFetch();
     const { main, box } = await openPage();
@@ -197,5 +215,141 @@ describe("the row review screen", () => {
       const posted = fetch.mock.calls.filter(([url]) => String(url).includes("/row-adjustments"));
       expect(JSON.parse(posted.at(-1)[1].body).lines).toHaveLength(0);
     });
+  });
+
+  it("a failed turn leaves the drawn lines in the frame they were drawn", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url) => {
+        if (String(url).includes("/rotate")) {
+          return { ok: false, status: 500, json: async () => ({ error: "no turn" }) };
+        }
+        if (String(url).includes("/row-adjustments")) {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({ ok: true, rows: [], violations: [], tints: [TINTS[0]] }),
+          };
+        }
+        return { ok: true, status: 200, json: async () => DRAFTS };
+      }),
+    );
+    const { main, box } = await openPage();
+    box.dispatchEvent(
+      new PointerEvent("pointerdown", { pointerId: 1, clientX: 60, clientY: 300, pointerType: "touch" }),
+    );
+    window.dispatchEvent(
+      new PointerEvent("pointermove", { pointerId: 1, clientX: 300, clientY: 300, pointerType: "touch" }),
+    );
+    window.dispatchEvent(
+      new PointerEvent("pointerup", { pointerId: 1, clientX: 300, clientY: 300, pointerType: "touch" }),
+    );
+    await vi.waitFor(() =>
+      expect(fetch.mock.calls.some(([url]) => String(url).includes("/row-adjustments"))).toBe(true),
+    );
+    const posts = () => fetch.mock.calls.filter(([url]) => String(url).includes("/row-adjustments")).length;
+    const before = posts();
+    [...main.querySelectorAll(".rv-rowtools button")].find((b) => b.textContent === "Rotate right").click();
+    await vi.waitFor(() =>
+      expect(main.querySelector(".rv-rowbar .rv-btn--primary").textContent).toContain("Could not turn"),
+    );
+    // the image never moved, so the turned lines were never posted
+    expect(posts()).toBe(before);
+  });
+
+  it("turns the page and posts the drawn lines in the new frame", async () => {
+    stubFetch();
+    const { main, box } = await openPage();
+    box.dispatchEvent(
+      new PointerEvent("pointerdown", { pointerId: 1, clientX: 60, clientY: 300, pointerType: "touch" }),
+    );
+    window.dispatchEvent(
+      new PointerEvent("pointermove", { pointerId: 1, clientX: 300, clientY: 300, pointerType: "touch" }),
+    );
+    window.dispatchEvent(
+      new PointerEvent("pointerup", { pointerId: 1, clientX: 300, clientY: 300, pointerType: "touch" }),
+    );
+    await vi.waitFor(() =>
+      expect(fetch.mock.calls.some(([url]) => String(url).includes("/row-adjustments"))).toBe(true),
+    );
+    const before = fetch.mock.calls.filter(([url]) => String(url).includes("/row-adjustments")).length;
+    [...main.querySelectorAll(".rv-rowtools button")].find((b) => b.textContent === "Rotate right").click();
+    await vi.waitFor(() => expect(fetch.mock.calls.some(([url]) => String(url).includes("/rotate"))).toBe(true));
+    const rotate = fetch.mock.calls.find(([url]) => String(url).includes("/rotate"));
+    expect(JSON.parse(rotate[1].body)).toEqual({ quarters: 1 });
+    // the lines are posted again, turned into the rotated frame
+    await vi.waitFor(() => {
+      const posts = fetch.mock.calls.filter(([url]) => String(url).includes("/row-adjustments"));
+      expect(posts.length).toBeGreaterThan(before);
+    });
+    const posts = fetch.mock.calls.filter(([url]) => String(url).includes("/row-adjustments"));
+    const turned = JSON.parse(posts.at(-1)[1].body).lines;
+    expect(turned).toHaveLength(1);
+    for (const [x, y] of turned[0]) {
+      expect(x).toBeGreaterThanOrEqual(0);
+      expect(x).toBeLessThanOrEqual(1);
+      expect(y).toBeGreaterThanOrEqual(0);
+      expect(y).toBeLessThanOrEqual(1);
+    }
+  });
+});
+
+describe("the turn's pure half — the lines turn with the page", () => {
+  it("a clockwise turn maps (x, y) -> (1 - y, x)", () => {
+    expect(
+      turnLines(
+        [
+          [
+            [0.2, 0.3],
+            [0.6, 0.3],
+          ],
+        ],
+        1,
+      ),
+    ).toEqual([
+      [
+        [0.7, 0.2],
+        [0.7, 0.6],
+      ],
+    ]);
+  });
+
+  it("an anticlockwise turn maps (x, y) -> (y, 1 - x)", () => {
+    expect(
+      turnLines(
+        [
+          [
+            [0.2, 0.3],
+            [0.6, 0.3],
+          ],
+        ],
+        -1,
+      ),
+    ).toEqual([
+      [
+        [0.3, 0.8],
+        [0.3, 0.4],
+      ],
+    ]);
+  });
+
+  it("the page px strokes turn with the page's own dimensions swapped", () => {
+    expect(
+      turnStrokes(
+        [
+          [
+            { x: 10, y: 20 },
+            { x: 30, y: 20 },
+          ],
+        ],
+        { w: 100, h: 200 },
+        1,
+      ),
+    ).toEqual([
+      [
+        { x: 180, y: 10 },
+        { x: 180, y: 30 },
+      ],
+    ]);
   });
 });

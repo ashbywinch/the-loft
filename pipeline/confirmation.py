@@ -13,6 +13,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
+from document.document_facts import DocumentFacts
+
 
 @dataclass(frozen=True)
 class Confirmation:
@@ -39,14 +41,15 @@ class Confirmation:
         is the grouping's own (no push has recorded a decision)."""
         if not all(key in raw for key in Confirmation._KEYS):
             return None
+        facts = DocumentFacts.from_wire(raw)
         return cls(
             batch_id=str(raw["batch_id"]),
             doc_index=int(raw["doc_index"]),
             text=raw["text"],
             confirmed_at=str(raw["confirmed_at"]),
-            title=str(raw.get("title") or ""),
-            date=str(raw.get("date") or ""),
-            date_precision=str(raw.get("date_precision") or ""),
+            title=facts.title,
+            date=facts.date,
+            date_precision=facts.date_precision,
         )
 
     def to_dict(self) -> dict[str, Any]:
@@ -57,10 +60,5 @@ class Confirmation:
             "text": self.text,
             "confirmed_at": self.confirmed_at,
         }
-        if self.title:
-            entry["title"] = self.title
-        if self.date:
-            entry["date"] = self.date
-        if self.date_precision:
-            entry["date_precision"] = self.date_precision
+        entry.update(DocumentFacts(self.title, self.date, self.date_precision).to_wire())
         return entry

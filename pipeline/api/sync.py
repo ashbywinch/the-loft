@@ -40,6 +40,7 @@ from pipeline.api.row_correction import RowCorrection
 from pipeline.artefacts import BatchArtefacts
 from pipeline.batch_record import BatchRecord
 from pipeline.boundary import Boundary
+from pipeline.document_facts import DocumentFacts
 from pipeline.identification import Identification
 from pipeline.identify import identify
 from pipeline.layout import (
@@ -61,7 +62,6 @@ from pipeline.store import PipelineStore
 from pipeline.transcribe.printed import printed_transcript, structured_transcript
 from tools.archive import Archive, ArchiveError
 from tools.atomic import atomic_write
-from tools.dated_fact import PRECISIONS
 from tools.loft_paths import LoftPaths
 from tools.memory import ChatClient, Knowledge
 from tools.records import Item
@@ -333,16 +333,9 @@ class ConfirmationPayload:
         if payload["status"] == "confirmed":
             if not isinstance(payload["text"], str):
                 raise ValueError("confirmation text must be a string")
-            title = payload.get("title")
-            if not isinstance(title, str) or not title.strip():
-                raise ValueError("an agreed document needs a title")
-            if not isinstance(payload.get("date"), str) or not payload["date"].strip():
-                raise ValueError("an agreed document needs a date")
-            if payload.get("date_precision") not in PRECISIONS:
-                raise ValueError(
-                    f"confirmation date_precision must be one of {sorted(PRECISIONS)}, "
-                    f"got {payload.get('date_precision')!r}"
-                )
+            # the facts ride in one record: one parser, one validation, one
+            # wire shape, wherever a document's facts are stated
+            DocumentFacts.from_wire(payload).validate()
 
 
 class PendingConfirmation(NamedTuple):
@@ -416,6 +409,10 @@ def record_confirmation(
     becomes a path segment, and no write precedes the guard."""
     if not BATCH_ID.match(batch_id):
         raise ValueError(f"invalid batch id: {batch_id!r}")
+    # the facts are checked by the one record before anything is written — a
+    # rejected confirmation must not leave a half-minted item behind
+    if text is not None:
+        DocumentFacts(title=title, date=date, date_precision=date_precision).validate()
     # load (and so validate the batch was adopted) BEFORE any write — an
     # unknown batch must fabricate nothing and raise RegistryError -> 4xx,
     # not leave a stray archive item behind.

@@ -1046,6 +1046,27 @@ function docTitle(doc) {
   return titleEvidence(doc) || doc.pages?.[0] || "Document";
 }
 
+/** The facts as the wire carries them: ONE object under `facts`, the same
+ *  shape the server's DocumentFacts reads (the flat keys an older build sent
+ *  still parse). */
+export function factsWire(facts) {
+  return {
+    title: (facts?.title || "").trim(),
+    date: (facts?.date || "").trim(),
+    date_precision: precisionFor((facts?.date || "").trim(), facts?.certainty),
+  };
+}
+
+/** A document's archived facts as the strip edits them: the payload's flat
+ *  fields — the boundary record's review state — into the local shape. */
+export function factsFromDocument(doc) {
+  return {
+    title: doc?.title || titleEvidence(doc),
+    date: doc?.date || "",
+    certainty: ["approx", "before", "after"].includes(doc?.date_precision) ? doc.date_precision : "exact",
+  };
+}
+
 /** The facts a document still needs before it can be agreed — named, so the
  *  gate says which one is missing instead of demanding both (user: "there
  *  already is a title" while the gate said "title and date"). A date the
@@ -1363,18 +1384,8 @@ function renderSurface(main, session) {
   // must never carry document 1's title into it.
   {
     session.docFacts = session.docFacts || {};
-    const facts = (session.docFacts[session.docIndex] ||= loadDocFacts(batch.batchId, session.docIndex) || {
-      // the document already names itself (its greeting, else its first
-      // words): the field starts there, and the reviewer's Confirm is what
-      // makes it the item's title
-      title: doc.title || titleEvidence(doc),
-      // a document already agreed carries its facts in the boundary record:
-      // the local copy is cleared on confirmation, so without this the
-      // reopened document showed an empty date for an item that HAS one
-      // (user: "the date was lost")
-      date: doc.date || "",
-      certainty: ["approx", "before", "after"].includes(doc.date_precision) ? doc.date_precision : "exact",
-    });
+    const facts = (session.docFacts[session.docIndex] ||=
+      loadDocFacts(batch.batchId, session.docIndex) || factsFromDocument(doc));
     const persist = () => saveDocFacts(batch.batchId, session.docIndex, facts);
     // the facts gate is press-only: it appears when the confirm was pressed
     // with either field empty, and leaves as soon as both are filled
@@ -3803,16 +3814,11 @@ async function confirmNext(session) {
   // approval is per page: a checked page never waits for its siblings. The
   // backend assembles the document's item from the approved pages and
   // catalogues it once every text page is approved.
-  const title = (facts.title || "").trim();
-  const date = (facts.date || "").trim();
   const base = {
     kind: "approval",
     batch_id: batch.batchId,
-    title,
-    date,
-    // the sentence the reviewer actually stated: about / before / after,
-    // else the granularity they typed (a year is exact at year precision)
-    date_precision: precisionFor(date, facts.certainty),
+    // one shape, one parser on the other side
+    facts: factsWire(facts),
   };
   let pushed = true;
   for (const page of doc.pages) {
@@ -3842,9 +3848,7 @@ async function confirmNext(session) {
       status: "confirmed",
       confirmed_at: new Date().toISOString(),
       text: correctedDocumentText(doc, session.edits, session.kinds, session.points),
-      title,
-      date,
-      date_precision: precisionFor(date, facts.certainty),
+      facts: factsWire(facts),
     };
     if (!(await confirmDocument(confirmation))) pushed = false;
   }

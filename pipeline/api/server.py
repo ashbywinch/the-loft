@@ -21,7 +21,7 @@ import socket
 import subprocess
 import threading
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -1273,10 +1273,11 @@ class _Routes:
                     page,
                     text,
                     context=ApprovalContext(archive, work_dir, registry_dir),
-                    facts=DocumentFacts(
-                        title=str(payload.get("title", "")),
-                        date=str(payload.get("date", "")),
-                        date_precision=str(payload.get("date_precision", "")),
+                    # one record, one wire shape (the nested `facts` object;
+                    # a flat title/date/date_precision from an older outbox
+                    # still parses)
+                    facts=replace(
+                        DocumentFacts.from_wire(payload),
                         by=str(getattr(session_user(request), "email", "") or ""),
                     ),
                 )
@@ -1306,9 +1307,9 @@ class _Routes:
                     confirmation.boundary,
                     confirmation.text,
                     archive=archive,
-                    title=confirmation.title,
-                    date=confirmation.date,
-                    date_precision=confirmation.date_precision,
+                    title=confirmation.facts.title,
+                    date=confirmation.facts.date,
+                    date_precision=confirmation.facts.date_precision,
                     registry_dir=registry_dir,
                     actor=mine.person or "review",
                 )

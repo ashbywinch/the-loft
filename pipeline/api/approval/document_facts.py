@@ -1,18 +1,9 @@
-"""DocumentFacts."""
+"""DocumentFacts — re-exported from its domain module.
 
-from __future__ import annotations
+The record belongs to the domain (`document.document_facts`); the approval
+layer imports it from here.
+"""
 
-from dataclasses import dataclass
+from document.document_facts import DocumentFacts
 
-from tools.store import DiskStore  # noqa: F401 — the architecture test's store-layer marker
-
-
-@dataclass(frozen=True)
-class DocumentFacts:
-    """The facts a document's item is minted with (the review's answers)."""
-
-    title: str = ""
-    date: str = ""
-    date_precision: str = ""
-    by: str = ""
-    at: str | None = None
+__all__ = ["DocumentFacts"]

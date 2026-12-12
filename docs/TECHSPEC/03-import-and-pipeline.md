@@ -674,6 +674,16 @@ strike, underline, accept and discard. It is ONE implementation: the
 interjection's used to be its own, and drifted (no underline, no accept, no
 discard). An interjection's editor opens at its target row, which is where
 the phrase is read.
+The document's facts are ONE record (`DocumentFacts`): the title, the date and
+the precision its evidence supports, with one wire shape (`facts`) and one
+validator — the page approval, the document confirmation, the boundary record
+and the drafts payload all read it. A fact is therefore added in one place;
+the archive's date forms and the precision vocabulary are the domain's
+(`document/date_form.py`), and the same fixture
+(`document/fixtures/dates.json`) is read by the app's tests and the server's,
+so the two languages cannot drift. A round-trip test carries a confirmation's
+facts to the boundary record and back out of the payload.
+
 The page draws no selection OUTLINE — no box, no caret: a selected row is
 shown by the page panning to its line and by that row's own tint painted
 more strongly (a fill). The selection's tint is found by the row's BOX

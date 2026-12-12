@@ -14,39 +14,10 @@ class's dict.
 
 from __future__ import annotations
 
-import datetime
-import re
 from dataclasses import dataclass
 from typing import Any
 
-# The date-precision vocabulary (GEDCOM alignment): exact /
-# month / year express granularity (a year-only date is exact at year
-# granularity, never uncertainty); approx = about; before / after / between
-# carry bounds the artifacts actually state ("Aft. 1881", "Bet. 1880-1881").
-# ``between`` carries the upper bound in date2.
-PRECISIONS = frozenset({"exact", "month", "year", "approx", "before", "after", "between"})
-
-_DATE_RE = re.compile(r"(\d{4})(?:-(\d{2})(?:-(\d{2}))?)?")
-
-
-def viable_date(value: str) -> bool:
-    """A real calendar date in the archive's flexible forms: YYYY,
-    YYYY-MM, or YYYY-MM-DD with valid month and day — 2026-99-99 and
-    2026-02-31 are not dates. The granularity stays the precision's
-    business; the form just has to be true."""
-    m = _DATE_RE.fullmatch(value)
-    if not m:
-        return False
-    month, day = m.group(2), m.group(3)  # lucidlint: ignore magic-number fixed regex capture-group
-    # indices — (\d{4})(?:-(\d{2})(?:-(\d{2}))?)?
-    if month and not 1 <= int(month) <= DatedFact._MONTHS_IN_YEAR:
-        return False
-    if day:
-        try:
-            datetime.date(int(m.group(1)), int(month), int(day))
-        except ValueError:
-            return False
-    return True
+from document.date_form import PRECISIONS, viable_date  # noqa: F401 — re-exported for the existing importers
 
 
 @dataclass(frozen=True)

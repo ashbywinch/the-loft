@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import dates from "../../document/fixtures/dates.json";
 import {
   ageInYears,
   dateLabel,
@@ -166,5 +167,17 @@ describe("normalizeDate — the reviewer's words into the archive's form", () =>
     expect(normalizeDate("sometime in the war")).toBe("");
     expect(normalizeDate("1963-13")).toBe("");
     expect(normalizeDate("2026-02-31")).toBe("");
+  });
+});
+
+describe("the shared date fixture — the app and the archive agree", () => {
+  // document/fixtures/dates.json is read by the server's test too: one rule,
+  // two languages, no drift by memory
+  it("accepts every valid form the archive accepts", () => {
+    for (const value of dates.valid) expect(viableDate(value)).toBe(true);
+  });
+
+  it("rejects every form the archive rejects", () => {
+    for (const value of dates.invalid) expect(viableDate(value)).toBe(false);
   });
 });

@@ -1,0 +1,9 @@
+{
+  "valid": ["1963", "1963-05", "1963-05-14", "1976-02-29", "1900"],
+  "invalid": ["", "63", "1963-5", "1963-13", "2026-02-31", "1963-05-14-01", "about 1963", "May 1963"],
+  "facts": {
+    "title": "A picture of life in Music College.",
+    "date": "1962",
+    "date_precision": "approx"
+  }
+}

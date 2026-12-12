@@ -11,7 +11,6 @@ import {
   insertTextAfterWord,
   readingRows,
   unplacedInterjections,
-  unplacedNote,
   displayFrame,
   displayToOriginal,
   fitRect,
@@ -923,7 +922,7 @@ describe("the read's kinds and the interjection's point", () => {
     main.querySelector(".rv-int__text").dispatchEvent(new MouseEvent("click", { bubbles: true }));
     await vi.waitFor(() => expect(main.textContent).toContain("Move this phrase"));
     [...main.querySelectorAll(".rv-kindbtn")].find((b) => b.textContent === "Move this phrase").click();
-    await vi.waitFor(() => expect(main.textContent).toContain("Tap in the reading where this phrase should go"));
+    await vi.waitFor(() => expect(main.textContent).toContain("Tap where it belongs in the reading"));
     // tap just before "who" — the caret lands in the word's first half
     tapCaret(main.querySelector('.rv-line[data-index="0"] .rv-lt--target'), 19);
     await vi.waitFor(() => {
@@ -954,7 +953,7 @@ describe("the read's kinds and the interjection's point", () => {
     main.querySelector(".rv-int__text").dispatchEvent(new MouseEvent("click", { bubbles: true }));
     await vi.waitFor(() => expect(main.textContent).toContain("Move this phrase"));
     [...main.querySelectorAll(".rv-kindbtn")].find((b) => b.textContent === "Move this phrase").click();
-    await vi.waitFor(() => expect(main.textContent).toContain("Tap in the reading where this phrase should go"));
+    await vi.waitFor(() => expect(main.textContent).toContain("Tap where it belongs in the reading"));
     // the caret after the last word IS the end of the line — no control needed
     const textEl = main.querySelector('.rv-line[data-index="0"] .rv-lt--target');
     tapCaret(textEl, textEl.textContent.length);
@@ -965,6 +964,87 @@ describe("the read's kinds and the interjection's point", () => {
     });
     const points = JSON.parse(localStorage.getItem("loft-review-points") || "{}");
     expect(points["adopt-1"]["0"]["p1.jpg"]["1"].point.after).toBe(5);
+    vi.unstubAllGlobals();
+  });
+
+  it("gates the confirm where the confirm is — the last page — and its button is the act", async () => {
+    localStorage.clear();
+    const twoPages = {
+      batch_id: "adopt-1",
+      pages: ["p1.jpg", "p2.jpg"],
+      texts: { "p1.jpg": "we played the Viols who\nmy dear", "p2.jpg": "the second page" },
+      layouts: {
+        "p1.jpg": {
+          page: "p1.jpg",
+          width: 1200,
+          height: 200,
+          lines: [
+            {
+              index: 0,
+              text: "we played the Viols who",
+              box: [0, 0, 1200, 40],
+              orientation: 0,
+              box_source: "rows-adjusted",
+              words: [],
+              kind: "body",
+            },
+            {
+              index: 1,
+              text: "my dear",
+              box: [1000, 50, 1100, 90],
+              orientation: 0,
+              box_source: "rows-adjusted",
+              words: [],
+              kind: "interjection",
+              interjection: { target_row: 1, char_offset: null, after: null, state: "unset" },
+            },
+          ],
+        },
+        "p2.jpg": {
+          page: "p2.jpg",
+          width: 1200,
+          height: 200,
+          lines: [
+            {
+              index: 0,
+              text: "the second page",
+              box: [0, 0, 1200, 40],
+              orientation: 0,
+              box_source: "rows-adjusted",
+              words: [],
+              kind: "body",
+            },
+          ],
+        },
+      },
+    };
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        json: async () => ({ batch_id: "adopt-1", label: "Pile", documents: [{ ...twoPages, status: "review" }] }),
+      }),
+    );
+    const main = document.createElement("main");
+    render(main, { name: "review", arg: "adopt-1", rest: ["review", "adopt-1", "0", "0"] });
+    await vi.waitFor(() => expect(main.querySelector('.rv-line[data-index="0"]')).not.toBeNull());
+    // an earlier page never disables its advance, and carries no gate; Skip
+    // would be the same call as Next, so it is not there
+    expect(main.querySelector(".rv-foot__primary .rv-btn--primary").disabled).toBe(false);
+    expect(main.querySelector(".rv-gate").textContent).toBe("");
+    expect([...main.querySelectorAll(".rv-pane button")].some((b) => b.textContent.includes("Skip"))).toBe(false);
+    main.querySelector(".rv-foot__primary .rv-btn--primary").click();
+    await vi.waitFor(() => expect(main.querySelector(".rv-gate").textContent).toContain("Can’t confirm yet"));
+    // the phrase is on the page the reviewer left — the button says so
+    const place = main.querySelector(".rv-gate__place");
+    expect(place.textContent).toBe("Place “my dear” on page 1");
+    expect(main.querySelector(".rv-foot__primary .rv-btn--primary").disabled).toBe(true);
+    // the remedy IS the act: it goes to the phrase and opens the caret
+    place.click();
+    await vi.waitFor(() => expect(main.querySelector(".rv-pane").dataset.state).toBe("move"));
+    expect(main.querySelector(".rv-caret")).not.toBeNull();
+    expect(main.querySelector(".rv-move__what").textContent).toContain("my dear");
     vi.unstubAllGlobals();
   });
 
@@ -1000,7 +1080,7 @@ describe("the read's kinds and the interjection's point", () => {
     render(main, { name: "review", arg: "adopt-1", rest: ["review", "adopt-1", "0", "0"] });
     await vi.waitFor(() => expect(main.querySelector(".rv-int")).not.toBeNull());
     // the proposed point is visible inline and its row is not blocked
-    const confirm = main.querySelector(".rv-txa-right .rv-btn--primary");
+    const confirm = main.querySelector(".rv-foot__primary .rv-btn--primary");
     expect(confirm?.disabled).toBe(false);
     expect([...main.querySelectorAll("button")].some((b) => b.textContent.includes("Confirm point"))).toBe(false);
     vi.unstubAllGlobals();
@@ -1030,12 +1110,14 @@ describe("the read's kinds and the interjection's point", () => {
     );
     const main = document.createElement("main");
     render(main, { name: "review", arg: "adopt-1", rest: ["review", "adopt-1", "0", "0"] });
-    await vi.waitFor(() => expect(main.textContent).toContain("does not say where it goes"));
-    // the note NAMES the phrase, not a count
-    expect(main.textContent).toContain("“my dear”");
+    await vi.waitFor(() => expect(main.querySelector(".rv-gate").textContent).toContain("Can’t confirm yet"));
+    // the gate NAMES the phrase, and its remedy is the act itself
+    expect(main.querySelector(".rv-gate").textContent).toContain("“my dear”");
+    const place = main.querySelector(".rv-gate__place");
+    expect(place.textContent).toBe("Place “my dear”");
     // an unset point has no place, so the phrase is its own row, not inline
     expect(main.querySelector(".rv-int")).toBeNull();
-    const confirm = main.querySelector(".rv-txa-right .rv-btn--primary");
+    const confirm = main.querySelector(".rv-foot__primary .rv-btn--primary");
     expect(confirm?.disabled).toBe(true);
     vi.unstubAllGlobals();
   });
@@ -1067,7 +1149,7 @@ describe("the read's kinds and the interjection's point", () => {
     await vi.waitFor(() => expect(main.querySelector('.rv-line[data-index="1"]')).not.toBeNull());
     main.querySelector('.rv-line[data-index="1"] .rv-ok').dispatchEvent(new MouseEvent("click", { bubbles: true }));
     // the tick opens the placement: the transcript becomes the caret surface
-    await vi.waitFor(() => expect(main.textContent).toContain("Tap in the reading where this phrase should go"));
+    await vi.waitFor(() => expect(main.textContent).toContain("Tap where it belongs in the reading"));
     expect(main.querySelector(".rv-lt--target")).not.toBeNull();
     expect(main.querySelector(".rv-caret")).not.toBeNull();
     vi.unstubAllGlobals();
@@ -1100,9 +1182,9 @@ describe("the read's kinds and the interjection's point", () => {
     render(main, { name: "review", arg: "adopt-1", rest: ["review", "adopt-1", "0", "0"] });
     await vi.waitFor(() => expect(main.querySelector('.rv-line[data-index="1"]')).not.toBeNull());
     main.querySelector('.rv-line[data-index="1"]').dispatchEvent(new MouseEvent("click", { bubbles: true }));
-    await vi.waitFor(() => expect(main.textContent).toContain("This line is an interjection."));
+    await vi.waitFor(() => expect(main.querySelector(".rv-kindbtn--current").textContent).toBe("Interjection"));
     [...main.querySelectorAll(".rv-kindbtn")].find((b) => b.textContent === "Body").click();
-    await vi.waitFor(() => expect(main.querySelector(".rv-txa-right .rv-btn--primary")?.disabled).toBe(false));
+    await vi.waitFor(() => expect(main.querySelector(".rv-foot__primary .rv-btn--primary")?.disabled).toBe(false));
     vi.unstubAllGlobals();
   });
 });
@@ -1188,14 +1270,18 @@ describe("the reading's kinds by placement", () => {
     render(main, { arg: "adopt-1", rest: ["review", "adopt-1", "0", "0"] });
     await vi.waitFor(() => expect(main.querySelector('.rv-line[data-index="0"]')).toBeTruthy());
     main.querySelector('.rv-line[data-index="0"]').dispatchEvent(new MouseEvent("click", { bubbles: true }));
-    await vi.waitFor(() => expect(main.textContent).toContain("This line is body writing."));
+    // the excerpt names the row, and the pressed kind says what it is —
+    // no "This line is body writing." sentence repeating the button
+    await vi.waitFor(() => expect(main.querySelector(".rv-ctx__excerpt").textContent).toContain("the first line"));
     expect(main.querySelector(".rv-wfi")).toBeNull();
+    expect(main.querySelector(".rv-kindbtn--current").textContent).toBe("Body");
+    expect(main.querySelector(".rv-kindbtn--current").getAttribute("aria-pressed")).toBe("true");
     // the four kind choices and the text edit
     const labels = [...main.querySelectorAll(".rv-kindbtn")].map((b) => b.textContent);
     expect(labels).toEqual(["Body", "Interjection", "Marginalia", "Note", "Edit the text"]);
     // a second click lets the row go
     main.querySelector('.rv-line[data-index="0"]').dispatchEvent(new MouseEvent("click", { bubbles: true }));
-    await vi.waitFor(() => expect(main.textContent).not.toContain("This line is body writing."));
+    await vi.waitFor(() => expect(main.querySelector(".rv-ctx__excerpt")).toBeNull());
   });
 
   it("a body line made an interjection opens the target mode", async () => {
@@ -1205,13 +1291,13 @@ describe("the reading's kinds by placement", () => {
     render(main, { arg: "adopt-1", rest: ["review", "adopt-1", "0", "0"] });
     await vi.waitFor(() => expect(main.querySelector('.rv-line[data-index="0"]')).toBeTruthy());
     main.querySelector('.rv-line[data-index="0"]').dispatchEvent(new MouseEvent("click", { bubbles: true }));
-    await vi.waitFor(() => expect(main.textContent).toContain("This line is body writing."));
+    await vi.waitFor(() => expect(main.querySelector(".rv-kindbtn--current").textContent).toBe("Body"));
     [...main.querySelectorAll(".rv-kindbtn")].find((b) => b.textContent === "Interjection").click();
-    await vi.waitFor(() => expect(main.textContent).toContain("Tap in the reading where this phrase should go"));
+    await vi.waitFor(() => expect(main.textContent).toContain("Tap where it belongs in the reading"));
     expect(main.querySelector(".rv-lt--target")).not.toBeNull();
     expect(main.querySelector(".rv-caret")).not.toBeNull();
     // the row panel carries the one message; the page-level gate note is hidden
-    expect(main.querySelector(".rv-note--point")?.textContent ?? "").toBe("");
+    expect(main.querySelector(".rv-gate").textContent).toBe("");
   });
 
   it("a kind choice reclassifies the row and persists", async () => {
@@ -1221,9 +1307,9 @@ describe("the reading's kinds by placement", () => {
     render(main, { arg: "adopt-1", rest: ["review", "adopt-1", "0", "0"] });
     await vi.waitFor(() => expect(main.querySelector('.rv-line[data-index="0"]')).toBeTruthy());
     main.querySelector('.rv-line[data-index="0"]').dispatchEvent(new MouseEvent("click", { bubbles: true }));
-    await vi.waitFor(() => expect(main.textContent).toContain("This line is body writing."));
+    await vi.waitFor(() => expect(main.querySelector(".rv-kindbtn--current").textContent).toBe("Body"));
     [...main.querySelectorAll(".rv-kindbtn")].find((b) => b.textContent === "Note").click();
-    await vi.waitFor(() => expect(main.textContent).toContain("This line is a note."));
+    await vi.waitFor(() => expect(main.querySelector(".rv-kindbtn--current").textContent).toBe("Note"));
     expect(main.querySelector('.rv-line[data-index="0"]').classList.contains("rv-line--note")).toBe(true);
     const kinds = JSON.parse(localStorage.getItem("loft-review-kinds") || "{}");
     expect(kinds["adopt-1"]?.["0"]?.["p1.jpg"]?.["0"]?.kind).toBe("note");
@@ -1413,7 +1499,6 @@ describe("the point's pure helpers", () => {
     };
     const unset = unplacedInterjections(doc, "p1.jpg", {}, {}, {});
     expect(unset.map((l) => l.text)).toEqual(["my dear"]);
-    expect(unplacedNote(unset, {})).toContain("“my dear”");
     // a proposed point is placed, accepted by the page's confirm
     const proposed = {
       lines: [
@@ -1517,9 +1602,9 @@ describe("a multi-orientation page renders (VR15)", () => {
     // provisional, the reviewer checks each line as they read it
     expect(main.querySelectorAll(".rv-line .rv-ok").length).toBe(2);
     // the action bar: the skip (advance without confirming) + the confirm
-    const skip = [...main.querySelectorAll(".rv-txa button")].find((b) => b.textContent.includes("Skip"));
+    const skip = [...main.querySelectorAll(".rv-pane button")].find((b) => b.textContent.includes("Skip"));
     expect(skip).toBeTruthy();
-    expect(main.querySelector(".rv-txa .rv-btn--primary")).toBeTruthy();
+    expect(main.querySelector(".rv-pane .rv-btn--primary")).toBeTruthy();
     vi.unstubAllGlobals();
   });
 
@@ -2202,13 +2287,13 @@ describe("a document whose pages have not all passed the row check", () => {
     expect(main.querySelector(".rv-waiting").textContent).toContain("b.jpg");
     // only the checked page is in the review; the archive needs the
     // document's own facts before it can hold any page of it
-    const title = main.querySelector(".rv-docfacts__title");
-    const date = main.querySelector(".rv-docfacts__date");
+    const title = main.querySelector(".rv-facts__title");
+    const date = main.querySelector(".rv-facts__date");
     title.value = "A letter";
     title.dispatchEvent(new Event("input", { bubbles: true }));
     date.value = "1915-05-02";
     date.dispatchEvent(new Event("input", { bubbles: true }));
-    const confirm = main.querySelector(".rv-txa .rv-btn--primary");
+    const confirm = main.querySelector(".rv-pane .rv-btn--primary");
     expect(confirm.textContent).toContain("Confirm");
     confirm.click();
     await vi.waitFor(() => expect(fetch.mock.calls.some(([url]) => String(url).includes("/approvals"))).toBe(true));
@@ -2300,22 +2385,32 @@ describe("confirming a document asks for its own facts (an item needs a title an
   async function surface(main) {
     render(main, { arg: "b5", rest: ["review", "b5", "0", "0"] });
     await vi.waitFor(() => expect(main.querySelector(".rv-line")).toBeTruthy());
-    await vi.waitFor(() => expect(main.querySelector(".rv-docfacts")).toBeTruthy());
+    await vi.waitFor(() => expect(main.querySelector(".rv-facts")).toBeTruthy());
   }
 
   it("refuses to confirm without them, and says why — never an invented item", async () => {
+    // focus needs a live document: the surface is attached, then removed
     const main = document.createElement("main");
-    await surface(main);
-    main.querySelector(".rv-btn--primary").click();
-    await vi.waitFor(() => expect(main.querySelector(".rv-docfacts").classList.contains("is-failed")).toBe(true));
-    expect(fetch.mock.calls.some(([url]) => String(url).includes("/confirmations"))).toBe(false);
+    document.body.append(main);
+    try {
+      await surface(main);
+      main.querySelector(".rv-btn--primary").click();
+      await vi.waitFor(() => expect(main.querySelector(".rv-facts").classList.contains("is-failed")).toBe(true));
+      // the gate says what is missing, right above the field that fixes it,
+      // and the cursor is already there
+      expect(main.querySelector(".rv-gate").textContent).toContain("needs its title and date");
+      expect(document.activeElement).toBe(main.querySelector(".rv-facts__title"));
+      expect(fetch.mock.calls.some(([url]) => String(url).includes("/confirmations"))).toBe(false);
+    } finally {
+      main.remove();
+    }
   });
 
   it("sends the title and the date with the confirmation", async () => {
     const main = document.createElement("main");
     await surface(main);
-    const title = main.querySelector(".rv-docfacts__title");
-    const date = main.querySelector(".rv-docfacts__date");
+    const title = main.querySelector(".rv-facts__title");
+    const date = main.querySelector(".rv-facts__date");
     title.value = "A letter to Maman";
     title.dispatchEvent(new Event("input", { bubbles: true }));
     date.value = "1963-05-14";
@@ -2349,9 +2444,9 @@ describe("the document's facts survive a lost page and clear once agreed", () =>
   it("types them once, restores them on a reload, and clears them when confirmed", async () => {
     const main = document.createElement("main");
     render(main, { arg: "b6", rest: ["review", "b6", "0", "0"] });
-    await vi.waitFor(() => expect(main.querySelector(".rv-docfacts")).toBeTruthy());
-    const title = main.querySelector(".rv-docfacts__title");
-    const date = main.querySelector(".rv-docfacts__date");
+    await vi.waitFor(() => expect(main.querySelector(".rv-facts")).toBeTruthy());
+    const title = main.querySelector(".rv-facts__title");
+    const date = main.querySelector(".rv-facts__date");
     title.value = "A letter to Maman";
     title.dispatchEvent(new Event("input", { bubbles: true }));
     date.value = "1963-05-14";
@@ -2360,9 +2455,9 @@ describe("the document's facts survive a lost page and clear once agreed", () =>
     // a lost page: the surface re-renders fresh, as a reload would
     const again = document.createElement("main");
     render(again, { arg: "b6", rest: ["review", "b6", "0", "0"] });
-    await vi.waitFor(() => expect(again.querySelector(".rv-docfacts")).toBeTruthy());
-    expect(again.querySelector(".rv-docfacts__title").value).toBe("A letter to Maman");
-    expect(again.querySelector(".rv-docfacts__date").value).toBe("1963-05-14");
+    await vi.waitFor(() => expect(again.querySelector(".rv-facts")).toBeTruthy());
+    expect(again.querySelector(".rv-facts__title").value).toBe("A letter to Maman");
+    expect(again.querySelector(".rv-facts__date").value).toBe("1963-05-14");
 
     again.querySelector(".rv-btn--primary").click();
     await vi.waitFor(() => expect(fetch.mock.calls.some(([url]) => String(url).includes("/approvals"))).toBe(true));

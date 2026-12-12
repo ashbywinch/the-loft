@@ -621,18 +621,24 @@ none is irrevocable:
   pending queue; the reviewer can bring it back. Not yet implemented.
 - **Deferred** — the document belongs in the archive but the reviewer
   cannot finish it now (needs to ask a family member, come back later).
-  It stays in the pending queue, unconfirmed ("Skip →" button,
-  implemented).
+  It stays in the pending queue, unconfirmed ("Skip →" on the last page;
+  earlier pages advance with "Next page →", implemented).
 
 **The correction interaction: select, then choose.** One click selects a
 row — it never starts an edit, and it never changes the reviewer's zoom: a
 row already in view leaves the image exactly where it is, and one out of view
 pans the shortest distance at the current zoom (a rotated row is the one case
-that refits the view). The action bar's row panel quotes the selected line,
-says what it is ("This line is body writing."), carries the four kind choices
-(body, interjection, marginalia, note) and the text edit, which opens the
-inline input on the selected row. On a phone the panel is the four kind
-choices alone — the outlined row is the context. The row's kind is what it is FOR, and it is shown
+that refits the view). The review pane below the reading
+is one region per kind of fact, one message at a time: the selected row's
+context (its excerpt, the four kind choices — the pressed one says what the
+line is, so no "This line is…" sentence repeats it — and the text edit, which
+opens the inline input on the selected row); the document's facts on the last
+page; the gate that names what blocks the confirm, each phrase with its own
+button; and the footer (the verified count with "Mark all as verified", the
+escapes, and the one primary). On a phone the context is the four kind
+choices alone — the outlined row is the context — plus the unplaced sentence
+when the phrase has no place, because it is the reason the document cannot be
+confirmed. The row's kind is what it is FOR, and it is shown
 by placement, never by a glyph: body stays in the flow; an interjection is
 read inline at its point; marginalia sits in a margin column on the page's
 own side (on a phone, an indented block with a vertical rule); notes sit in
@@ -647,7 +653,7 @@ Trove's per-line +/− (split/merge lines) applies where the reading merged two
 lines (the open item below). Corrections change only the edited line's
 words; confirming publishes the corrected text (`04-live-system.md` §17.5).
 An interjection's point is accepted by the page's confirm; only an UNSET
-point blocks it, and the gate's note names the phrase. An interjection's row
+point blocks it. An interjection's row
 cannot be verified without a point: its Verified opens the placement, and
 reclassifying the row lifts the requirement. The point is moved on the transcript, never on the handwriting page: select
 the phrase, choose "Move this phrase", and tap in the reading where it should
@@ -657,10 +663,26 @@ the tap lands on the nearest word gap to the browser's own caret position
 after the last word is the end of the line — there are no word buttons and no
 separate end-of-line control. The arrow keys move the caret and Enter places
 it. A line just reclassified as an interjection opens that
-target mode immediately, so the reviewer is not left with a note and no act. The transcript is the authority — the page shows no point
+target mode immediately, so the reviewer is not left with a note and no act,
+and caret mode replaces the pane with one bar — "Moving “…”", one
+instruction, and Cancel — so the reading is the only thing to act on. The transcript is the authority — the page shows no point
 mark, and no geometry compensates for the read's proposed position. The
 reviewer's move is a placement override (the same exact-text contract as the
 edits), persisted with the review.
+
+**The gate lives where the confirm lives.** The document is published whole,
+so its phrases are checked on the LAST page — the only page whose press
+confirms. An earlier page's "Next page →" is never disabled by an unplaced
+phrase and carries no gate; Skip there would be the same call as Next, so the
+last page is the one with "Skip →" beside "Bin →". The gate names each phrase
+with its own button ("Place “my dear”", "Place “X” on page 2") that goes to
+it, selects the row and opens the caret — the sentence's verb is the act, not
+a note telling the reviewer to place a line. It is hidden while the reviewer
+is on the blocking row (the row's own sentence says it once) and in caret
+mode. Precedence: a page being re-read, then an unplaced phrase, then the
+facts — which appear only when the confirm was pressed with the title or date
+empty, and the empty field takes the cursor. The facts are a labelled Title
+and Date strip, not two unlabelled boxes.
 
 **The phone posture.** The phone review is **landscape-only**:
 portrait shows a "turn your phone" prompt. The landscape phone uses a

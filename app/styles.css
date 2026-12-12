@@ -1945,42 +1945,156 @@ summary:focus-visible {
 .fmt-underline {
   text-decoration: underline;
 }
-.rv-txa {
+/* the review pane: one region per kind of fact, one message at a time.
+   context (a selected row) · move (caret mode) · facts (the last page) ·
+   gate (what blocks the confirm, where the confirm is) · foot (status,
+   escapes, the one primary). The move bar replaces the rest of the pane:
+   the reading above is the target, and it is the only act. */
+.rv-pane {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--gap);
+  flex-direction: column;
+  gap: var(--gap-sm);
   padding: var(--gap) var(--gap-lg);
   border-top: 1px solid var(--line);
   background: var(--card);
   flex-shrink: 0;
 }
-.rv-txa-right {
-  display: flex;
-  gap: var(--gap);
+.rv-pane[data-state="move"] .rv-ctx,
+.rv-pane[data-state="move"] .rv-facts,
+.rv-pane[data-state="move"] .rv-foot {
+  display: none;
 }
-.rv-txa-actions {
+.rv-ctx,
+.rv-facts {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap-sm);
+}
+.rv-ctx:empty,
+.rv-facts:empty,
+.rv-gate:empty {
+  display: none;
+}
+.rv-ctx__excerpt {
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+.rv-ctx__kinds {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--gap);
+  gap: 4px;
 }
-/* the document's own facts, asked at the confirm (an item cannot exist
-   without a title and a date) */
-.rv-docfacts {
+.rv-ctx__place {
   display: flex;
-  gap: var(--gap);
+  flex-wrap: wrap;
   align-items: center;
-  flex-wrap: wrap;
+  gap: var(--gap-sm);
 }
-.rv-docfacts .field {
+.rv-ctx__note {
+  flex: 1 1 24ch;
+  font-size: 0.82rem;
+  color: var(--muted);
+}
+.rv-ctx__note--unplaced {
+  color: var(--ink);
+}
+.rv-move {
+  display: none;
+  flex-direction: column;
+  gap: var(--gap-sm);
+  padding: var(--gap-sm) var(--gap);
+  border-radius: var(--r-md);
+  background: var(--accent-soft);
+}
+.rv-pane[data-state="move"] .rv-move {
+  display: flex;
+}
+.rv-move__row {
+  display: flex;
+  align-items: center;
+  gap: var(--gap);
+}
+.rv-move__what {
+  font-weight: 600;
+}
+.rv-move__how {
+  font-size: 0.85rem;
+}
+.rv-move__cancel {
+  margin-left: auto;
+}
+.rv-facts__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--gap);
+}
+.rv-facts__field {
+  display: flex;
+  align-items: center;
+  gap: var(--gap-sm);
+}
+.rv-facts__label {
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+.rv-facts .field {
   height: var(--control-h);
 }
-.rv-docfacts__title {
+.rv-facts__title {
   min-width: 14ch;
 }
-.rv-docfacts.is-failed .field {
+.rv-facts.is-failed .field {
   border-color: #b3261e;
+}
+.rv-facts__waiting {
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+.rv-gate {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--gap-sm);
+  padding-left: var(--gap);
+  border-left: 3px solid var(--accent);
+  font-size: 0.85rem;
+}
+.rv-gate__lead,
+.rv-gate__why {
+  color: var(--muted);
+}
+.rv-gate__acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--gap-sm);
+}
+.rv-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--gap);
+}
+.rv-foot__status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--gap-sm);
+}
+.rv-foot__status:empty {
+  display: none;
+}
+.rv-foot__acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--gap-sm);
+  margin-left: auto;
+}
+.rv-foot__primary {
+  display: flex;
+  gap: var(--gap-sm);
+  padding-left: var(--gap);
+  border-left: 1px solid var(--line);
 }
 .rv-fn {
   display: inline-flex;
@@ -2120,7 +2234,7 @@ summary:focus-visible {
     display: flex;
   }
   .rv-split,
-  .rv-txa,
+  .rv-pane,
   .rv-pagers,
   .rv-ts {
     display: none;
@@ -2149,9 +2263,16 @@ summary:focus-visible {
   .rv-ts {
     display: none;
   }
-  .rv-txa {
-    flex-wrap: wrap;
-    justify-content: center;
+  .rv-pane {
+    gap: 4px;
+    padding: 4px var(--gap-lg);
+  }
+  .rv-foot {
+    gap: var(--gap-sm);
+    font-size: 0.82rem;
+  }
+  .rv-foot__primary {
+    padding-left: var(--gap-sm);
   }
   .rv-wfi {
     min-width: 100px;
@@ -2279,17 +2400,14 @@ summary:focus-visible {
 }
 /* the phone: no margin column — an indented block with a vertical rule */
 @media (max-width: 700px), (max-height: 500px) {
-  .rv-rowpanel__what,
-  .rv-rowpanel__excerpt {
-    display: none;
-  }
-  /* an interjection's phrase is the one thing the phone must keep: tapping
-     its page caret selects it, and this says which phrase it is */
-  .rv-rowpanel--interjection .rv-rowpanel__excerpt {
-    display: block;
-  }
-  /* the "reads after" note is redundant with the inline phrase on a phone */
-  .rv-rowpanel__note {
+  /* the selected row is outlined in the reading directly above: no excerpt
+     and no "reads after" sentence on a phone. The unplaced sentence stays —
+     it is the reason the document cannot be confirmed, and the act is beside
+     it. The facts give way to a selected row (the context wins) and come
+     back when nothing is selected or the confirm asked for them. */
+  .rv-ctx__excerpt,
+  .rv-ctx__note--placed,
+  .rv-pane[data-state="row"] .rv-facts {
     display: none;
   }
   .rv-line--marginalia {
@@ -2310,36 +2428,7 @@ summary:focus-visible {
   opacity: 0.75;
 }
 
-/* the selected row's panel: what this line is, its four kinds, its text */
-.rv-rowpanelhost,
-.rv-progresshost {
-  display: contents;
-}
-.rv-rowpanelhost:empty,
-.rv-progresshost:empty {
-  display: none;
-}
-.rv-rowpanel {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--gap-sm);
-  width: 100%;
-}
-.rv-rowpanel__what {
-  font-size: 0.9rem;
-  color: var(--ink);
-}
-.rv-rowpanel__excerpt {
-  flex-basis: 100%;
-  font-size: 0.8rem;
-  color: var(--muted);
-}
-.rv-rowpanel__kinds {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-}
+/* the context's buttons: the four kinds and the text edit */
 .rv-kindbtn {
   min-height: var(--control-h);
   padding: 0 12px;
@@ -2348,14 +2437,6 @@ summary:focus-visible {
 .rv-kindbtn--current {
   background: var(--accent-soft);
   border-color: var(--accent);
-}
-.rv-rowpanel__note {
-  flex-basis: 100%;
-  font-size: 0.82rem;
-  color: var(--muted);
-}
-.rv-rowpanel__note--placing {
-  color: var(--accent);
 }
 .rv-progress {
   font-size: 0.82rem;

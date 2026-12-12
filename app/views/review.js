@@ -944,8 +944,13 @@ function makeSession(batch, docIndex) {
     kinds: loadKinds(batch.batchId, docIndex), // page -> {lineIndex: {kind, original}} — the reviewer's reclassification
     points: loadPoints(batch.batchId, docIndex), // page -> {lineIndex: {point, original}} — the reviewer's placement
     moving: null, // the interjection line being moved in the transcript
-    rowPanelHost: null, // the action bar's row panel (what this line is + its choices)
-    progressHost: null, // the action bar's verified count + bulk act
+    ctxHost: null, // the pane's selected-row region (its kinds and its acts)
+    moveHost: null, // the pane's caret-mode bar
+    factsHost: null, // the pane's title/date region (the last page)
+    gateHost: null, // the pane's gate: what blocks the confirm, and its remedy
+    statusHost: null, // the pane's footer: verified count + bulk act
+    pane: null, // the pane itself (its data-state drives which regions show)
+    factsBlocked: false, // the confirm was pressed with a title or date missing
     selLine: null, // selected transcription line (or null)
     editing: null, // line index in edit mode (or null)
     root: null, // the rv DOM root (filled by renderSurface)
@@ -1248,80 +1253,106 @@ function renderSurface(main, session) {
     },
     "Fix the rows",
   );
-  const panelHost = el("div", { class: "rv-rowpanelhost" });
-  const progressHost = el("div", { class: "rv-progresshost" });
-  const secondary = el("div", { class: "rv-txa-actions" }, [checkRows, skipBtn, rejectBtn]);
-  const actionBar = el("div", { class: "rv-txa" }, [panelHost, progressHost, secondary]);
+  // The pane: one region per kind of fact, one message at a time. The row's
+  // context appears with the selection; the facts on the last page; the gate
+  // only where the confirm is blocked; the move bar only in caret mode.
+  const ctxHost = el("div", { class: "rv-ctx" });
+  const moveHost = el("div", { class: "rv-move" });
+  const factsHost = el("div", { class: "rv-facts" });
+  const gateHost = el("div", { class: "rv-gate" });
+  const statusHost = el("div", { class: "rv-foot__status" });
+  const acts = el(
+    "div",
+    { class: "rv-foot__acts" },
+    isLastPage ? [checkRows, skipBtn, rejectBtn] : [checkRows, rejectBtn],
+  );
+  const primary = el("div", { class: "rv-foot__primary" }, [confirmBtn]);
+  const foot = el("div", { class: "rv-foot" }, [statusHost, acts, primary]);
+  const actionBar = el("div", { class: "rv-pane", "data-state": "default" }, [
+    ctxHost,
+    moveHost,
+    factsHost,
+    gateHost,
+    foot,
+  ]);
+  session.factsBlocked = false;
   // the document's own facts, asked where the document is agreed: an item
   // cannot exist without a title and a date (the archive's item model), and
   // only the reviewer knows them. Keyed by document — a reviewer confirming
   // document 2 must never carry document 1's title into it.
-  if (isLastPage && doc.waitingPages?.length) {
-    // the document is confirmed whole, and these pages still carry the
-    // machine's draft rows — name them instead of offering the confirm
-    actionBar.prepend(
-      el(
-        "div",
-        { class: "rv-note rv-waiting" },
-        `${doc.waitingPages.length} page${doc.waitingPages.length === 1 ? "" : "s"} of this document (${doc.waitingPages.join(", ")}) ${
-          doc.waitingPages.length === 1 ? "has" : "have"
-        } not passed the row check — check the rows to finish it.`,
-      ),
-    );
-  }
   if (isLastPage) {
-    // the facts are asked even while sibling pages wait: this page is
-    // approved on its own, and the item exists from the first approval
     session.docFacts = session.docFacts || {};
     const facts = (session.docFacts[session.docIndex] ||= loadDocFacts(batch.batchId, session.docIndex) || {
       title: doc.title || "",
       date: doc.date || "",
     });
     const persist = () => saveDocFacts(batch.batchId, session.docIndex, facts);
-    actionBar.prepend(
-      el("div", { class: "rv-docfacts" }, [
-        el("input", {
-          class: "field rv-docfacts__title",
-          type: "text",
-          placeholder: "this document is…",
-          "aria-label": "Title for this document",
-          value: facts.title,
-          oninput: (e) => {
-            facts.title = e.target.value;
-            persist();
-          },
-        }),
-        el("input", {
-          class: "field rv-docfacts__date",
-          type: "date",
-          "aria-label": "Date of this document",
-          value: facts.date,
-          oninput: (e) => {
-            facts.date = e.target.value;
-            persist();
-          },
-        }),
+    // the facts gate is press-only: it appears when the confirm was pressed
+    // with either field empty, and leaves as soon as both are filled
+    const settled = () => {
+      if (!facts.title.trim() || !facts.date.trim()) return;
+      session.factsBlocked = false;
+      factsHost.classList.remove("is-failed");
+      refreshPointGate(session);
+    };
+    factsHost.append(
+      el("div", { class: "rv-facts__row" }, [
+        el("label", { class: "rv-facts__field" }, [
+          el("span", { class: "rv-facts__label" }, "Title"),
+          el("input", {
+            class: "field rv-facts__title",
+            type: "text",
+            value: facts.title,
+            oninput: (e) => {
+              facts.title = e.target.value;
+              persist();
+              settled();
+            },
+          }),
+        ]),
+        el("label", { class: "rv-facts__field" }, [
+          el("span", { class: "rv-facts__label" }, "Date"),
+          el("input", {
+            class: "field rv-facts__date",
+            type: "date",
+            value: facts.date,
+            oninput: (e) => {
+              facts.date = e.target.value;
+              persist();
+              settled();
+            },
+          }),
+        ]),
       ]),
     );
+    if (doc.waitingPages?.length) {
+      // the document is confirmed whole, and these pages still carry the
+      // machine's draft rows — name them instead of offering the confirm
+      factsHost.append(
+        el(
+          "div",
+          { class: "rv-facts__waiting rv-waiting" },
+          `${doc.waitingPages.length} page${doc.waitingPages.length === 1 ? "" : "s"} of this document (${doc.waitingPages.join(", ")}) ${
+            doc.waitingPages.length === 1 ? "has" : "have"
+          } not passed the row check — check the rows to finish it.`,
+        ),
+      );
+    }
   }
-  const pointNote = el("div", { class: "rv-note rv-note--point" }, "");
-  actionBar.append(pointNote);
-  session.pointNote = pointNote;
-  session.rowPanelHost = panelHost;
-  session.progressHost = progressHost;
-  confirmBtn.disabled =
-    confirmBtn.disabled ||
-    unplacedInterjections(doc, page, session.edits[page] || {}, session.kinds?.[page], session.points?.[page]).length >
-      0;
+  session.ctxHost = ctxHost;
+  session.moveHost = moveHost;
+  session.factsHost = factsHost;
+  session.gateHost = gateHost;
+  session.statusHost = statusHost;
+  session.pane = actionBar;
+  session.confirmBtn = confirmBtn;
   refreshPointGate(session);
-  actionBar.append(el("div", { class: "rv-txa-right" }, [confirmBtn]));
 
   root.append(topbar, rotate, split, actionBar);
   main.replaceChildren(root);
 
   session.root = root;
   session.txBody = txBody;
-  session.confirmBtn = confirmBtn;
   session.fixingNote = null;
   syncSurfaceUrl(session);
   currentSession = session;
@@ -2616,15 +2647,6 @@ export function unplacedInterjections(doc, page, edits, kinds = {}, points = {})
   });
 }
 
-/** The gate's note: it NAMES the phrase, not a count (user ruling). */
-export function unplacedNote(lines, edits) {
-  const phrases = lines.map((line) => `“${editedText(line, edits)}”`);
-  const many = lines.length !== 1;
-  return `${phrases.join(", ")} ${many ? "do" : "does"} not say where ${many ? "they go" : "it goes"} — place ${
-    many ? "them" : "it"
-  } before the page can be confirmed.`;
-}
-
 /** Every unplaced interjection in a DOCUMENT, with its page — the last
  *  page's confirm publishes the whole document, so it gates on all pages. */
 export function unplacedInDocument(doc, edits, kinds = {}, points = {}) {
@@ -2635,17 +2657,6 @@ export function unplacedInDocument(doc, edits, kinds = {}, points = {}) {
       line,
     })),
   );
-}
-
-/** The document-wide gate note: each phrase with its page. */
-export function unplacedDocumentNote(waiting, edits) {
-  const phrases = waiting.map(
-    ({ pageIndex, page, line }) => `page ${pageIndex + 1}: “${editedText(line, edits?.[page] || {})}”`,
-  );
-  const many = waiting.length !== 1;
-  return `${phrases.join(", ")} ${many ? "do" : "does"} not say where ${many ? "they go" : "it goes"} — place ${
-    many ? "them" : "it"
-  } before the document can be confirmed.`;
 }
 
 /** Put `node` into a rendered line at the gap after its `after`-th word. The
@@ -2793,29 +2804,75 @@ function refreshPointGate(session) {
   const doc = batch?.documents?.[docIndex];
   const page = doc?.pages?.[pageIndex];
   if (!doc || !page) return;
-  const lastPage = session.pageIndex === doc.pages.length - 1;
-  const waiting = lastPage
-    ? unplacedInDocument(doc, session.edits, session.kinds, session.points)
-    : unplacedInterjections(doc, page, session.edits[page] || {}, session.kinds?.[page], session.points?.[page]);
+  // the gate exists only where the confirm does: the last page publishes the
+  // whole document. Earlier pages never disable their advance on a phrase —
+  // the row's own tick already refuses it, and the last page catches it.
+  const isLastPage = pageIndex === doc.pages.length - 1;
+  const waiting = isLastPage ? unplacedInDocument(doc, session.edits, session.kinds, session.points) : [];
+  const reworking = isLastPage ? pagesAwaitingReRead(doc, batch.processing) : [];
   if (session.confirmBtn) {
     session.confirmBtn.disabled = session.pageProcessing === "transcribing" || waiting.length > 0;
   }
-  const selectedWaiting = waiting.some((entry) => {
-    const line = entry.line ?? entry;
-    const pageOf = entry.page ?? page;
-    return pageOf === page && line.index === session.selLine;
-  });
-  if (session.pointNote) {
-    // the row panel (or the move banner) is the message when the reviewer is
-    // on the row; the page-level note would say the same thing twice
-    const hide = !waiting.length || selectedWaiting || session.moving !== null;
-    session.pointNote.textContent = hide
-      ? ""
-      : lastPage
-        ? unplacedDocumentNote(waiting, session.edits)
-        : unplacedNote(waiting, session.edits[page] || {});
-    session.pointNote.hidden = hide;
+  const host = session.gateHost;
+  if (!host) return;
+  host.replaceChildren();
+  // the row's own sentence says it once while the reviewer is on that row,
+  // and the move bar is the message in caret mode
+  const onBlocker = waiting.some((entry) => entry.pageIndex === pageIndex && entry.line.index === session.selLine);
+  let why = "";
+  if (reworking.length) {
+    why = reworking.includes(page)
+      ? "this page is being read again."
+      : `page ${reworking.join(", ")} is being read again.`;
+  } else if (session.factsBlocked) {
+    why = "this document needs its title and date.";
   }
+  const hide = session.moving !== null || !isLastPage || onBlocker || (!waiting.length && !why);
+  if (hide) return;
+  const many = waiting.length > 1;
+  const acts = el(
+    "div",
+    { class: "rv-gate__acts" },
+    waiting.map((entry) => placeButton(session, entry)),
+  );
+  host.append(el("span", { class: "rv-gate__lead" }, "Can’t confirm yet — "));
+  if (why) host.append(el("span", { class: "rv-gate__why" }, why));
+  if (many) host.append(el("span", { class: "rv-gate__why" }, "these phrases have no place:"));
+  if (acts.childElementCount) host.append(acts);
+}
+
+/** A phrase's name as a button label: the reviewer's own words, short enough
+ *  to sit in the bar. */
+function phraseLabel(text, limit = 34) {
+  const clean = (text || "").trim();
+  return clean.length > limit ? `${clean.slice(0, limit - 1)}…` : clean;
+}
+
+/** The gate's remedy: a button that goes to the phrase. The act it names is
+ *  the act it does — no note telling the reviewer to place a line. */
+function placeButton(session, entry) {
+  const { pageIndex } = session;
+  const text = editedText(entry.line, session.edits?.[entry.page] || {});
+  const elsewhere = entry.pageIndex !== pageIndex;
+  const button = el(
+    "button",
+    { class: "btn rv-gate__place", type: "button" },
+    elsewhere ? `Place “${phraseLabel(text)}” on page ${entry.pageIndex + 1}` : `Place “${phraseLabel(text)}”`,
+  );
+  button.addEventListener("click", (event) => {
+    event.stopPropagation();
+    goToPhrase(session, entry);
+  });
+  return button;
+}
+
+/** Take the reviewer to the phrase and open the caret. Another page is a move
+ *  (the pager brings them back); an automatic return would dislocate them. */
+function goToPhrase(session, entry) {
+  const { docIndex } = session;
+  if (entry.pageIndex !== session.pageIndex) goToPosition(session, docIndex, entry.pageIndex);
+  selectLine(session, entry.line.index);
+  startMove(session, entry.line.index);
 }
 
 /** Pan the view the least distance that brings a display rect into it, at
@@ -2949,12 +3006,23 @@ export const KIND_LABELS = {
   note: "a note",
 };
 
-/** The selected row's action-bar panel: what this line is, the four kinds,
- *  the text edit, and an interjection's point (place or move it). */
+/** The selected row's context region: its text, the four kinds, the text
+ *  edit, and — for an interjection — where it reads and the act that moves
+ *  it. One sentence about placement, and it sits beside its own button; the
+ *  pressed kind button says what the line is, so no "This line is…" sentence
+ *  repeats it. */
 function renderRowPanel(session) {
-  const host = session.rowPanelHost;
-  if (!host) return;
+  const host = session.ctxHost;
+  const pane = session.pane;
+  if (!host || !pane) return;
   host.replaceChildren();
+  session.moveHost?.replaceChildren();
+  const moving = session.moving !== null;
+  pane.dataset.state = moving ? "move" : session.selLine === null ? "default" : "row";
+  if (moving) {
+    renderMove(session);
+    return;
+  }
   const { batch, docIndex, pageIndex } = session;
   const doc = batch?.documents?.[docIndex];
   const page = doc?.pages?.[pageIndex];
@@ -2964,40 +3032,8 @@ function renderRowPanel(session) {
   const kind = effectiveKind(line, session.kinds?.[page]);
   const text = editedText(line, session.edits[page] || {});
   const excerpt = text.length > 70 ? `${text.slice(0, 70)}…` : text;
-  if (session.moving === line.index) {
-    const cancel = el("button", { class: "btn rv-kindbtn", type: "button" }, "Cancel");
-    cancel.addEventListener("click", (event) => {
-      event.stopPropagation();
-      cancelMove(session);
-    });
-    host.append(
-      el("div", { class: "rv-rowpanel rv-rowpanel--interjection" }, [
-        el("div", { class: "rv-rowpanel__excerpt" }, `“${excerpt}”`),
-        el(
-          "div",
-          { class: "rv-rowpanel__note rv-rowpanel__note--placing" },
-          "Tap in the reading where this phrase should go. Arrow keys move the caret; Enter places it.",
-        ),
-        cancel,
-      ]),
-    );
-    const caretLine = session.caret?.lineIndex;
-    session.txBody
-      ?.querySelector(caretLine === undefined ? ".rv-line--sel" : `.rv-line[data-index="${caretLine}"]`)
-      ?.scrollIntoView({ block: "nearest" });
-    return;
-  }
-  const panel = el(
-    "div",
-    {
-      class: "rv-rowpanel" + (kind === "interjection" ? " rv-rowpanel--interjection" : ""),
-    },
-    [
-      el("div", { class: "rv-rowpanel__what" }, `This line is ${KIND_LABELS[kind]}.`),
-      el("div", { class: "rv-rowpanel__excerpt" }, `“${excerpt}”`),
-    ],
-  );
-  const kinds = el("div", { class: "rv-rowpanel__kinds" });
+  host.append(el("div", { class: "rv-ctx__excerpt" }, `“${excerpt}”`));
+  const kinds = el("div", { class: "rv-ctx__kinds" });
   for (const [value, label] of [
     ["body", "Body"],
     ["interjection", "Interjection"],
@@ -3010,13 +3046,16 @@ function renderRowPanel(session) {
         class: "btn rv-kindbtn" + (kind === value ? " rv-kindbtn--current" : ""),
         type: "button",
         "aria-pressed": String(kind === value),
+        // the current value stays legible and focusable: aria states it, and
+        // the HTML disabled attribute would dim the reviewer's own answer
+        "aria-disabled": String(kind === value),
         title: `Make this line ${KIND_LABELS[value]}`,
       },
       label,
     );
-    button.disabled = kind === value;
     button.addEventListener("click", (event) => {
       event.stopPropagation();
+      if (kind === value) return;
       setLineKind(session, line.index, value);
     });
     kinds.append(button);
@@ -3028,50 +3067,75 @@ function renderRowPanel(session) {
     startEdit(session, line.index);
   });
   kinds.append(edit);
-  panel.append(kinds);
+  host.append(kinds);
   if (kind === "interjection") {
     const point = effectivePoint(line, session.points?.[page]);
     const placed = placedPoint(point);
+    const note = el("div", {
+      class: "rv-ctx__note" + (placed ? " rv-ctx__note--placed" : " rv-ctx__note--unplaced"),
+    });
     if (!placed) {
-      panel.append(
-        el(
-          "div",
-          { class: "rv-rowpanel__note" },
-          `“${text}” has no place yet. Place it, then tap where in the reading it should go.`,
-        ),
-      );
+      // true on every page: the document is published whole, so the phrase
+      // gates the confirm wherever it sits
+      note.textContent = "This phrase has no place yet — the document can’t be confirmed until it has one.";
     } else {
       const target = pageLines(doc, page).find((one) => one.index === point.target_row - 1);
-      const before = target ? editedText(target, session.edits[page] || {}).match(/\S+/g) || [] : [];
+      const targetText = target ? editedText(target, session.edits[page] || {}) : "";
+      const before = targetText.match(/\S+/g) || [];
       const word = before[Math.max(0, pointAfter(target || line, point) - 1)];
-      panel.append(
-        el(
-          "div",
-          { class: "rv-rowpanel__note" },
-          `“${text}” reads${word ? ` after “${word}”` : " at the start of the line"}.`,
-        ),
-      );
+      note.textContent = word
+        ? `Reads in “${phraseLabel(targetText, 40)}” after “${word}”.`
+        : `Reads at the start of “${phraseLabel(targetText, 40)}”.`;
     }
     const move = el(
       "button",
-      { class: `btn rv-kindbtn${placed ? "" : " btn-primary"}`, type: "button" },
+      { class: "btn rv-kindbtn", type: "button" },
       placed ? "Move this phrase" : "Place this phrase",
     );
     move.addEventListener("click", (event) => {
       event.stopPropagation();
       startMove(session, line.index);
     });
-    panel.append(move);
+    host.append(el("div", { class: "rv-ctx__place" }, [note, move]));
   }
-  host.append(panel);
   // the panel just changed the action bar's height; the row it describes must
   // stay in view (the phone's pane is short)
   session.txBody?.querySelector(".rv-line--sel, .rv-int--sel")?.scrollIntoView({ block: "nearest" });
 }
 
+/** Caret mode's own bar: the phrase being moved, one instruction, and the
+ *  exit. The pane holds nothing else while the reviewer is placing — the
+ *  reading above is the target and the act. */
+function renderMove(session) {
+  const { batch, docIndex, pageIndex } = session;
+  const doc = batch?.documents?.[docIndex];
+  const page = doc?.pages?.[pageIndex];
+  const line = pageLines(doc, page).find((one) => one.index === session.moving);
+  const text = line ? editedText(line, session.edits[page] || {}) : "";
+  const cancel = el("button", { class: "btn rv-move__cancel", type: "button" }, "Cancel");
+  cancel.addEventListener("click", (event) => {
+    event.stopPropagation();
+    cancelMove(session);
+  });
+  session.moveHost.append(
+    el("div", { class: "rv-move__row" }, [
+      el("div", { class: "rv-move__what" }, `Moving “${phraseLabel(text, 48)}”`),
+      cancel,
+    ]),
+    el(
+      "div",
+      { class: "rv-move__how" },
+      "Tap where it belongs in the reading — it goes in the nearest gap between words.",
+    ),
+  );
+  const caretLine = session.caret?.lineIndex;
+  session.txBody?.querySelector(`.rv-line[data-index="${caretLine}"]`)?.scrollIntoView({ block: "nearest" });
+  session.txBody?.focus();
+}
+
 /** The page's progress and the bulk act. */
 function renderProgress(session) {
-  const host = session.progressHost;
+  const host = session.statusHost;
   if (!host) return;
   host.replaceChildren();
   const { batch, docIndex, pageIndex } = session;
@@ -3531,29 +3595,21 @@ async function confirmNext(session) {
   const page = doc.pages[session.pageIndex];
   const pageState = (batch.processing || {})[page];
   if (pageState === "transcribing") return;
+  const isLastPage = session.pageIndex === doc.pages.length - 1;
   const waitingPoints = unplacedInDocument(doc, session.edits, session.kinds, session.points);
-  if (waitingPoints.length) {
-    // the confirm publishes the WHOLE document, so every page's point gates
-    // it; the note NAMES the phrase and its page (only an unset point blocks)
-    session.root
-      .querySelector(".rv-txa")
-      ?.querySelector(".rv-note--point")
-      ?.replaceChildren(unplacedDocumentNote(waitingPoints, session.edits));
+  if (isLastPage && waitingPoints.length) {
+    // defensive: the primary is disabled while a phrase is unplaced, and the
+    // gate beside it names each phrase with its own place button. An earlier
+    // page's advance is never blocked — its button says "Next page", and the
+    // last page catches the phrase.
+    refreshPointGate(session);
     return;
   }
   const reworking = pagesAwaitingReRead(doc, batch.processing);
-  if (reworking.length) {
+  if (isLastPage && reworking.length) {
     // the reviewer may have advanced past a page being re-read: approving the
     // document now would archive that page's stale text
-    session.root
-      .querySelector(".rv-txa")
-      ?.replaceChildren(
-        el(
-          "div",
-          { class: "rv-note" },
-          `Page ${reworking.join(", ")} is being re-read — approve it when it comes back.`,
-        ),
-      );
+    refreshPointGate(session);
     return;
   }
   acceptEdit(session);
@@ -3574,9 +3630,20 @@ async function confirmNext(session) {
   const title = (facts.title || "").trim();
   const date = (facts.date || "").trim();
   if (!title || !date) {
-    // the archive cannot hold a document without its own facts, and the
-    // app never invents them
-    session.root.querySelector(".rv-docfacts")?.classList.add("is-failed");
+    // the archive cannot hold a document without its own facts, and the app
+    // never invents them: reveal the fields (a phone hides them behind the
+    // selected row), put the cursor in the empty one, and say why at the gate
+    session.factsBlocked = true;
+    if (session.selLine !== null) {
+      session.editing = null;
+      session.moving = null;
+      syncSelection(session, null);
+      renderTx(session);
+      renderRowPanel(session);
+    }
+    session.factsHost?.classList.add("is-failed");
+    session.factsHost?.querySelector(".rv-facts__title")?.focus();
+    refreshPointGate(session);
     return;
   }
   // approval is per page: a checked page never waits for its siblings. The
@@ -3606,7 +3673,7 @@ async function confirmNext(session) {
   }
   doc.status = "confirmed";
   session.root
-    .querySelector(".rv-txa")
+    .querySelector(".rv-pane")
     ?.replaceChildren(
       el(
         "div",

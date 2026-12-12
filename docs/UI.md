@@ -82,6 +82,15 @@ Semantic tokens only — components never hard-code values:
   single-pointer alternative to dragging (WCAG 2.5.7), paused under
   `prefers-reduced-motion`. The selected phrase is `.rv-int--sel`, outlined
   in `--mark`.
+- `.rv-pane` — the review surface's bottom pane: one region per kind of fact,
+  one message at a time, `data-state` (`default` / `row` / `move`) deciding
+  which show. `.rv-ctx` (the selected row: excerpt, kinds, its placement
+  sentence and act), `.rv-move` (caret mode's bar: the phrase, one
+  instruction, Cancel — it replaces the rest of the pane), `.rv-facts` (the
+  last page's labelled Title/Date strip and the waiting-pages line),
+  `.rv-gate` (what blocks the confirm, each phrase with its own Place button;
+  a 3px `--accent` left rule marks it), `.rv-foot` (status, escapes, the one
+  primary). One primary per state, always the far right of the footer.
 - `.rv-ok` — the review row's 44px verify checkbox: the row's own text is
   the label and the accessible name carries it, so the word is not repeated
   beside every line; the tick and the row's dimmed state are the state.

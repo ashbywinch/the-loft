@@ -2743,6 +2743,22 @@ describe("confirming a document asks for its own facts (an item needs a title an
     expect(payload.date_precision).toBe("year");
   });
 
+  it("takes a month written as a word — no hyphen, no number pad", async () => {
+    const main = document.createElement("main");
+    await surface(main);
+    const date = main.querySelector(".rv-facts__date");
+    date.value = "May 1963";
+    date.dispatchEvent(new Event("input", { bubbles: true }));
+    // the hint shows the archive's reading of the reviewer's words
+    await vi.waitFor(() => expect(main.querySelector(".rv-facts__hint").textContent).toBe("May 1963"));
+    main.querySelector(".rv-btn--primary").click();
+    await vi.waitFor(() => expect(fetch.mock.calls.some(([url]) => String(url).includes("/approvals"))).toBe(true));
+    const [, options] = fetch.mock.calls.find(([url]) => String(url).includes("/approvals"));
+    const payload = JSON.parse(options.body);
+    expect(payload.date).toBe("1963-05");
+    expect(payload.date_precision).toBe("month");
+  });
+
   it("records the reviewer's certainty — about a year is not a guess at a day", async () => {
     const main = document.createElement("main");
     await surface(main);
@@ -2769,7 +2785,9 @@ describe("confirming a document asks for its own facts (an item needs a title an
     date.dispatchEvent(new Event("input", { bubbles: true }));
     await vi.waitFor(() => expect(main.querySelector(".rv-facts__hint").textContent).toContain("not a date"));
     main.querySelector(".rv-btn--primary").click();
-    await vi.waitFor(() => expect(main.querySelector(".rv-gate").textContent).toContain("needs a date like"));
+    // the entry is answered where it is made; the gate names the fact the
+    // document still lacks
+    await vi.waitFor(() => expect(main.querySelector(".rv-gate").textContent).toContain("needs its date"));
     expect(fetch.mock.calls.some(([url]) => String(url).includes("/approvals"))).toBe(false);
   });
 

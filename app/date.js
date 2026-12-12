@@ -71,6 +71,45 @@ export function viableDate(value) {
   return true;
 }
 
+const MONTH_NAMES = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+
+/** The archive's form of what the reviewer typed: `1963`, `1963-05`,
+ *  `1963-05-14` — and the forms people actually type for a month, because a
+ *  phone keyboard offers no hyphen and "May 1963" is a natural answer. The
+ *  reviewer's words are normalised for the wire, never interpreted away: the
+ *  hint shows the result. Returns "" when it is not a date. */
+export function normalizeDate(input) {
+  const text = (input || "").trim().toLowerCase().replace(/,\s*/g, " ");
+  if (!text) return "";
+  if (viableDate(text)) return text;
+  // "1963-5" — a month without its leading zero
+  const shortMonth = /^(\d{4})-(\d{1,2})$/.exec(text);
+  if (shortMonth)
+    return viableDate(`${shortMonth[1]}-${shortMonth[2].padStart(2, "0")}`)
+      ? `${shortMonth[1]}-${shortMonth[2].padStart(2, "0")}`
+      : "";
+  // "may 1963" / "may 63"
+  const named = /^([a-z]{3,9})\s+(\d{4})$/.exec(text);
+  if (named) {
+    const month = MONTH_NAMES.findIndex((name) => named[1].startsWith(name));
+    if (month >= 0) return `${named[2]}-${String(month + 1).padStart(2, "0")}`;
+  }
+  // "1963 may"
+  const namedAfter = /^(\d{4})\s+([a-z]{3,9})$/.exec(text);
+  if (namedAfter) {
+    const month = MONTH_NAMES.findIndex((name) => namedAfter[2].startsWith(name));
+    if (month >= 0) return `${namedAfter[1]}-${String(month + 1).padStart(2, "0")}`;
+  }
+  // "5/1963" and "14/5/1963"
+  const slashed = /^(?:(\d{1,2})\/)?(\d{1,2})\/(\d{4})$/.exec(text);
+  if (slashed) {
+    const [, day, month, year] = slashed;
+    const iso = `${year}-${month.padStart(2, "0")}${day ? `-${day.padStart(2, "0")}` : ""}`;
+    return viableDate(iso) ? iso : "";
+  }
+  return "";
+}
+
 /** What the archive records for a typed date and the reviewer's certainty:
  *  the certainty when it says something (about / before / after), else the
  *  date's own granularity — a year-only date is exact at year granularity,

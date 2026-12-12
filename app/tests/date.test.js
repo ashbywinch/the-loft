@@ -4,6 +4,7 @@ import {
   dateLabel,
   daysFrom,
   monthDayDistance,
+  normalizeDate,
   precisionFor,
   sortByDate,
   viableDate,
@@ -141,5 +142,29 @@ describe("precisionFor — certainty is the reviewer's, granularity is the form'
     expect(precisionFor("1963", "approx")).toBe("approx");
     expect(precisionFor("1881", "before")).toBe("before");
     expect(precisionFor("1917", "after")).toBe("after");
+  });
+});
+
+describe("normalizeDate — the reviewer's words into the archive's form", () => {
+  it("keeps the three ISO forms", () => {
+    expect(normalizeDate("1963")).toBe("1963");
+    expect(normalizeDate("1963-05")).toBe("1963-05");
+    expect(normalizeDate("1963-05-14")).toBe("1963-05-14");
+  });
+
+  it("accepts the ways people write a month without a hyphen", () => {
+    expect(normalizeDate("1963-5")).toBe("1963-05");
+    expect(normalizeDate("May 1963")).toBe("1963-05");
+    expect(normalizeDate("may, 1963")).toBe("1963-05");
+    expect(normalizeDate("1963 May")).toBe("1963-05");
+    expect(normalizeDate("5/1963")).toBe("1963-05");
+    expect(normalizeDate("14/5/1963")).toBe("1963-05-14");
+  });
+
+  it("refuses what is not a date", () => {
+    expect(normalizeDate("")).toBe("");
+    expect(normalizeDate("sometime in the war")).toBe("");
+    expect(normalizeDate("1963-13")).toBe("");
+    expect(normalizeDate("2026-02-31")).toBe("");
   });
 });

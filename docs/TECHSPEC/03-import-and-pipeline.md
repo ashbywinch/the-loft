@@ -727,7 +727,11 @@ asks again.
 A handwritten letter often gives a year and nothing finer, so the date is the
 archive's FLEXIBLE form — `1963`, `1963-05`, `1963-05-14` (`viable_date` on
 the server, `viableDate` in the app, the same three forms) — not a native
-date input, which forces a day. Beside it a certainty select carries the
+date input, which forces a day. The field also takes the ways people write a
+month when no hyphen key is offered: `1963-5`, `May 1963`, `may, 1963`,
+`1963 May`, `5/1963`, `14/5/1963` (`normalizeDate`) — normalised for the
+wire, with the result shown back in the hint. A wrong entry is answered as
+typed, never silently cleared. Beside it a certainty select carries the
 model's own GEDCOM-aligned vocabulary: Exact / About / Before / After
 (`approx` / `before` / `after`). Granularity comes from the form and
 certainty from the reviewer: a year-only date is EXACT at year precision,

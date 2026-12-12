@@ -23,7 +23,7 @@
  */
 
 import { el } from "../ui.js";
-import { dateLabel, precisionFor, viableDate } from "../date.js";
+import { dateLabel, normalizeDate, precisionFor, viableDate } from "../date.js";
 import { navigate } from "../router.js";
 import { gateScreen } from "../gate.js";
 import { documentsToIdentify, drafts as draftItems, isMine, me, pendingImports, proposedPeople } from "../data.js";
@@ -1410,11 +1410,16 @@ function renderSurface(main, session) {
             el("input", {
               class: "field rv-facts__date",
               type: "text",
-              inputmode: "numeric",
-              placeholder: "1963",
+              // no inputmode=numéric: a phone's number pad has no hyphen,
+              // and a month is often written as a word ("May 1963")
+              placeholder: "1963, May 1963 or 1963-05",
+              "aria-describedby": "rv-facts-date-hint",
               value: facts.date,
               oninput: (e) => {
-                facts.date = e.target.value;
+                // the wire keeps the archive's ISO form; what the reviewer
+                // typed stays in the field, and the hint shows what it means
+                typed = e.target.value;
+                facts.date = normalizeDate(typed);
                 persist();
                 showDate();
                 settled();
@@ -1451,17 +1456,21 @@ function renderSurface(main, session) {
     // what the archive will show for this date, or why it cannot: the
     // reviewer's own certainty and granularity, said back (FamilySearch shows
     // the standardised date beneath the field for the same reason)
-    const hint = el("div", { class: "rv-facts__hint" });
+    const hint = el("div", { class: "rv-facts__hint", id: "rv-facts-date-hint" });
     factsHost.append(hint);
+    // what the reviewer typed, so a wrong entry is answered as typed rather
+    // than looking like an empty field
+    let typed = facts.date || "";
     function showDate() {
-      const date = (facts.date || "").trim();
-      if (!date) {
-        hint.textContent = "a year is enough, if that is all you know";
+      if (!typed.trim()) {
+        hint.textContent = "a year is enough — or add a month: May 1963, 1963-05";
         return;
       }
-      hint.textContent = viableDate(date)
-        ? dateLabel({ date, date_precision: precisionFor(date, facts.certainty) })
-        : "not a date — write 1963, 1963-05 or 1963-05-14";
+      if (!viableDate(facts.date)) {
+        hint.textContent = "not a date — write 1963, May 1963 or 1963-05";
+        return;
+      }
+      hint.textContent = dateLabel({ date: facts.date, date_precision: precisionFor(facts.date, facts.certainty) });
     }
     showDate();
     if (doc.waitingPages?.length) {

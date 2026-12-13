@@ -28,6 +28,7 @@ from loft.live.documents import Documents
 from loft.live.event import event_hash
 from loft.live.identities import Identities
 from loft.live.identity import ORG, PLACE, RELATIONSHIP, THEME, Collection, Kind
+from loft.live.identity.merge import MergePayload
 from loft.live.items import ItemPayload, Items
 from loft.live.job_row import JobProjection, JobState
 from loft.live.jobs import Jobs
@@ -182,11 +183,13 @@ class LiveStore:
                 projection.delete(event["entity_id"])
                 continue
             payload = json.loads(event["payload"])
-            if event["event_type"] == "merged":
-                person = Person.from_dict(payload["person"])
-                aliases.replace(
-                    ("person", event["entity_id"], "person", str(payload["merged_into"]), int(event["seq"]))
-                )
+            if event["event_type"] in ("merged", "unmerged"):
+                merge = MergePayload.from_dict(payload)
+                person = Person.from_dict(merge.record)
+                if event["event_type"] == "merged":
+                    aliases.replace(("person", event["entity_id"], "person", merge.merged_into, int(event["seq"])))
+                else:
+                    aliases.delete_alias("person", event["entity_id"])
             else:
                 person = Person.from_dict(payload)
             current = projection.get(person.id)
@@ -316,7 +319,8 @@ class LiveStore:
             claims.write(payload.claim, int(row["seq"]))
 
     def rebuild_identities(self) -> None:
-        """Drop places/orgs/themes/relationships (and theme items) and replay them."""
+        """Drop places/orgs/themes/relationships (and theme items, and their
+        aliases) and replay them."""
         for table in (
             ThemeItemsTable(self.connection),
             PlacesTable(self.connection),
@@ -325,7 +329,10 @@ class LiveStore:
             RelationshipsTable(self.connection),
         ):
             table.clear()
+        aliases = AliasesTable(self.connection)
         kinds = {kind.entity_kind: kind for kind in self.IDENTITY_KINDS}
+        for kind in self.IDENTITY_KINDS:
+            aliases.delete_kind(kind.entity_kind)
         for row in EventsTable(self.connection).for_kinds("place", "org", "theme", "relationship"):
             event = dict(row)
             if event["entity_version"] is None:
@@ -335,7 +342,24 @@ class LiveStore:
             if event["event_type"] == "deleted":
                 kind.delete(self.connection, event["entity_id"])
                 continue
-            record = kind.from_payload(json.loads(event["payload"]))
+            payload = json.loads(event["payload"])
+            if event["event_type"] in ("merged", "unmerged"):
+                merge = MergePayload.from_dict(payload)
+                if event["event_type"] == "merged":
+                    aliases.replace(
+                        (
+                            kind.entity_kind,
+                            event["entity_id"],
+                            kind.entity_kind,
+                            merge.merged_into,
+                            int(event["seq"]),
+                        )
+                    )
+                else:
+                    aliases.delete_alias(kind.entity_kind, event["entity_id"])
+                record = kind.from_payload(merge.record)
+            else:
+                record = kind.from_payload(payload)
             collection.project(
                 record,
                 version=int(event["entity_version"]),

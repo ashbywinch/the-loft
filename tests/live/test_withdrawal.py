@@ -223,21 +223,6 @@ def test_a_kind_without_a_withdrawal_yet_is_refused_by_name(store: Any) -> None:
     assert store.claims.all() != ()
 
 
-def test_a_merge_is_refused_and_the_alias_stays(store: Any) -> None:
-    with store.change(actor="p-keeper") as change:
-        change.people.save(_person())
-        change.people.save(_person(person_id="p-meg", name="Meg Barlow"))
-    with store.change(actor="p-keeper") as change:
-        change.people.merge("p-meg", "p-aria", by="p-keeper")
-    target = change.change_id
-
-    with pytest.raises(WithdrawalRefused) as caught:
-        store.withdraw(target, reason="a bad merge", actor="p-keeper")
-
-    assert any("merge" in finding for finding in caught.value.needs_attention)
-    assert store.aliases.get("person", "p-meg") == "p-aria"
-
-
 def test_an_unknown_change_is_refused(store: Any) -> None:
     with pytest.raises(NotFound):
         store.withdraw("no-such-change", reason="a bad import", actor="p-keeper")
@@ -305,18 +290,18 @@ def test_the_field_merge_restores_only_what_the_bad_change_touched(
     assert outcome.conflicts == conflicts
 
 
-def _place() -> Any:
+def _place(place_id: str = "pl-riverfield", name: str = "Riverfield") -> Any:
     from tools.records import Place
 
-    return Place.from_dict({"id": "pl-riverfield", "name": "Riverfield", "precision": "town"})
+    return Place.from_dict({"id": place_id, "name": name, "precision": "town"})
 
 
-def _claim() -> ClaimOpening:
+def _claim(document_id: str = "b1/doc-1") -> ClaimOpening:
     return ClaimOpening(
         origin_kind="document",
-        origin_id="b1/doc-1",
+        origin_id=document_id,
         subject_kind="document",
-        subject_id="b1/doc-1",
+        subject_id=document_id,
         phase="disposition",
         evidence="the evidence",
     )
@@ -443,6 +428,7 @@ def test_a_page_created_by_the_change_is_refused_by_name(store: Any, tmp_path: P
         store.withdraw(target, reason="a bad adoption", actor="p-keeper")
 
     assert any("page" in finding and "no tombstone" in finding for finding in caught.value.needs_attention)
+    assert any('make pipeline ARGS="process adopt-0001"' in finding for finding in caught.value.needs_attention)
     assert store.pages.get("adopt-0001/p1.jpg") is not None
 
 
@@ -451,12 +437,12 @@ def test_an_unknown_release_is_refused(store: Any) -> None:
         store.withdraw_release("no-such-build", reason="a bad build", actor="p-keeper")
 
 
-def _document(status: str = "review") -> Any:
+def _document(status: str = "review", item_id: str | None = None) -> Any:
     from loft.live.document_row import DocumentState
 
     return DocumentState(
         document_id="adopt-0001/doc-1",
-        item_id=None,
+        item_id=item_id,
         batch_id="adopt-0001",
         doc_index=1,
         title=None,
@@ -481,3 +467,287 @@ def test_a_created_document_is_tombstoned(store: Any) -> None:
 
     assert store.documents.for_batch("adopt-0001") == ()
     assert store.events_for("adopt-0001/doc-1", entity_kind="document")[-1]["event_type"] == "deleted"
+
+
+def _edge() -> Any:
+    from tools.records import Relationship
+
+    return Relationship.from_dict({"a": "p-meg", "b": "p-aria", "kind": "sibling"})
+
+
+def test_a_withdrawn_merge_drops_the_alias_and_restores_the_record_and_its_edge(store: Any) -> None:
+    from loft.live.identity import relationship_id
+
+    with store.change(actor="p-keeper") as change:
+        change.people.save(_person())
+        change.people.save(_person(person_id="p-meg", name="Meg Barlow"))
+        edge = _edge()
+        change.relationships.save(edge)
+    with store.change(actor="p-keeper") as change:
+        change.people.merge("p-meg", "p-aria", by="p-keeper")
+    target = change.change_id
+    assert store.aliases.get("person", "p-meg") == "p-aria"
+
+    store.withdraw(target, reason="a bad merge", actor="p-keeper")
+
+    assert store.aliases.get("person", "p-meg") is None
+    assert store.people.require("p-meg").name == "Meg Barlow"
+    assert store.people.require("p-aria").name == "Aria Barlow"
+    assert [event["event_type"] for event in store.events_for("p-meg")] == ["created", "merged", "unmerged"]
+    assert store.relationships.get(relationship_id(edge)) is not None
+    assert [(edge.a, edge.b) for edge in store.relationships.all()] == [("p-meg", "p-aria")]
+    before = Projections.digest(store.connection)
+    store.rebuild_all()
+    assert Projections.digest(store.connection) == before
+
+
+def test_a_merge_with_later_edits_is_listed_and_refused(store: Any) -> None:
+    with store.change(actor="p-keeper") as change:
+        change.people.save(_person())
+        change.people.save(_person(person_id="p-meg", name="Meg Barlow"))
+    with store.change(actor="p-keeper") as change:
+        change.people.merge("p-meg", "p-aria", by="p-keeper")
+    target = change.change_id
+    with store.change(actor="p-keeper") as change:
+        change.people.save(_person(person_id="p-meg", name="Meg Barlow", bio="A later note."), base=2)
+
+    with pytest.raises(WithdrawalRefused) as caught:
+        store.withdraw(target, reason="a bad merge", actor="p-keeper")
+
+    assert any("later edits" in finding for finding in caught.value.needs_attention)
+    assert store.aliases.get("person", "p-meg") == "p-aria"
+
+
+# -- C5c: a merge is an identity-family verb, and its withdrawal is generic --
+
+
+def _theme(theme_id: str, title: str, item_ids: list[str]) -> Any:
+    from tools.theme import Theme
+
+    return Theme.from_dict({"id": theme_id, "title": title, "items": [{"id": item_id} for item_id in item_ids]})
+
+
+def _theme_edges(store: Any, theme_id: str) -> list[str]:
+    rows = store.connection.execute(
+        "SELECT item_id FROM theme_items WHERE theme_id = ? ORDER BY ordinal", (theme_id,)
+    ).fetchall()
+    return [row[0] for row in rows]
+
+
+def test_a_withdrawn_place_merge_drops_the_alias_and_restores_both_records(store: Any) -> None:
+    with store.change(actor="p-keeper") as change:
+        change.places.save(_place())
+        change.places.save(_place("pl-marble", "Marble"))
+    with store.change(actor="p-keeper") as change:
+        change.places.merge("pl-marble", "pl-riverfield", by="p-keeper")
+    target = change.change_id
+    assert store.aliases.get("place", "pl-marble") == "pl-riverfield"
+
+    store.withdraw(target, reason="a bad merge", actor="p-keeper")
+
+    assert store.aliases.get("place", "pl-marble") is None
+    assert store.places.require("pl-marble").name == "Marble"
+    assert store.places.require("pl-riverfield").name == "Riverfield"
+    assert [event["event_type"] for event in store.events_for("pl-marble", entity_kind="place")] == [
+        "created",
+        "merged",
+        "unmerged",
+    ]
+    assert [place.id for place in store.places.all()] == ["pl-riverfield", "pl-marble"]
+    before = Projections.digest(store.connection)
+    store.rebuild_all()
+    assert Projections.digest(store.connection) == before
+
+
+def test_a_withdrawn_theme_merge_restores_the_losers_child_rows(store: Any) -> None:
+    with store.change(actor="p-keeper") as change:
+        change.themes.save(_theme("t-ships", "The ships", ["object-2"]))
+        change.themes.save(_theme("t-boats", "The boats", ["object-1"]))
+    with store.change(actor="p-keeper") as change:
+        change.themes.merge("t-boats", "t-ships", by="p-keeper")
+    target = change.change_id
+
+    store.withdraw(target, reason="a bad merge", actor="p-keeper")
+
+    assert store.aliases.get("theme", "t-boats") is None
+    assert store.themes.require("t-boats").title == "The boats"
+    assert _theme_edges(store, "t-boats") == ["object-1"]
+    assert _theme_edges(store, "t-ships") == ["object-2"]
+    before = Projections.digest(store.connection)
+    store.rebuild_all()
+    assert Projections.digest(store.connection) == before
+
+
+def test_a_merge_with_no_record_before_it_is_refused(store: Any) -> None:
+    from loft.live.identity.merge import MergePayload
+
+    with store.change(actor="sync") as change:
+        change.append(
+            entity_kind="place",
+            entity_id="pl-ghost",
+            event_type="merged",
+            entity_version=1,
+            payload=MergePayload({"id": "pl-ghost", "name": "Ghost"}, "pl-riverfield", "sync").to_json(),
+        )
+    target = change.change_id
+
+    with pytest.raises(WithdrawalRefused) as caught:
+        store.withdraw(target, reason="a bad merge", actor="p-keeper")
+
+    assert any(
+        "place pl-ghost" in finding and "no record before it" in finding for finding in caught.value.needs_attention
+    )
+
+
+def test_a_release_withdraws_the_merges_its_build_made(store: Any) -> None:
+    with store.change(actor="p-keeper") as change:
+        change.places.save(_place())
+        change.places.save(_place("pl-marble", "Marble"))
+    store.app_version = "bad-1"
+    with store.change(actor="pipeline") as change:
+        change.places.merge("pl-marble", "pl-riverfield", by="pipeline")
+    store.app_version = "test"
+
+    withdrawal = store.withdraw_release("bad-1", reason="a bad build", actor="p-keeper")
+
+    assert withdrawal.affected_change_ids == (change.change_id,)
+    assert store.aliases.get("place", "pl-marble") is None
+    assert store.places.require("pl-marble").name == "Marble"
+    assert store.events_for("pl-marble", entity_kind="place")[-1]["event_type"] == "unmerged"
+
+
+# -- C5d: a withdrawn create's dependents ------------------------------------
+
+
+def test_a_withdrawn_person_create_lists_the_item_that_names_them(store: Any) -> None:
+    with store.change(actor="p-keeper") as change:
+        change.people.save(_person())
+    target = change.change_id
+    with store.change(actor="p-keeper") as change:
+        change.items.save(_item(), content=_story(), files={"story.txt": b"The words.\n"})
+
+    withdrawal = store.withdraw(target, reason="a bad import", actor="p-keeper")
+
+    assert "item i-letter still names person p-aria" in withdrawal.needs_attention
+    assert store.people.get("p-aria") is None
+    assert store.items.get("i-letter") is not None  # listed, never silently retargeted
+
+
+def test_a_withdrawn_person_create_lists_the_edges_that_name_them(store: Any) -> None:
+    with store.change(actor="p-keeper") as change:
+        change.people.save(_person())
+    target = change.change_id
+    with store.change(actor="p-keeper") as change:
+        change.people.save(_person(person_id="p-meg", name="Meg Barlow"))
+        change.relationships.save(_edge())
+
+    withdrawal = store.withdraw(target, reason="a bad import", actor="p-keeper")
+
+    assert "relationship rel-p-meg-p-aria-sibling still names person p-aria" in withdrawal.needs_attention
+    assert store.relationships.get("rel-p-meg-p-aria-sibling") is not None
+
+
+def test_a_withdrawn_place_create_lists_the_residences_that_name_it(store: Any) -> None:
+    with store.change(actor="p-keeper") as change:
+        change.places.save(_place())
+    target = change.change_id
+    with store.change(actor="p-keeper") as change:
+        change.people.save(
+            Person.from_dict(
+                {
+                    "id": "p-meg",
+                    "name": "Meg Barlow",
+                    "status": "confirmed",
+                    "residence": [{"place": "pl-riverfield", "from": "1950"}],
+                }
+            )
+        )
+
+    withdrawal = store.withdraw(target, reason="a bad import", actor="p-keeper")
+
+    assert "person p-meg's residence still names place pl-riverfield" in withdrawal.needs_attention
+    assert store.people.get("p-meg") is not None
+
+
+def test_a_withdrawn_item_create_lists_the_theme_and_document_that_point_at_it(store: Any) -> None:
+    from tools.theme import Theme
+
+    with store.change(actor="p-keeper") as change:
+        change.items.save(_item(), content=_story(), files={"story.txt": b"The words.\n"})
+    target = change.change_id
+    with store.change(actor="p-keeper") as change:
+        change.themes.save(Theme.from_dict({"id": "t-flat", "title": "The flat", "items": [{"id": "i-letter"}]}))
+        change.documents.save(_document(status="confirmed", item_id="i-letter"), ("adopt-0001/p1.jpg",))
+
+    withdrawal = store.withdraw(target, reason="a bad import", actor="p-keeper")
+
+    assert "theme t-flat still lists item i-letter" in withdrawal.needs_attention
+    assert "document adopt-0001/doc-1 still confirms item i-letter" in withdrawal.needs_attention
+    assert store.themes.get("t-flat") is not None
+
+
+def test_a_withdrawn_document_create_lists_the_claim_open_on_it(store: Any) -> None:
+    with store.change(actor="pipeline") as change:
+        change.documents.save(_document(), ("adopt-0001/p1.jpg",))
+    target = change.change_id
+    with store.change(actor="import") as change:
+        change.claims.open_claim(_claim("adopt-0001/doc-1"))
+    claim_id = store.claims.all()[0].claim_id
+
+    withdrawal = store.withdraw(target, reason="a bad grouping", actor="p-keeper")
+
+    assert f"claim {claim_id} is open on document adopt-0001/doc-1" in withdrawal.needs_attention
+
+
+def test_a_withdrawn_person_create_lists_a_kept_extraction_that_matches(store: Any) -> None:
+    with store.change(actor="p-keeper") as change:
+        change.people.save(_person())
+    target = change.change_id
+    with store.change(actor="p-keeper") as change:
+        change.items.save(
+            Item.from_dict(
+                {
+                    "id": "i-letter",
+                    "type": "story",
+                    "title": "The flat",
+                    "date": "1960",
+                    "date_precision": "year",
+                    "status": "catalogued",
+                    "people": [],
+                    "places": [],
+                    "chat": {"extractions": [{"kind": "person", "name": "Aria", "match": "p-aria", "on": True}]},
+                    "assets": [{"kind": "story", "file": "story.txt", "caption": "The story, verbatim"}],
+                }
+            ),
+            content=_story(),
+            files={"story.txt": b"The words.\n"},
+        )
+
+    withdrawal = store.withdraw(target, reason="a bad import", actor="p-keeper")
+
+    assert "item i-letter's kept extraction still matches person p-aria" in withdrawal.needs_attention
+
+
+def test_a_dependent_created_by_the_same_change_is_not_listed(store: Any) -> None:
+    with store.change(actor="p-keeper") as change:
+        change.people.save(_person())
+        change.items.save(_item(), content=_story(), files={"story.txt": b"The words.\n"})
+    target = change.change_id
+
+    withdrawal = store.withdraw(target, reason="a bad import", actor="p-keeper")
+
+    assert withdrawal.needs_attention == ()
+    assert store.people.get("p-aria") is None and store.items.get("i-letter") is not None
+
+
+def test_a_withdrawn_person_create_lists_a_later_merge_that_redirects_it(store: Any) -> None:
+    with store.change(actor="p-keeper") as change:
+        change.people.save(_person())
+    target = change.change_id
+    with store.change(actor="p-keeper") as change:
+        change.people.save(_person(person_id="p-aria-b", name="Aria Barlow"))
+        change.people.merge("p-aria", "p-aria-b", by="p-keeper")
+
+    withdrawal = store.withdraw(target, reason="a bad import", actor="p-keeper")
+
+    assert "a merge still redirects person p-aria to p-aria-b" in withdrawal.needs_attention

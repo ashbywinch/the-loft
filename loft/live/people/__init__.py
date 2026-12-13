@@ -6,8 +6,6 @@ and the write half cannot be used outside a transaction."""
 
 from __future__ import annotations
 
-from loft.live.people.merge_note import MergeNote
-from loft.live.people.merge_payload import MergePayload
 from loft.live.people.people import People
 
-__all__ = ["MergeNote", "MergePayload", "People"]
+__all__ = ["People"]

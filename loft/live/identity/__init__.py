@@ -9,7 +9,8 @@ types stay typed.
 One file per collection, named after its entity: `place.py`, `org.py`,
 `theme.py`, `relationship.py`. `kind.py` holds the description and the rules
 every kind needs (the record's id, the JSON-column wire, what a delete
-removes); `collection.py` holds the read half and the write half.
+removes); `collection.py` holds the read half and the write half; `merge.py`
+holds the merge verb and its payload, shared with the person collection.
 """
 
 from loft.live.identity.child_rows import ChildRows

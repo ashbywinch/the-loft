@@ -12,7 +12,8 @@ from tools.records import OrgsTable, PeopleTable, PlacesTable, ThemesTable
 
 
 def people_table(store: IdentityStore) -> PeopleTable:
-    """The people table and its relationship edges, rejected records gone."""
+    """The people table and its relationship edges, rejected records gone.
+    A merged-away id is not in ``store.people.all()``."""
     # deferred: the compat package exports these tables, so importing its
     # legacy mappers at module load is a cycle (the exporter -> this module ->
     # the exporter's package)
@@ -22,12 +23,7 @@ def people_table(store: IdentityStore) -> PeopleTable:
     # lucidlint: ignore inline-import the cycle is the reason; the mappers are cheap
     from loft.live.compat.legacy_relationship import legacy_relationship
 
-    losers = store.aliases.losers("person")
-    people = [
-        legacy_person(person)
-        for person in store.people.all()
-        if person.status != "rejected" and person.id not in losers
-    ]
+    people = [legacy_person(person) for person in store.people.all() if person.status != "rejected"]
     edges = [legacy_relationship(edge) for edge in store.relationships.all() if edge.status != "rejected"]
     # lucidlint: ignore record-shape the _people row wire; the keys are the table's columns
     return PeopleTable.from_dict({"people": people, "relationships": edges})

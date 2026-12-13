@@ -11,6 +11,7 @@ from loft.live import person_row
 from loft.live.aliases import Aliases
 from loft.live.errors import Conflict, NotFound, StaleVersion
 from loft.live.identity import relationship_id
+from loft.live.identity.merge import Merge, MergePayload, merge_record
 from loft.live.identity_map import BasisKinds, basis_after, renders_estimated
 from loft.live.repository import Repository
 from loft.live.tables import PeopleTable
@@ -19,9 +20,6 @@ from tools.records import Person
 
 if TYPE_CHECKING:
     from loft.live.change import Change
-
-from loft.live.people.merge_note import MergeNote
-from loft.live.people.merge_payload import MergePayload
 
 
 # TECHSPEC/08 §19.6: a new entity kind is a repository on Change — this one
@@ -41,12 +39,13 @@ class People(Repository[Person]):
         self.aliases: Aliases = Aliases(connection)
 
     def all(self) -> tuple[Person, ...]:
-        """Every person in the archive's own order — the create sequence, so a
-        supersede keeps its position (B1's compatibility export preserves the
-        curated cast order)."""
-        return tuple(
-            self.require(person_id) for person_id in PeopleTable(self.connection).ordered_ids_by_event("person")
-        )
+        """Every current person in the archive's own order — the create
+        sequence, so a supersede keeps its position (B1's compatibility export
+        preserves the curated cast order). A merged-away id resolves to its
+        survivor and is not listed."""
+        losers = self.aliases.losers(self.KIND)
+        people = (self.require(person_id) for person_id in PeopleTable(self.connection).ordered_ids_by_event("person"))
+        return tuple(person for person in people if person.id not in losers)
 
     def save(self, person: Person, base: int | None = None) -> Person:
         """Write a create (base None) or a supersede, version-checked."""
@@ -167,20 +166,17 @@ class People(Repository[Person]):
         self._delete_edges(person_id)
 
     def merge(self, loser_id: str, survivor_id: str, by: str) -> Person:
-        """Merge one person id into another: a ``merged`` event names the
-        survivor and the alias projection redirects the loser. The loser's
-        row stays for the log; readers resolve it away through ``aliases``."""
+        """Merge one person id into another, then move the loser's edges to
+        the survivor. The merge itself is the identity verb; only the edges
+        are person-specific."""
         if loser_id == survivor_id:
             raise Conflict("a record cannot merge into itself")
         survivor = self.require(survivor_id)
         loser = self.require(loser_id)
-        event = self._write_event(loser, "merged", merge=MergeNote(merged_into=survivor_id, by=by))
-        self.aliases.write(
-            loser_kind="person",
-            loser_id=loser_id,
-            survivor_kind="person",
-            survivor_id=survivor_id,
-            event_seq=event["seq"],
+        merge_record(
+            self.aliases,
+            Merge(entity_kind=self.KIND, loser=loser, loser_id=loser_id, survivor_id=survivor_id, by=by),
+            self._write_merged,
         )
         self._move_edges(loser_id, survivor_id)
         return survivor
@@ -201,21 +197,22 @@ class People(Repository[Person]):
             relationships.save(moved)
 
     # lucidlint: ignore record-shape the _write_event wire; the record's to_dict owns it
-    def _write_event(self, person: Person, event_type: str, merge: MergeNote | None = None) -> dict[str, Any]:
+    def _write_event(self, person: Person, event_type: str, raw: str | None = None) -> dict[str, Any]:
         """One version advance of the person's own state, projected."""
         change = self._change()
         version = person.version + 1
         record = replace(person, version=version)
-        if merge is None:
-            payload_record = record.to_dict()
-        else:
-            payload_record = MergePayload(record.to_dict(), merge.merged_into, merge.by).to_dict()
+        payload = (
+            json.dumps(record.to_dict(), sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+            if raw is None
+            else raw
+        )
         event = change.append(
             entity_kind="person",
             entity_id=person.id,
             event_type=event_type,
             entity_version=version,
-            payload=json.dumps(payload_record, sort_keys=True, separators=(",", ":"), ensure_ascii=False),
+            payload=payload,
         )
         self.projection.write(
             record,
@@ -228,6 +225,10 @@ class People(Repository[Person]):
             base=person.version,
         )
         return event
+
+    def _write_merged(self, person: Person, payload: MergePayload) -> int:
+        """The merge verb's write: the loser's own row at its next version."""
+        return int(self._write_event(person, "merged", raw=payload.to_json())["seq"])
 
     def _save_if_changed(self, current: Person, updated: Person) -> Person:
         if updated == current:

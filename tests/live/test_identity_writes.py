@@ -337,6 +337,7 @@ def test_merge_records_the_alias_and_one_merged_event(store: Any) -> None:
     assert [event["event_type"] for event in events] == ["merged"]
     assert store.aliases.get("person", "p-alexander") == "p-alex"
     assert store.people.require("p-alexander").status == "confirmed"  # the loser's row stays for the log
+    assert [person.id for person in store.people.all()] == ["p-alex"]
     assert store.verify_chain() == ()
 
 
@@ -370,6 +371,75 @@ def test_merge_needs_a_known_survivor(store: Any) -> None:
     _seed(store, _person())
     with pytest.raises(NotFound):
         store.identities.merge_people("p-alex", "p-ghost", by="p-editor", actor="p-editor")
+
+
+def test_the_merge_payload_names_the_record_and_decodes_the_legacy_key() -> None:
+    from loft.live.identity.merge import MergePayload
+
+    assert MergePayload({"id": "p-meg"}, "p-aria", "p-keeper").to_dict() == {
+        "record": {"id": "p-meg"},
+        "merged_into": "p-aria",
+        "by": "p-keeper",
+    }
+    legacy = MergePayload.from_dict({"person": {"id": "p-meg"}, "merged_into": "p-aria", "by": "p-keeper"})
+    assert legacy.record == {"id": "p-meg"}
+
+
+# -- merge is an identity-family verb, not a person verb ---------------------
+
+
+def test_a_place_merge_redirects_the_loser_and_leaves_the_survivor(store: Any) -> None:
+    from loft.live.export.identity_tables import places_table
+
+    _seed(store, _place(), _place("pl-marble", "Marble"))
+    survivor = store.places.require("pl-marlock")
+    with store.change(actor="p-editor") as change:
+        change.places.merge("pl-marble", "pl-marlock", by="p-editor")
+
+    assert store.aliases.get("place", "pl-marble") == "pl-marlock"
+    assert [place.id for place in store.places.all()] == ["pl-marlock"]
+    assert store.places.get("pl-marble") is not None  # the loser's row stays for the log
+    assert store.places.require("pl-marlock") == survivor
+    assert [place["id"] for place in places_table(store).to_dict()["places"]] == ["pl-marlock"]
+    assert [event["event_type"] for event in store.events_for("pl-marble", entity_kind="place")] == [
+        "created",
+        "merged",
+    ]
+    assert store.verify_chain() == ()
+
+
+def test_a_theme_merge_keeps_both_themes_and_their_curated_edges(store: Any) -> None:
+    _seed(
+        store,
+        Theme.from_dict({"id": "t-ships", "title": "The ships", "items": [{"id": "object-2"}]}),
+        Theme.from_dict({"id": "t-boats", "title": "The boats", "items": [{"id": "object-1"}]}),
+    )
+    with store.change(actor="p-editor") as change:
+        change.themes.merge("t-boats", "t-ships", by="p-editor")
+
+    assert [theme.id for theme in store.themes.all()] == ["t-ships"]
+    assert store.themes.require("t-ships").title == "The ships"
+    assert _theme_edges(store, "t-ships") == ["object-2"]  # the survivor's own entries are untouched
+    assert _theme_edges(store, "t-boats") == ["object-1"]  # the loser's record and edges stay for the log
+
+
+def test_an_identity_merge_into_itself_is_refused(store: Any) -> None:
+    _seed(store, _place())
+    with store.change(actor="p-editor") as change, pytest.raises(Conflict):
+        change.places.merge("pl-marlock", "pl-marlock", by="p-editor")
+    assert store.aliases.get("place", "pl-marlock") is None
+
+
+def test_a_place_merge_rebuilds_from_the_log(store: Any) -> None:
+    _seed(store, _place(), _place("pl-marble", "Marble"))
+    with store.change(actor="p-editor") as change:
+        change.places.merge("pl-marble", "pl-marlock", by="p-editor")
+
+    store.rebuild_all()
+
+    assert store.aliases.get("place", "pl-marble") == "pl-marlock"
+    assert [place.id for place in store.places.all()] == ["pl-marlock"]
+    assert store.verify_chain() == ()
 
 
 def test_rebuild_replays_rejection_and_merge(store: Any) -> None:

@@ -111,10 +111,13 @@ recompute the chain. Say so in the README rather than overclaiming.
 | `withdrawal` | `withdrawn` | no |
 
 **Merges carry a redirect; rejection ends the proposal.** A `merged` payload
-names `merged_into`; the `aliases` projection resolves the loser to the
-survivor. An `unmerged` event removes the redirect; the alias projection is a
-fold of merge/unmerge, so withdrawing a merge restores the original id. A
-`rejected` event is terminal for a proposed person/place/org: the row stays
+carries the loser's record and names `merged_into`; the `aliases` projection
+resolves the loser to the survivor. Merging is an identity-family verb — a
+person, place, org or theme — and the projection is keyed by the two kinds, so
+a place or theme duplicate redirects the same way. An `unmerged` event removes
+the redirect; the alias projection is a fold of merge/unmerge, so withdrawing a
+merge restores the original id. A `rejected` event is terminal for a proposed
+person/place/org: the row stays
 in the log and the projection, excluded from browse and from reference
 resolution; a ref to it is a `loft verify` finding.
 
@@ -443,10 +446,15 @@ transaction that:
 1. finds every entity the bad change touched and its **current** last event;
 2. classifies each entity:
    - **created by the bad change** → append a `deleted` tombstone (there is
-     no prior payload to restore); if other changes reference it, list each
-     dependent ref in `needs_attention`;
+     no prior payload to restore); list every link a later change made to
+     it in `needs_attention` — an item's ref, comment anchor or kept
+     extraction, a theme's curated list, a relationship or residence edge,
+     a document's item, an open claim, a later merge's redirect — so the
+     operator relinks it and nothing is silently retargeted;
    - **a merge** → append `unmerged`; the alias projection drops the
-     redirect, so old refs resolve to the original id;
+     redirect, so old refs resolve to the original id. A merge is an
+     identity-family verb, so this applies to a person, place, org or theme;
+     a person merge's moved edges come back with the record;
    - **changed, with no later edits** → append `superseded` carrying the
      payload from before the bad change;
    - **changed, with later edits** → three-way merge (before, bad, current).
@@ -462,6 +470,17 @@ entity's last event is the restored one. The withdrawal is an audit marker
 that the operational backup carries; the human archive holds the current
 state. The bad events
 remain visible; nothing is edited.
+
+The command compensates the identity and item records, restores an edited
+pipeline or review record, tombstones a document the change created, and
+withdraws a merge of any identity record (an `unmerged` event drops the alias
+and restores the record the loser held before it; a person merge's moved edges
+come back with it). It takes one change or one build (`--release`, the
+events' `app_version`), and a release's compensation is one change with every
+entity's event. After the write the projections replay from the log and the
+work files the withdrawal touched are rewritten from the rows. A created page
+or batch is refused by name and points at the pipeline's re-run (its
+content-change path), never a half-compensation.
 
 | Symptom | Containment | Recovery |
 |---|---|---|

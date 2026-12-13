@@ -12,5 +12,6 @@ from loft.live.errors.lease_lost import LeaseLost
 from loft.live.errors.live_error import LiveError
 from loft.live.errors.not_found import NotFound
 from loft.live.errors.stale_version import StaleVersion
+from loft.live.errors.withdrawal_refused import WithdrawalRefused
 
-__all__ = ["Busy", "Conflict", "LeaseLost", "LiveError", "NotFound", "StaleVersion"]
+__all__ = ["Busy", "Conflict", "LeaseLost", "LiveError", "NotFound", "StaleVersion", "WithdrawalRefused"]

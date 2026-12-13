@@ -28,6 +28,7 @@ from loft.live.pages import Pages
 from loft.live.people import People
 from loft.live.reviews import Reviews
 from loft.live.tables import EventsTable
+from loft.live.withdrawal import Withdrawals
 
 
 @dataclass(frozen=True)
@@ -78,6 +79,7 @@ class Change:
         self.orgs: Collection = Collection(connection, ORG, change=self)
         self.themes: Collection = Collection(connection, THEME, change=self)
         self.relationships: Collection = Collection(connection, RELATIONSHIP, change=self)
+        self.withdrawals: Withdrawals = Withdrawals(connection, change=self)
         self._entered: bool = False
 
     def __enter__(self) -> Self:

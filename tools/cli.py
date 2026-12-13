@@ -25,7 +25,11 @@ import uvicorn
 
 from loft.live.adopt_writes import AdoptWrites
 from loft.live.build import Repo, app_version
+from loft.live.compat import CompatibilityExport
+from loft.live.compat_items import ItemCompatibility
+from loft.live.compat_pages import WorkExport
 from loft.live.database import LiveDatabase
+from loft.live.errors import LiveError
 from loft.live.export import ExportError, HumanArchive
 from loft.live.export.archive_view import ArchiveView
 from loft.live.import_claims import import_claims
@@ -42,6 +46,7 @@ from loft.live.paths import default_database_path, read_database_enabled
 from loft.live.schema import SchemaError
 from loft.live.stage_writes import StageWrites, import_classes
 from loft.live.store import LiveStore
+from loft.live.tables import EventsTable
 from loft.live.verify import Projections, tree_digest
 from pipeline.api.server import Server, ServerConfig, build_app, lan_addresses
 from pipeline.api.sync import reprocess_page_transcription
@@ -465,6 +470,49 @@ def cmd_rebuild(args: argparse.Namespace) -> int:
         store.close()
 
 
+def cmd_withdraw(args: argparse.Namespace) -> int:
+    """Withdraw one change or one build: compensate it with later events and mark it."""
+    try:
+        store = LiveStore.open(Path(args.path), app_version=app_version())
+    except SchemaError as error:
+        print(f"withdraw: {error}")
+        return 1
+    try:
+        try:
+            if args.release is not None:
+                withdrawal = store.withdraw_release(
+                    args.release, reason=args.reason, actor=args.actor, force=args.force
+                )
+            else:
+                withdrawal = store.withdraw(args.change, reason=args.reason, actor=args.actor, force=args.force)
+        except LiveError as error:
+            print(f"withdraw: {error}")
+            return 1
+        print(
+            f"withdraw: {withdrawal.withdrawal_id} compensates {withdrawal.target_ref} "
+            f"in change {withdrawal.compensation_change_id}"
+        )
+        for finding in withdrawal.needs_attention:
+            print(f"withdraw: needs attention: {finding}")
+        if not read_database_enabled():
+            archive = _archive(args.archive)
+            tables = CompatibilityExport(store, archive).write()
+            items = ItemCompatibility(store, archive).write_all()
+            work = WorkExport(
+                store,
+                Path(args.work),
+                Path(args.registry),
+                events=EventsTable(store.connection),
+            ).write(change_id=args.change, release=args.release)
+            print(
+                f"withdraw: rewrote {', '.join(tables) or 'no identity table'}; "
+                f"{len(items)} item(s); {len(work)} work file(s)"
+            )
+        return 0
+    finally:
+        store.close()
+
+
 def cmd_nightly(args: argparse.Namespace) -> int:
     """Run the nightly export, backup, retention and marker."""
     try:
@@ -834,6 +882,26 @@ def _rebuild_command(sub: Any) -> None:
     p.add_argument("--path", default=str(default_database_path()))
 
 
+def _withdraw_command(sub: Any) -> None:
+    """`loft withdraw` — undo one bad change, or one build's changes, with a compensating change."""
+    p = _command(
+        sub,
+        name="withdraw",
+        help_text="withdraw a bad change or build: compensate it with later events and mark it",
+        fn=cmd_withdraw,
+    )
+    target = p.add_mutually_exclusive_group(required=True)
+    target.add_argument("--change", help="the change to withdraw")
+    target.add_argument("--release", help="the build id whose changes to withdraw (the events' app_version)")
+    p.add_argument("--reason", required=True, help="why the change is withdrawn")
+    p.add_argument("--actor", default="review", help="who withdraws it (a person id)")
+    p.add_argument("--force", action="store_true", help="restore over a later edit and record the field")
+    p.add_argument("--path", default=str(default_database_path()))
+    p.add_argument("--archive", default=str(LoftPaths.ARCHIVE_DIR))
+    p.add_argument("--work", default=str(LoftPaths.WORK_DIR))
+    p.add_argument("--registry", default=str(LoftPaths.REGISTRY_DIR))
+
+
 def _archive_command(
     sub: Any,
     *,
@@ -935,6 +1003,7 @@ def build_parser() -> argparse.ArgumentParser:
     _verify_command(sub)
     _migrate_command(sub)
     _rebuild_command(sub)
+    _withdraw_command(sub)
     _export_command(sub)
     _backup_command(sub)
     _nightly_command(sub)

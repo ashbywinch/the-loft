@@ -273,12 +273,31 @@ class Transcriber:
             RowTranscript(rows=tuple(one.rows), text=one.text, kind=one.kind, injection_after=one.injection_after)
             for one in band_transcripts
         ]
+        # A row the second look read alone REPLACES the band's reading of it: the
+        # band carried its neighbours' ink and came back blank or doubled, the
+        # masked crop carried only that row's ink. Dropping every single-row
+        # segment that names it is what makes the read-again worth doing.
+        settled = {number for number, text in alone.items() if text}
+        replaced: dict[int, tuple[str, int | None]] = {}
+        kept: list[RowTranscript] = []
+        for one in transcripts:
+            if len(one.rows) == 1 and one.rows[0] in settled:
+                replaced.setdefault(one.rows[0], (one.kind, one.injection_after))
+                continue
+            kept.append(one)
+        transcripts = kept
         covered = {number for one in transcripts for number in one.rows}
         for row in sorted(self.rows, key=lambda r: r.number):
             if row.number in covered:
                 continue
+            kind, injection_after = replaced.get(row.number, ("body", None))
             transcripts.append(
-                RowTranscript(rows=(row.number,), text=alone.get(row.number) or "", kind="body", injection_after=None)
+                RowTranscript(
+                    rows=(row.number,),
+                    text=alone.get(row.number) or "",
+                    kind=kind,
+                    injection_after=injection_after,
+                )
             )
         transcripts.sort(key=lambda one: min(one.rows))
         return json.dumps({"segments": [one.to_dict() for one in transcripts]})

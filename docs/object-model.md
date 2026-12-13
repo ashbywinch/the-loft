@@ -216,7 +216,8 @@ person↔person (family links), person↔place ("lived at", "worked at"),
 person↔item ("owned"), theme↔item (curated), and any other pair — the
 `kind` names the relation, recorded as-is when the link is made.
 **`status` is the record disposition for every entity kind** — `proposed |
-confirmed | rejected` — with `basis_json` holding the basis and confidence;
+confirmed | rejected | deleted` — with `basis_json` holding the basis and
+confidence; `deleted` is the tombstone the reads filter, never a missing row;
 the review responses map through `05` §18.2 and `estimated` is a display. No `Entities` collection class: the
 collections are per type and the **`Records`** class exposes them
 (people, places, orgs, items, themes); `tools/memory.py`'s `Knowledge`

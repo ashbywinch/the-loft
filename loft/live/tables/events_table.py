@@ -71,6 +71,14 @@ class EventsTable(Table):
             (change_id,),
         ).fetchall()
 
+    def for_release(self, app_version: str) -> list[sqlite3.Row]:
+        """One build's events, in sequence order — the release withdrawal's target."""
+        return self.connection.execute(
+            f"""SELECT {", ".join(self.COLUMNS)} FROM events
+                WHERE app_version = ? ORDER BY seq""",
+            (app_version,),
+        ).fetchall()
+
     def for_kinds(self, *entity_kinds: str) -> list[sqlite3.Row]:
         """Every event of several kinds, in sequence order."""
         marks = ", ".join("?" for _ in entity_kinds)

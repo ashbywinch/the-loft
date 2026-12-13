@@ -71,6 +71,7 @@ from loft.live.withdrawal import Withdrawal, Withdrawals
 from tools.records import Person
 
 
+# lucidlint: ignore latent-class TECHSPEC §19.3 the one facade; a rebuild and its reads share the connection
 class LiveStore:
     """The SQLite live store: one connection, one writer, one change at a time."""
 
@@ -137,6 +138,13 @@ class LiveStore:
         edited (TECHSPEC/05 §18.7)."""
         with self.change(actor=actor, note=f"withdraw {change_id}") as change:
             withdrawal = change.withdrawals.of_change(change_id, reason=reason, force=force)
+        self.rebuild_all()
+        return withdrawal
+
+    def withdraw_release(self, app_version: str, *, reason: str, actor: str, force: bool = False) -> Withdrawal:
+        """Undo every change one build made, as one compensation change."""
+        with self.change(actor=actor, note=f"withdraw release {app_version}") as change:
+            withdrawal = change.withdrawals.of_release(app_version, reason=reason, force=force)
         self.rebuild_all()
         return withdrawal
 

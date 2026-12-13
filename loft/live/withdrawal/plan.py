@@ -1,18 +1,24 @@
-"""The withdrawal plan — what each entity the change touched needs.
+"""The withdrawal plan — what each entity the target touched needs.
 
 The classification is a read of the log alone (TECHSPEC/05 §18.7): an entity
-with no event before the change was created by it and is tombstoned; one with a
-prior payload is restored; a merge and a kind without a compensation are
-findings; a later edit to a field the restore would overwrite is a conflict
-unless the operator forces it.
+with no event before the target was created by it; one with a prior payload is
+restored; a merge is a finding. A created record is tombstoned only where the
+kind has a tombstone — the identity and item records, and a document — and a
+created batch, page, session, claim or job is a finding, because those readers
+have no state that hides a record.
+
+A later edit to a field the restore would overwrite is a conflict unless the
+operator forces it.
 """
 
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass, replace
 from typing import Any, ClassVar
 
+from loft.live.document_row import DocumentPayload
 from loft.live.items import ItemPayload, item_payload
 from loft.live.tables import EventsTable
 from loft.live.withdrawal.compensation import Compensation
@@ -32,36 +38,67 @@ class EntityRef:
 class WithdrawalPlan:
     """The compensation events, the operator's open items, and the refusals."""
 
-    # the kinds a change can be withdrawn from; the rest need a tombstone of
-    # their own before a created record can be undone
-    SUPPORTED_KINDS: ClassVar[tuple[str, ...]] = ("person", "place", "org", "theme", "relationship", "item")
+    # the kinds a created record can be removed from; the rest have no state a
+    # reader filters, so a created one is refused rather than left half-undone
+    TOMBSTONE_KINDS: ClassVar[tuple[str, ...]] = (
+        "person",
+        "place",
+        "org",
+        "theme",
+        "relationship",
+        "item",
+        "document",
+    )
 
     compensations: tuple[Compensation, ...]
     needs_attention: tuple[str, ...]
     findings: tuple[str, ...]
+    affected_change_ids: tuple[str, ...]
 
     @classmethod
     def of_change(cls, events: EventsTable, change_id: str, *, force: bool) -> WithdrawalPlan:
-        """Classify every entity the change wrote, oldest first."""
+        """Classify every entity one change wrote, oldest first."""
+        targets = events.for_change(change_id)
+        return cls._of(events, targets, lambda event: event["change_id"] == change_id, force=force)
+
+    @classmethod
+    def of_release(cls, events: EventsTable, app_version: str, *, force: bool) -> WithdrawalPlan:
+        """Classify every entity one build's events touched, oldest first."""
+        targets = events.for_release(app_version)
+        return cls._of(events, targets, lambda event: str(event["app_version"]) == app_version, force=force)
+
+    @classmethod
+    def _of(
+        cls,
+        events: EventsTable,
+        targets: Sequence[Any],
+        is_target: Callable[[Any], bool],
+        *,
+        force: bool,
+    ) -> WithdrawalPlan:
         compensations: list[Compensation] = []
         needs: list[str] = []
         findings: list[str] = []
-        for ref in _touched(events.for_change(change_id)):
+        for ref in _touched(targets):
             if ref.entity_kind == "command":
                 continue  # the command did apply; its effect is what the events undo
             history = events.for_entity(ref.entity_kind, ref.entity_id)
-            bad = [event for event in history if event["change_id"] == change_id]
+            bad = [event for event in history if is_target(event)]
+            if not bad:
+                continue
             first, last, current = bad[0], bad[-1], history[-1]
             if any(event["event_type"] in ("merged", "unmerged") for event in bad):
                 findings.append(f"a merge on {ref.entity_kind} {ref.entity_id} needs its own withdrawal")
                 continue
-            if ref.entity_kind not in cls.SUPPORTED_KINDS:
-                findings.append(f"{ref.entity_kind} {ref.entity_id} has no withdrawal yet")
-                continue
-            if current["event_type"] == "deleted" and current["change_id"] != change_id:
+            if current["event_type"] == "deleted" and not is_target(current):
                 continue  # a later change has already removed it
             prior = [event for event in history if event["seq"] < first["seq"]]
             if not prior or prior[-1]["event_type"] == "deleted":
+                if ref.entity_kind not in cls.TOMBSTONE_KINDS:
+                    findings.append(
+                        f"{ref.entity_kind} {ref.entity_id} was created by the change and has no tombstone yet"
+                    )
+                    continue
                 compensations.append(
                     Compensation(
                         entity_kind=ref.entity_kind,
@@ -96,11 +133,12 @@ class WithdrawalPlan:
             compensations=tuple(compensations),
             needs_attention=tuple(needs),
             findings=tuple(findings),
+            affected_change_ids=tuple(dict.fromkeys(str(event["change_id"]) for event in targets)),
         )
 
 
-def _touched(events: list[Any]) -> list[EntityRef]:
-    """The distinct entities a change wrote, in the order it first wrote them."""
+def _touched(events: Sequence[Any]) -> list[EntityRef]:
+    """The distinct entities a set of events wrote, in first-written order."""
     found: list[EntityRef] = []
     seen: set[tuple[str, str]] = set()
     for event in events:
@@ -117,21 +155,25 @@ def _next_version(current: Any) -> int | None:
 
 
 def _tombstone(entity_kind: str, payload: str) -> str:
-    """The payload that removes the record: a minimal tombstone for an item (its
-    payload carries no state of its own), the current payload for the rest
-    (their fold deletes the row on `deleted`)."""
-    if entity_kind != "item":
-        return payload
-    record = ItemPayload.from_dict(json.loads(payload))
-    raw = record.item.to_dict()
-    # lucidlint: ignore record-shape the item tombstone wire; Item.from_dict is the validating seam
-    tombstone = Item.from_dict(
-        {
-            "id": raw["id"],
-            "type": raw["type"],
-            "title": str(raw.get("title", "")),
-            "status": "deleted",
-            "reason": "the change was withdrawn",
-        }
-    )
-    return item_payload(tombstone, (), ())
+    """The payload that removes the record: a minimal tombstone for an item and
+    a document (their payload carries the state), the current payload for the
+    rest (their fold deletes the row on `deleted`)."""
+    if entity_kind == "item":
+        record = ItemPayload.from_dict(json.loads(payload))
+        raw = record.item.to_dict()
+        # lucidlint: ignore record-shape the item tombstone wire; Item.from_dict is the validating seam
+        tombstone = Item.from_dict(
+            {
+                "id": raw["id"],
+                "type": raw["type"],
+                "title": str(raw.get("title", "")),
+                "status": "deleted",
+                "reason": "the change was withdrawn",
+            }
+        )
+        return item_payload(tombstone, (), ())
+    if entity_kind == "document":
+        document = DocumentPayload.from_dict(json.loads(payload))
+        removed = DocumentPayload(replace(document.document, status="deleted"), ())
+        return json.dumps(removed.to_dict(), sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    return payload

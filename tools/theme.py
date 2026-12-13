@@ -13,7 +13,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
-from tools.records import RECORD_STATUSES
+from tools.record_statuses import RECORD_STATUSES
 
 
 @dataclass(frozen=True)

@@ -31,6 +31,7 @@ from tools.date_mention import DateMention
 from tools.dated_fact import PRECISIONS, DatedFact, viable_date
 from tools.gone_person import GonePerson
 from tools.gone_place import GonePlace
+from tools.record_statuses import RECORD_STATUSES, RecordStatus
 from tools.ref import Ref
 from tools.split_item import SplitItem
 from tools.theme import Theme
@@ -221,8 +222,6 @@ def _proposed_basis(key: str, value: Mapping[str, Any]) -> dict[str, str]:
 # "estimated" is the only status a person may give their own guess; agents
 # must not mark their guesses estimated (they get proposed), and nothing
 # reaches confirmed without being confirmed (user).
-RECORD_STATUSES = frozenset({"confirmed", "proposed", "estimated", "rejected"})
-RecordStatus = Literal["confirmed", "proposed", "estimated", "rejected"]
 
 
 def _status(raw: Mapping[str, Any]) -> RecordStatus:

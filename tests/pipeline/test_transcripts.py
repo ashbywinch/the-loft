@@ -187,3 +187,22 @@ def test_a_row_read_alone_replaces_the_bands_doubled_reading() -> None:
     assert [segment["rows"] for segment in answer["segments"]] == [[1], [2]]
     assert answer["segments"][0]["transcript"] == "the settled line"
     assert answer["segments"][0]["type"] == "note"
+
+
+def test_a_row_named_by_two_bands_is_read_once() -> None:
+    """Bands overlap at their edges: the same row named by two segments is one
+    line on the page, not two."""
+    from types import SimpleNamespace
+
+    from pipeline.transcribe.transcripts import RowTranscript, Transcriber
+
+    transcriber = Transcriber.__new__(Transcriber)
+    object.__setattr__(transcriber, "rows", [SimpleNamespace(number=1)])
+    bands = [
+        RowTranscript(rows=(1,), text="the line", kind="body", injection_after=None),
+        RowTranscript(rows=(1,), text="the line again", kind="body", injection_after=None),
+    ]
+
+    answer = json.loads(transcriber.answer(bands, {}))
+
+    assert [segment["rows"] for segment in answer["segments"]] == [[1]]

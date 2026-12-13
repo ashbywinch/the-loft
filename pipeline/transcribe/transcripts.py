@@ -273,6 +273,18 @@ class Transcriber:
             RowTranscript(rows=tuple(one.rows), text=one.text, kind=one.kind, injection_after=one.injection_after)
             for one in band_transcripts
         ]
+        # A segment that names the SAME rows as one already read is the bands
+        # overlapping, and keeping both duplicates the page's lines (the same
+        # sentence twice, in the text and in the layout). A segment that adds a
+        # row is kept whole — its text belongs to all of its rows.
+        seen_rows: set[tuple[int, ...]] = set()
+        read_once: list[RowTranscript] = []
+        for one in transcripts:
+            if one.rows in seen_rows:
+                continue
+            seen_rows.add(one.rows)
+            read_once.append(one)
+        transcripts = read_once
         # A row the second look read alone REPLACES the band's reading of it: the
         # band carried its neighbours' ink and came back blank or doubled, the
         # masked crop carried only that row's ink. Dropping every single-row

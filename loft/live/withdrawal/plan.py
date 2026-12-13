@@ -2,10 +2,10 @@
 
 The classification is a read of the log alone (TECHSPEC/05 §18.7): an entity
 with no event before the target was created by it; one with a prior payload is
-restored; a merge is a finding. A created record is tombstoned only where the
-kind has a tombstone — the identity and item records, and a document — and a
-created batch, page, session, claim or job is a finding, because those readers
-have no state that hides a record.
+restored; a merge is compensated by its own unmerge. A created record is
+tombstoned only where the kind has a tombstone — the identity and item records,
+and a document — and a created batch, page, session, claim or job is a finding,
+because those readers have no state that hides a record.
 
 A later edit to a field the restore would overwrite is a conflict unless the
 operator forces it.
@@ -19,6 +19,7 @@ from dataclasses import dataclass, replace
 from typing import Any, ClassVar
 
 from loft.live.document_row import DocumentPayload
+from loft.live.identity.merge import MergePayload
 from loft.live.items import ItemPayload, item_payload
 from loft.live.tables import EventsTable
 from loft.live.withdrawal.compensation import Compensation
@@ -87,8 +88,13 @@ class WithdrawalPlan:
             if not bad:
                 continue
             first, last, current = bad[0], bad[-1], history[-1]
+            if bad[-1]["event_type"] == "merged":
+                compensation = _unmerge(ref, bad[-1], history, findings)
+                if compensation is not None:
+                    compensations.append(compensation)
+                continue
             if any(event["event_type"] in ("merged", "unmerged") for event in bad):
-                findings.append(f"a merge on {ref.entity_kind} {ref.entity_id} needs its own withdrawal")
+                findings.append(f"an unmerge on {ref.entity_kind} {ref.entity_id} is not withdrawn yet")
                 continue
             if current["event_type"] == "deleted" and not is_target(current):
                 continue  # a later change has already removed it
@@ -135,6 +141,33 @@ class WithdrawalPlan:
             findings=tuple(findings),
             affected_change_ids=tuple(dict.fromkeys(str(event["change_id"]) for event in targets)),
         )
+
+
+def _unmerge(ref: EntityRef, merge: Any, history: Sequence[Any], findings: list[str]) -> Compensation | None:
+    """The compensation for a merge: an `unmerged` event that drops the alias
+    and restores the record the loser held before it. A merge with later edits,
+    or one whose prior state is itself a merge, is a finding: the record has
+    moved in a way this rule cannot put back."""
+    if [event for event in history if event["seq"] > merge["seq"]]:
+        findings.append(f"a merge on {ref.entity_kind} {ref.entity_id} has later edits")
+        return None
+    prior = [event for event in history if event["seq"] < merge["seq"]]
+    if not prior or prior[-1]["event_type"] in ("merged", "unmerged"):
+        findings.append(f"a merge on {ref.entity_kind} {ref.entity_id} has no record before it")
+        return None
+    note = MergePayload.from_dict(json.loads(str(merge["payload"])))
+    payload = MergePayload(
+        record=json.loads(str(prior[-1]["payload"])),
+        merged_into=note.merged_into,
+        by=note.by,
+    )
+    return Compensation(
+        entity_kind=ref.entity_kind,
+        entity_id=ref.entity_id,
+        event_type="unmerged",
+        entity_version=_next_version(merge),
+        payload=payload.to_json(),
+    )
 
 
 def _touched(events: Sequence[Any]) -> list[EntityRef]:

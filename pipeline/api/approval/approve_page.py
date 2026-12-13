@@ -8,9 +8,9 @@ from datetime import UTC, datetime
 from typing import Any
 
 from document.document import Document
+from document.document_facts import DocumentFacts
 from pipeline.api.approval.approval import Approval
 from pipeline.api.approval.approval_context import ApprovalContext
-from pipeline.api.approval.document_facts import DocumentFacts
 from pipeline.api.approval.page_agreement import PageAgreement
 from pipeline.artefacts import BatchArtefacts
 from pipeline.batch_record import BatchRecord

@@ -11,8 +11,8 @@ from pathlib import Path
 
 import pytest
 
-from pipeline.document_facts import DocumentFacts
-from tools.dated_fact import viable_date
+from document.date_form import viable_date
+from document.document_facts import DocumentFacts
 
 FIXTURE = json.loads((Path(__file__).parent.parent / "document" / "fixtures" / "dates.json").read_text())
 

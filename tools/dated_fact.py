@@ -17,7 +17,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
-from document.date_form import PRECISIONS, viable_date  # noqa: F401 — re-exported for the existing importers
+from document.date_form import PRECISIONS, viable_date
 
 
 @dataclass(frozen=True)

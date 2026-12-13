@@ -10,14 +10,20 @@ extra_headers = '{"cf-aig-request-timeout": "1800000", "cf-aig-max-attempts": "0
 
 [config]
 model = "openai/dynamic/fallback2"  # the handler strips the "openai/" prefix and sends "dynamic/fallback2" to api_base — the gateway's fallback2 DYNAMIC ROUTE (OpenCode primary → DeepSeek fallback). A raw provider model id bypasses the route, so a provider failure takes the review down with it instead of failing over; the route is what carries the failover.
-# Both numbers state the model's REAL window, in tokens. `max_model_tokens` is
-# the input budget and `custom_model_max_tokens` the window the answer's room is
-# derived from: pr-agent subtracts the one from the other to size the reply.
-# Input at or above the window leaves the answer no room, and a reply that runs
-# out of room is empty (finish_reason: length) — the review is lost, not
-# shortened. 128k is the window the gateway's route answers within.
+# The route answers within a window far wider than the per-call budget, and its
+# REPLY is capped near 9k tokens. These two numbers are that budget, not the
+# window: `max_model_tokens` is how much diff one call may carry, and
+# `custom_model_max_tokens` is the room the reply is sized from. A review reads
+# a chunk of diff per call, so 128k keeps every call's prompt inside what the
+# route serves.
 custom_model_max_tokens = 128000
 max_model_tokens = 128000
+# The review answers with reasoning OFF. The route's reply cap is spent by
+# deliberation before a finding is written: a review pass given reasoning
+# returns empty content (finish_reason: length) on a large chunk while the same
+# prompt answers immediately with it off. The findings are the answer; the
+# instructions carry the judgement.
+reasoning_effort = "none"
 ai_timeout = 1800
 fallback_models = []
 repo_context_from_default_branch = true  # the standards come from main: a PR must not supply the rule it is judged by

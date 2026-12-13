@@ -17,5 +17,6 @@ from loft.live.compat_pages.adjusted_rows import adjusted_rows
 from loft.live.compat_pages.classify_compatibility import ClassifyCompatibility
 from loft.live.compat_pages.page_compatibility import PageCompatibility
 from loft.live.compat_pages.page_export_error import PageExportError
+from loft.live.compat_pages.work_export import WorkExport
 
-__all__ = ["adjusted_rows", "ClassifyCompatibility", "PageCompatibility", "PageExportError"]
+__all__ = ["adjusted_rows", "ClassifyCompatibility", "PageCompatibility", "PageExportError", "WorkExport"]

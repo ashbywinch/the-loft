@@ -6,7 +6,6 @@ from __future__ import annotations
 
 import json
 import os
-import time
 from pathlib import Path
 
 import pytest
@@ -737,6 +736,12 @@ def test_set_page_job_clears_when_empty(tmp_path: Path) -> None:
     assert page_job_state("adopt-0001", tmp_path) == {}
 
 
+# two epochs no wall clock will cross during a test run: a reading in 1970 is
+# older than any state written now, one in 2033 is newer
+LONG_AGO = 1_000_000.0
+LONG_HENCE = 2_000_000_000.0
+
+
 def _read_page(tmp_path: Path, written_at: float) -> Path:
     """A page's reading, stamped at `written_at`."""
     batch = tmp_path / "adopt-0001"
@@ -751,7 +756,7 @@ def test_a_job_state_older_than_the_pages_reading_is_not_reported(tmp_path: Path
     """A failed re-read the page's later reading has superseded is not a
     warning about the current text: the state is older than the reading it
     would call stale."""
-    _read_page(tmp_path, written_at=time.time() + 60)
+    _read_page(tmp_path, written_at=LONG_HENCE)
     set_page_job("adopt-0001", "p1.jpg", "failed", tmp_path)
 
     assert page_job_state("adopt-0001", tmp_path) == {}
@@ -773,7 +778,7 @@ def test_an_unreadable_job_state_is_a_logged_failure(tmp_path: Path, caplog: pyt
 
 
 def test_a_job_state_newer_than_the_pages_reading_is_reported(tmp_path: Path) -> None:
-    _read_page(tmp_path, written_at=time.time() - 60)
+    _read_page(tmp_path, written_at=LONG_AGO)
     set_page_job("adopt-0001", "p1.jpg", "failed", tmp_path)
 
     assert page_job_state("adopt-0001", tmp_path) == {"p1.jpg": "failed"}
@@ -782,7 +787,7 @@ def test_a_job_state_newer_than_the_pages_reading_is_reported(tmp_path: Path) ->
 def test_a_bare_state_is_not_a_record_until_the_migration_converts_it(tmp_path: Path) -> None:
     """The old bare-state shape is the migration's business: no reader knows it,
     so a file nobody converted reports nothing."""
-    _read_page(tmp_path, written_at=time.time() - 60)
+    _read_page(tmp_path, written_at=LONG_AGO)
     path = tmp_path / "adopt-0001" / "ocr-guess" / ".jobs.json"
     path.write_text(json.dumps({"p1.jpg": "failed"}))
 
@@ -792,7 +797,7 @@ def test_a_bare_state_is_not_a_record_until_the_migration_converts_it(tmp_path: 
     assert page_job_state("adopt-0001", tmp_path) == {"p1.jpg": "failed"}
 
     # the page is read again after the file was written: the state is spent
-    receipt = _read_page(tmp_path, written_at=time.time() + 60)
+    receipt = _read_page(tmp_path, written_at=LONG_HENCE)
     assert page_job_state("adopt-0001", tmp_path) == {}
     assert receipt.exists()
 
@@ -826,8 +831,8 @@ def test_migrate_job_states_leaves_a_record_shaped_file_alone(tmp_path: Path) ->
 
 def test_demote_stale_jobs_marks_killed_transcriptions_failed(tmp_path: Path) -> None:
     """A server restart kills the reprocess threads — pages left
-    "transcribing" demote to "failed" (their re-read never completed; the
-    text is stale and the warning must show, 2026-08-16)."""
+    "transcribing" demote to "failed": their re-read never completed, so the
+    text is stale and the warning must show."""
     set_page_job("adopt-0001", "p1.jpg", "transcribing", tmp_path)
     set_page_job("adopt-0001", "p2.jpg", "failed", tmp_path)
     demote_stale_jobs(tmp_path)

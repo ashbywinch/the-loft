@@ -1672,8 +1672,8 @@ class Server:
         migrate_job_states(LoftPaths.WORK_DIR)
         # a previous run's reprocess threads died with the process — any page
         # left "transcribing" demotes to "failed" (its text is stale; the
-        # warning shows, never a silent half-done page, 2026-08-16). The live
-        # store's demotion runs in build_app, after the services are bound.
+        # warning shows, never a silent half-done page). The live store's
+        # demotion runs in build_app, after the services are bound.
         if self.config.live is None:
             demote_stale_jobs(LoftPaths.WORK_DIR)
         app = build_app(self.config)

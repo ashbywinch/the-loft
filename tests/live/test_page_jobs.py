@@ -13,6 +13,7 @@ import json
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
+from unittest import mock
 
 import pytest
 
@@ -143,11 +144,10 @@ def test_a_stamp_without_an_offset_is_unreadable_not_local_time() -> None:
     corrupt record: it must not be guessed in the host's zone (a wrong age
     against the page's reading time) nor assumed to be UTC (which would hide
     the writer that produced it)."""
-    import time
     from datetime import UTC, datetime
 
     from loft.live.compat_pages.page_compatibility import _recorded_at
 
     assert _recorded_at("2026-01-01T00:00:00+00:00") == datetime(2026, 1, 1, tzinfo=UTC).timestamp()
-    before = time.time()
-    assert _recorded_at("2026-01-01T00:00:00") >= before  # the unreadable fallback: now
+    with mock.patch("loft.live.compat_pages.page_compatibility.time.time", return_value=1234.5):
+        assert _recorded_at("2026-01-01T00:00:00") == 1234.5  # the unreadable fallback: now

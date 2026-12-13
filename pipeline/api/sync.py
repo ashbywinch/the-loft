@@ -1118,8 +1118,7 @@ def migrate_job_states(work_dir: Path) -> None:
 def demote_stale_jobs(work_dir: Path) -> None:
     """A server restart kills the reprocess threads mid-flight — any page
     left "transcribing" never got its re-read (its text is stale), so it
-    demotes to "failed": the warning shows, never a silent half-done page
-    (2026-08-16)."""
+    demotes to "failed": the warning shows, never a silent half-done page."""
     for jobs_path in _job_state_files(work_dir):
         batch_id = jobs_path.parent.parent.name
         for page, state in page_job_state(batch_id, work_dir).items():

@@ -290,10 +290,10 @@ def test_the_field_merge_restores_only_what_the_bad_change_touched(
     assert outcome.conflicts == conflicts
 
 
-def _place() -> Any:
+def _place(place_id: str = "pl-riverfield", name: str = "Riverfield") -> Any:
     from tools.records import Place
 
-    return Place.from_dict({"id": "pl-riverfield", "name": "Riverfield", "precision": "town"})
+    return Place.from_dict({"id": place_id, "name": name, "precision": "town"})
 
 
 def _claim() -> ClaimOpening:
@@ -515,3 +515,101 @@ def test_a_merge_with_later_edits_is_listed_and_refused(store: Any) -> None:
 
     assert any("later edits" in finding for finding in caught.value.needs_attention)
     assert store.aliases.get("person", "p-meg") == "p-aria"
+
+
+# -- C5c: a merge is an identity-family verb, and its withdrawal is generic --
+
+
+def _theme(theme_id: str, title: str, item_ids: list[str]) -> Any:
+    from tools.theme import Theme
+
+    return Theme.from_dict({"id": theme_id, "title": title, "items": [{"id": item_id} for item_id in item_ids]})
+
+
+def _theme_edges(store: Any, theme_id: str) -> list[str]:
+    rows = store.connection.execute(
+        "SELECT item_id FROM theme_items WHERE theme_id = ? ORDER BY ordinal", (theme_id,)
+    ).fetchall()
+    return [row[0] for row in rows]
+
+
+def test_a_withdrawn_place_merge_drops_the_alias_and_restores_both_records(store: Any) -> None:
+    with store.change(actor="p-keeper") as change:
+        change.places.save(_place())
+        change.places.save(_place("pl-marble", "Marble"))
+    with store.change(actor="p-keeper") as change:
+        change.places.merge("pl-marble", "pl-riverfield", by="p-keeper")
+    target = change.change_id
+    assert store.aliases.get("place", "pl-marble") == "pl-riverfield"
+
+    store.withdraw(target, reason="a bad merge", actor="p-keeper")
+
+    assert store.aliases.get("place", "pl-marble") is None
+    assert store.places.require("pl-marble").name == "Marble"
+    assert store.places.require("pl-riverfield").name == "Riverfield"
+    assert [event["event_type"] for event in store.events_for("pl-marble", entity_kind="place")] == [
+        "created",
+        "merged",
+        "unmerged",
+    ]
+    assert [place.id for place in store.places.all()] == ["pl-riverfield", "pl-marble"]
+    before = Projections.digest(store.connection)
+    store.rebuild_all()
+    assert Projections.digest(store.connection) == before
+
+
+def test_a_withdrawn_theme_merge_restores_the_losers_child_rows(store: Any) -> None:
+    with store.change(actor="p-keeper") as change:
+        change.themes.save(_theme("t-ships", "The ships", ["object-2"]))
+        change.themes.save(_theme("t-boats", "The boats", ["object-1"]))
+    with store.change(actor="p-keeper") as change:
+        change.themes.merge("t-boats", "t-ships", by="p-keeper")
+    target = change.change_id
+
+    store.withdraw(target, reason="a bad merge", actor="p-keeper")
+
+    assert store.aliases.get("theme", "t-boats") is None
+    assert store.themes.require("t-boats").title == "The boats"
+    assert _theme_edges(store, "t-boats") == ["object-1"]
+    assert _theme_edges(store, "t-ships") == ["object-2"]
+    before = Projections.digest(store.connection)
+    store.rebuild_all()
+    assert Projections.digest(store.connection) == before
+
+
+def test_a_merge_with_no_record_before_it_is_refused(store: Any) -> None:
+    from loft.live.identity.merge import MergePayload
+
+    with store.change(actor="sync") as change:
+        change.append(
+            entity_kind="place",
+            entity_id="pl-ghost",
+            event_type="merged",
+            entity_version=1,
+            payload=MergePayload({"id": "pl-ghost", "name": "Ghost"}, "pl-riverfield", "sync").to_json(),
+        )
+    target = change.change_id
+
+    with pytest.raises(WithdrawalRefused) as caught:
+        store.withdraw(target, reason="a bad merge", actor="p-keeper")
+
+    assert any(
+        "place pl-ghost" in finding and "no record before it" in finding for finding in caught.value.needs_attention
+    )
+
+
+def test_a_release_withdraws_the_merges_its_build_made(store: Any) -> None:
+    with store.change(actor="p-keeper") as change:
+        change.places.save(_place())
+        change.places.save(_place("pl-marble", "Marble"))
+    store.app_version = "bad-1"
+    with store.change(actor="pipeline") as change:
+        change.places.merge("pl-marble", "pl-riverfield", by="pipeline")
+    store.app_version = "test"
+
+    withdrawal = store.withdraw_release("bad-1", reason="a bad build", actor="p-keeper")
+
+    assert withdrawal.affected_change_ids == (change.change_id,)
+    assert store.aliases.get("place", "pl-marble") is None
+    assert store.places.require("pl-marble").name == "Marble"
+    assert store.events_for("pl-marble", entity_kind="place")[-1]["event_type"] == "unmerged"

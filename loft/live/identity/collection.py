@@ -13,8 +13,10 @@ import sqlite3
 from dataclasses import replace
 from typing import Any
 
+from loft.live.aliases import Aliases
 from loft.live.errors import Conflict, NotFound, StaleVersion
 from loft.live.identity.kind import Kind
+from loft.live.identity.merge import Merge, MergePayload, merge_record
 from loft.live.identity_map import BasisKinds, basis_after
 from loft.live.person_row import RowPosition
 from loft.live.tables import Table
@@ -29,6 +31,7 @@ class Collection:
         self.connection: sqlite3.Connection = connection
         self.kind: Kind = kind
         self.table = kind.gateway(connection)
+        self.aliases: Aliases = Aliases(connection)
         self.change: Any | None = change
 
     def get(self, entity_id: str) -> Any | None:
@@ -36,10 +39,13 @@ class Collection:
         return None if row is None else self.kind.from_row(row)
 
     def all(self) -> tuple[Any, ...]:
-        """Every record in the archive's own order — the create sequence, so a
-        supersede keeps its position (B1's compatibility export preserves the
-        curated order)."""
-        return tuple(self.kind.from_row(row) for row in self.table.all_ordered_by_event(self.kind.entity_kind))
+        """Every current record in the archive's own order — the create
+        sequence, so a supersede keeps its position (B1's compatibility export
+        preserves the curated order). A merged-away id resolves to its
+        survivor and is not listed."""
+        losers = self.aliases.losers(self.kind.entity_kind)
+        records = (self.kind.from_row(row) for row in self.table.all_ordered_by_event(self.kind.entity_kind))
+        return tuple(record for record in records if self.kind.record_id_of(record) not in losers)
 
     def require(self, entity_id: str) -> Any:
         record = self.get(entity_id)
@@ -65,15 +71,28 @@ class Collection:
             event_type = "superseded"
             version = base + 1
         saved = replace(record, version=version)
-        event = self.change.append(
-            entity_kind=self.kind.entity_kind,
-            entity_id=entity_id,
-            event_type=event_type,
-            entity_version=version,
-            payload=json.dumps(saved.to_dict(), sort_keys=True, separators=(",", ":"), ensure_ascii=False),
+        self._advance(
+            saved,
+            event_type,
+            json.dumps(saved.to_dict(), sort_keys=True, separators=(",", ":"), ensure_ascii=False),
+            base=base,
         )
-        self._write(saved, RowPosition(version, event["event_no"], event["seq"], event["recorded_at"]), base)
         return saved
+
+    def merge(self, loser_id: str, survivor_id: str, by: str) -> Any:
+        """Merge one record id into another: a `merged` event names the
+        survivor and the alias redirects the loser. The loser's row stays for
+        the log; readers resolve it away through `aliases`."""
+        if loser_id == survivor_id:
+            raise Conflict("a record cannot merge into itself")
+        survivor = self.require(survivor_id)
+        loser = self.require(loser_id)
+        merge_record(
+            self.aliases,
+            Merge(entity_kind=self.kind.entity_kind, loser=loser, loser_id=loser_id, survivor_id=survivor_id, by=by),
+            self._write_merged,
+        )
+        return survivor
 
     def project(self, record: Any, *, version: int, position: RowPosition) -> None:
         """Write one replayed event's record — the rebuild's write, no event."""
@@ -132,6 +151,23 @@ class Collection:
         if self.change is None:
             raise Conflict(f"{self.kind.name} needs a change")
         return self.change
+
+    def _write_merged(self, record: Any, payload: MergePayload) -> int:
+        """The merge verb's write: the loser's row at its next version."""
+        merged = replace(record, version=record.version + 1)
+        return int(self._advance(merged, "merged", payload.to_json(), base=record.version)["seq"])
+
+    def _advance(self, record: Any, event_type: str, payload: str, *, base: int | None) -> Any:
+        """Append one event for the record as it stands and write its row."""
+        event = self._change().append(
+            entity_kind=self.kind.entity_kind,
+            entity_id=self.kind.record_id_of(record),
+            event_type=event_type,
+            entity_version=record.version,
+            payload=payload,
+        )
+        self._write(record, RowPosition(record.version, event["event_no"], event["seq"], event["recorded_at"]), base)
+        return event
 
     def _write(self, record: Any, position: RowPosition, base: int | None) -> None:
         if not self.table.upsert(self.kind.to_values(record, position), base=base):

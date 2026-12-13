@@ -2,10 +2,10 @@
 
 The classification is a read of the log alone (TECHSPEC/05 §18.7): an entity
 with no event before the target was created by it; one with a prior payload is
-restored; a merge is a finding. A created record is tombstoned only where the
-kind has a tombstone — the identity and item records, and a document — and a
-created batch, page, session, claim or job is a finding, because those readers
-have no state that hides a record.
+restored; a merge is compensated by its own unmerge. A created record is
+tombstoned only where the kind has a tombstone — the identity and item records,
+and a document — and a created batch, page, session, claim or job is a finding,
+because those readers have no state that hides a record.
 
 A later edit to a field the restore would overwrite is a conflict unless the
 operator forces it.
@@ -19,8 +19,8 @@ from dataclasses import dataclass, replace
 from typing import Any, ClassVar
 
 from loft.live.document_row import DocumentPayload
+from loft.live.identity.merge import MergePayload
 from loft.live.items import ItemPayload, item_payload
-from loft.live.people.merge_payload import MergePayload
 from loft.live.tables import EventsTable
 from loft.live.withdrawal.compensation import Compensation
 from loft.live.withdrawal.field_merge import FieldMerge
@@ -145,31 +145,28 @@ class WithdrawalPlan:
 
 def _unmerge(ref: EntityRef, merge: Any, history: Sequence[Any], findings: list[str]) -> Compensation | None:
     """The compensation for a merge: an `unmerged` event that drops the alias
-    and restores the loser's own record. A merge with later edits, or one whose
-    prior state is itself a merge, is a finding: the record and the edges have
-    moved in ways this rule cannot put back."""
-    if ref.entity_kind != "person":
-        findings.append(f"a merge on {ref.entity_kind} {ref.entity_id} is not a person merge")
-        return None
+    and restores the record the loser held before it. A merge with later edits,
+    or one whose prior state is itself a merge, is a finding: the record has
+    moved in a way this rule cannot put back."""
     if [event for event in history if event["seq"] > merge["seq"]]:
-        findings.append(f"a merge on person {ref.entity_id} has later edits")
+        findings.append(f"a merge on {ref.entity_kind} {ref.entity_id} has later edits")
         return None
     prior = [event for event in history if event["seq"] < merge["seq"]]
     if not prior or prior[-1]["event_type"] in ("merged", "unmerged"):
-        findings.append(f"a merge on person {ref.entity_id} has no record before it")
+        findings.append(f"a merge on {ref.entity_kind} {ref.entity_id} has no record before it")
         return None
-    note = json.loads(str(merge["payload"]))
+    note = MergePayload.from_dict(json.loads(str(merge["payload"])))
     payload = MergePayload(
-        person=json.loads(str(prior[-1]["payload"])),
-        merged_into=str(note["merged_into"]),
-        by=str(note["by"]),
+        record=json.loads(str(prior[-1]["payload"])),
+        merged_into=note.merged_into,
+        by=note.by,
     )
     return Compensation(
-        entity_kind="person",
+        entity_kind=ref.entity_kind,
         entity_id=ref.entity_id,
         event_type="unmerged",
         entity_version=_next_version(merge),
-        payload=json.dumps(payload.to_dict(), sort_keys=True, separators=(",", ":"), ensure_ascii=False),
+        payload=payload.to_json(),
     )
 
 

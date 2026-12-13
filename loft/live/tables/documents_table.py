@@ -40,6 +40,13 @@ class DocumentsTable(Table):
             (batch_id,),
         ).fetchall()
 
+    def for_item(self, item_id: str) -> list[sqlite3.Row]:
+        """The documents confirmed into one item, in id order."""
+        return self.connection.execute(
+            f"SELECT {', '.join(self.COLUMNS)} FROM documents WHERE item_id = ? ORDER BY document_id",
+            (item_id,),
+        ).fetchall()
+
     def batch_ids(self) -> tuple[str, ...]:
         """Every batch that has documents, in batch order."""
         rows = self.connection.execute("SELECT DISTINCT batch_id FROM documents ORDER BY batch_id").fetchall()

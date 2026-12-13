@@ -44,3 +44,11 @@ class ClaimsTable(Table):
             "WHERE origin_kind = ? AND origin_id = ? ORDER BY event_seq, claim_id",
             (origin_kind, origin_id),
         ).fetchall()
+
+    def open_for_subject(self, subject_kind: str, subject_id: str) -> list[sqlite3.Row]:
+        """The open claims naming one subject, oldest first."""
+        return self.connection.execute(
+            f"SELECT {', '.join(self.COLUMNS)} FROM {self.TABLE} "
+            "WHERE subject_kind = ? AND subject_id = ? AND state = 'open' ORDER BY event_seq, claim_id",
+            (subject_kind, subject_id),
+        ).fetchall()

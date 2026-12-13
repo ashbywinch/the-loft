@@ -4,8 +4,10 @@ The classification is a read of the log alone (TECHSPEC/05 §18.7): an entity
 with no event before the target was created by it; one with a prior payload is
 restored; a merge is compensated by its own unmerge. A created record is
 tombstoned only where the kind has a tombstone — the identity and item records,
-and a document — and a created batch, page, session, claim or job is a finding,
-because those readers have no state that hides a record.
+and a document — and the tombstoned record lists the links later changes made
+to it in `needs_attention`; a created batch, page, session, claim or job is a
+finding naming the path that recovers it, because those readers have no state
+that hides a record.
 
 A later edit to a field the restore would overwrite is a conflict unless the
 operator forces it.
@@ -23,6 +25,7 @@ from loft.live.identity.merge import MergePayload
 from loft.live.items import ItemPayload, item_payload
 from loft.live.tables import EventsTable
 from loft.live.withdrawal.compensation import Compensation
+from loft.live.withdrawal.dependents import Dependents
 from loft.live.withdrawal.field_merge import FieldMerge
 from tools.records import Item
 
@@ -80,6 +83,7 @@ class WithdrawalPlan:
         compensations: list[Compensation] = []
         needs: list[str] = []
         findings: list[str] = []
+        tombstoned: list[EntityRef] = []
         for ref in _touched(targets):
             if ref.entity_kind == "command":
                 continue  # the command did apply; its effect is what the events undo
@@ -101,9 +105,7 @@ class WithdrawalPlan:
             prior = [event for event in history if event["seq"] < first["seq"]]
             if not prior or prior[-1]["event_type"] == "deleted":
                 if ref.entity_kind not in cls.TOMBSTONE_KINDS:
-                    findings.append(
-                        f"{ref.entity_kind} {ref.entity_id} was created by the change and has no tombstone yet"
-                    )
+                    findings.append(_no_tombstone(ref))
                     continue
                 compensations.append(
                     Compensation(
@@ -114,6 +116,7 @@ class WithdrawalPlan:
                         payload=_tombstone(ref.entity_kind, str(current["payload"])),
                     )
                 )
+                tombstoned.append(ref)
                 continue
             payload = str(prior[-1]["payload"])
             if last["seq"] != current["seq"]:
@@ -135,12 +138,34 @@ class WithdrawalPlan:
                     payload=payload,
                 )
             )
+        written = frozenset((compensation.entity_kind, compensation.entity_id) for compensation in compensations)
+        dependents = Dependents(events.connection)
+        for ref in tombstoned:
+            needs.extend(dependents.of(ref.entity_kind, ref.entity_id, exclude=written))
         return cls(
             compensations=tuple(compensations),
             needs_attention=tuple(needs),
             findings=tuple(findings),
             affected_change_ids=tuple(dict.fromkeys(str(event["change_id"]) for event in targets)),
         )
+
+
+def _no_tombstone(ref: EntityRef) -> str:
+    """The refusal for a created kind with no tombstone: name the record and
+    the path that recovers it. A page or batch is re-run through the pipeline,
+    never deleted (TECHSPEC/03 §16.14.2)."""
+    if ref.entity_kind == "batch":
+        return (
+            f"batch {ref.entity_id} was created by the change and has no tombstone — "
+            f're-run it: make pipeline ARGS="process {ref.entity_id}"'
+        )
+    if ref.entity_kind == "page":
+        batch_id = ref.entity_id.split("/", 1)[0]
+        return (
+            f"page {ref.entity_id} was created by the change and has no tombstone — "
+            f're-run its batch: make pipeline ARGS="process {batch_id}"'
+        )
+    return f"{ref.entity_kind} {ref.entity_id} was created by the change and has no tombstone yet"
 
 
 def _unmerge(ref: EntityRef, merge: Any, history: Sequence[Any], findings: list[str]) -> Compensation | None:

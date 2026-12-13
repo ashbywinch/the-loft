@@ -738,3 +738,16 @@ def test_a_dependent_created_by_the_same_change_is_not_listed(store: Any) -> Non
 
     assert withdrawal.needs_attention == ()
     assert store.people.get("p-aria") is None and store.items.get("i-letter") is not None
+
+
+def test_a_withdrawn_person_create_lists_a_later_merge_that_redirects_it(store: Any) -> None:
+    with store.change(actor="p-keeper") as change:
+        change.people.save(_person())
+    target = change.change_id
+    with store.change(actor="p-keeper") as change:
+        change.people.save(_person(person_id="p-aria-b", name="Aria Barlow"))
+        change.people.merge("p-aria", "p-aria-b", by="p-keeper")
+
+    withdrawal = store.withdraw(target, reason="a bad import", actor="p-keeper")
+
+    assert "a merge still redirects person p-aria to p-aria-b" in withdrawal.needs_attention

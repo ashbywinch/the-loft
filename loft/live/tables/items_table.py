@@ -39,6 +39,11 @@ class ItemsTable(Table):
         """Every item's id and stored version — the migration's version check."""
         return self.connection.execute("SELECT item_id, version FROM items").fetchall()
 
+    def unmapped(self) -> list[sqlite3.Row]:
+        """Every item's id and its unmapped fields — where the links outside
+        `item_refs` live: the comment anchor and the kept extraction matches."""
+        return self.connection.execute("SELECT item_id, extra_json FROM items ORDER BY item_id").fetchall()
+
     def non_deleted_ids(self, limit: int) -> list[sqlite3.Row]:
         """A sample of live item ids, in id order."""
         return self.connection.execute(

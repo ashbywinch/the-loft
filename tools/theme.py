@@ -13,6 +13,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
+from tools.records import RECORD_STATUSES
+
 
 @dataclass(frozen=True)
 class Theme:
@@ -20,6 +22,7 @@ class Theme:
     reads named."""
 
     raw: dict[str, Any]
+    status: str = "confirmed"
     version: int = 0  # the live store's optimistic token; never serialised
 
     @property
@@ -39,11 +42,18 @@ class Theme:
     def from_dict(cls, raw: dict[str, Any]) -> Theme:
         """A theme record — its id and title are required (the table's
         records are named things), everything else is the curator's."""
-        theme = cls(dict(raw))
+        status = str(raw.get("status", "confirmed"))
+        if status not in RECORD_STATUSES:
+            raise ValueError(f"bad theme status: {status!r}")
+        theme = cls(dict(raw), status=status)
         if not theme.id.strip() or not theme.title.strip():
             raise ValueError(f"theme records need id and title: {raw!r}")
         return theme
 
     def to_dict(self) -> dict[str, Any]:
-        """The theme as its wire record — exactly what the curator wrote."""
-        return dict(self.raw)
+        """The theme as its wire record — the curator's fields, and a status
+        only when it is not the default."""
+        out = dict(self.raw)
+        if self.status != "confirmed":
+            out["status"] = self.status
+        return out

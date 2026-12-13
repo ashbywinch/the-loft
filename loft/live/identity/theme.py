@@ -28,7 +28,7 @@ def _values(theme: Theme, position: RowPosition) -> tuple[Any, ...]:
         theme.title,
         str(raw.get("subtitle", "")),
         1 if raw.get("seeded") else 0,
-        str(raw.get("status", "confirmed")),
+        theme.status,
         json_column(raw.get("basis")),
         json_column(raw),
         position.version,
@@ -39,7 +39,8 @@ def _values(theme: Theme, position: RowPosition) -> tuple[Any, ...]:
 
 
 def _row(row: sqlite3.Row) -> Theme:
-    return replace(Theme.from_dict(json.loads(row["body_json"])), version=row["version"])
+    record = Theme.from_dict(json.loads(row["body_json"]))
+    return replace(record, status=str(row["status"]), version=row["version"])
 
 
 def _write_items(connection: sqlite3.Connection, theme: Theme) -> None:

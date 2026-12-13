@@ -11,6 +11,7 @@ the log, and the old-shape exporters follow.
 
 from __future__ import annotations
 
+import json
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -288,6 +289,8 @@ def test_the_rebuild_reproduces_the_withdrawn_state(store: Any) -> None:
         ({"name": "A"}, {"name": "B"}, {"name": "C"}, {"name": "A"}, ("name",)),
         ({"name": "A", "bio": ""}, {"name": "B", "bio": ""}, {"name": "B", "bio": "y"}, {"name": "A", "bio": "y"}, ()),
         ({"name": "A"}, {"name": "B", "note": "n"}, {"name": "B", "note": "n"}, {"name": "A"}, ()),
+        ({"name": "A"}, {}, {"name": "A"}, {"name": "A"}, ()),
+        ({}, {"note": "n"}, {}, {}, ()),
     ],
 )
 def test_the_field_merge_restores_only_what_the_bad_change_touched(
@@ -317,3 +320,164 @@ def _claim() -> ClaimOpening:
         phase="disposition",
         evidence="the evidence",
     )
+
+
+# -- C5b: a release, the pipeline kinds, and the work files -----------------
+
+
+def _reading(text: str) -> Any:
+    from pipeline.rows_reading import RowsReading
+
+    return RowsReading(
+        page="p1.jpg",
+        width=100,
+        height=200,
+        lines=[{"index": 0, "text": text, "box": [1, 2, 3, 4], "orientation": 0, "box_source": "reader"}],
+    )
+
+
+def _batch(store: Any, tmp_path: Path) -> None:
+    from loft.live.adopt_writes import AdoptWrites
+    from pipeline.batch_record import BatchRecord
+
+    record = BatchRecord(batch_id="adopt-0001", path=tmp_path / "pile", pages={"p1.jpg": "hash-1"})
+    _ = AdoptWrites(store).register(record)
+    registry = tmp_path / "registry"
+    registry.mkdir(exist_ok=True)
+    _ = (registry / "adopt-0001.json").write_text(json.dumps(record.to_dict()), encoding="utf-8")
+
+
+def test_a_withdrawn_read_restores_the_page_and_its_work_files(store: Any, tmp_path: Path) -> None:
+    from loft.live.compat_pages import WorkExport
+    from loft.live.stage_writes import StageWrites
+    from loft.live.tables import EventsTable
+
+    _batch(store, tmp_path)
+    work, registry = tmp_path / "work", tmp_path / "registry"
+    stages = StageWrites(store, work, registry)
+    stages.read("adopt-0001", "p1.jpg", _reading("draft"))
+    store.app_version = "bad-1"
+    stages.read("adopt-0001", "p1.jpg", _reading("wrong"))
+    target = store.events_for("adopt-0001/p1.jpg", entity_kind="page")[-1]["change_id"]
+    store.app_version = "test"
+
+    store.withdraw(target, reason="a bad re-read", actor="p-keeper")
+    blob = store.pages.reading_blob("adopt-0001/p1.jpg")
+    assert blob is not None and blob.lines[0]["text"] == "draft"
+
+    written = WorkExport(store, work, registry, events=EventsTable(store.connection)).write(change_id=target)
+    assert written
+    rows = work / "adopt-0001" / "ocr-guess" / "p1.rows.json"
+    assert json.loads(rows.read_text(encoding="utf-8"))["lines"][0]["text"] == "draft"
+
+
+def test_a_release_restores_every_edit_in_one_compensation_change(store: Any) -> None:
+    with store.change(actor="p-keeper") as change:
+        aria = change.people.save(_person())
+        meg = change.people.save(_person(person_id="p-meg", name="Meg Barlow"))
+    store.app_version = "bad-1"
+    with store.change(actor="pipeline") as first_edit:
+        first_edit.people.save(_person(name="Aria B."), base=aria.version)
+    with store.change(actor="pipeline") as second_edit:
+        second_edit.people.save(_person(person_id="p-meg", name="Meg B."), base=meg.version)
+    store.app_version = "test"
+
+    withdrawal = store.withdraw_release("bad-1", reason="a bad build", actor="p-keeper")
+
+    assert withdrawal.target_kind == "release" and withdrawal.target_ref == "bad-1"
+    assert withdrawal.affected_change_ids == (first_edit.change_id, second_edit.change_id)
+    assert store.people.require("p-aria").name == "Aria Barlow"
+    assert store.people.require("p-meg").name == "Meg Barlow"
+    for person_id in ("p-aria", "p-meg"):
+        last = store.events_for(person_id)[-1]
+        assert last["change_id"] == withdrawal.compensation_change_id
+        assert last["event_type"] == "superseded"
+
+
+def test_a_release_is_withdrawn_once(store: Any) -> None:
+    with store.change(actor="p-keeper") as change:
+        first = change.people.save(_person())
+    store.app_version = "bad-1"
+    with store.change(actor="pipeline") as change:
+        change.people.save(_person(name="Aria B."), base=first.version)
+    store.app_version = "test"
+    store.withdraw_release("bad-1", reason="a bad build", actor="p-keeper")
+
+    with pytest.raises(Conflict, match="already withdrawn"):
+        store.withdraw_release("bad-1", reason="again", actor="p-keeper")
+
+
+def test_a_change_of_a_withdrawn_release_is_refused(store: Any) -> None:
+    with store.change(actor="p-keeper") as change:
+        first = change.people.save(_person())
+    store.app_version = "bad-1"
+    with store.change(actor="pipeline") as change:
+        change.people.save(_person(name="Aria B."), base=first.version)
+    bad = change.change_id
+    store.app_version = "test"
+    store.withdraw_release("bad-1", reason="a bad build", actor="p-keeper")
+
+    with pytest.raises(Conflict, match="already withdrawn"):
+        store.withdraw(bad, reason="a bad edit", actor="p-keeper")
+
+
+def test_a_release_with_an_already_withdrawn_change_is_refused(store: Any) -> None:
+    with store.change(actor="p-keeper") as change:
+        first = change.people.save(_person())
+    store.app_version = "bad-1"
+    with store.change(actor="pipeline") as change:
+        change.people.save(_person(name="Aria B."), base=first.version)
+    bad = change.change_id
+    store.app_version = "test"
+    store.withdraw(bad, reason="a bad edit", actor="p-keeper")
+
+    with pytest.raises(Conflict, match="already withdrawn"):
+        store.withdraw_release("bad-1", reason="a bad build", actor="p-keeper")
+
+
+def test_a_page_created_by_the_change_is_refused_by_name(store: Any, tmp_path: Path) -> None:
+    _batch(store, tmp_path)
+    target = store.events_for("adopt-0001/p1.jpg", entity_kind="page")[0]["change_id"]
+
+    with pytest.raises(WithdrawalRefused) as caught:
+        store.withdraw(target, reason="a bad adoption", actor="p-keeper")
+
+    assert any("page" in finding and "no tombstone" in finding for finding in caught.value.needs_attention)
+    assert store.pages.get("adopt-0001/p1.jpg") is not None
+
+
+def test_an_unknown_release_is_refused(store: Any) -> None:
+    with pytest.raises(NotFound):
+        store.withdraw_release("no-such-build", reason="a bad build", actor="p-keeper")
+
+
+def _document(status: str = "review") -> Any:
+    from loft.live.document_row import DocumentState
+
+    return DocumentState(
+        document_id="adopt-0001/doc-1",
+        item_id=None,
+        batch_id="adopt-0001",
+        doc_index=1,
+        title=None,
+        date_json=None,
+        date=None,
+        date2=None,
+        date_precision=None,
+        status=status,
+        greeting=None,
+        signoff=None,
+        text_sha=None,
+        confirmed_at=None,
+    )
+
+
+def test_a_created_document_is_tombstoned(store: Any) -> None:
+    with store.change(actor="pipeline") as change:
+        change.documents.save(_document(), ("adopt-0001/p1.jpg",))
+    target = change.change_id
+
+    store.withdraw(target, reason="a bad grouping", actor="p-keeper")
+
+    assert store.documents.for_batch("adopt-0001") == ()
+    assert store.events_for("adopt-0001/doc-1", entity_kind="document")[-1]["event_type"] == "deleted"

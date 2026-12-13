@@ -50,6 +50,8 @@ class FieldMerge:
             now = self.current.get(field, _MISSING)
             if wrong == before:
                 continue  # the bad change did not touch this field
+            if now == before:
+                continue  # the value is already the one the restore would write
             if now != wrong:
                 conflicts.append(field)  # a later change moved it too
             if before is _MISSING:

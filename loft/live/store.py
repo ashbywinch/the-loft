@@ -179,7 +179,18 @@ class LiveStore:
             if event["entity_version"] is None:
                 continue
             if event["event_type"] == "deleted":
-                projection.delete(event["entity_id"])
+                tombstone = replace(Person.from_dict(json.loads(event["payload"])), status="deleted", residence=())
+                current = projection.get(event["entity_id"])
+                projection.write(
+                    tombstone,
+                    person_row.RowPosition(
+                        version=int(event["entity_version"]),
+                        event_no=int(event["event_no"]),
+                        event_seq=int(event["seq"]),
+                        updated_at=event["recorded_at"],
+                    ),
+                    base=None if current is None else current.version,
+                )
                 continue
             payload = json.loads(event["payload"])
             if event["event_type"] == "merged":
@@ -333,7 +344,19 @@ class LiveStore:
             kind = kinds[event["entity_kind"]]
             collection = getattr(self, kind.name)
             if event["event_type"] == "deleted":
-                kind.delete(self.connection, event["entity_id"])
+                record = replace(kind.from_payload(json.loads(event["payload"])), status="deleted")
+                collection.project(
+                    record,
+                    version=int(event["entity_version"]),
+                    position=RowPosition(
+                        version=int(event["entity_version"]),
+                        event_no=int(event["event_no"]),
+                        event_seq=int(event["seq"]),
+                        updated_at=event["recorded_at"],
+                    ),
+                )
+                if kind.children is not None:
+                    kind.children.clear(self.connection, event["entity_id"])
                 continue
             record = kind.from_payload(json.loads(event["payload"]))
             collection.project(

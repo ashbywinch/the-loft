@@ -457,6 +457,10 @@ transaction that:
    (`change` | `release` | `event`), `target_ref`, the affected change set,
    the compensation change, the reason, and the `needs_attention` list.
 
+Removing a record is a tombstone, never a missing row: the projection keeps it
+marked `deleted` and every read filters it, so a dependent can still see what
+was there and the rebuild replays to the same state.
+
 The fold stays pure: the compensation is later than the bad event, so the
 entity's last event is the restored one. The withdrawal is an audit marker
 that the operational backup carries; the human archive holds the current

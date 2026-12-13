@@ -89,7 +89,9 @@ def test_a_created_person_is_tombstoned_and_the_log_keeps_it(store: Any) -> None
 
     store.withdraw(target, reason="a bad import", actor="p-keeper")
 
-    assert store.people.get("p-aria") is None
+    tombstone = store.people.get("p-aria")
+    assert tombstone is not None and tombstone.status == "deleted"
+    assert store.people.all() == ()
     assert [event["event_type"] for event in store.events_for("p-aria")] == ["created", "deleted"]
 
 
@@ -100,7 +102,9 @@ def test_a_created_place_is_tombstoned(store: Any) -> None:
 
     store.withdraw(target, reason="a bad import", actor="p-keeper")
 
-    assert store.places.get("pl-riverfield") is None
+    tombstone = store.places.get("pl-riverfield")
+    assert tombstone is not None and tombstone.status == "deleted"
+    assert store.places.all() == ()
 
 
 def test_a_created_item_is_tombstoned_and_its_words_stay_in_the_content_store(store: Any) -> None:

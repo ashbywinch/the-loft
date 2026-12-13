@@ -7,5 +7,5 @@ from __future__ import annotations
 
 from typing import Literal
 
-RECORD_STATUSES = frozenset({"confirmed", "proposed", "estimated", "rejected"})
-RecordStatus = Literal["confirmed", "proposed", "estimated", "rejected"]
+RECORD_STATUSES = frozenset({"confirmed", "proposed", "estimated", "rejected", "deleted"})
+RecordStatus = Literal["confirmed", "proposed", "estimated", "rejected", "deleted"]

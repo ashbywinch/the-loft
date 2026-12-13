@@ -290,7 +290,8 @@ def test_withdraw_runs_from_the_cli(tmp_path: Path, capsys: pytest.CaptureFixtur
     assert "withdraw: w-" in out and "compensates" in out
     live = LiveStore.open(path, app_version="test")
     try:
-        assert live.people.get("p-aria") is None
+        tombstone = live.people.get("p-aria")
+        assert tombstone is not None and tombstone.status == "deleted"
     finally:
         live.close()
     assert (archive / "people.json").is_file()
@@ -329,6 +330,7 @@ def test_withdraw_a_release_runs_from_the_cli(tmp_path: Path, capsys: pytest.Cap
     assert "compensates" in capsys.readouterr().out
     live = LiveStore.open(path, app_version="test")
     try:
-        assert live.people.get("p-aria") is None
+        tombstone = live.people.get("p-aria")
+        assert tombstone is not None and tombstone.status == "deleted"
     finally:
         live.close()

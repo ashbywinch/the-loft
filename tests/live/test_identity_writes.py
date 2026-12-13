@@ -186,7 +186,9 @@ def test_a_later_determination_supersedes_an_earlier_one(store: Any) -> None:
     assert len(store.events_for("p-alex")) == 2
     gone = store.identities.resolve_person("p-alex", "delete", actor="p-editor")
     assert isinstance(gone, GonePerson)
-    assert store.people.get("p-alex") is None
+    tombstoned = store.people.get("p-alex")
+    assert tombstoned is not None and tombstoned.status == "deleted"
+    assert "p-alex" not in [person.id for person in store.people.all()]
     assert len(store.events_for("p-alex")) == 3
     assert [event["event_type"] for event in store.events_for("p-alex")] == ["created", "superseded", "deleted"]
     assert store.verify_chain() == ()
@@ -201,8 +203,8 @@ def test_resolve_delete_removes_the_person_and_their_edges_in_one_change(store: 
     )
     gone = store.identities.resolve_person("p-alex", "delete", actor="p-editor")
     assert isinstance(gone, GonePerson)
-    assert store.people.get("p-alex") is None
-    assert store.relationships.get("rel-p-robin-p-alex-spouse") is None
+    tombstones = (store.people.get("p-alex"), store.relationships.get("rel-p-robin-p-alex-spouse"))
+    assert all(record is not None and record.status == "deleted" for record in tombstones)
     after = len(store.events_for("p-alex")) + len(
         store.events_for("rel-p-robin-p-alex-spouse", entity_kind="relationship")
     )
@@ -347,11 +349,13 @@ def test_merge_moves_the_losers_edges_to_the_survivor(store: Any) -> None:
     with store.change(actor="import") as change:
         change.relationships.save(_edge("p-sam", "p-alexander", "parent"))
     store.identities.merge_people("p-alexander", "p-robin", by="p-editor", actor="p-editor")
-    assert store.relationships.get("rel-p-sam-p-alexander-parent") is None
+    tombstoned_edge = store.relationships.get("rel-p-sam-p-alexander-parent")
+    assert tombstoned_edge is not None and tombstoned_edge.status == "deleted"
     moved = store.relationships.get("rel-p-sam-p-robin-parent")
     assert moved is not None and (moved.a, moved.b) == ("p-sam", "p-robin")
     store.rebuild_all()
-    assert store.relationships.get("rel-p-sam-p-alexander-parent") is None
+    tombstoned_edge = store.relationships.get("rel-p-sam-p-alexander-parent")
+    assert tombstoned_edge is not None and tombstoned_edge.status == "deleted"
     assert store.relationships.get("rel-p-sam-p-robin-parent") is not None
     assert store.aliases.get("person", "p-alexander") == "p-robin"
     assert store.verify_chain() == ()
@@ -439,7 +443,9 @@ def test_deleting_a_theme_removes_its_rows_and_its_edges(store: Any) -> None:
     assert _theme_edges(store, "t-boats") == ["object-1", "letter-2"]
     with store.change(actor="p-editor") as change:
         change.themes.delete("t-boats")
-    assert store.themes.get("t-boats") is None
+    tombstoned = store.themes.get("t-boats")
+    assert tombstoned is not None and tombstoned.status == "deleted"
+    assert "t-boats" not in [theme.id for theme in store.themes.all()]
     assert _theme_edges(store, "t-boats") == []
     assert [event["event_type"] for event in store.events_for("t-boats", entity_kind="theme")] == ["created", "deleted"]
     assert store.verify_chain() == ()
@@ -452,7 +458,8 @@ def test_a_deleted_theme_stays_gone_through_a_rebuild(store: Any) -> None:
     with store.change(actor="p-editor") as change:
         change.themes.delete("t-boats")
     store.rebuild_identities()
-    assert store.themes.get("t-boats") is None
+    tombstoned = store.themes.get("t-boats")
+    assert tombstoned is not None and tombstoned.status == "deleted"
     assert _theme_edges(store, "t-boats") == []
 
 

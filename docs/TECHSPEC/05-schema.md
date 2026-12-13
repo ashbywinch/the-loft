@@ -463,6 +463,13 @@ that the operational backup carries; the human archive holds the current
 state. The bad events
 remain visible; nothing is edited.
 
+The command compensates the identity and item records. Withdrawing a merge, a
+created record's dependents and the pipeline and review records are later
+withdraw increments in the plan; the command refuses them by name rather than
+writing a half-compensation. A withdrawal's write is the compensation events
+and the marker; the projections are replayed from the log afterwards, so the
+log is the only thing the command changes.
+
 | Symptom | Containment | Recovery |
 |---|---|---|
 | Bad projection | Stop the writer; rebuild | `loft rebuild`; compare; resume |

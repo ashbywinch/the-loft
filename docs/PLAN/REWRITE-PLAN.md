@@ -1,12 +1,11 @@
 # The rewrite plan — the database as the system of record
 
-**Status:** v0.7 — A0–A8 and B1–B5 landed (#209). B6a is split: B6a-i flips
-adoption (the batch, its scans and its pages), because every later stage needs
-the page row to exist before it can write through it; B6a-ii then flips
-classify and orient. B6c has no work of its own: the read writes every row's
-text with its reading, together with the reading blob (B6b). B7 is split: B7-i
-is the read views and the parity gate over the published JSON; B7-ii is the
-flip. Change a row's State to its PR when it lands.
+**Status:** v0.8 — A0–A8, B1–B8 and C1–C4 landed. B7-ii's code landed; its
+flip is an operator run (`rewrite-flip-runbook.md`) and has not been run, so
+the file tree is still the read source and the work tree is export-only. The
+B6a split (adoption first, because every later stage needs the page row) and
+the B7 split (the read views and parity before the flip) are in the table.
+Change a row's State to its PR when it lands.
 **PR:** #89 carries A0/A1 and the boot-path fixes as one review unit (the
 user's call); the ladder's one-increment-per-PR rule applies to later
 increments.
@@ -141,15 +140,15 @@ the new tests; the old and the new pass together before the flip.
 | B4a | The page's drawn row correction and row check write through the service: the correction blob (`row_adjustments`) and the page's revision; the exporter writes `row-adjustments.json` and `rows-adjusted.json` | a drawn correction and a no-lines check each write one change; the exported files equal the old writer's on a real page; the row screen works | `08` §19.4 | done (#116) |
 | B4b-i | The reviewer's rotation writes through the service: `pages.rotation` and the remapped reading blob in one change; the exporter writes `<page>.rows.json` and `<page>.words.json` and drops the invalidated correction files | a rotate writes one change (a no-op intent writes none); the exported reading and words equal the old writer's (the revision is the page's, the staleness signal); the review surface works | `08` §19.4 | done (#206) |
 | B4b-ii | The re-read request's page job state writes through the service: a `jobs` row (`running`/`done`/`failed`), the exporter writes the batch's `.jobs.json` | a re-read's start, completion and failure each write one change; the exported `.jobs.json` equals the old writer's; a restart demotes a stale running job to failed | `08` §19.4 | done (#207) |
-| B5 | Story and memory capture writes through the service; the exporter writes `story.txt` | `#/add-memory` assess + save persists; the exported story is the confirmed text; the walk | `docs/PRD/MEMORIES.md` | in review |
-| B6a-i | Adoption writes the batch, its scans and its pages through the service, one change per pile; the registry record still carries the boundaries until B6d | a new pile's rows exist before any stage runs; a re-run is a no-op; a changed pile resets only the pages whose bytes changed; `loft work` catches a fresh database up | `04` §17.8.1 | todo |
-| B6a-ii | Classify and orient write through the service; the exporter writes the work files the next stage reads | a scan runs classify + orient; the DB rows and the work files agree; the review hub sees the page | `04` §17.8.1 | todo |
-| B6b | Read, rows and the reading blob write through the service | a page read lands as `readings` + `page_rows` + the blob; the draft rows equal the work file; a re-read resumes | `04` §17.8.1 | todo |
+| B5 | Story and memory capture writes through the service; the exporter writes `story.txt` | `#/add-memory` assess + save persists; the exported story is the confirmed text; the walk | `docs/PRD/MEMORIES.md` | done (#209) |
+| B6a-i | Adoption writes the batch, its scans and its pages through the service, one change per pile; the registry record still carries the boundaries until B6d | a new pile's rows exist before any stage runs; a re-run is a no-op; a changed pile resets only the pages whose bytes changed; `loft work` catches a fresh database up | `04` §17.8.1 | done (#211) |
+| B6a-ii | Classify and orient write through the service; the exporter writes the work files the next stage reads | a scan runs classify + orient; the DB rows and the work files agree; the review hub sees the page | `04` §17.8.1 | done (#212) |
+| B6b | Read, rows and the reading blob write through the service | a page read lands as `readings` + `page_rows` + the blob; the draft rows equal the work file; a re-read resumes | `04` §17.8.1 | done (#214) |
 | B6c | Transcribe writes through the service | every row has text; the draft document equals the old draft; the row surface renders it | `04` §17.8.1 | covered by B6b (#214) |
 | B6d | Group writes through the service (documents and page links) | the document boundaries equal the registry's; the review hub lists the documents; a re-run is a no-op | `04` §17.8.1 | done (#216) |
-| B6e | The review's document confirmation writes through the service: the confirmed/rejected document (status, item, text, facts) is one `Change`; the exporter writes the registry record from the documents | an agreed document's row matches its item and the registry boundary; a rejection clears the item and text; the hub reads the same status | `08` §19.4 | in review |
-| B7-i | The read views over the live store and the parity command behind a read flag: the published JSON is derived from the database and diffed against the file archive on the real archive | parity reports zero differences; every published file is equal; nothing user-facing changes | 19.10.4 | in review |
-| B7-ii | **Milestone C — the flip.** The service reads the DB behind the flag; every read route and the published JSON switch; `publish` reads the DB; the old-shape tree is frozen read-only as the rollback; the order is `rewrite-flip-runbook.md` | the walk on the DB; the published JSON is semantically equal; rollback is the flag; the exporter writes the new human archive | 19.10.4–6 | in review |
+| B6e | The review's document confirmation writes through the service: the confirmed/rejected document (status, item, text, facts) is one `Change`; the exporter writes the registry record from the documents | an agreed document's row matches its item and the registry boundary; a rejection clears the item and text; the hub reads the same status | `08` §19.4 | done (#217) |
+| B7-i | The read views over the live store and the parity command behind a read flag: the published JSON is derived from the database and diffed against the file archive on the real archive | parity reports zero differences; every published file is equal; nothing user-facing changes | 19.10.4 | done (#218, #219) |
+| B7-ii | **Milestone C — the flip.** The service reads the DB behind the flag; every read route and the published JSON switch; `publish` reads the DB; the old-shape tree is frozen read-only as the rollback; the order is `rewrite-flip-runbook.md` | the walk on the DB; the published JSON is semantically equal; rollback is the flag; the exporter writes the new human archive | 19.10.4–6 | code done (#220, #221); the flip is not run |
 | B8 | The pipeline reads its stage state from the DB; the work tree becomes export-only; `loft work` resumes from rows | a killed pass resumes from the rows; no stage reads a work file; the reconciler's completion is the row; the pipeline run is unchanged from outside | 18.12.10; spike 31 | done (#224) |
 
 B1 flipped the identity **tables** — the review determination, the

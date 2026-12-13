@@ -5,9 +5,9 @@ with no event before the target was created by it; one with a prior payload is
 restored; a merge is compensated by its own unmerge. A created record is
 tombstoned only where the kind has a tombstone — the identity and item records,
 and a document — and the tombstoned record lists the links later changes made
-to it in `needs_attention`; a created batch, page, session, claim or job is a
-finding naming the path that recovers it, because those readers have no state
-that hides a record.
+to it in `needs_attention`; those links are the projections' read, not the
+log's. A created batch, page, session, claim or job is a finding naming the
+path that recovers it, because those readers have no state that hides a record.
 
 A later edit to a field the restore would overwrite is a conflict unless the
 operator forces it.

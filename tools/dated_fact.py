@@ -25,8 +25,6 @@ class DatedFact:
     """A date and the precision it can prove. ``date2`` is the upper bound
     of a ``between`` fact and is carried only then."""
 
-    _MONTHS_IN_YEAR = 12  # the date-form validation's month bound
-
     date: str
     precision: str
     date2: str | None = None

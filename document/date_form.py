@@ -17,7 +17,7 @@ import datetime
 PRECISIONS = frozenset({"exact", "month", "year", "approx", "before", "after", "between"})
 
 
-def viable_date(value: str, months_in_year: int = 12) -> bool:
+def viable_date(value: str) -> bool:
     """A real calendar date in the archive's flexible forms: `YYYY`,
     `YYYY-MM`, `YYYY-MM-DD` — 2026-02-31 is not a date. The stdlib parses each
     form, so an impossible day is the date parser's own answer, never a

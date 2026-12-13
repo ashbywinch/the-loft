@@ -958,7 +958,17 @@ def rotate_page(batch_id: str, page: str, quarters: int, work_dir: Path, *, arch
 
 
 def _job_state_path(batch_id: str, work_dir: Path) -> Path:
-    return BatchArtefacts(work_dir, batch_id).guess_dir / ".jobs.json"
+    return BatchArtefacts(work_dir, batch_id).jobs_path
+
+
+def _job_state_files(work_dir: Path) -> list[Path]:
+    """Every batch's job-state file, found through the artefact layout — the
+    path is the class's, never spelled here."""
+    return sorted(
+        path
+        for batch in work_dir.iterdir()
+        if batch.is_dir() and (path := BatchArtefacts(work_dir, batch.name).jobs_path).exists()
+    )
 
 
 class JobState(StrEnum):
@@ -1085,7 +1095,7 @@ def migrate_job_states(work_dir: Path) -> None:
     Migration is a one-off; leaving the conversion in the reader would keep the
     old shape alive forever (docs/coding-standards.md: no backward-compat
     shims)."""
-    for jobs_path in sorted(work_dir.glob("*/ocr-guess/.jobs.json")):
+    for jobs_path in _job_state_files(work_dir):
         try:
             raw = json.loads(jobs_path.read_text(encoding="utf-8"))
         except (ValueError, OSError):
@@ -1099,7 +1109,7 @@ def demote_stale_jobs(work_dir: Path) -> None:
     left "transcribing" never got its re-read (its text is stale), so it
     demotes to "failed": the warning shows, never a silent half-done page
     (2026-08-16)."""
-    for jobs_path in sorted(work_dir.glob("*/ocr-guess/.jobs.json")):
+    for jobs_path in _job_state_files(work_dir):
         batch_id = jobs_path.parent.parent.name
         for page, state in page_job_state(batch_id, work_dir).items():
             if state == "transcribing":

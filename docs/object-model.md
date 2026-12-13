@@ -113,6 +113,11 @@ makes it from the previous:
   closes it at a sign-off) proposes the pages; the review confirms the
   grouping; confirmation creates the record. Pages arrive ordered and
   not interleaved.
+- **`DocumentFacts`** — the document's title, date and precision: the facts an
+  item cannot exist without, and only the reviewer knows them
+  (`document/document_facts.py`). One record and one wire shape (`title`,
+  `date`, `date_precision`) — the page approval, the document confirmation, the
+  boundary record and the drafts payload all read it, so a fact is stated once.
 - **Page references are stable and verified**: a document references its
   pages by each scan's id and sha256. Loading a document verifies the
   image's current sha against the recorded one — a moved, renamed, or

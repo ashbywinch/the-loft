@@ -454,3 +454,11 @@ def test_a_deleted_theme_stays_gone_through_a_rebuild(store: Any) -> None:
     store.rebuild_identities()
     assert store.themes.get("t-boats") is None
     assert _theme_edges(store, "t-boats") == []
+
+
+def test_a_theme_keeps_its_status_through_the_store(store: Any) -> None:
+    with store.change(actor="p-editor") as change:
+        change.themes.save(Theme.from_dict({"id": "t-boats", "title": "The boats", "status": "proposed"}))
+
+    assert store.themes.require("t-boats").status == "proposed"
+    assert store.themes.all()[0].status == "proposed"

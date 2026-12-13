@@ -289,6 +289,8 @@ def test_the_rebuild_reproduces_the_withdrawn_state(store: Any) -> None:
         ({"name": "A"}, {"name": "B"}, {"name": "C"}, {"name": "A"}, ("name",)),
         ({"name": "A", "bio": ""}, {"name": "B", "bio": ""}, {"name": "B", "bio": "y"}, {"name": "A", "bio": "y"}, ()),
         ({"name": "A"}, {"name": "B", "note": "n"}, {"name": "B", "note": "n"}, {"name": "A"}, ()),
+        ({"name": "A"}, {}, {"name": "A"}, {"name": "A"}, ()),
+        ({}, {"note": "n"}, {}, {}, ()),
     ],
 )
 def test_the_field_merge_restores_only_what_the_bad_change_touched(

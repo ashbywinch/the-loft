@@ -20,6 +20,7 @@ from typing import Any, ClassVar
 
 from loft.live.document_row import DocumentPayload
 from loft.live.items import ItemPayload, item_payload
+from loft.live.people.merge_payload import MergePayload
 from loft.live.tables import EventsTable
 from loft.live.withdrawal.compensation import Compensation
 from loft.live.withdrawal.field_merge import FieldMerge
@@ -87,8 +88,13 @@ class WithdrawalPlan:
             if not bad:
                 continue
             first, last, current = bad[0], bad[-1], history[-1]
+            if bad[-1]["event_type"] == "merged":
+                compensation = _unmerge(ref, bad[-1], history, findings)
+                if compensation is not None:
+                    compensations.append(compensation)
+                continue
             if any(event["event_type"] in ("merged", "unmerged") for event in bad):
-                findings.append(f"a merge on {ref.entity_kind} {ref.entity_id} needs its own withdrawal")
+                findings.append(f"an unmerge on {ref.entity_kind} {ref.entity_id} is not withdrawn yet")
                 continue
             if current["event_type"] == "deleted" and not is_target(current):
                 continue  # a later change has already removed it
@@ -135,6 +141,36 @@ class WithdrawalPlan:
             findings=tuple(findings),
             affected_change_ids=tuple(dict.fromkeys(str(event["change_id"]) for event in targets)),
         )
+
+
+def _unmerge(ref: EntityRef, merge: Any, history: Sequence[Any], findings: list[str]) -> Compensation | None:
+    """The compensation for a merge: an `unmerged` event that drops the alias
+    and restores the loser's own record. A merge with later edits, or one whose
+    prior state is itself a merge, is a finding: the record and the edges have
+    moved in ways this rule cannot put back."""
+    if ref.entity_kind != "person":
+        findings.append(f"a merge on {ref.entity_kind} {ref.entity_id} is not a person merge")
+        return None
+    if [event for event in history if event["seq"] > merge["seq"]]:
+        findings.append(f"a merge on person {ref.entity_id} has later edits")
+        return None
+    prior = [event for event in history if event["seq"] < merge["seq"]]
+    if not prior or prior[-1]["event_type"] in ("merged", "unmerged"):
+        findings.append(f"a merge on person {ref.entity_id} has no record before it")
+        return None
+    note = json.loads(str(merge["payload"]))
+    payload = MergePayload(
+        person=json.loads(str(prior[-1]["payload"])),
+        merged_into=str(note["merged_into"]),
+        by=str(note["by"]),
+    )
+    return Compensation(
+        entity_kind="person",
+        entity_id=ref.entity_id,
+        event_type="unmerged",
+        entity_version=_next_version(merge),
+        payload=json.dumps(payload.to_dict(), sort_keys=True, separators=(",", ":"), ensure_ascii=False),
+    )
 
 
 def _touched(events: Sequence[Any]) -> list[EntityRef]:

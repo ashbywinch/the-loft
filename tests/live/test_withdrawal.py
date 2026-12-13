@@ -223,21 +223,6 @@ def test_a_kind_without_a_withdrawal_yet_is_refused_by_name(store: Any) -> None:
     assert store.claims.all() != ()
 
 
-def test_a_merge_is_refused_and_the_alias_stays(store: Any) -> None:
-    with store.change(actor="p-keeper") as change:
-        change.people.save(_person())
-        change.people.save(_person(person_id="p-meg", name="Meg Barlow"))
-    with store.change(actor="p-keeper") as change:
-        change.people.merge("p-meg", "p-aria", by="p-keeper")
-    target = change.change_id
-
-    with pytest.raises(WithdrawalRefused) as caught:
-        store.withdraw(target, reason="a bad merge", actor="p-keeper")
-
-    assert any("merge" in finding for finding in caught.value.needs_attention)
-    assert store.aliases.get("person", "p-meg") == "p-aria"
-
-
 def test_an_unknown_change_is_refused(store: Any) -> None:
     with pytest.raises(NotFound):
         store.withdraw("no-such-change", reason="a bad import", actor="p-keeper")
@@ -481,3 +466,52 @@ def test_a_created_document_is_tombstoned(store: Any) -> None:
 
     assert store.documents.for_batch("adopt-0001") == ()
     assert store.events_for("adopt-0001/doc-1", entity_kind="document")[-1]["event_type"] == "deleted"
+
+
+def _edge() -> Any:
+    from tools.records import Relationship
+
+    return Relationship.from_dict({"a": "p-meg", "b": "p-aria", "kind": "sibling"})
+
+
+def test_a_withdrawn_merge_drops_the_alias_and_restores_the_record_and_its_edge(store: Any) -> None:
+    from loft.live.identity import relationship_id
+
+    with store.change(actor="p-keeper") as change:
+        change.people.save(_person())
+        change.people.save(_person(person_id="p-meg", name="Meg Barlow"))
+        edge = _edge()
+        change.relationships.save(edge)
+    with store.change(actor="p-keeper") as change:
+        change.people.merge("p-meg", "p-aria", by="p-keeper")
+    target = change.change_id
+    assert store.aliases.get("person", "p-meg") == "p-aria"
+
+    store.withdraw(target, reason="a bad merge", actor="p-keeper")
+
+    assert store.aliases.get("person", "p-meg") is None
+    assert store.people.require("p-meg").name == "Meg Barlow"
+    assert store.people.require("p-aria").name == "Aria Barlow"
+    assert [event["event_type"] for event in store.events_for("p-meg")] == ["created", "merged", "unmerged"]
+    assert store.relationships.get(relationship_id(edge)) is not None
+    assert [(edge.a, edge.b) for edge in store.relationships.all()] == [("p-meg", "p-aria")]
+    before = Projections.digest(store.connection)
+    store.rebuild_all()
+    assert Projections.digest(store.connection) == before
+
+
+def test_a_merge_with_later_edits_is_listed_and_refused(store: Any) -> None:
+    with store.change(actor="p-keeper") as change:
+        change.people.save(_person())
+        change.people.save(_person(person_id="p-meg", name="Meg Barlow"))
+    with store.change(actor="p-keeper") as change:
+        change.people.merge("p-meg", "p-aria", by="p-keeper")
+    target = change.change_id
+    with store.change(actor="p-keeper") as change:
+        change.people.save(_person(person_id="p-meg", name="Meg Barlow", bio="A later note."), base=2)
+
+    with pytest.raises(WithdrawalRefused) as caught:
+        store.withdraw(target, reason="a bad merge", actor="p-keeper")
+
+    assert any("later edits" in finding for finding in caught.value.needs_attention)
+    assert store.aliases.get("person", "p-meg") == "p-aria"

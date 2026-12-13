@@ -187,6 +187,9 @@ class LiveStore:
                 aliases.replace(
                     ("person", event["entity_id"], "person", str(payload["merged_into"]), int(event["seq"]))
                 )
+            elif event["event_type"] == "unmerged":
+                person = Person.from_dict(payload["person"])
+                aliases.delete_alias("person", event["entity_id"])
             else:
                 person = Person.from_dict(payload)
             current = projection.get(person.id)

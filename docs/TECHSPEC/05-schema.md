@@ -464,13 +464,14 @@ state. The bad events
 remain visible; nothing is edited.
 
 The command compensates the identity and item records, restores an edited
-pipeline or review record, and tombstones a document the change created. It
-takes one change or one build (`--release`, the events' `app_version`), and a
-release's compensation is one change with every entity's event. After the
-write the projections replay from the log and the work files the withdrawal
-touched are rewritten from the rows. Withdrawing a merge, a created page or
-batch, and a created record's dependents are later withdraw increments in the
-plan; the command refuses them by name rather than writing a
+pipeline or review record, tombstones a document the change created, and
+withdraws a merge (an `unmerged` event drops the alias and restores the
+loser's record and edges). It takes one change or one build (`--release`, the
+events' `app_version`), and a release's compensation is one change with every
+entity's event. After the write the projections replay from the log and the
+work files the withdrawal touched are rewritten from the rows. A created page
+or batch, and a created record's dependents, are the plan's next withdraw
+increment; the command refuses them by name rather than writing a
 half-compensation.
 
 | Symptom | Containment | Recovery |

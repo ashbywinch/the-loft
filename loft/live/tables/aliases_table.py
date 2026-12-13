@@ -44,3 +44,10 @@ class AliasesTable(Table):
     def delete_kind(self, entity_kind: str) -> None:
         """Remove every alias of one kind — the rebuild's drop."""
         self._clear("loser_kind", entity_kind)
+
+    def delete_alias(self, loser_kind: str, loser_id: str) -> None:
+        """Drop one redirect — the unmerge's write and the rebuild's replay."""
+        self.connection.execute(
+            "DELETE FROM aliases WHERE loser_kind = ? AND loser_id = ?",
+            (loser_kind, loser_id),
+        )

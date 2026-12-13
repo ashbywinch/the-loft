@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import sqlite3
+
 from loft.live.tables.table import Table
 
 
@@ -27,3 +29,12 @@ class RelationshipsTable(Table):
         "event_seq",
         "updated_at",
     )
+
+    def for_endpoint(self, entity_kind: str, entity_id: str) -> list[sqlite3.Row]:
+        """The edges naming one endpoint, in id order."""
+        return self.connection.execute(
+            f"""SELECT {", ".join(self.COLUMNS)} FROM relationships
+                WHERE (a_kind = ? AND a_id = ?) OR (b_kind = ? AND b_id = ?)
+                ORDER BY relationship_id""",
+            (entity_kind, entity_id, entity_kind, entity_id),
+        ).fetchall()

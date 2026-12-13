@@ -41,11 +41,8 @@ class SearchSource:
 
     def records(self) -> SearchRecords:
         """The current identity records, rejected and merged-away records gone."""
-        losers = self.store.aliases.losers("person")
         return SearchRecords(
-            people=tuple(
-                person for person in self.store.people.all() if person.status != "rejected" and person.id not in losers
-            ),
+            people=tuple(person for person in self.store.people.all() if person.status != "rejected"),
             places=tuple(place for place in self.store.places.all() if place.status != "rejected"),
             orgs=tuple(org for org in self.store.orgs.all() if org.status != "rejected"),
             themes=tuple(self.store.themes.all()),

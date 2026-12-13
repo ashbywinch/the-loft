@@ -67,6 +67,7 @@ from loft.live.tables import (
     ThemeItemsTable,
     ThemesTable,
 )
+from loft.live.withdrawal import Withdrawal, Withdrawals
 from tools.records import Person
 
 
@@ -96,6 +97,7 @@ class LiveStore:
         self.identities: Identities = Identities(self)
         self.content: ContentStore = content
         self.search: SearchIndex = SearchIndex(self)
+        self.withdrawals: Withdrawals = Withdrawals(database.connection)
 
     @classmethod
     def create(cls, path: Path, *, app_version: str) -> Self:
@@ -126,6 +128,17 @@ class LiveStore:
             note=note,
             command_id=command_id,
         )
+
+    def withdraw(self, change_id: str, *, reason: str, actor: str, force: bool = False) -> Withdrawal:
+        """Undo one change with later events, then replay the projections.
+
+        The write is the compensation events and the marker in one change; the
+        projections are derived, so they are replayed from the log rather than
+        edited (TECHSPEC/05 §18.7)."""
+        with self.change(actor=actor, note=f"withdraw {change_id}") as change:
+            withdrawal = change.withdrawals.of_change(change_id, reason=reason, force=force)
+        self.rebuild_all()
+        return withdrawal
 
     # lucidlint: ignore record-shape the event row wire; the events table is the contract
     def events_for(self, entity_id: str, *, entity_kind: str = "person") -> list[dict]:

@@ -1,0 +1,319 @@
+"""C5a — withdrawing one change: the compensation, the marker and the rebuild.
+
+A change that should never have been applied is undone by later events, never
+by editing the log (TECHSPEC/05 §18.7). A record the change created is
+tombstoned; a record it edited is restored from the payload before it; a later
+edit to a field the withdrawal would overwrite is a conflict, listed in
+`needs_attention` and refused unless the operator forces it. The compensation
+events and the withdrawal marker are one change, the projections replay from
+the log, and the old-shape exporters follow.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterator
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from loft.live.claim_row import ClaimOpening
+from loft.live.errors import Conflict, NotFound
+from loft.live.errors.withdrawal_refused import WithdrawalRefused
+from loft.live.items import ContentInput
+from loft.live.store import LiveStore
+from loft.live.verify.projections import Projections
+from loft.live.withdrawal.field_merge import FieldMerge
+from tools.records import Item, Person
+
+
+@pytest.fixture(params=["sqlite", "memory"])
+def store(request: pytest.FixtureRequest, tmp_path: Path) -> Iterator[Any]:
+    if request.param == "sqlite":
+        live = LiveStore.create(tmp_path / "loft.db", app_version="test")
+    else:
+        live = LiveStore.in_memory(app_version="test")
+    yield live
+    live.close()
+
+
+def _person(person_id: str = "p-aria", name: str = "Aria Barlow", bio: str = "") -> Person:
+    return Person.from_dict({"id": person_id, "name": name, "bio": bio, "status": "confirmed"})
+
+
+def _item(item_id: str = "i-letter") -> Item:
+    return Item.from_dict(
+        {
+            "id": item_id,
+            "type": "story",
+            "title": "The flat",
+            "date": "1960",
+            "date_precision": "year",
+            "status": "catalogued",
+            "people": [{"id": "p-aria", "status": "confirmed"}],
+            "places": [],
+            "themes": [],
+            "assets": [{"kind": "story", "file": "story.txt", "caption": "The story, verbatim"}],
+        }
+    )
+
+
+def _story() -> tuple[ContentInput, ...]:
+    return (ContentInput(kind="story", data=b"The words.\n", trust="confirmed"),)
+
+
+def test_the_withdrawal_event_lands_once_and_names_its_target(store: Any) -> None:
+    with store.change(actor="p-keeper") as change:
+        change.people.save(_person())
+    target = change.change_id
+
+    withdrawal = store.withdraw(target, reason="a bad import", actor="p-keeper")
+
+    assert withdrawal.target_kind == "change"
+    assert withdrawal.target_ref == target
+    assert withdrawal.affected_change_ids == (target,)
+    assert withdrawal.compensation_change_id != target
+    assert withdrawal.needs_attention == ()
+    assert withdrawal.reason == "a bad import"
+    assert withdrawal.at.endswith("+00:00")
+    events = store.events_for(withdrawal.withdrawal_id, entity_kind="withdrawal")
+    assert [event["event_type"] for event in events] == ["withdrawn"]
+    assert store.verify_chain() == ()
+
+
+def test_a_created_person_is_tombstoned_and_the_log_keeps_it(store: Any) -> None:
+    with store.change(actor="p-keeper") as change:
+        change.people.save(_person())
+    target = change.change_id
+
+    store.withdraw(target, reason="a bad import", actor="p-keeper")
+
+    assert store.people.get("p-aria") is None
+    assert [event["event_type"] for event in store.events_for("p-aria")] == ["created", "deleted"]
+
+
+def test_a_created_place_is_tombstoned(store: Any) -> None:
+    with store.change(actor="p-keeper") as change:
+        change.places.save(_place())
+    target = change.change_id
+
+    store.withdraw(target, reason="a bad import", actor="p-keeper")
+
+    assert store.places.get("pl-riverfield") is None
+
+
+def test_a_created_item_is_tombstoned_and_its_words_stay_in_the_content_store(store: Any) -> None:
+    with store.change(actor="p-keeper") as change:
+        change.items.save(_item(), content=_story(), files={"story.txt": b"The words.\n"})
+    target = change.change_id
+    sha = store.items.content_sha("i-letter", "story")
+
+    store.withdraw(target, reason="a bad import", actor="p-keeper")
+
+    tombstone = store.items.get("i-letter")
+    assert tombstone is not None and tombstone.status == "deleted"
+    assert store.items.content_sha("i-letter", "story") is None
+    assert store.content.get(sha) == b"The words.\n"
+
+
+def test_an_edited_person_is_restored_from_the_payload_before_the_change(store: Any) -> None:
+    with store.change(actor="p-keeper") as change:
+        first = change.people.save(_person())
+    with store.change(actor="p-keeper") as change:
+        change.people.save(_person(name="Aria B."), base=first.version)
+    target = change.change_id
+
+    store.withdraw(target, reason="a bad edit", actor="p-keeper")
+
+    restored = store.people.require("p-aria")
+    assert restored.name == "Aria Barlow"
+    assert restored.version == 3
+    assert [event["event_type"] for event in store.events_for("p-aria")] == [
+        "created",
+        "superseded",
+        "superseded",
+    ]
+
+
+def test_a_later_edit_to_another_field_survives_the_restore(store: Any) -> None:
+    with store.change(actor="p-keeper") as change:
+        first = change.people.save(_person())
+    with store.change(actor="p-keeper") as change:
+        second = change.people.save(_person(name="Aria B."), base=first.version)
+        target = change.change_id
+    with store.change(actor="p-keeper") as change:
+        change.people.save(_person(name="Aria B.", bio="Grew up in Mallowfield."), base=second.version)
+
+    store.withdraw(target, reason="a bad name edit", actor="p-keeper")
+
+    restored = store.people.require("p-aria")
+    assert restored.name == "Aria Barlow"
+    assert restored.bio == "Grew up in Mallowfield."
+
+
+def test_a_later_edit_to_the_withdrawn_field_is_listed_and_refused(store: Any) -> None:
+    with store.change(actor="p-keeper") as change:
+        first = change.people.save(_person())
+    with store.change(actor="p-keeper") as change:
+        second = change.people.save(_person(name="Aria B."), base=first.version)
+        target = change.change_id
+    with store.change(actor="p-keeper") as change:
+        change.people.save(_person(name="Aria C."), base=second.version)
+
+    with pytest.raises(WithdrawalRefused) as caught:
+        store.withdraw(target, reason="a bad name edit", actor="p-keeper")
+
+    assert caught.value.needs_attention == ("person:p-aria:name",)
+    assert store.people.require("p-aria").name == "Aria C."
+    assert store.withdrawals.all() == ()
+    assert [event["event_type"] for event in store.events_for("p-aria")] == [
+        "created",
+        "superseded",
+        "superseded",
+    ]
+
+
+def test_force_restores_the_field_and_records_what_it_overwrote(store: Any) -> None:
+    with store.change(actor="p-keeper") as change:
+        first = change.people.save(_person())
+    with store.change(actor="p-keeper") as change:
+        second = change.people.save(_person(name="Aria B."), base=first.version)
+        target = change.change_id
+    with store.change(actor="p-keeper") as change:
+        change.people.save(_person(name="Aria C.", bio="A note."), base=second.version)
+
+    withdrawal = store.withdraw(target, reason="a bad name edit", actor="p-keeper", force=True)
+
+    assert withdrawal.needs_attention == ("person:p-aria:name",)
+    restored = store.people.require("p-aria")
+    assert restored.name == "Aria Barlow"
+    assert restored.bio == "A note."
+
+
+def test_two_records_in_one_change_are_compensated_in_the_one_change(store: Any) -> None:
+    with store.change(actor="p-keeper") as change:
+        change.people.save(_person())
+        change.places.save(_place())
+    target = change.change_id
+
+    withdrawal = store.withdraw(target, reason="a bad import", actor="p-keeper")
+
+    events = [
+        event
+        for event in store.connection.execute(
+            "SELECT change_id, entity_kind FROM events WHERE event_type = 'deleted' ORDER BY seq"
+        )
+    ]
+    assert [tuple(event) for event in events] == [
+        (withdrawal.compensation_change_id, "person"),
+        (withdrawal.compensation_change_id, "place"),
+    ]
+
+
+def test_a_kind_without_a_withdrawal_yet_is_refused_by_name(store: Any) -> None:
+    with store.change(actor="p-keeper") as change:
+        change.claims.open_claim(_claim())
+    target = change.change_id
+
+    with pytest.raises(WithdrawalRefused) as caught:
+        store.withdraw(target, reason="a bad import", actor="p-keeper")
+
+    assert any("claim" in finding for finding in caught.value.needs_attention)
+    assert store.claims.all() != ()
+
+
+def test_a_merge_is_refused_and_the_alias_stays(store: Any) -> None:
+    with store.change(actor="p-keeper") as change:
+        change.people.save(_person())
+        change.people.save(_person(person_id="p-meg", name="Meg Barlow"))
+    with store.change(actor="p-keeper") as change:
+        change.people.merge("p-meg", "p-aria", by="p-keeper")
+    target = change.change_id
+
+    with pytest.raises(WithdrawalRefused) as caught:
+        store.withdraw(target, reason="a bad merge", actor="p-keeper")
+
+    assert any("merge" in finding for finding in caught.value.needs_attention)
+    assert store.aliases.get("person", "p-meg") == "p-aria"
+
+
+def test_an_unknown_change_is_refused(store: Any) -> None:
+    with pytest.raises(NotFound):
+        store.withdraw("no-such-change", reason="a bad import", actor="p-keeper")
+
+
+def test_a_change_is_withdrawn_once(store: Any) -> None:
+    with store.change(actor="p-keeper") as change:
+        change.people.save(_person())
+    target = change.change_id
+    store.withdraw(target, reason="a bad import", actor="p-keeper")
+
+    with pytest.raises(Conflict, match="already withdrawn"):
+        store.withdraw(target, reason="again", actor="p-keeper")
+
+
+def test_a_record_a_later_change_deleted_is_left_alone(store: Any) -> None:
+    with store.change(actor="p-keeper") as change:
+        first = change.people.save(_person())
+    with store.change(actor="p-keeper") as change:
+        change.people.save(_person(name="Aria B."), base=first.version)
+    target = change.change_id
+    with store.change(actor="p-keeper") as change:
+        change.people.delete("p-aria")
+
+    with pytest.raises(Conflict, match="nothing to withdraw"):
+        store.withdraw(target, reason="a bad edit", actor="p-keeper")
+
+
+def test_the_rebuild_reproduces_the_withdrawn_state(store: Any) -> None:
+    with store.change(actor="p-keeper") as change:
+        first = change.people.save(_person())
+        change.places.save(_place())
+    with store.change(actor="p-keeper") as change:
+        change.people.save(_person(name="Aria B."), base=first.version)
+        change.people.save(_person(person_id="p-pip", name="Pip Barlow"))
+    target = change.change_id
+
+    store.withdraw(target, reason="a bad edit", actor="p-keeper")
+    before = Projections.digest(store.connection)
+    store.rebuild_all()
+    assert Projections.digest(store.connection) == before
+
+
+@pytest.mark.parametrize(
+    ("prior", "bad", "current", "expected", "conflicts"),
+    [
+        ({"name": "A"}, {"name": "B"}, {"name": "B"}, {"name": "A"}, ()),
+        ({"name": "A"}, {"name": "B"}, {"name": "B", "bio": "x"}, {"name": "A", "bio": "x"}, ()),
+        ({"name": "A"}, {"name": "B"}, {"name": "C"}, {"name": "A"}, ("name",)),
+        ({"name": "A", "bio": ""}, {"name": "B", "bio": ""}, {"name": "B", "bio": "y"}, {"name": "A", "bio": "y"}, ()),
+        ({"name": "A"}, {"name": "B", "note": "n"}, {"name": "B", "note": "n"}, {"name": "A"}, ()),
+    ],
+)
+def test_the_field_merge_restores_only_what_the_bad_change_touched(
+    prior: dict[str, str],
+    bad: dict[str, str],
+    current: dict[str, str],
+    expected: dict[str, str],
+    conflicts: tuple[str, ...],
+) -> None:
+    outcome = FieldMerge(prior, bad, current).restore()
+    assert outcome.restored == expected
+    assert outcome.conflicts == conflicts
+
+
+def _place() -> Any:
+    from tools.records import Place
+
+    return Place.from_dict({"id": "pl-riverfield", "name": "Riverfield", "precision": "town"})
+
+
+def _claim() -> ClaimOpening:
+    return ClaimOpening(
+        origin_kind="document",
+        origin_id="b1/doc-1",
+        subject_kind="document",
+        subject_id="b1/doc-1",
+        phase="disposition",
+        evidence="the evidence",
+    )

@@ -63,6 +63,14 @@ class EventsTable(Table):
             (entity_kind,),
         ).fetchall()
 
+    def for_change(self, change_id: str) -> list[sqlite3.Row]:
+        """One change's events, in sequence order — the withdrawal's target."""
+        return self.connection.execute(
+            f"""SELECT {", ".join(self.COLUMNS)} FROM events
+                WHERE change_id = ? ORDER BY seq""",
+            (change_id,),
+        ).fetchall()
+
     def for_kinds(self, *entity_kinds: str) -> list[sqlite3.Row]:
         """Every event of several kinds, in sequence order."""
         marks = ", ".join("?" for _ in entity_kinds)

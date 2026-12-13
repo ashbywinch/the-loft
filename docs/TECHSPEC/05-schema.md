@@ -446,8 +446,11 @@ transaction that:
 1. finds every entity the bad change touched and its **current** last event;
 2. classifies each entity:
    - **created by the bad change** → append a `deleted` tombstone (there is
-     no prior payload to restore); if other changes reference it, list each
-     dependent ref in `needs_attention`;
+     no prior payload to restore); list every link a later change made to
+     it in `needs_attention` — an item's ref, comment anchor or kept
+     extraction, a theme's curated list, a relationship or residence edge,
+     a document's item, an open claim, a later merge's redirect — so the
+     operator relinks it and nothing is silently retargeted;
    - **a merge** → append `unmerged`; the alias projection drops the
      redirect, so old refs resolve to the original id. A merge is an
      identity-family verb, so this applies to a person, place, org or theme;
@@ -476,9 +479,8 @@ come back with it). It takes one change or one build (`--release`, the
 events' `app_version`), and a release's compensation is one change with every
 entity's event. After the write the projections replay from the log and the
 work files the withdrawal touched are rewritten from the rows. A created page
-or batch, and a created record's dependents, are the plan's next withdraw
-increment; the command refuses them by name rather than writing a
-half-compensation.
+or batch is refused by name and points at the pipeline's re-run (its
+content-change path), never a half-compensation.
 
 | Symptom | Containment | Recovery |
 |---|---|---|

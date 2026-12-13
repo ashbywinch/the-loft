@@ -44,6 +44,7 @@ from loft.live.stage_writes import StageWrites, import_classes
 from loft.live.store import LiveStore
 from loft.live.verify import Projections, tree_digest
 from pipeline.api.server import Server, ServerConfig, build_app, lan_addresses
+from pipeline.api.sync import reprocess_page_transcription
 from pipeline.model.ai_client import AIClient, AIClientError
 from pipeline.registry import RegistryError, list_batches
 from pipeline.worker import Worker
@@ -305,6 +306,13 @@ def cmd_work(
     stages = StageWrites(live, paths.work_dir, paths.registry_dir) if live is not None else None
     jobs = JobWrites(live) if live is not None else None
     command = _WorkCommand(paths, Worker(paths, writes=writes, stages=stages, jobs=jobs))
+    if getattr(args, "reread", ""):
+        if not args.batch:
+            print("work: --reread needs the batch the page belongs to (--batch)")
+            return 2
+        reprocess_page_transcription(args.batch, args.reread, paths.work_dir, registry_dir=paths.registry_dir)
+        print(f"work: re-read {args.batch}/{args.reread}")
+        return 0
     if args.plan:
         return command.plan(args.batch)
     if writes is not None and live is not None:
@@ -774,6 +782,13 @@ def _work_command(sub: Any) -> None:
         default="",
         metavar="BATCH_ID",
         help="put one batch back in the queue before the sweep (a batch a person has finished with, or a dead pass)",
+    )
+    p.add_argument(
+        "--reread",
+        default="",
+        metavar="PAGE",
+        help="re-read one page of --batch now, whatever stage it is at (the forced read: the sweep skips "
+        "pages it has already read, so a page whose reading a fix has outdated needs this)",
     )
 
 

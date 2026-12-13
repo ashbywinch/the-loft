@@ -777,12 +777,16 @@ def test_a_job_state_newer_than_the_pages_reading_is_reported(tmp_path: Path) ->
     assert page_job_state("adopt-0001", tmp_path) == {"p1.jpg": "failed"}
 
 
-def test_a_legacy_bare_state_is_judged_by_the_files_moment(tmp_path: Path) -> None:
-    """A `.jobs.json` written before states carried their own time: the file's
-    mtime is the moment its states were recorded."""
+def test_a_bare_state_is_not_a_record_until_the_migration_converts_it(tmp_path: Path) -> None:
+    """The old bare-state shape is the migration's business: no reader knows it,
+    so a file nobody converted reports nothing."""
     _read_page(tmp_path, written_at=time.time() - 60)
     path = tmp_path / "adopt-0001" / "ocr-guess" / ".jobs.json"
     path.write_text(json.dumps({"p1.jpg": "failed"}))
+
+    assert page_job_state("adopt-0001", tmp_path) == {}
+
+    migrate_job_states(tmp_path)
     assert page_job_state("adopt-0001", tmp_path) == {"p1.jpg": "failed"}
 
     # the page is read again after the file was written: the state is spent

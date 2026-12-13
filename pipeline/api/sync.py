@@ -26,6 +26,7 @@ from typing import Any, NamedTuple
 from PIL import Image, ImageOps
 
 from document.document import Document
+from document.document_facts import DocumentFacts
 from document.page_size import PageSize
 from document.rectangle import Rectangle
 from document.row import Row
@@ -40,7 +41,6 @@ from pipeline.api.row_correction import RowCorrection
 from pipeline.artefacts import BatchArtefacts
 from pipeline.batch_record import BatchRecord
 from pipeline.boundary import Boundary
-from pipeline.document_facts import DocumentFacts
 from pipeline.identification import Identification
 from pipeline.identify import identify
 from pipeline.layout import (
@@ -1017,13 +1017,11 @@ type PageJobRecords = dict[str, PageJobState]
 def _job_records(path: Path) -> PageJobRecords:
     """The file's states as records.
 
-    A bare state string is read at the file's mtime — the moment it was
-    written — so a file written before states carried their own moment still
-    reads truthfully; the next write rewrites it in the record's shape, and
-    `migrate_job_states` does that for files nobody writes again."""
+    A reader sees records only. A file still holding the bare state string is
+    converted once by `migrate_job_states`, which is the only code that knows
+    that shape — so no reader keeps it alive."""
     try:
         raw = json.loads(path.read_text(encoding="utf-8"))
-        written = path.stat().st_mtime
     except FileNotFoundError:
         return {}  # no file is no state — the caller's normal case
     except (ValueError, OSError) as error:
@@ -1035,16 +1033,11 @@ def _job_records(path: Path) -> PageJobRecords:
         return {}
     records: PageJobRecords = {}
     for page, entry in raw.items():
-        if isinstance(entry, dict):
-            record = PageJobState.from_dict(entry)
-            if record is not None:
-                records[page] = record
-            continue
-        if isinstance(entry, str):
-            try:
-                records[page] = PageJobState(JobState(entry), written)
-            except ValueError:
-                continue
+        if not isinstance(entry, dict):
+            continue  # a bare state string is the migration's shape, never a reader's
+        record = PageJobState.from_dict(entry)
+        if record is not None:
+            records[page] = record
     return records
 
 
@@ -1098,10 +1091,24 @@ def migrate_job_states(work_dir: Path) -> None:
     for jobs_path in _job_state_files(work_dir):
         try:
             raw = json.loads(jobs_path.read_text(encoding="utf-8"))
+            written = jobs_path.stat().st_mtime
         except (ValueError, OSError):
             continue
-        if isinstance(raw, dict) and any(isinstance(entry, str) for entry in raw.values()):
-            _write_job_records(jobs_path, _job_records(jobs_path))
+        if not isinstance(raw, dict) or not any(isinstance(entry, str) for entry in raw.values()):
+            continue
+        # the old shape is converted here, once, so no reader has to know it
+        records: PageJobRecords = {}
+        for page, entry in raw.items():
+            if isinstance(entry, str):
+                try:
+                    records[page] = PageJobState(JobState(entry), written)
+                except ValueError:
+                    continue
+            elif isinstance(entry, dict):
+                record = PageJobState.from_dict(entry)
+                if record is not None:
+                    records[page] = record
+        _write_job_records(jobs_path, records)
 
 
 def demote_stale_jobs(work_dir: Path) -> None:

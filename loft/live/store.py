@@ -28,6 +28,7 @@ from loft.live.documents import Documents
 from loft.live.event import event_hash
 from loft.live.identities import Identities
 from loft.live.identity import ORG, PLACE, RELATIONSHIP, THEME, Collection, Kind
+from loft.live.identity.merge import MergePayload
 from loft.live.items import ItemPayload, Items
 from loft.live.job_row import JobProjection, JobState
 from loft.live.jobs import Jobs
@@ -67,9 +68,11 @@ from loft.live.tables import (
     ThemeItemsTable,
     ThemesTable,
 )
+from loft.live.withdrawal import Withdrawal, Withdrawals
 from tools.records import Person
 
 
+# lucidlint: ignore latent-class TECHSPEC §19.3 the one facade; a rebuild and its reads share the connection
 class LiveStore:
     """The SQLite live store: one connection, one writer, one change at a time."""
 
@@ -96,6 +99,7 @@ class LiveStore:
         self.identities: Identities = Identities(self)
         self.content: ContentStore = content
         self.search: SearchIndex = SearchIndex(self)
+        self.withdrawals: Withdrawals = Withdrawals(database.connection)
 
     @classmethod
     def create(cls, path: Path, *, app_version: str) -> Self:
@@ -126,6 +130,24 @@ class LiveStore:
             note=note,
             command_id=command_id,
         )
+
+    def withdraw(self, change_id: str, *, reason: str, actor: str, force: bool = False) -> Withdrawal:
+        """Undo one change with later events, then replay the projections.
+
+        The write is the compensation events and the marker in one change; the
+        projections are derived, so they are replayed from the log rather than
+        edited (TECHSPEC/05 §18.7)."""
+        with self.change(actor=actor, note=f"withdraw {change_id}") as change:
+            withdrawal = change.withdrawals.of_change(change_id, reason=reason, force=force)
+        self.rebuild_all()
+        return withdrawal
+
+    def withdraw_release(self, app_version: str, *, reason: str, actor: str, force: bool = False) -> Withdrawal:
+        """Undo every change one build made, as one compensation change."""
+        with self.change(actor=actor, note=f"withdraw release {app_version}") as change:
+            withdrawal = change.withdrawals.of_release(app_version, reason=reason, force=force)
+        self.rebuild_all()
+        return withdrawal
 
     # lucidlint: ignore record-shape the event row wire; the events table is the contract
     def events_for(self, entity_id: str, *, entity_kind: str = "person") -> list[dict]:
@@ -161,11 +183,13 @@ class LiveStore:
                 projection.delete(event["entity_id"])
                 continue
             payload = json.loads(event["payload"])
-            if event["event_type"] == "merged":
-                person = Person.from_dict(payload["person"])
-                aliases.replace(
-                    ("person", event["entity_id"], "person", str(payload["merged_into"]), int(event["seq"]))
-                )
+            if event["event_type"] in ("merged", "unmerged"):
+                merge = MergePayload.from_dict(payload)
+                person = Person.from_dict(merge.record)
+                if event["event_type"] == "merged":
+                    aliases.replace(("person", event["entity_id"], "person", merge.merged_into, int(event["seq"])))
+                else:
+                    aliases.delete_alias("person", event["entity_id"])
             else:
                 person = Person.from_dict(payload)
             current = projection.get(person.id)
@@ -295,7 +319,8 @@ class LiveStore:
             claims.write(payload.claim, int(row["seq"]))
 
     def rebuild_identities(self) -> None:
-        """Drop places/orgs/themes/relationships (and theme items) and replay them."""
+        """Drop places/orgs/themes/relationships (and theme items, and their
+        aliases) and replay them."""
         for table in (
             ThemeItemsTable(self.connection),
             PlacesTable(self.connection),
@@ -304,7 +329,10 @@ class LiveStore:
             RelationshipsTable(self.connection),
         ):
             table.clear()
+        aliases = AliasesTable(self.connection)
         kinds = {kind.entity_kind: kind for kind in self.IDENTITY_KINDS}
+        for kind in self.IDENTITY_KINDS:
+            aliases.delete_kind(kind.entity_kind)
         for row in EventsTable(self.connection).for_kinds("place", "org", "theme", "relationship"):
             event = dict(row)
             if event["entity_version"] is None:
@@ -314,7 +342,24 @@ class LiveStore:
             if event["event_type"] == "deleted":
                 kind.delete(self.connection, event["entity_id"])
                 continue
-            record = kind.from_payload(json.loads(event["payload"]))
+            payload = json.loads(event["payload"])
+            if event["event_type"] in ("merged", "unmerged"):
+                merge = MergePayload.from_dict(payload)
+                if event["event_type"] == "merged":
+                    aliases.replace(
+                        (
+                            kind.entity_kind,
+                            event["entity_id"],
+                            kind.entity_kind,
+                            merge.merged_into,
+                            int(event["seq"]),
+                        )
+                    )
+                else:
+                    aliases.delete_alias(kind.entity_kind, event["entity_id"])
+                record = kind.from_payload(merge.record)
+            else:
+                record = kind.from_payload(payload)
             collection.project(
                 record,
                 version=int(event["entity_version"]),

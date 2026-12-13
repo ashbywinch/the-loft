@@ -235,3 +235,100 @@ def test_nightly_and_drill_run_from_the_cli(tmp_path: Path, capsys: pytest.Captu
     assert "nightly: content" in out and "verified at" in out
     assert main(["drill", *paths]) == 0
     assert "drill: ok" in capsys.readouterr().out
+
+
+def test_withdraw_is_wired_to_the_live_database() -> None:
+    """C5a: `loft withdraw` names its change and its reason, and defaults to
+    the live database — the operator's repair surface."""
+    from loft.live.paths import default_database_path
+
+    args = build_parser().parse_args(["withdraw", "--change", "c1", "--reason", "a bad import"])
+    assert args.fn.__name__ == "cmd_withdraw"
+    assert args.change == "c1" and args.release is None
+    assert args.force is False
+    assert args.path == str(default_database_path())
+
+
+def test_withdraw_a_release_is_wired() -> None:
+    """C5b: the same command withdraws a build — every change the events name."""
+    args = build_parser().parse_args(["withdraw", "--release", "v1", "--reason", "a bad build"])
+    assert args.release == "v1" and args.change is None
+
+
+def test_withdraw_runs_from_the_cli(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    """The command compensates the change, replays the reads and rewrites the
+    old-shape identity tables the readers still parse."""
+    from tools.records import Person
+
+    path = tmp_path / "loft.db"
+    store = LiveStore.create(path, app_version="test")
+    try:
+        with store.change(actor="p-keeper") as change:
+            change.people.save(Person.from_dict({"id": "p-aria", "name": "Aria Barlow", "status": "confirmed"}))
+        target = change.change_id
+    finally:
+        store.close()
+    archive = tmp_path / "archive"
+    args = [
+        "--change",
+        target,
+        "--reason",
+        "a bad import",
+        "--path",
+        str(path),
+        "--archive",
+        str(archive),
+        "--work",
+        str(tmp_path / "work"),
+        "--registry",
+        str(tmp_path / "registry"),
+        "--actor",
+        "p-keeper",
+    ]
+    assert main(["withdraw", *args]) == 0
+    out = capsys.readouterr().out
+    assert "withdraw: w-" in out and "compensates" in out
+    live = LiveStore.open(path, app_version="test")
+    try:
+        assert live.people.get("p-aria") is None
+    finally:
+        live.close()
+    assert (archive / "people.json").is_file()
+
+
+def test_withdraw_a_release_runs_from_the_cli(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    """The release path: the build id comes from the events, and every change
+    that build made is compensated in one change."""
+    from tools.records import Person
+
+    path = tmp_path / "loft.db"
+    store = LiveStore.create(path, app_version="test")
+    try:
+        with store.change(actor="p-keeper") as change:
+            change.people.save(Person.from_dict({"id": "p-aria", "name": "Aria Barlow", "status": "confirmed"}))
+        build = store.events_for("p-aria")[0]["app_version"]
+    finally:
+        store.close()
+    args = [
+        "--release",
+        build,
+        "--reason",
+        "a bad build",
+        "--path",
+        str(path),
+        "--archive",
+        str(tmp_path / "archive"),
+        "--work",
+        str(tmp_path / "work"),
+        "--registry",
+        str(tmp_path / "registry"),
+        "--actor",
+        "p-keeper",
+    ]
+    assert main(["withdraw", *args]) == 0
+    assert "compensates" in capsys.readouterr().out
+    live = LiveStore.open(path, app_version="test")
+    try:
+        assert live.people.get("p-aria") is None
+    finally:
+        live.close()

@@ -48,8 +48,7 @@ class ArchiveView:
         raise ValueError(f"unknown identity table: {name}")
 
     def proposed_people(self) -> list[Person]:
-        losers = self.store.aliases.losers("person")
-        return [person for person in self.store.people.all() if person.status == "proposed" and person.id not in losers]
+        return [person for person in self.store.people.all() if person.status == "proposed"]
 
     def proposed_places(self) -> list[Place]:
         return [place for place in self.store.places.all() if place.status == "proposed"]

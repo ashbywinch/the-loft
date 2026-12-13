@@ -143,8 +143,9 @@ with store.change(actor=person_id, note="confirm the letter") as change:
   `created`.
 - **Delete:** `item = item.tombstone(reason=...); change.items.save(item,
   base=item.version)` — the store writes `deleted`.
-- **Merge:** `change.people.merge(loser=..., survivor=..., by=person_id)` —
-  the store writes `merged` and updates `aliases`.
+- **Merge:** `change.places.merge(loser_id, survivor_id, by=person_id)` —
+  every identity collection has the verb (a person merge also moves the
+  loser's edges); the store writes `merged` and updates `aliases`.
 - **Review:** `change.reviews.append(session_id, message)` and
   `change.claims.resolve(...)`.
 - **Batch:** one `with` block, many `change.pages.save(...)`; one

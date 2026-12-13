@@ -39,7 +39,8 @@ class Collection:
         """Every record in the archive's own order — the create sequence, so a
         supersede keeps its position (B1's compatibility export preserves the
         curated order)."""
-        return tuple(self.kind.from_row(row) for row in self.table.all_ordered_by_event(self.kind.entity_kind))
+        records = (self.kind.from_row(row) for row in self.table.all_ordered_by_event(self.kind.entity_kind))
+        return tuple(record for record in records if self.status(record) != "deleted")
 
     def require(self, entity_id: str) -> Any:
         record = self.get(entity_id)
@@ -90,16 +91,22 @@ class Collection:
         return self._end_proposal(entity_id, "rejected")
 
     def delete(self, entity_id: str) -> None:
-        """Remove the record from the projection; the log keeps the event."""
+        """Tombstone the record: the row stays, marked deleted, and every read filters it."""
         current = self.require(entity_id)
-        self._change().append(
+        event = self._change().append(
             entity_kind=self.kind.entity_kind,
             entity_id=entity_id,
             event_type="deleted",
             entity_version=current.version + 1,
             payload=json.dumps(current.to_dict(), sort_keys=True, separators=(",", ":"), ensure_ascii=False),
         )
-        self.kind.delete(self.connection, entity_id)
+        self._write(
+            replace(current, status="deleted", version=current.version + 1),
+            RowPosition(current.version + 1, event["event_no"], event["seq"], event["recorded_at"]),
+            base=current.version,
+        )
+        if self.kind.children is not None:
+            self.kind.children.clear(self.connection, entity_id)
 
     @staticmethod
     def status(record: Any) -> str:

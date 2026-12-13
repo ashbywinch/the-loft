@@ -44,9 +44,8 @@ class People(Repository[Person]):
         """Every person in the archive's own order — the create sequence, so a
         supersede keeps its position (B1's compatibility export preserves the
         curated cast order)."""
-        return tuple(
-            self.require(person_id) for person_id in PeopleTable(self.connection).ordered_ids_by_event("person")
-        )
+        ids = PeopleTable(self.connection).ordered_ids_by_event("person")
+        return tuple(person for person in (self.require(person_id) for person_id in ids) if person.status != "deleted")
 
     def save(self, person: Person, base: int | None = None) -> Person:
         """Write a create (base None) or a supersede, version-checked."""
@@ -125,7 +124,7 @@ class People(Repository[Person]):
         None (TECHSPEC/05 §18.2).
         """
         current = self.get(person_id)
-        if current is None or current.status == "rejected":
+        if current is None or current.status in ("rejected", "deleted"):
             return current  # a rejected proposal is terminal (TECHSPEC/05 §18.2)
         if decision == "pending":
             return current
@@ -159,11 +158,28 @@ class People(Repository[Person]):
         return rejected
 
     def delete(self, person_id: str) -> None:
-        """Remove the record from the projection — the import review's
-        ``delete``. The log keeps the record it deletes; its edges go too."""
+        """Tombstone the record — the import review's ``delete``. The row stays
+        marked deleted and every read filters it; the log keeps the record and
+        its edges end."""
         current = self.require(person_id)
-        self._write_event(current, "deleted")
-        self.projection.delete(person_id)
+        version = current.version + 1
+        event = self._change().append(
+            entity_kind="person",
+            entity_id=person_id,
+            event_type="deleted",
+            entity_version=version,
+            payload=json.dumps(current.to_dict(), sort_keys=True, separators=(",", ":"), ensure_ascii=False),
+        )
+        self.projection.write(
+            replace(current, status="deleted", residence=(), version=version),
+            person_row.RowPosition(
+                version=version,
+                event_no=event["event_no"],
+                event_seq=event["seq"],
+                updated_at=event["recorded_at"],
+            ),
+            base=current.version,
+        )
         self._delete_edges(person_id)
 
     def merge(self, loser_id: str, survivor_id: str, by: str) -> Person:

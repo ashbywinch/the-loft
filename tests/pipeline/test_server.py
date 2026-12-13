@@ -942,8 +942,8 @@ def test_a_live_delete_removes_the_person_and_their_edges(live_server: ServerFix
     assert body["person"]["gone"] is True
     live = live_server.live
     assert live is not None
-    assert live.people.get("p-judith") is None
-    assert live.relationships.get("rel-p-robert-p-judith-spouse") is None
+    tombstones = (live.people.get("p-judith"), live.relationships.get("rel-p-robert-p-judith-spouse"))
+    assert all(record is not None and record.status == "deleted" for record in tombstones)
     table = live_server.archive.get_identity("people")
     assert table is not None
     assert all(person.id != "p-judith" for person in table.people)

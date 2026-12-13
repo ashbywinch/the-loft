@@ -34,6 +34,13 @@ class PersonResidencesTable(Table):
             (person_id,),
         ).fetchall()
 
+    def for_place(self, place_id: str) -> list[sqlite3.Row]:
+        """The residences naming one place, by person."""
+        return self.connection.execute(
+            "SELECT person_id, place_id FROM person_residences WHERE place_id = ? ORDER BY person_id",
+            (place_id,),
+        ).fetchall()
+
     def clear_for_person(self, person_id: str) -> None:
         """Remove the person's residences before its replacement writes."""
         self._clear("person_id", person_id)

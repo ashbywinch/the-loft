@@ -296,12 +296,12 @@ def _place(place_id: str = "pl-riverfield", name: str = "Riverfield") -> Any:
     return Place.from_dict({"id": place_id, "name": name, "precision": "town"})
 
 
-def _claim() -> ClaimOpening:
+def _claim(document_id: str = "b1/doc-1") -> ClaimOpening:
     return ClaimOpening(
         origin_kind="document",
-        origin_id="b1/doc-1",
+        origin_id=document_id,
         subject_kind="document",
-        subject_id="b1/doc-1",
+        subject_id=document_id,
         phase="disposition",
         evidence="the evidence",
     )
@@ -428,6 +428,7 @@ def test_a_page_created_by_the_change_is_refused_by_name(store: Any, tmp_path: P
         store.withdraw(target, reason="a bad adoption", actor="p-keeper")
 
     assert any("page" in finding and "no tombstone" in finding for finding in caught.value.needs_attention)
+    assert any('make pipeline ARGS="process adopt-0001"' in finding for finding in caught.value.needs_attention)
     assert store.pages.get("adopt-0001/p1.jpg") is not None
 
 
@@ -436,12 +437,12 @@ def test_an_unknown_release_is_refused(store: Any) -> None:
         store.withdraw_release("no-such-build", reason="a bad build", actor="p-keeper")
 
 
-def _document(status: str = "review") -> Any:
+def _document(status: str = "review", item_id: str | None = None) -> Any:
     from loft.live.document_row import DocumentState
 
     return DocumentState(
         document_id="adopt-0001/doc-1",
-        item_id=None,
+        item_id=item_id,
         batch_id="adopt-0001",
         doc_index=1,
         title=None,
@@ -613,3 +614,140 @@ def test_a_release_withdraws_the_merges_its_build_made(store: Any) -> None:
     assert store.aliases.get("place", "pl-marble") is None
     assert store.places.require("pl-marble").name == "Marble"
     assert store.events_for("pl-marble", entity_kind="place")[-1]["event_type"] == "unmerged"
+
+
+# -- C5d: a withdrawn create's dependents ------------------------------------
+
+
+def test_a_withdrawn_person_create_lists_the_item_that_names_them(store: Any) -> None:
+    with store.change(actor="p-keeper") as change:
+        change.people.save(_person())
+    target = change.change_id
+    with store.change(actor="p-keeper") as change:
+        change.items.save(_item(), content=_story(), files={"story.txt": b"The words.\n"})
+
+    withdrawal = store.withdraw(target, reason="a bad import", actor="p-keeper")
+
+    assert "item i-letter still names person p-aria" in withdrawal.needs_attention
+    assert store.people.get("p-aria") is None
+    assert store.items.get("i-letter") is not None  # listed, never silently retargeted
+
+
+def test_a_withdrawn_person_create_lists_the_edges_that_name_them(store: Any) -> None:
+    with store.change(actor="p-keeper") as change:
+        change.people.save(_person())
+    target = change.change_id
+    with store.change(actor="p-keeper") as change:
+        change.people.save(_person(person_id="p-meg", name="Meg Barlow"))
+        change.relationships.save(_edge())
+
+    withdrawal = store.withdraw(target, reason="a bad import", actor="p-keeper")
+
+    assert "relationship rel-p-meg-p-aria-sibling still names person p-aria" in withdrawal.needs_attention
+    assert store.relationships.get("rel-p-meg-p-aria-sibling") is not None
+
+
+def test_a_withdrawn_place_create_lists_the_residences_that_name_it(store: Any) -> None:
+    with store.change(actor="p-keeper") as change:
+        change.places.save(_place())
+    target = change.change_id
+    with store.change(actor="p-keeper") as change:
+        change.people.save(
+            Person.from_dict(
+                {
+                    "id": "p-meg",
+                    "name": "Meg Barlow",
+                    "status": "confirmed",
+                    "residence": [{"place": "pl-riverfield", "from": "1950"}],
+                }
+            )
+        )
+
+    withdrawal = store.withdraw(target, reason="a bad import", actor="p-keeper")
+
+    assert "person p-meg's residence still names place pl-riverfield" in withdrawal.needs_attention
+    assert store.people.get("p-meg") is not None
+
+
+def test_a_withdrawn_item_create_lists_the_theme_and_document_that_point_at_it(store: Any) -> None:
+    from tools.theme import Theme
+
+    with store.change(actor="p-keeper") as change:
+        change.items.save(_item(), content=_story(), files={"story.txt": b"The words.\n"})
+    target = change.change_id
+    with store.change(actor="p-keeper") as change:
+        change.themes.save(Theme.from_dict({"id": "t-flat", "title": "The flat", "items": [{"id": "i-letter"}]}))
+        change.documents.save(_document(status="confirmed", item_id="i-letter"), ("adopt-0001/p1.jpg",))
+
+    withdrawal = store.withdraw(target, reason="a bad import", actor="p-keeper")
+
+    assert "theme t-flat still lists item i-letter" in withdrawal.needs_attention
+    assert "document adopt-0001/doc-1 still confirms item i-letter" in withdrawal.needs_attention
+    assert store.themes.get("t-flat") is not None
+
+
+def test_a_withdrawn_document_create_lists_the_claim_open_on_it(store: Any) -> None:
+    with store.change(actor="pipeline") as change:
+        change.documents.save(_document(), ("adopt-0001/p1.jpg",))
+    target = change.change_id
+    with store.change(actor="import") as change:
+        change.claims.open_claim(_claim("adopt-0001/doc-1"))
+    claim_id = store.claims.all()[0].claim_id
+
+    withdrawal = store.withdraw(target, reason="a bad grouping", actor="p-keeper")
+
+    assert f"claim {claim_id} is open on document adopt-0001/doc-1" in withdrawal.needs_attention
+
+
+def test_a_withdrawn_person_create_lists_a_kept_extraction_that_matches(store: Any) -> None:
+    with store.change(actor="p-keeper") as change:
+        change.people.save(_person())
+    target = change.change_id
+    with store.change(actor="p-keeper") as change:
+        change.items.save(
+            Item.from_dict(
+                {
+                    "id": "i-letter",
+                    "type": "story",
+                    "title": "The flat",
+                    "date": "1960",
+                    "date_precision": "year",
+                    "status": "catalogued",
+                    "people": [],
+                    "places": [],
+                    "chat": {"extractions": [{"kind": "person", "name": "Aria", "match": "p-aria", "on": True}]},
+                    "assets": [{"kind": "story", "file": "story.txt", "caption": "The story, verbatim"}],
+                }
+            ),
+            content=_story(),
+            files={"story.txt": b"The words.\n"},
+        )
+
+    withdrawal = store.withdraw(target, reason="a bad import", actor="p-keeper")
+
+    assert "item i-letter's kept extraction still matches person p-aria" in withdrawal.needs_attention
+
+
+def test_a_dependent_created_by_the_same_change_is_not_listed(store: Any) -> None:
+    with store.change(actor="p-keeper") as change:
+        change.people.save(_person())
+        change.items.save(_item(), content=_story(), files={"story.txt": b"The words.\n"})
+    target = change.change_id
+
+    withdrawal = store.withdraw(target, reason="a bad import", actor="p-keeper")
+
+    assert withdrawal.needs_attention == ()
+    assert store.people.get("p-aria") is None and store.items.get("i-letter") is not None
+
+
+def test_a_withdrawn_person_create_lists_a_later_merge_that_redirects_it(store: Any) -> None:
+    with store.change(actor="p-keeper") as change:
+        change.people.save(_person())
+    target = change.change_id
+    with store.change(actor="p-keeper") as change:
+        change.people.save(_person(person_id="p-aria-b", name="Aria Barlow"))
+        change.people.merge("p-aria", "p-aria-b", by="p-keeper")
+
+    withdrawal = store.withdraw(target, reason="a bad import", actor="p-keeper")
+
+    assert "a merge still redirects person p-aria to p-aria-b" in withdrawal.needs_attention

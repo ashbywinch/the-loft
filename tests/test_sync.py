@@ -764,10 +764,12 @@ def test_an_unreadable_job_state_is_a_logged_failure(tmp_path: Path, caplog: pyt
     (batch / "ocr-guess").mkdir(parents=True)
     (batch / "ocr-guess" / ".jobs.json").write_text("{not json", encoding="utf-8")
 
-    with caplog.at_level("WARNING"):
+    with caplog.at_level("ERROR"):
         assert page_job_state("adopt-0001", tmp_path) == {}
 
     assert any("unreadable" in record.message for record in caplog.records)
+    corrupt = tmp_path / "adopt-0001" / "ocr-guess" / ".jobs.json.corrupt"
+    assert corrupt.read_text(encoding="utf-8") == "{not json"
 
 
 def test_a_job_state_newer_than_the_pages_reading_is_reported(tmp_path: Path) -> None:

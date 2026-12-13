@@ -1047,6 +1047,14 @@ function openReview(main, batch, docIndex) {
   renderSurface(main, makeSession(batch, docIndex));
 }
 
+// The surface's text limits, named: a truncated string is a surface decision,
+// not a number to repeat, and every one of them is read back by a test.
+const TITLE_EVIDENCE_CHARS = 48; // the document's first words, as a title offer
+const VERIFY_LABEL_CHARS = 48; // the tick's accessible name
+const EXCERPT_CHARS = 70; // the row panel's excerpt
+const PHRASE_LABEL_CHARS = 40; // a phrase inside a sentence of the panel
+const MOVE_LABEL_CHARS = 48; // the phrase being moved
+
 /** The document's own title evidence: the greeting that opened it, else the
  *  first words it says. The reviewer confirms or edits it — the app never
  *  invents a title, it offers the document's own. */
@@ -1056,7 +1064,7 @@ export function titleEvidence(doc) {
     ?.split("\n")
     .find((line) => line.trim())
     ?.trim()
-    .slice(0, 48);
+    .slice(0, TITLE_EVIDENCE_CHARS);
   return first || "";
 }
 
@@ -3190,7 +3198,7 @@ function verifiedControl(session, lineIndex, kind, group = [lineIndex]) {
   const one = members.length <= 1;
   const name = one
     ? text
-      ? `Verify: ${text.length > 48 ? `${text.slice(0, 48)}…` : text}`
+      ? `Verify: ${text.length > VERIFY_LABEL_CHARS ? `${text.slice(0, VERIFY_LABEL_CHARS)}…` : text}`
       : "Verify this line"
     : `Verify this piece (${members.length} lines)`;
   return el(
@@ -3530,7 +3538,7 @@ function renderRowPanel(session) {
   if (!line) return;
   const kind = effectiveKind(line, session.kinds?.[page]);
   const text = editedText(line, session.edits[page] || {});
-  const excerpt = text.length > 70 ? `${text.slice(0, 70)}…` : text;
+  const excerpt = text.length > EXCERPT_CHARS ? `${text.slice(0, EXCERPT_CHARS)}…` : text;
   host.append(el("div", { class: "rv-ctx__excerpt" }, `“${excerpt}”`));
   const kinds = el("div", { class: "rv-ctx__kinds" });
   for (const [value, label] of [
@@ -3616,8 +3624,8 @@ function renderRowPanel(session) {
       const before = targetText.match(/\S+/g) || [];
       const word = before[Math.max(0, pointAfter(target || line, point) - 1)];
       note.textContent = word
-        ? `Reads in “${phraseLabel(targetText, 40)}” after “${word}”.`
-        : `Reads at the start of “${phraseLabel(targetText, 40)}”.`;
+        ? `Reads in “${phraseLabel(targetText, PHRASE_LABEL_CHARS)}” after “${word}”.`
+        : `Reads at the start of “${phraseLabel(targetText, PHRASE_LABEL_CHARS)}”.`;
     }
     const move = el(
       "button",
@@ -3660,7 +3668,7 @@ function renderMove(session) {
   });
   session.moveHost.append(
     el("div", { class: "rv-move__row" }, [
-      el("div", { class: "rv-move__what" }, `Moving “${phraseLabel(text, 48)}”`),
+      el("div", { class: "rv-move__what" }, `Moving “${phraseLabel(text, MOVE_LABEL_CHARS)}”`),
       cancel,
     ]),
     el(

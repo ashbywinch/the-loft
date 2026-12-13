@@ -17,6 +17,7 @@ import logging
 import re
 import time
 from collections.abc import Callable, Mapping
+from contextlib import suppress
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from enum import StrEnum
@@ -1026,8 +1027,11 @@ def _job_records(path: Path) -> PageJobRecords:
         return {}  # no file is no state — the caller's normal case
     except (ValueError, OSError) as error:
         # a corrupt or unreadable state file must not read as "nothing wrong":
-        # the page's failure would vanish from the surface
-        logger.warning(f"the page job state {path} is unreadable ({error}) — treating it as no state")
+        # it is quarantined under a name an operator can find, and the next
+        # write starts from a clean file rather than overwriting the evidence
+        logger.error(f"the page job state {path} is unreadable ({error}) — quarantined")
+        with suppress(OSError):
+            path.replace(path.with_name(path.name + ".corrupt"))
         return {}
     if not isinstance(raw, dict):
         return {}

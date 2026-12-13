@@ -138,10 +138,14 @@ class WithdrawalPlan:
                     payload=payload,
                 )
             )
-        written = frozenset((compensation.entity_kind, compensation.entity_id) for compensation in compensations)
+        removed = frozenset(
+            (compensation.entity_kind, compensation.entity_id)
+            for compensation in compensations
+            if compensation.event_type == "deleted"
+        )
         dependents = Dependents(events.connection)
         for ref in tombstoned:
-            needs.extend(dependents.of(ref.entity_kind, ref.entity_id, exclude=written))
+            needs.extend(dependents.of(ref.entity_kind, ref.entity_id, exclude=removed))
         return cls(
             compensations=tuple(compensations),
             needs_attention=tuple(needs),

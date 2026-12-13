@@ -40,8 +40,10 @@ class Dependents:
         self._unmapped: list[sqlite3.Row] | None = None
 
     def of(self, entity_kind: str, entity_id: str, *, exclude: frozenset[tuple[str, str]]) -> tuple[str, ...]:
-        """The links to one record, minus the holders the plan itself
-        compensates — a link the same change wrote is reverted with it."""
+        """The links to one record, minus the holders the plan removes — a
+        link whose holder is tombstoned with the change goes with it. A holder
+        the plan restores stays listed: its own restore is the only proof the
+        link is gone, and a missed link breaks the next publish."""
         found: list[str] = []
         found.extend(self._refs(entity_kind, entity_id, exclude))
         found.extend(self._anchors(entity_kind, entity_id, exclude))

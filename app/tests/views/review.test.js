@@ -689,6 +689,50 @@ describe("the review's storage failures are observable", () => {
   });
 });
 
+describe("the storage listener lives with its session", () => {
+  beforeEach(() => cleanup());
+  afterEach(() => {
+    cleanup();
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+    localStorage.clear();
+  });
+
+  const storageListeners = (spy) =>
+    spy.mock.calls.filter(([type]) => type === STORAGE_FAILURE_EVENT).map(([, fn]) => fn);
+
+  it("binds one listener per session and removes it on cleanup", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true, status: 200, json: async () => LONG_DOC("b11", 2) }));
+    const add = vi.spyOn(window, "addEventListener");
+    const remove = vi.spyOn(window, "removeEventListener");
+    const main = document.createElement("main");
+    render(main, { arg: "b11", rest: ["review", "b11", "0", "0"] });
+    await vi.waitFor(() => expect(main.querySelector(".rv-line")).toBeTruthy());
+
+    cleanup();
+
+    const added = storageListeners(add);
+    expect(added).toHaveLength(1);
+    expect(storageListeners(remove)).toEqual(added);
+  });
+
+  it("retires the last session's listener when a new session opens", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true, status: 200, json: async () => LONG_DOC("b12", 2) }));
+    const add = vi.spyOn(window, "addEventListener");
+    const remove = vi.spyOn(window, "removeEventListener");
+    const main = document.createElement("main");
+    render(main, { arg: "b12", rest: ["review", "b12", "0", "0"] });
+    await vi.waitFor(() => expect(main.querySelector(".rv-line")).toBeTruthy());
+    // a second surface opens without a cleanup (a route change that skipped it)
+    render(main, { arg: "b12", rest: ["review", "b12", "0", "1"] });
+    await vi.waitFor(() => expect(storageListeners(add)).toHaveLength(2));
+
+    cleanup();
+
+    expect(storageListeners(remove)).toEqual(storageListeners(add));
+  });
+});
+
 describe("the dual-pane link — the image-y to line mapping", () => {
   const LAYOUT = {
     lines: [

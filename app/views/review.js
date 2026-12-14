@@ -1098,6 +1098,9 @@ function listenForStorageFailures(session) {
   }
   session.storageListener = (event) => showNotice(session, event.detail.message);
   window.addEventListener(STORAGE_FAILURE_EVENT, session.storageListener);
+  // the session is live from the moment it is built, before its first render:
+  // a render that returns early must not leave its listener untracked
+  currentSession = session;
 }
 
 function openReview(main, batch, docIndex) {
@@ -1705,7 +1708,6 @@ function renderSurface(main, session) {
   session.txBody = txBody;
   session.fixingNote = null;
   syncSurfaceUrl(session);
-  currentSession = session;
   renderRowPanel(session);
   renderProgress(session);
 

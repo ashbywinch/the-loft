@@ -2057,6 +2057,136 @@ def test_a_live_row_adjustment_on_a_page_outside_the_store_is_a_conflict(live_se
     assert "page" in body["error"]
 
 
+def _other_cookie() -> str:
+    """The fixture's second family account."""
+    from pipeline.api import auth
+    from pipeline.api.session_user import SessionUser
+
+    return f"{auth.GoogleOAuth.COOKIE_NAME}={auth.session_cookie(SessionUser('other@example.com', 'Other', ''))}"
+
+
+def test_page_ticks_are_one_change_and_the_drafts_carry_them_per_reviewer(live_server: ServerFixture) -> None:
+    """C5e-v-ii: the surface's ticks write through the page service — one
+    change, the reading untouched — and the drafts payload returns the
+    signed-in reviewer's own ticks (a second browser sees them; two reviewers
+    keep separate ticks)."""
+    import json as _json
+
+    _seed_sync_batch(live_server)
+    _seed_live_row_page(live_server)
+    live = live_server.live
+    assert live is not None
+    page_id = "adopt-0001/p1.jpg"
+    reading_before = live.pages.reading(page_id)
+    rows_before = live.pages.rows(page_id)
+
+    status, body = live_server.post(
+        "/api/sync/batch/adopt-0001/page/p1.jpg/ticks",
+        {"ticks": [{"ordinal": 1, "checked": True}]},
+    )
+    assert status == 200, body
+    assert [(check.ordinal, check.reviewer_person_id, check.state) for check in live.pages.checks(page_id)] == [
+        (1, "p-alex", "checked")
+    ]
+    assert [event["event_type"] for event in live.events_for(page_id, entity_kind="page")] == [
+        "created",
+        "superseded",
+    ]
+    assert live.pages.reading(page_id) == reading_before
+    assert live.pages.rows(page_id) == rows_before
+
+    status, raw = live_server.get("/api/sync/batch/adopt-0001/drafts?doc=0&page=0", cookie=live_server.cookie)
+    assert status == 200
+    document = _json.loads(raw.decode("utf-8"))["documents"][0]
+    assert document["ticks"] == {"p1.jpg": {"1": "checked"}}
+    assert document["links"] == {"p1.jpg": []}
+
+    # the second reviewer's tick is their own; the first reviewer's payload
+    # still carries only the first reviewer's tick
+    other = _other_cookie()
+    status, body = live_server.post(
+        "/api/sync/batch/adopt-0001/page/p1.jpg/ticks",
+        {"ticks": [{"ordinal": 2, "checked": True}]},
+        cookie=other,
+    )
+    assert status == 200, body
+    assert {(check.ordinal, check.reviewer_person_id) for check in live.pages.checks(page_id)} == {
+        (1, "p-alex"),
+        (2, "p-other"),
+    }
+    status, raw = live_server.get("/api/sync/batch/adopt-0001/drafts", cookie=live_server.cookie)
+    assert _json.loads(raw.decode("utf-8"))["documents"][0]["ticks"] == {"p1.jpg": {"1": "checked"}}
+    status, raw = live_server.get("/api/sync/batch/adopt-0001/drafts", cookie=other)
+    assert _json.loads(raw.decode("utf-8"))["documents"][0]["ticks"] == {"p1.jpg": {"2": "checked"}}
+
+    # a replaced tick list replaces only this reviewer's ticks
+    status, _ = live_server.post(
+        "/api/sync/batch/adopt-0001/page/p1.jpg/ticks",
+        {"ticks": []},
+        cookie=other,
+    )
+    assert status == 200
+    assert {(check.ordinal, check.reviewer_person_id) for check in live.pages.checks(page_id)} == {(1, "p-alex")}
+
+
+def test_page_links_are_one_change_and_the_drafts_carry_them(live_server: ServerFixture) -> None:
+    """C5e-v-ii: a placement is one change through the page service, and the
+    draft payload carries the page's insertion links for a device switch."""
+    import json as _json
+
+    _seed_sync_batch(live_server)
+    _seed_live_row_page(live_server)
+    live = live_server.live
+    assert live is not None
+    page_id = "adopt-0001/p1.jpg"
+    reading_before = live.pages.reading(page_id)
+    status, body = live_server.post(
+        "/api/sync/batch/adopt-0001/page/p1.jpg/links",
+        {"links": [{"insertion_row": 2, "target_row": 1, "char_offset": 4, "state": "proposed"}]},
+    )
+    assert status == 200, body
+    assert [
+        (link.insertion_row, link.target_row, link.char_offset, link.state) for link in live.pages.links(page_id)
+    ] == [(2, 1, 4, "proposed")]
+    assert live.pages.reading(page_id) == reading_before
+    assert [event["event_type"] for event in live.events_for(page_id, entity_kind="page")] == [
+        "created",
+        "superseded",
+    ]
+    status, raw = live_server.get("/api/sync/batch/adopt-0001/drafts", cookie=live_server.cookie)
+    assert status == 200
+    document = _json.loads(raw.decode("utf-8"))["documents"][0]
+    assert document["links"]["p1.jpg"] == [{"insertion_row": 2, "target_row": 1, "char_offset": 4, "state": "proposed"}]
+
+
+def test_page_review_state_routes_refuse_a_bad_request(live_server: ServerFixture) -> None:
+    """The review-state routes validate the wire and the page: no session is
+    401, a malformed body is 400, and a page outside the store is 409."""
+    _seed_sync_batch(live_server)
+    _seed_live_row_page(live_server)
+    status, _ = live_server.post(
+        "/api/sync/batch/adopt-0001/page/p1.jpg/ticks",
+        {"ticks": [{"ordinal": 1, "checked": True}]},
+        cookie="",
+    )
+    assert status == 401
+    status, _ = live_server.post(
+        "/api/sync/batch/adopt-0001/page/p1.jpg/ticks",
+        {"ticks": [{"ordinal": 0, "checked": True}]},
+    )
+    assert status == 400
+    status, _ = live_server.post(
+        "/api/sync/batch/adopt-0001/page/p1.jpg/links",
+        {"links": [{"insertion_row": 1, "target_row": None, "char_offset": None, "state": "unknown"}]},
+    )
+    assert status == 400
+    status, _ = live_server.post(
+        "/api/sync/batch/adopt-0001/page/nope.jpg/ticks",
+        {"ticks": [{"ordinal": 1, "checked": True}]},
+    )
+    assert status == 409
+
+
 def test_a_document_is_ready_for_transcription_only_after_its_row_check(server: ServerFixture) -> None:
     """The transcription stage sits after the row check: the batches answer
     says which documents may be reviewed as words, and a page still carrying

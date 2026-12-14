@@ -19,7 +19,7 @@ import pytest
 from document.row_adjustments import RowAdjustments
 from loft.live.compat_pages import PageCompatibility, PageExportError
 from loft.live.errors import NotFound
-from loft.live.page_row import PageState
+from loft.live.page_row import PageState, RowCheck, RowLink
 from loft.live.page_writes import PageWrites
 from loft.live.store import LiveStore
 from pipeline.api.sync import BatchReadings, apply_row_adjustments
@@ -111,6 +111,51 @@ def _registry(registry_dir: Path) -> None:
         ),
         encoding="utf-8",
     )
+
+
+def test_ticks_are_one_change_per_reviewer_and_keep_the_other_reviewer(store: Any) -> None:
+    """The surface's ticks replace only the signed-in reviewer's rows: one
+    change each, the reading and rows untouched, the other reviewer's ticks
+    kept."""
+    _seed_page(store)
+    reading_before = store.pages.reading(PAGE_ID)
+    rows_before = store.pages.rows(PAGE_ID)
+    writes = PageWrites(store)
+    with store.change(actor="p-alex") as change:
+        change.pages.set_checks(
+            PAGE_ID,
+            (RowCheck(page_id=PAGE_ID, ordinal=1, reviewer_person_id="p-alex", state="checked", at="2026-01-01"),),
+        )
+    writes.set_checks(PAGE_ID, ((1, "unchecked"),), reviewer_person_id="p-alex", actor="p-alex")
+    writes.set_checks(PAGE_ID, ((1, "checked"),), reviewer_person_id="p-other", actor="p-other")
+
+    assert {(check.reviewer_person_id, check.state) for check in store.pages.checks(PAGE_ID)} == {
+        ("p-alex", "unchecked"),
+        ("p-other", "checked"),
+    }
+    assert store.pages.reading(PAGE_ID) == reading_before
+    assert store.pages.rows(PAGE_ID) == rows_before
+
+
+def test_links_are_one_change_and_keep_the_page(store: Any) -> None:
+    """A placement is one change; the reading and the ticks stay."""
+    _seed_page(store)
+    reading_before = store.pages.reading(PAGE_ID)
+    writes = PageWrites(store)
+    writes.set_links(
+        PAGE_ID,
+        (RowLink(page_id=PAGE_ID, insertion_row=2, target_row=1, char_offset=4, state="proposed"),),
+        actor="p-alex",
+    )
+
+    assert [
+        (link.insertion_row, link.target_row, link.char_offset, link.state) for link in store.pages.links(PAGE_ID)
+    ] == [(2, 1, 4, "proposed")]
+    assert store.pages.reading(PAGE_ID) == reading_before
+    assert [event["event_type"] for event in store.events_for(PAGE_ID, entity_kind="page")] == [
+        "created",
+        "superseded",
+    ]
 
 
 def test_a_correction_is_one_change_and_keeps_the_reading(store: Any) -> None:

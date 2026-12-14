@@ -24,6 +24,10 @@ import {
   loadVerified,
   ReviewSurface,
   saveVerified,
+  ticksRequest,
+  ticksFromServer,
+  linksRequest,
+  pointsFromServer,
   outboxAdd,
   outboxDrop,
   outboxPending,
@@ -3135,5 +3139,145 @@ describe("the reading's regions — the reviewer's grouping of lines into pieces
 
   it("keys a piece by its first line", () => {
     expect(regionKey([7, 8])).toBe("7");
+  });
+});
+
+describe("the review surface's ticks and placements through the service", () => {
+  const POINTING = {
+    batch_id: "adopt-1",
+    pages: ["p1.jpg"],
+    texts: { "p1.jpg": "we played the Viols who\nmy dear" },
+    layouts: {
+      "p1.jpg": {
+        page: "p1.jpg",
+        width: 1200,
+        height: 200,
+        lines: [
+          {
+            index: 0,
+            text: "we played the Viols who",
+            box: [0, 0, 1200, 40],
+            orientation: 0,
+            box_source: "rows-adjusted",
+            words: [],
+            kind: "body",
+          },
+          {
+            index: 1,
+            text: "my dear",
+            box: [1000, 50, 1100, 90],
+            orientation: 0,
+            box_source: "rows-adjusted",
+            words: [],
+            kind: "interjection",
+            interjection: { target_row: 1, char_offset: 19, after: 4, state: "proposed" },
+          },
+        ],
+      },
+    },
+  };
+
+  /** A fetch that serves the drafts payload on GET and records every write
+   *  POST so the test can read its URL and body. */
+  function serviceFetch(doc) {
+    const posts = [];
+    const fetch = vi.fn(async (url, options = {}) => {
+      const target = String(url);
+      if (target.includes("/drafts")) {
+        return { ok: true, status: 200, json: async () => ({ batch_id: "adopt-1", label: "Pile", documents: [doc] }) };
+      }
+      posts.push({ url: target, options });
+      return { ok: true, status: 200, json: async () => ({ ok: true }) };
+    });
+    vi.stubGlobal("fetch", fetch);
+    return { posts };
+  }
+
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("restores another device's ticks and placement from the draft payload", async () => {
+    localStorage.clear();
+    const unset = {
+      ...POINTING,
+      layouts: {
+        "p1.jpg": {
+          ...POINTING.layouts["p1.jpg"],
+          lines: [
+            POINTING.layouts["p1.jpg"].lines[0],
+            {
+              ...POINTING.layouts["p1.jpg"].lines[1],
+              interjection: { target_row: 1, char_offset: null, after: null, state: "unset" },
+            },
+          ],
+        },
+      },
+      ticks: { "p1.jpg": { 1: "checked" } },
+      links: { "p1.jpg": [{ insertion_row: 2, target_row: 1, char_offset: 19, state: "proposed" }] },
+    };
+    serviceFetch({ ...unset, status: "review" });
+    const main = document.createElement("main");
+    render(main, { name: "review", arg: "adopt-1", rest: ["review", "adopt-1", "0", "0"] });
+    await vi.waitFor(() => expect(main.querySelector(".rv-int")).not.toBeNull());
+    expect(main.querySelector('.rv-line[data-index="0"]').classList.contains("rv-line--verified")).toBe(true);
+    expect(main.textContent).toContain("1 of 2 lines verified");
+    expect(main.querySelector('.rv-line[data-index="0"]').textContent).toContain("my dear");
+  });
+
+  it("sends a tick change through the service as one request", async () => {
+    localStorage.clear();
+    const { posts } = serviceFetch({ ...POINTING, status: "review" });
+    const main = document.createElement("main");
+    render(main, { name: "review", arg: "adopt-1", rest: ["review", "adopt-1", "0", "0"] });
+    await vi.waitFor(() => expect(main.querySelector(".rv-ok")).toBeTruthy());
+    main.querySelector('.rv-line[data-index="0"] > .rv-ok input').click();
+    await vi.waitFor(() => expect(posts.length).toBe(1));
+    expect(posts[0].url).toBe("/api/sync/batch/adopt-1/page/p1.jpg/ticks");
+    expect(posts[0].options.method).toBe("POST");
+    expect(JSON.parse(posts[0].options.body)).toEqual({ ticks: [{ ordinal: 1, checked: true }] });
+    // unticking writes the empty list to the same endpoint
+    main.querySelector('.rv-line[data-index="0"] > .rv-ok input').click();
+    await vi.waitFor(() => expect(posts.length).toBe(2));
+    expect(JSON.parse(posts[1].options.body)).toEqual({ ticks: [] });
+  });
+
+  it("sends a placement change through the service as one request", async () => {
+    localStorage.clear();
+    const { posts } = serviceFetch({ ...POINTING, status: "review" });
+    const main = document.createElement("main");
+    render(main, { name: "review", arg: "adopt-1", rest: ["review", "adopt-1", "0", "0"] });
+    await vi.waitFor(() => expect(main.querySelector(".rv-int")).not.toBeNull());
+    main.querySelector(".rv-int__text").dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    await vi.waitFor(() => expect(main.textContent).toContain("Move this phrase"));
+    [...main.querySelectorAll(".rv-kindbtn")].find((b) => b.textContent === "Move this phrase").click();
+    await vi.waitFor(() => expect(main.textContent).toContain("Tap where it belongs in the reading"));
+    const textEl = main.querySelector('.rv-line[data-index="0"] .rv-lt--target');
+    // jsdom has no caretPositionFromPoint: stub the caret at the end of the line
+    textEl.getBoundingClientRect = () => ({ left: 0, top: 0, right: 100, bottom: 100, width: 100, height: 100 });
+    const walker = document.createTreeWalker(textEl, NodeFilter.SHOW_TEXT);
+    const last = [];
+    while (walker.nextNode()) last.push(walker.currentNode);
+    const node = last[last.length - 1];
+    document.caretPositionFromPoint = () => ({ offsetNode: node, offset: node.textContent.length });
+    textEl.dispatchEvent(new MouseEvent("click", { bubbles: true, clientX: 10, clientY: 10 }));
+    await vi.waitFor(() => expect(posts.length).toBe(1));
+    expect(posts[0].url).toBe("/api/sync/batch/adopt-1/page/p1.jpg/links");
+    const body = JSON.parse(posts[0].options.body);
+    expect(body.links).toHaveLength(1);
+    expect(body.links[0].insertion_row).toBe(2);
+    expect(body.links[0].target_row).toBe(1);
+    expect(body.links[0].state).toBe("proposed");
+    expect(typeof body.links[0].char_offset).toBe("number");
+  });
+
+  it("builds the wire records from the surface's maps and back", () => {
+    expect(ticksRequest({ 0: "line one" })).toEqual({ ticks: [{ ordinal: 1, checked: true }] });
+    const lines = POINTING.layouts["p1.jpg"].lines;
+    expect(ticksFromServer({ 1: "checked", 2: "unchecked" }, lines, {})).toEqual({ 0: "we played the Viols who" });
+    const links = [{ insertion_row: 2, target_row: 1, char_offset: 4, state: "proposed" }];
+    const points = pointsFromServer(links, lines, {});
+    expect(points[1].point).toEqual({ target_row: 1, char_offset: 4, state: "proposed" });
+    expect(points[1].original).toBe("my dear");
+    expect(points[1].target_original).toBe("we played the Viols who");
+    expect(linksRequest(points)).toEqual({ links });
   });
 });

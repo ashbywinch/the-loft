@@ -664,6 +664,13 @@ correction: the two are separate records, and only the verdict is removed.
 The row's dimming follows the same rule: it greys the row's own words and
 never an unverified interjection read inside it, because that phrase is its
 own line with its own verdict.
+The page's ticks and insertion links live in the service, not only on the
+device. A tick change posts `{ticks: [{ordinal, checked}]}` to
+`/api/sync/batch/{id}/page/{page}/ticks` (one change, replacing only the
+signed-in reviewer's ticks) and a placement posts `{links: [{insertion_row,
+target_row, char_offset, state}]}` to `.../links`; the drafts payload carries
+the signed-in reviewer's `ticks` and the page's `links` per page, so another
+device restores them while two reviewers keep separate ticks.
 **Pieces.** The reading's rows are the page's text lines; a piece is one or
 more of them read as ONE piece of writing — a paragraph, a quotation, a
 heading, a note in the margin. The read proposes one piece per line; the

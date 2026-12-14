@@ -67,6 +67,39 @@ function noticeEl(message) {
   return el("div", { class: "rv-notice", role: "status" }, message);
 }
 
+/** The live review surface: the session the router's cleanup releases.
+ *
+ *  One instance holds it, so the visibility handler, the storage listener and
+ *  cleanup share the same session without a loose module variable; binding a
+ *  new session retires the last listener, and release removes the live one. */
+export class ReviewSurface {
+  constructor() {
+    this.session = null;
+  }
+
+  bind(session) {
+    if (this.session && this.session !== session && this.session.storageListener) {
+      window.removeEventListener(STORAGE_FAILURE_EVENT, this.session.storageListener);
+      delete this.session.storageListener;
+    }
+    session.storageListener = (event) => showNotice(session, event.detail.message);
+    window.addEventListener(STORAGE_FAILURE_EVENT, session.storageListener);
+    this.session = session;
+  }
+
+  release() {
+    const session = this.session;
+    if (session?.storageListener) {
+      window.removeEventListener(STORAGE_FAILURE_EVENT, session.storageListener);
+      delete session.storageListener;
+    }
+    this.session = null;
+    return session;
+  }
+}
+
+const surface = new ReviewSurface();
+
 // -- the reviewer's edits persist (VR9: bounded and resumable) ----------------
 // The confirmed write happens only on the last page, but the fixes must
 // survive an accidental exit mid-document — per (batch, doc), restored on
@@ -1084,23 +1117,9 @@ function makeSession(batch, docIndex) {
   session.pages = new PageRecords(session);
   // a load failure is a device-store failure too: listen before loading, so
   // the session can show what it could not read
-  listenForStorageFailures(session);
+  surface.bind(session);
   Object.assign(session, loadPageState(batch.batchId, docIndex));
   return session;
-}
-
-/** Bind the session's one storage-failure listener, retiring the last one.
- *  A session is the only listener at a time; cleanup removes the live one. */
-export function listenForStorageFailures(session) {
-  if (currentSession && currentSession !== session && currentSession.storageListener) {
-    window.removeEventListener(STORAGE_FAILURE_EVENT, currentSession.storageListener);
-    delete currentSession.storageListener;
-  }
-  session.storageListener = (event) => showNotice(session, event.detail.message);
-  window.addEventListener(STORAGE_FAILURE_EVENT, session.storageListener);
-  // the session is live from the moment it is built, before its first render:
-  // a render that returns early must not leave its listener untracked
-  currentSession = session;
 }
 
 function openReview(main, batch, docIndex) {
@@ -1774,7 +1793,7 @@ function renderSurface(main, session) {
   // When the reviewer comes back to the tab, re-check the layouts and
   // refresh if the server's moved on — the only moment the stale geometry
   // matters is the moment it is looked at.
-  if (currentSession?.visHandler) document.removeEventListener("visibilitychange", currentSession.visHandler);
+  if (surface.session?.visHandler) document.removeEventListener("visibilitychange", surface.session.visHandler);
   session.visHandler = () => {
     if (document.visibilityState === "visible") void refreshBatchState(session);
   };
@@ -4174,8 +4193,6 @@ async function settleDocument(session) {
 
 // -- the view's own wiring (app.js calls cleanup before each route) -----------
 
-let currentSession = null; // the live surface (cleanup disconnects its observer)
-
 export function cleanup() {
   // Leaving the surface must never cost the reviewer's work. The in-app back
   // and the pagers already accept an open edit; the router's cleanup is the
@@ -4183,17 +4200,14 @@ export function cleanup() {
   // the one place a half-typed correction vanished. Everything else the
   // reviewer changed is persisted as it happens (edits, kinds, placements,
   // ticks, the document's facts), and cleared only by the confirmation.
-  if (currentSession) {
-    acceptEdit(currentSession);
-    saveCurrentResumePosition(currentSession);
+  const session = surface.release();
+  if (session) {
+    acceptEdit(session);
+    saveCurrentResumePosition(session);
   }
   // the pane's ResizeObserver and the reprocess poll are the only
   // long-lived resources — the DOM itself is discarded by the router's
   // replaceChildren
-  clearInterval(currentSession?.processingTimer);
-  currentSession?.resizer?.disconnect();
-  if (currentSession?.storageListener) {
-    window.removeEventListener(STORAGE_FAILURE_EVENT, currentSession.storageListener);
-  }
-  currentSession = null;
+  clearInterval(session?.processingTimer);
+  session?.resizer?.disconnect();
 }

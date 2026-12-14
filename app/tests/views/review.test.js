@@ -22,7 +22,7 @@ import {
   loadEdits,
   loadKinds,
   loadVerified,
-  listenForStorageFailures,
+  ReviewSurface,
   saveVerified,
   outboxAdd,
   outboxDrop,
@@ -667,12 +667,14 @@ describe("the review's storage failures are observable", () => {
       selLine: null,
       moving: null,
     };
-    listenForStorageFailures(live);
+    const surface = new ReviewSurface();
+    surface.bind(live);
     failingStorage();
 
     saveEdits("b9", 0, { "p1.jpg": { 0: { text: "my correction", original: "the line" } } });
 
     expect(live.root.querySelector(".rv-notice")?.textContent).toContain("The corrections could not be saved");
+    surface.release();
   });
 
   it("a corrupt store is reported and starts fresh", () => {
@@ -713,14 +715,16 @@ describe("the storage listener lives with its session", () => {
   it("binds one listener per session and shows its failure there", () => {
     const add = vi.spyOn(window, "addEventListener");
     const live = session();
+    const surface = new ReviewSurface();
 
-    listenForStorageFailures(live);
+    surface.bind(live);
 
     expect(storageListeners(add)).toHaveLength(1);
     window.dispatchEvent(
       new CustomEvent(STORAGE_FAILURE_EVENT, { detail: { message: "The corrections could not be saved." } }),
     );
     expect(live.root.querySelector(".rv-notice")?.textContent).toBe("The corrections could not be saved.");
+    surface.release();
   });
 
   it("a new session retires the previous listener and receives its own failures", () => {
@@ -728,15 +732,17 @@ describe("the storage listener lives with its session", () => {
     const remove = vi.spyOn(window, "removeEventListener");
     const first = session();
     const second = session();
-    listenForStorageFailures(first);
+    const surface = new ReviewSurface();
+    surface.bind(first);
     const [firstListener] = storageListeners(add);
 
-    listenForStorageFailures(second);
+    surface.bind(second);
 
     expect(storageListeners(remove)).toEqual([firstListener]);
     window.dispatchEvent(new CustomEvent(STORAGE_FAILURE_EVENT, { detail: { message: "second" } }));
     expect(second.root.querySelector(".rv-notice")?.textContent).toBe("second");
     expect(first.root.querySelector(".rv-notice")).toBeNull();
+    surface.release();
   });
 });
 

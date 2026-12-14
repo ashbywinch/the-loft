@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING, Any, Protocol
 from tools.atomic import atomic_write
 from tools.item_assets import ItemAssets
 from tools.placeholders import PlaceholderAvatar, asset_svg
+from tools.projection_dates import attach_date_fields
 from tools.projection_index import ProjectionIndex
 from tools.published_ids import PublishedIds
 from tools.records import (
@@ -369,7 +370,13 @@ def projection_json(archive: ProjectionSource) -> dict[str, str]:
     files: dict[str, str] = {}
     index = ProjectionIndex.build(items)
     files[ProjectionFiles.INDEX] = json.dumps(index.to_dict(), indent=1, ensure_ascii=False)
-    files["people.json"] = json.dumps(people.to_dict(), indent=1, ensure_ascii=False)
+    people_wire = people.to_dict()
+    for person in people_wire.get("people", []):
+        for field in ("dob", "dod"):
+            attach_date_fields(person, field, json_key=f"{field}_json", text_key=f"{field}_text")
+    for relationship in people_wire.get("relationships", []):
+        attach_date_fields(relationship, "date")
+    files["people.json"] = json.dumps(people_wire, indent=1, ensure_ascii=False)
     files["places.json"] = json.dumps(places.to_dict(), indent=1, ensure_ascii=False)
     files["orgs.json"] = json.dumps(orgs.to_dict(), indent=1, ensure_ascii=False)
     files["themes.json"] = json.dumps(themes.to_dict(), indent=1, ensure_ascii=False)

@@ -4,8 +4,13 @@ import {
   dateFromParts,
   dateLabel,
   dateParts,
+  dateValueFromLegacy,
+  dateValueText,
   dayExists,
   daysFrom,
+  fieldDateLabel,
+  fieldDateValue,
+  legacyFact,
   monthDayDistance,
   precisionFor,
   sortByDate,
@@ -163,5 +168,80 @@ describe("the date is assembled from its parts — nothing is parsed", () => {
     expect(dateFromParts(dateParts("1963-05-14"))).toBe("1963-05-14");
     expect(validDateValue("1963-05-14")).toBe(true);
     expect(validDateValue("1963-5")).toBe(false);
+  });
+});
+
+describe("the structured DateValue model — every form renders and anchors", () => {
+  const cases = [
+    [dateValueFromLegacy("1963-05-14", "exact"), "14 May 1963", 1963],
+    [dateValueFromLegacy("1963", "year"), "1963", 1963],
+    [dateValueFromLegacy("1963-05", "month"), "May 1963", 1963],
+    [dateValueFromLegacy("1963-05-14", "approx"), "about 14 May 1963", 1963],
+    [dateValueFromLegacy("1881", "before"), "before 1881", 1881],
+    [dateValueFromLegacy("1917", "after"), "after 1917", 1917],
+    [dateValueFromLegacy("1880", "between", "1881"), "between 1880 and 1881", 1880],
+    [dateValueFromLegacy("1960-01-01", "period", "1970-01-01"), "from 1 January 1960 to 1 January 1970", 1960],
+    [{ ...dateValueFromLegacy("1963", "exact"), phrase: "the summer of 1963" }, "the summer of 1963", 1963],
+    [
+      {
+        calendar: "julian",
+        type: "date",
+        qualifier: null,
+        range: null,
+        from: { year: 1900, month: 2, day: 3 },
+        to: null,
+        phrase: null,
+      },
+      "3 February 1900 (julian)",
+      1900,
+    ],
+    [
+      {
+        calendar: "gregorian",
+        type: "date",
+        qualifier: "estimated",
+        range: null,
+        from: { year: 1900 },
+        to: null,
+        phrase: null,
+      },
+      "1900 (estimated)",
+      1900,
+    ],
+    [
+      {
+        calendar: "gregorian",
+        type: "date",
+        qualifier: "calculated",
+        range: null,
+        from: { year: 1900 },
+        to: null,
+        phrase: null,
+      },
+      "1900 (calculated)",
+      1900,
+    ],
+  ];
+
+  it("renders every form and anchors its year for the filters", () => {
+    for (const [value, text, year] of cases) {
+      expect(dateValueText(value)).toBe(text);
+      expect(dateLabel({ date_json: value, date_text: text })).toBe(text);
+      expect(dateLabel({ date_json: value })).toBe(text);
+      expect(yearOf({ date_json: value })).toBe(year);
+    }
+  });
+
+  it("reads a person's structured life dates", () => {
+    const person = {
+      dob_json: dateValueFromLegacy("1947-05-11", "exact"),
+      dob_text: "11 May 1947",
+      dod_json: dateValueFromLegacy("2010", "after"),
+      dod_text: "after 2010",
+    };
+    expect(fieldDateLabel(person, "dob")).toBe("11 May 1947");
+    expect(fieldDateLabel(person, "dod")).toBe("after 2010");
+    expect(fieldDateValue(person, "dob").from).toEqual({ year: 1947, month: 5, day: 11 });
+    expect(legacyFact(fieldDateValue(person, "dob"))).toMatchObject({ date: "1947-05-11", precision: "exact" });
   });
 });

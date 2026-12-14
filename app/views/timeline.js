@@ -4,7 +4,7 @@
 import { el, header, itemCard, emptyState, sectionTitle } from "../ui.js";
 import { itemInvolves } from "../connections.js";
 import { itemDateFor } from "../connections.js";
-import { ageInYears, dateLabel, yearOf } from "../date.js";
+import { ageInYears, dateLabel, dateSortKey, fieldDateValue, legacyFact, yearOf } from "../date.js";
 import { published } from "../data.js";
 
 const FILTERS = [
@@ -48,41 +48,53 @@ export function lifeEvents(people, relationships) {
     // unconfirmed facts never render on the spine — a proposed person's
     // dob/dod is a proposal, not a happening (§10 propose/confirm)
     if (person.status === "proposed") continue;
+    const dobValue = fieldDateValue(person, "dob") ?? person.dob;
+    const dob = legacyFact(dobValue);
+    const dodValue = fieldDateValue(person, "dod") ?? person.dod;
+    const dod = legacyFact(dodValue);
     // only point precisions place an event on the spine — "died after 1917"
     // is not a 1917 happening (the recognition principle); the
     // fact stays on the person page
-    if (person.dob && POINT.has(person.dob.precision)) {
+    if (dob && POINT.has(dob.precision)) {
       const detail = personDetail(person, relationships ?? [], people);
       push({
-        date: person.dob.date,
-        precision: person.dob.precision,
+        date: dob.date,
+        precision: dob.precision,
+        date_json: person.dob_json,
+        date_text: person.dob_text,
         kind: "birth",
         people: [detail ? { ...brief(person), detail } : brief(person)],
       });
     }
-    if (person.dod && POINT.has(person.dod.precision)) {
+    if (dod && POINT.has(dod.precision)) {
       const detail = personDetail(person, relationships ?? [], people);
       push({
-        date: person.dod.date,
-        precision: person.dod.precision,
+        date: dod.date,
+        precision: dod.precision,
+        date_json: person.dod_json,
+        date_text: person.dod_text,
         kind: "death",
         people: [detail ? { ...brief(person), detail } : brief(person)],
       });
     }
   }
   for (const rel of relationships ?? []) {
-    if (rel.kind !== "spouse" || !rel.date || !POINT.has(rel.date.precision)) continue;
+    const relValue = fieldDateValue(rel, "date") ?? rel.date;
+    const date = legacyFact(relValue);
+    if (rel.kind !== "spouse" || !date || !POINT.has(date.precision)) continue;
     const a = people.find((p) => p.id === rel.a);
     const b = people.find((p) => p.id === rel.b);
     if (!a || !b) continue;
     const marriage = {
-      date: rel.date.date,
-      precision: rel.date.precision,
+      date: date.date,
+      precision: date.precision,
+      date_json: rel.date_json,
+      date_text: rel.date_text,
       kind: "marriage",
       people: [brief(a), brief(b)],
     };
     // the ages at marriage — calculated from the spouses' dobs, never stored
-    const ages = [a, b].map((p) => ageInYears(p.dob, { date: rel.date.date, precision: rel.date.precision }));
+    const ages = [a, b].map((p) => ageInYears(fieldDateValue(p, "dob") ?? p.dob, relValue));
     if (ages.every(Boolean)) marriage.ages = ages.map((x) => x.exact ?? `${x.from}–${x.to}`);
     push(marriage);
   }
@@ -105,7 +117,7 @@ export function bucketPeriods(entries, target = 20) {
   const periods = [];
   let current = [];
   for (const y of years) {
-    const yearEntries = byYear.get(y).sort((a, b) => a.date.localeCompare(b.date));
+    const yearEntries = byYear.get(y).sort((a, b) => dateSortKey(a).localeCompare(dateSortKey(b)));
     if (yearEntries.length > target) {
       if (current.length) {
         periods.push(current);
@@ -162,7 +174,13 @@ const EVENT_VERBS = { birth: "born", death: "died", marriage: "married" };
 function eventCard(ev) {
   const verb = EVENT_VERBS[ev.kind] ?? ev.kind;
   const name = ev.people.map((p) => p.name).join(" and ");
-  const when = dateLabel({ date: ev.date, date_precision: ev.precision, date2: ev.date2 });
+  const when = dateLabel({
+    date: ev.date,
+    date_precision: ev.precision,
+    date2: ev.date2,
+    date_json: ev.date_json,
+    date_text: ev.date_text,
+  });
   const ages = ev.ages?.length ? ` (aged ${ev.ages.join(" · ")})` : "";
   const detail = ev.people[0]?.detail ? ` · ${ev.people[0].detail}` : "";
   return el("a", { class: "event-card", href: `#/person/${ev.people[0].id}` }, [
@@ -233,9 +251,12 @@ export function render(main, ctx, state) {
   // date when the ref states one — the family record sits at 1945 on
   // Nora's timeline, not 1868. The clone carries the date
   // through the period bucketing and the card's own date label.
-  const spineEntries = personFilter
-    ? items.map((it) => ({ ...it, date: itemDateFor(it, person) })).concat(events)
-    : [...items, ...events];
+  const atPerson = (it) => {
+    const date = itemDateFor(it, person);
+    if (date === dateSortKey(it)) return it;
+    return { ...it, date, date_json: undefined, date_text: undefined };
+  };
+  const spineEntries = personFilter ? items.map(atPerson).concat(events) : [...items, ...events];
   const periods = bucketPeriods(spineEntries);
   main.append(
     sectionTitle(

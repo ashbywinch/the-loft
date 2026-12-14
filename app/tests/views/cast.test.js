@@ -399,3 +399,31 @@ describe("the family tree's family membership (user)", () => {
     expect(relation.classList.contains("clamp-2")).toBe(true);
   });
 });
+
+describe("the estimated display names the record's basis", () => {
+  it("shows the basis on a person whose mirror row is confirmed with an estimate", () => {
+    const st = {
+      ...STATE,
+      people: [
+        {
+          id: "p-mum",
+          name: "Nora Hale",
+          aliases: [],
+          relation: "",
+          bio: "",
+          estimated: true,
+          basis: {
+            basis: "recollection",
+            confidence: "possible",
+            text: "I think she told me",
+            by: "Mum",
+            when: "2026",
+          },
+        },
+      ],
+    };
+    const main = document.createElement("main");
+    personPage(main, { arg: "p-mum", query: new URLSearchParams() }, st);
+    expect(main.textContent).toContain('Estimated — from Mum\'s recollection, 2026: "I think she told me".');
+  });
+});

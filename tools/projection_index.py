@@ -12,6 +12,10 @@ from dataclasses import dataclass
 from datetime import date
 from typing import TYPE_CHECKING, Any
 
+from document.date_text import date_text
+from document.date_value import DateValue
+from tools.projection_dates import attach_date_fields
+
 if TYPE_CHECKING:
     from tools.records import Item
 
@@ -46,5 +50,19 @@ class ProjectionIndex:
             wire = item.to_dict()
             text = wire.pop("transcription", None)
             wire["has_transcription"] = bool(text)
+            value = (
+                DateValue.from_dict(dict(item.raw["date_json"]))
+                if item.raw.get("date_json")
+                else (
+                    DateValue.from_legacy(item.date, item.date_precision, item.raw.get("date2")) if item.date else None
+                )
+            )
+            if value is not None:
+                wire["date_json"] = value.to_dict()
+                wire["date_text"] = date_text(value)
+            for kind in ("people", "places", "orgs", "themes", "items"):
+                for ref in wire.get(kind) or []:
+                    if isinstance(ref, dict):
+                        attach_date_fields(ref, "date")
             items.append(wire)
         return {"generated": self.generated, "items": items}

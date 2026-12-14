@@ -1,6 +1,8 @@
 /**
  * Date helpers — pure functions, fully unit-tested.
- * Every date carries a precision (PRD §6): exact | month | year | approx.
+ * Dates are the structured DateValue (date_json / date_text) where the
+ * projection carries them, with the older {date, date_precision, date2}
+ * wire kept as the fallback for old data and tests.
  */
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -19,16 +21,185 @@ const FULL_MONTHS = [
   "December",
 ];
 
+function isDateValue(value) {
+  return Boolean(
+    value &&
+    (value.from !== undefined ||
+      value.to !== undefined ||
+      value.range !== undefined ||
+      value.qualifier !== undefined ||
+      value.phrase !== undefined ||
+      value.calendar !== undefined),
+  );
+}
+
+function legacyParts(value) {
+  const { year = "", month = "", day = "", extra } = dateParts(value);
+  if (extra || !validDateValue(value)) return {};
+  const out = { year: Number(year) };
+  if (month) out.month = Number(month);
+  if (day) out.day = Number(day);
+  return out;
+}
+
+function statedParts(date, precision) {
+  const parts = legacyParts(date);
+  if (precision === "year") return parts.year ? { year: parts.year } : {};
+  if (precision === "month") {
+    const out = {};
+    if (parts.year) out.year = parts.year;
+    if (parts.month) out.month = parts.month;
+    return out;
+  }
+  return parts;
+}
+
+export function dateValueFromLegacy(date, precision = "exact", date2 = null, phrase = null) {
+  const qualifier = { approx: "about", estimated: "estimated", calculated: "calculated" }[precision] ?? null;
+  let type = "date";
+  let range = null;
+  let from = date ? statedParts(date, precision) : null;
+  let to = date2 ? legacyParts(date2) : null;
+  if (precision === "before" || precision === "after" || precision === "between") {
+    type = "range";
+    range = precision;
+    if (precision === "before") {
+      from = null;
+      to = legacyParts(date);
+    } else if (precision === "after") {
+      from = legacyParts(date);
+      to = null;
+    } else {
+      from = legacyParts(date);
+      to = date2 ? legacyParts(date2) : null;
+    }
+  } else if (precision === "period") {
+    type = "period";
+  }
+  return { calendar: "gregorian", type, qualifier, range, from, to, phrase };
+}
+
+function partsIso(parts) {
+  if (!parts || parts.year == null) return "";
+  const year = String(parts.year).padStart(4, "0");
+  if (parts.month == null) return year;
+  const month = String(parts.month).padStart(2, "0");
+  if (parts.day == null) return `${year}-${month}`;
+  return `${year}-${month}-${String(parts.day).padStart(2, "0")}`;
+}
+
+function partsText(parts) {
+  if (!parts) return "";
+  const year = parts.year ?? "";
+  if (parts.day && parts.month) return `${parts.day} ${FULL_MONTHS[parts.month - 1]} ${year}`;
+  if (parts.month) return `${FULL_MONTHS[parts.month - 1]} ${year}`;
+  return String(year);
+}
+
+export function dateValueText(value) {
+  if (!value) return "";
+  if (value.phrase) return value.phrase;
+  let text;
+  if (value.range === "before") {
+    text = `before ${partsText(value.to)}`;
+  } else if (value.range === "after") {
+    text = `after ${partsText(value.from)}`;
+  } else if (value.range === "between") {
+    text = `between ${partsText(value.from)} and ${partsText(value.to)}`;
+  } else if (value.type === "period") {
+    if (value.from && value.to) text = `from ${partsText(value.from)} to ${partsText(value.to)}`;
+    else if (value.from) text = `from ${partsText(value.from)}`;
+    else if (value.to) text = `to ${partsText(value.to)}`;
+    else text = "";
+  } else {
+    text = partsText(value.from);
+    if (value.qualifier === "about") text = `about ${text}`;
+    else if (value.qualifier === "estimated" || value.qualifier === "calculated") {
+      text = `${text} (${value.qualifier})`;
+    }
+  }
+  if (value.calendar && value.calendar !== "gregorian" && text) text = `${text} (${value.calendar})`;
+  return text;
+}
+
+export function dateValueOf(value) {
+  if (!value) return null;
+  if (value.date_json) return value.date_json;
+  if (isDateValue(value)) return value;
+  if (value.date)
+    return dateValueFromLegacy(value.date, value.precision ?? value.date_precision ?? "exact", value.date2 ?? null);
+  return null;
+}
+
+export function dateTextOf(value) {
+  if (!value) return "";
+  if (typeof value.date_text === "string" && value.date_text) return value.date_text;
+  const structured = dateValueOf(value);
+  return structured ? dateValueText(structured) : "";
+}
+
+export function fieldDateValue(record, field) {
+  if (!record) return null;
+  if (record[`${field}_json`]) return record[`${field}_json`];
+  return dateValueOf(record[field]);
+}
+
+export function fieldDateLabel(record, field) {
+  const text = record?.[`${field}_text`];
+  if (typeof text === "string" && text) return text;
+  const json = record?.[`${field}_json`];
+  if (json) return dateValueText(json);
+  const raw = record?.[field];
+  if (!raw) return "";
+  if (isDateValue(raw)) return dateValueText(raw);
+  return dateLabel({ date: raw.date, date_precision: raw.precision ?? raw.date_precision, date2: raw.date2 });
+}
+
+/** The old fact shape {date, precision, date2} for a structured value — the
+ *  age arithmetic and the tree's short life line keep their precision rules. */
+export function legacyFact(value) {
+  const structured = dateValueOf(value);
+  if (!structured || !isDateValue(structured) || value?.precision || value?.date_precision) {
+    if (value && value.date && !isDateValue(value)) {
+      return { date: value.date, precision: value.precision ?? value.date_precision ?? "exact", date2: value.date2 };
+    }
+  }
+  if (!structured) return null;
+  const v = structured;
+  if (v.phrase) return { date: "", precision: "approx" };
+  if (v.range === "before" || v.range === "after" || v.range === "between") {
+    return { date: partsIso(v.from ?? v.to), precision: v.range, date2: partsIso(v.to) || undefined };
+  }
+  if (v.type === "period")
+    return { date: partsIso(v.from ?? v.to), precision: "between", date2: partsIso(v.to) || undefined };
+  const date = partsIso(v.from);
+  const precision = v.from?.day ? "exact" : v.from?.month ? "month" : "year";
+  const quality = v.qualifier === "about" || v.qualifier ? "approx" : precision;
+  return { date, precision: quality, date2: undefined };
+}
+
 export function yearOf(item) {
-  return Number.parseInt(item.date.slice(0, 4), 10);
+  const structured = dateValueOf(item);
+  if (structured) {
+    const parts = structured.from ?? structured.to;
+    if (parts?.year != null) return Number(parts.year);
+    const phraseYear = /\b(\d{4})\b/.exec(structured.phrase || "");
+    if (phraseYear) return Number(phraseYear[1]);
+    return Number.NaN;
+  }
+  return Number.parseInt((item?.date || "").slice(0, 4), 10);
 }
 
 export function monthIndex(item) {
-  return Number.parseInt(item.date.slice(5, 7), 10) - 1;
+  const structured = dateValueOf(item);
+  if (structured?.from?.month != null) return Number(structured.from.month) - 1;
+  return Number.parseInt((item?.date || "").slice(5, 7), 10) - 1;
 }
 
 export function dayOf(item) {
-  return Number.parseInt(item.date.slice(8, 10), 10);
+  const structured = dateValueOf(item);
+  if (structured?.from?.day != null) return Number(structured.from.day);
+  return Number.parseInt((item?.date || "").slice(8, 10), 10);
 }
 
 /** The age in years between two dated facts ({date, precision, date2}) —
@@ -38,16 +209,19 @@ export function dayOf(item) {
  *  point-placed ("after 1917" has no age). */
 export function ageInYears(birth, death) {
   if (!birth || !death) return null;
-  const yb = yearOf({ date: birth.date });
-  const yd = yearOf({ date: death.date });
+  const b = legacyFact(birth);
+  const d = legacyFact(death);
+  if (!b || !d) return null;
+  const yb = Number.parseInt((b.date || "").slice(0, 4), 10);
+  const yd = Number.parseInt((d.date || "").slice(0, 4), 10);
   if (!Number.isFinite(yb) || !Number.isFinite(yd)) return null;
-  if (birth.precision !== "exact" || death.precision !== "exact") {
-    if (birth.precision === "after" || birth.precision === "before" || birth.precision === "between") return null;
-    if (death.precision === "after" || death.precision === "before" || death.precision === "between") return null;
+  if (b.precision !== "exact" || d.precision !== "exact") {
+    if (b.precision === "after" || b.precision === "before" || b.precision === "between") return null;
+    if (d.precision === "after" || d.precision === "before" || d.precision === "between") return null;
     return { from: yd - yb - 1, to: yd - yb };
   }
-  const [by, bm, bd] = birth.date.split("-").map(Number);
-  const [dy, dm, dd] = death.date.split("-").map(Number);
+  const [by, bm, bd] = b.date.split("-").map(Number);
+  const [dy, dm, dd] = d.date.split("-").map(Number);
   let age = dy - by;
   if (dm < bm || (dm === bm && dd < bd)) age -= 1;
   return { exact: age };
@@ -112,6 +286,10 @@ export function precisionFor(date, certainty = "exact") {
 
 /** Human label honouring precision: "14 May 1963" / "May 1963" / "1963" / "circa 1963". */
 export function dateLabel(item) {
+  if (!item) return "";
+  if (typeof item.date_text === "string" && item.date_text) return item.date_text;
+  if (item.date_json) return dateValueText(item.date_json);
+  if (isDateValue(item)) return dateValueText(item);
   const year = yearOf(item);
   switch (item.date_precision) {
     case "exact":
@@ -131,10 +309,22 @@ export function dateLabel(item) {
   }
 }
 
+/** The chronological key for sorting: the structured value's anchor year/
+ *  month/day when present, else the old date string. */
+export function dateSortKey(item) {
+  const structured = dateValueOf(item);
+  if (structured) {
+    const iso = partsIso(structured.from ?? structured.to);
+    if (iso) return iso;
+  }
+  return item?.date || "";
+}
+
 /** Days between an exact date and a reference date (signed). */
 export function daysFrom(item, reference) {
-  if (item.date_precision !== "exact") return null;
-  const [y, m, d] = item.date.split("-").map(Number);
+  const fact = legacyFact(item);
+  if (!fact || fact.precision !== "exact") return null;
+  const [y, m, d] = fact.date.split("-").map(Number);
   const at = new Date(y, m - 1, d);
   const ref = new Date(reference.getFullYear(), reference.getMonth(), reference.getDate());
   return Math.round((at - ref) / 86_400_000);
@@ -147,10 +337,11 @@ export function daysFrom(item, reference) {
  * non-exact precision.
  */
 export function monthDayDistance(item, reference) {
-  if (item.date_precision !== "exact") return null;
+  const fact = legacyFact(item);
+  if (!fact || fact.precision !== "exact") return null;
   const year = reference.getFullYear();
-  const month = monthIndex(item);
-  const day = dayOf(item);
+  const month = Number.parseInt(fact.date.slice(5, 7), 10) - 1;
+  const day = Number.parseInt(fact.date.slice(8, 10), 10);
   // 29 Feb only exists in leap years — otherwise Date rolls silently to 1 Mar
   if (month === 1 && day === 29 && !isLeapYear(year)) return null;
   const at = new Date(year, month, day);
@@ -169,7 +360,7 @@ function isLeapYear(year) {
 }
 
 export function sortByDate(items) {
-  return [...items].sort((a, b) => a.date.localeCompare(b.date));
+  return [...items].sort((a, b) => dateSortKey(a).localeCompare(dateSortKey(b)));
 }
 
 /** Recently added, not recently dated: the archive's own recorded/created

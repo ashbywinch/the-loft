@@ -11,8 +11,8 @@ import {
   sortedCounts,
   itemInvolves,
 } from "../connections.js";
-import { ageInYears, dateLabel } from "../date.js";
-import { catalogued, published } from "../data.js";
+import { ageInYears, dateSortKey, fieldDateLabel, fieldDateValue } from "../date.js";
+import { catalogued, estimationNote, isEstimated, published } from "../data.js";
 import { buildTree, defaultFocus, familyIds, narratorId } from "./tree.js";
 import { canGoBackInApp } from "../router.js";
 
@@ -67,24 +67,19 @@ export function personPage(main, ctx, state) {
       ),
     );
   }
-  if (person.status === "estimated" && person.basis) {
+  if (isEstimated(person)) {
     // the estimated chip names the person and shows only what the dataset
     // records — the basis is the reviewer's own words, verbatim
-    const { by, when, text } = person.basis;
-    main.append(
-      el("p", { class: "card-meta" }, `Estimated — from ${by}'s recollection${when ? `, ${when}` : ""}: "${text}".`),
-    );
+    main.append(el("p", { class: "card-meta" }, estimationNote(person)));
   }
   const age = (fact) => {
-    const years = ageInYears(person.dob, fact);
+    const years = ageInYears(fieldDateValue(person, "dob") ?? person.dob, fact);
     return years ? ` (aged ${years.exact ?? `${years.from}–${years.to}`})` : "";
   };
   const life = [
-    person.dob
-      ? `b. ${dateLabel({ date: person.dob.date, date_precision: person.dob.precision, date2: person.dob.date2 })}`
-      : null,
-    person.dod
-      ? `d. ${dateLabel({ date: person.dod.date, date_precision: person.dod.precision, date2: person.dod.date2 })}${age(person.dod)}`
+    fieldDateValue(person, "dob") || person.dob ? `b. ${fieldDateLabel(person, "dob")}` : null,
+    fieldDateValue(person, "dod") || person.dod
+      ? `d. ${fieldDateLabel(person, "dod")}${age(fieldDateValue(person, "dod") ?? person.dod)}`
       : null,
   ]
     .filter(Boolean)
@@ -160,9 +155,9 @@ export function personPage(main, ctx, state) {
         let text = `${p.name} — ${label}`;
         // a dated spouse edge shows the marriage date and this person's age
         // at it — calculated, never stored
-        if (r.kind === "spouse" && r.date) {
-          const when = dateLabel({ date: r.date.date, date_precision: r.date.precision, date2: r.date.date2 });
-          const years = ageInYears(person.dob, { date: r.date.date, precision: r.date.precision });
+        if (r.kind === "spouse" && (r.date || r.date_json)) {
+          const when = fieldDateLabel(r, "date");
+          const years = ageInYears(fieldDateValue(person, "dob") ?? person.dob, fieldDateValue(r, "date") ?? r.date);
           text += ` (m. ${when}${years ? `, aged ${years.exact ?? `${years.from}–${years.to}`}` : ""})`;
         }
         return { id: otherId, text };
@@ -193,8 +188,11 @@ export function personPage(main, ctx, state) {
   // clone carries the date through the decade bands and the card labels.
   const involved = published(state.items)
     .filter((item) => itemInvolves(item, person.id))
-    .map((item) => ({ ...item, date: itemDateFor(item, person) }))
-    .sort((a, b) => a.date.localeCompare(b.date));
+    .map((item) => {
+      const date = itemDateFor(item, person);
+      return date === dateSortKey(item) ? item : { ...item, date, date_json: undefined, date_text: undefined };
+    })
+    .sort((a, b) => dateSortKey(a).localeCompare(dateSortKey(b)));
   const artifacts = involved.filter((item) => item.told_by !== person.id);
   const said = involved.filter((item) => item.told_by === person.id);
 

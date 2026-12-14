@@ -5,6 +5,7 @@ confirmation write path — all deterministic, no models, no network."""
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 
 import pytest
@@ -16,6 +17,7 @@ from pipeline.api.sync import (
     Outbox,
     demote_stale_jobs,
     draft_payloads,
+    migrate_job_states,
     page_job_state,
     record_confirmation,
     reprocess_page_transcription,
@@ -148,7 +150,7 @@ def test_draft_payloads_serves_the_review_surface(tmp_path: Path) -> None:
 
 
 def test_draft_payloads_never_serves_a_bad_layout(tmp_path: Path) -> None:
-    """Fail-fast (2026-08-17): a layout with a degenerate or out-of-image
+    """Fail-fast: a layout with a degenerate or out-of-image
     box is NOT served to the review surface — the page keeps its text but
     loses the layout, and a loud ``layout_errors`` marker names the
     violation. Wrong boxes must never reach the reviewer."""
@@ -326,6 +328,44 @@ def test_record_confirmation_mints_the_item_and_updates_the_registry(tmp_path: P
     assert (tmp_path / "archive" / "assets" / "doc-1963-05-14" / "item.json").is_file()
 
 
+def test_the_confirmation_records_the_documents_facts_on_its_boundary(tmp_path: Path) -> None:
+    """The facts travel with the decision: a reopened document reads them back
+    from the boundary, not from a local copy the confirmation cleared."""
+    registry = tmp_path / "registry"
+    _registered_batch(tmp_path, registry)
+    payload = {
+        "batch_id": "adopt-0001",
+        "doc_index": 1,
+        "pages": ["p1.jpg"],
+        "status": "confirmed",
+        "text": "Chère Maman.",
+        "confirmed_at": "2026-12-12T13:35:03Z",
+        "title": "A picture of life in Music College.",
+        "date": "1962",
+        "date_precision": "approx",
+    }
+    document = Boundary.from_dict(payload)
+
+    _ = record_confirmation(
+        "adopt-0001",
+        1,
+        document,
+        payload["text"],
+        archive=_archive(tmp_path),
+        title=payload["title"],
+        date=payload["date"],
+        date_precision=payload["date_precision"],
+        registry_dir=registry,
+    )
+
+    record = json.loads((registry / "adopt-0001.json").read_text(encoding="utf-8"))
+    boundary = next(b for b in record["boundaries"] if b["pages"] == ["p1.jpg"])
+    assert boundary["title"] == "A picture of life in Music College."
+    assert boundary["date"] == "1962"
+    assert boundary["date_precision"] == "approx"
+    assert boundary["status"] == "confirmed"
+
+
 def test_record_confirmation_replaces_by_pages(tmp_path: Path) -> None:
     registry = tmp_path / "registry"
     _registered_batch(tmp_path, registry)
@@ -476,7 +516,7 @@ def test_rotate_page_drops_the_drawn_lines(tmp_path: Path) -> None:
 
 
 def test_rotate_page_fixes_the_orientation(tmp_path: Path) -> None:
-    """The reviewer's orientation fix (2026-08-16): rotate the page by
+    """The reviewer's orientation fix: rotate the page by
     quarter-turns CW and re-anchor the layout in place — the transcription
     and flags stay (the rotation is a rigid remap; the words are
     rotation-invariant)."""
@@ -695,13 +735,105 @@ def test_set_page_job_clears_when_empty(tmp_path: Path) -> None:
     set_page_job("adopt-0001", "p1.jpg", "transcribing", tmp_path)
     set_page_job("adopt-0001", "p1.jpg", None, tmp_path)
     assert page_job_state("adopt-0001", tmp_path) == {}
-    assert not (tmp_path / "adopt-0001" / "ocr-guess" / ".jobs.json").exists()
+
+
+# two epochs no wall clock will cross during a test run: a reading in 1970 is
+# older than any state written now, one in 2033 is newer
+LONG_AGO = 1_000_000.0
+LONG_HENCE = 2_000_000_000.0
+
+
+def _read_page(tmp_path: Path, written_at: float) -> Path:
+    """A page's reading, stamped at `written_at`."""
+    batch = tmp_path / "adopt-0001"
+    (batch / "ocr-guess").mkdir(parents=True, exist_ok=True)
+    receipt = batch / "ocr-guess" / "p1.txt"
+    receipt.write_text("read text\n")
+    os.utime(receipt, (written_at, written_at))
+    return receipt
+
+
+def test_a_job_state_older_than_the_pages_reading_is_not_reported(tmp_path: Path) -> None:
+    """A failed re-read the page's later reading has superseded is not a
+    warning about the current text: the state is older than the reading it
+    would call stale."""
+    _read_page(tmp_path, written_at=LONG_HENCE)
+    set_page_job("adopt-0001", "p1.jpg", "failed", tmp_path)
+
+    assert page_job_state("adopt-0001", tmp_path) == {}
+
+
+def test_an_unreadable_job_state_is_a_logged_failure(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
+    """A corrupt state file must not read as "nothing wrong": the page's failed
+    re-read would vanish from the surface with no trace."""
+    batch = tmp_path / "adopt-0001"
+    (batch / "ocr-guess").mkdir(parents=True)
+    (batch / "ocr-guess" / ".jobs.json").write_text("{not json", encoding="utf-8")
+
+    with caplog.at_level("ERROR"):
+        assert page_job_state("adopt-0001", tmp_path) == {}
+
+    assert any("unreadable" in record.message for record in caplog.records)
+    corrupt = tmp_path / "adopt-0001" / "ocr-guess" / ".jobs.json.corrupt"
+    assert corrupt.read_text(encoding="utf-8") == "{not json"
+
+
+def test_a_job_state_newer_than_the_pages_reading_is_reported(tmp_path: Path) -> None:
+    _read_page(tmp_path, written_at=LONG_AGO)
+    set_page_job("adopt-0001", "p1.jpg", "failed", tmp_path)
+
+    assert page_job_state("adopt-0001", tmp_path) == {"p1.jpg": "failed"}
+
+
+def test_a_bare_state_is_not_a_record_until_the_migration_converts_it(tmp_path: Path) -> None:
+    """The old bare-state shape is the migration's business: no reader knows it,
+    so a file nobody converted reports nothing."""
+    _read_page(tmp_path, written_at=LONG_AGO)
+    path = tmp_path / "adopt-0001" / "ocr-guess" / ".jobs.json"
+    path.write_text(json.dumps({"p1.jpg": "failed"}))
+
+    assert page_job_state("adopt-0001", tmp_path) == {}
+
+    migrate_job_states(tmp_path)
+    assert page_job_state("adopt-0001", tmp_path) == {"p1.jpg": "failed"}
+
+    # the page is read again after the file was written: the state is spent
+    receipt = _read_page(tmp_path, written_at=LONG_HENCE)
+    assert page_job_state("adopt-0001", tmp_path) == {}
+    assert receipt.exists()
+
+
+def test_migrate_job_states_rewrites_a_bare_state_at_the_files_mtime(tmp_path: Path) -> None:
+    """The old file held a bare state string; the record carries `at`. The
+    migration converts it once, and the mtime is the moment it was written."""
+    batch = tmp_path / "adopt-0001"
+    (batch / "ocr-guess").mkdir(parents=True)
+    jobs = batch / "ocr-guess" / ".jobs.json"
+    jobs.write_text('{"p1.jpg": "failed"}', encoding="utf-8")
+
+    migrate_job_states(tmp_path)
+
+    record = json.loads(jobs.read_text(encoding="utf-8"))["p1.jpg"]
+    assert record["state"] == "failed"
+    assert record["at"] == pytest.approx(jobs.stat().st_mtime, abs=1)
+
+
+def test_migrate_job_states_leaves_a_record_shaped_file_alone(tmp_path: Path) -> None:
+    batch = tmp_path / "adopt-0001"
+    (batch / "ocr-guess").mkdir(parents=True)
+    jobs = batch / "ocr-guess" / ".jobs.json"
+    original = '{"p1.jpg": {"state": "transcribing", "at": 1.0}}'
+    jobs.write_text(original, encoding="utf-8")
+
+    migrate_job_states(tmp_path)
+
+    assert jobs.read_text(encoding="utf-8") == original
 
 
 def test_demote_stale_jobs_marks_killed_transcriptions_failed(tmp_path: Path) -> None:
     """A server restart kills the reprocess threads — pages left
-    "transcribing" demote to "failed" (their re-read never completed; the
-    text is stale and the warning must show, 2026-08-16)."""
+    "transcribing" demote to "failed": their re-read never completed, so the
+    text is stale and the warning must show."""
     set_page_job("adopt-0001", "p1.jpg", "transcribing", tmp_path)
     set_page_job("adopt-0001", "p2.jpg", "failed", tmp_path)
     demote_stale_jobs(tmp_path)
@@ -711,8 +843,8 @@ def test_demote_stale_jobs_marks_killed_transcriptions_failed(tmp_path: Path) ->
 
 def test_rotate_page_accepts_desired_zero_rotate_back(tmp_path: Path) -> None:
     """A reviewer rotating the wrong way back to the ORIGINAL orientation
-    sends the desired 0 — the delta is the no-op check, not the desired
-    (2026-08-16: the early return on quarters==0 ignored the rotate-back)."""
+    sends the desired 0 — the delta is the no-op check, not the desired,
+    so a rotate-back is delivered."""
     batch = tmp_path / "adopt-0001"
     (batch / "oriented").mkdir(parents=True)
     (batch / "ocr-guess").mkdir(parents=True)
@@ -734,7 +866,7 @@ def test_rotate_page_accepts_desired_zero_rotate_back(tmp_path: Path) -> None:
 
 def test_rotate_page_recovers_a_half_rotated_crash(tmp_path: Path) -> None:
     """A crash between the image swap and the layout write (the pair is not
-    transactional — bot review 2026-08-16) leaves the image rotated with a
+    transactional) leaves the image rotated with a
     stale layout. The journal's {from, rotation} lets the next rotate
     complete the layout BEFORE the delta, so the boxes never misalign."""
     import json as _json

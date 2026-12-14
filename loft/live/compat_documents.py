@@ -73,6 +73,11 @@ class BoundariesCompatibility:
                 doc_index=document.doc_index,
                 text=text,
                 confirmed_at=document.confirmed_at,
+                # the document row's facts travel with the decision: the
+                # review surface shows them when the document is reopened
+                title=document.title or "",
+                date=document.date or "",
+                date_precision=document.date_precision or "",
             )
         status: DocumentStatus | None = None if document.status == "review" else cast(DocumentStatus, document.status)
         return Boundary(

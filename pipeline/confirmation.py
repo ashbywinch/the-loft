@@ -13,6 +13,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
+from document.document_facts import DocumentFacts
+
 
 @dataclass(frozen=True)
 class Confirmation:
@@ -26,6 +28,12 @@ class Confirmation:
     doc_index: int
     text: str | None
     confirmed_at: str
+    # the facts the review gave the document: they are the item's, and the
+    # boundary carries them so a reopened document shows what was archived
+    # (the live store's document row holds the same three)
+    title: str = ""
+    date: str = ""
+    date_precision: str = ""
 
     @classmethod
     def from_dict(cls, raw: dict[str, Any]) -> Confirmation | None:
@@ -33,18 +41,24 @@ class Confirmation:
         is the grouping's own (no push has recorded a decision)."""
         if not all(key in raw for key in Confirmation._KEYS):
             return None
+        facts = DocumentFacts.from_wire(raw)
         return cls(
             batch_id=str(raw["batch_id"]),
             doc_index=int(raw["doc_index"]),
             text=raw["text"],
             confirmed_at=str(raw["confirmed_at"]),
+            title=facts.title,
+            date=facts.date,
+            date_precision=facts.date_precision,
         )
 
     def to_dict(self) -> dict[str, Any]:
         """The confirmation's keys, in the payload's own order."""
-        return {
+        entry: dict[str, Any] = {
             "batch_id": self.batch_id,
             "doc_index": self.doc_index,
             "text": self.text,
             "confirmed_at": self.confirmed_at,
         }
+        entry.update(DocumentFacts(self.title, self.date, self.date_precision).to_wire())
+        return entry

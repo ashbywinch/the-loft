@@ -136,8 +136,9 @@ in-progress work; opening a zoom or filter never creates a history entry.
 - A statement whose source matters carries **provenance in the narrator's
   own words** ("Pete: 'Mum used to tell us this all the time'") — the
   provenance is asked, never inferred (§19 req 2).
-- The user can always tell what the machine is unsure of: uncertain words
-  are visibly marked and every line remains correctable (VR4, §8).
+- The user can see what the machine read and what it made of every row —
+  its kind and its point — and every line remains correctable (VR4, §8).
+  There is no word-level "unsure" marking.
 
 ## 6. Capture and multi-document intake (PRD §7, F5; MULTI-DOC-IMPORT R1–R14)
 
@@ -232,7 +233,7 @@ in-progress work; opening a zoom or filter never creates a history entry.
   overwrites; what the reviewer validated stays validated, and
   re-structured pieces come back un-ticked honestly (VR22, S11).
 - Problem detection is the gate: a page arrives nearly clean (a few
-  flagged fixes) or is refused — never silently bad (VR23). The reviewer
+  fixes) or is refused — never silently bad (VR23). The reviewer
   always knows exactly what they are checking, in what part of the letter,
   and whether structure is settled before words are judged (VR24).
 
@@ -351,8 +352,8 @@ targeted problems:
 5. **A document import is reviewed** (IMPORT-PRD §4 acceptance): stages
    walked on a real batch; transcripts checked before proposals; a
    geocoded point verified before it renders.
-6. **A transcription is reviewed** (§8): flagged words fixed, anything
-   else correctable, confirmed, resumable, re-runs don't overwrite.
+6. **A transcription is reviewed** (§8): rows checked, anything else
+   correctable, confirmed, resumable, re-runs don't overwrite.
 7. **A memory is told** (§7): open-ended closure, bounded questions, the
    review as the gate, provenance asked when a source is cited.
 8. **The ingest review chat** (§10): a draft already partly handled shows

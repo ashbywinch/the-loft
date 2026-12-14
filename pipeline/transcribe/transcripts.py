@@ -37,6 +37,7 @@ import sys
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, replace
+from operator import attrgetter
 from pathlib import Path
 
 import numpy as np
@@ -106,11 +107,13 @@ class Transcriber:
         "between two lines, or two chips are close together — the tint decides it: match "
         "the chip to the line whose tint is the SAME colour as the chip, and read that line "
         "as that number's row.\n\n"
-        "For every numbered row, return its writing. A number may cover several rows when "
-        "the writing is one continuous piece (a sentence broken across rows); never give a "
-        'row two transcripts. A row you cannot read comes back with "transcript": "" — '
-        "never guess at it and never dwell on it; an empty transcript is the correct answer "
-        "for writing you cannot make out.\n\n"
+        "For every numbered row, return its writing. Group the rows that are ONE piece of "
+        "writing into ONE segment, listing its rows in order — a sentence broken across "
+        "rows, a quotation or a quoted passage, an address, a date line, a marginal note "
+        "that runs down the margin, an inserted phrase. Do not return a block of writing "
+        "as one segment per row; never give a row two transcripts. A row you cannot read "
+        'comes back with "transcript": "" — never guess at it and never dwell on it; an '
+        "empty transcript is the correct answer for writing you cannot make out.\n\n"
         "Types:\n"
         "- body: the running text\n"
         "- interjection: writing meant to be read inside other text, wherever it sits on "
@@ -118,10 +121,14 @@ class Transcriber:
         "into; and interjection_after_text: the words immediately before the point, "
         "copied from that row's own transcript, so the point sits after them (omit it "
         "only when the page gives no place)\n"
-        "- marginalia: writing in the margin that is not an interjection, with NO "
+        "- marginalia: writing in the margin LEFT or RIGHT of the body's whole text "
+        "block — running down beside the body, outside it (bar a few letters that stray "
+        "in). Anything ABOVE or BELOW the body's text is not marginalia: a postscript is "
+        "body writing; a heading, address or date line is a note. Marginalia has NO "
         "interjection_after\n"
-        "- note: writing set apart from the running text that is neither an interjection "
-        "nor in the margin — a heading, a date, an address\n\n"
+        "- note: a separated block that is not the running text and not in the margin — a "
+        "quoted passage, an address or a date block, a boxed or bracketed aside. It may "
+        "cover several rows. It has NO interjection_after.\n\n"
         "Transcribe verbatim, reading the handwriting; a word the writer crossed out is "
         "~~word~~, an underlined word is ~word~. Never tidy the spelling, never drop words.\n\n"
         "The page may arrive as several images: bands of the same page, top to "
@@ -136,8 +143,8 @@ class Transcriber:
         '  {"rows": [4], "type": "interjection", "transcript": "my dear", '
         '"interjection_after": 1, "interjection_after_text": "Mallowfield Opera Centre"},\n'
         '  {"rows": [5], "type": "marginalia", "transcript": "Send this first"},\n'
-        '  {"rows": [6], "type": "note", "transcript": "17 Mallowfield Road"},\n'
-        '  {"rows": [7], "type": "body", "transcript": ""}\n'
+        '  {"rows": [6, 7, 8], "type": "note", "transcript": "a quoted passage that runs over three rows"},\n'
+        '  {"rows": [9], "type": "body", "transcript": ""}\n'
         "]}\n"
         "Every numbered row must appear exactly once. No prose before or after the JSON."
     )
@@ -220,10 +227,14 @@ class Transcriber:
             strips=len(bands.numbered),
             usage=usage,
             renders=[str(path) for path in bands.paths],
+            # the per-row map the layout consumes: a grouped segment's text
+            # belongs to its span, recorded on its FIRST row — the rows it
+            # covers are joined into one line by the reading, never given the
+            # same text twice
             transcripts={
-                str(number): str(segment.get("transcript", ""))
+                str(segment["rows"][0]): str(segment.get("transcript", ""))
                 for segment in json.loads(answer).get("segments", [])
-                for number in segment.get("rows", [])
+                if segment.get("rows")
             },
             # a band's refusal is a working note — those rows were shown alone and
             # may well have been read there; the verdict below is the COMBINED
@@ -266,35 +277,68 @@ class Transcriber:
 
     def answer(self, band_transcripts: list[RowTranscript], alone: dict[int, str]) -> str:
         """The page's transcript: every row, the bands' text where it settled a row
-        and the row-alone text where it did not.
-
-        A row read alone from a masked crop keeps the band's kind and its point:
-        the crop says what the writing says, never what it is (VR24 — the kind is
-        the page's, and a crop cannot see the page)."""
-        by_row = {number: one for one in band_transcripts for number in one.rows}
-        transcripts: list[RowTranscript] = []
-        for row in sorted(self.rows, key=lambda r: r.number):
-            text = alone.get(row.number)
-            one = by_row.get(row.number)
-            kind = one.kind if one is not None else "body"
-            # a segment that spans rows is one sentence: its text and its point
-            # belong to the first row of its span, never copied onto every row it
-            # covers (the page text joins the rows)
-            first = one is not None and min(one.rows) == row.number
-            after = one.interjection_after if one is not None and first else None
-            after_text = one.interjection_after_text if one is not None and first else None
-            if text is None:
-                text = one.text if first else ""
+        and the row-alone text where it did not."""
+        # the bands' segments ARE the page's segments: a piece of writing that
+        # spans rows stays one segment (its rows in order), which is what makes
+        # a multi-line note, quotation or marginal block a single item instead
+        # of a row-per-row split
+        transcripts: list[RowTranscript] = [
+            RowTranscript(
+                rows=tuple(one.rows),
+                text=one.text,
+                kind=one.kind,
+                interjection_after=one.interjection_after,
+                interjection_after_text=one.interjection_after_text,
+            )
+            for one in band_transcripts
+        ]
+        # A segment that names the SAME rows as one already read is the bands
+        # overlapping, and keeping both duplicates the page's lines (the same
+        # sentence twice, in the text and in the layout). A segment that adds a
+        # row is kept whole — its text belongs to all of its rows.
+        seen_rows: set[tuple[int, ...]] = set()
+        read_once: list[RowTranscript] = []
+        for one in transcripts:
+            if one.rows in seen_rows:
+                continue
+            seen_rows.add(one.rows)
+            read_once.append(one)
+        transcripts = read_once
+        # A row the second look read alone REPLACES the band's reading of it: the
+        # band carried its neighbours' ink and came back blank or doubled, the
+        # masked crop carried only that row's ink. Dropping every single-row
+        # segment that names it is what makes the read-again worth doing.
+        # A row read alone from a masked crop keeps the band's kind and its
+        # point: the crop says what the writing says, never what it is (VR24 —
+        # the kind is the page's, and a crop cannot see the page).
+        settled = {number for number, text in alone.items() if text}
+        replaced: dict[int, tuple[str, int | None, str | None]] = {}
+        kept: list[RowTranscript] = []
+        for one in transcripts:
+            if len(one.rows) == 1 and one.rows[0] in settled:
+                replaced.setdefault(
+                    one.rows[0],
+                    (one.kind, one.interjection_after, one.interjection_after_text),
+                )
+                continue
+            kept.append(one)
+        transcripts = kept
+        covered = {number for one in transcripts for number in one.rows}
+        for row in sorted(self.rows, key=attrgetter("number")):
+            if row.number in covered:
+                continue
+            kind, interjection_after, interjection_after_text = replaced.get(row.number, ("body", None, None))
             transcripts.append(
                 RowTranscript(
                     rows=(row.number,),
-                    text=text or "",
+                    text=alone.get(row.number) or "",
                     kind=kind,
-                    interjection_after=after,
-                    interjection_after_text=after_text,
+                    interjection_after=interjection_after,
+                    interjection_after_text=interjection_after_text,
                 )
             )
-        return json.dumps({"segments": [transcript.to_dict() for transcript in transcripts]})
+        transcripts.sort(key=attrgetter("rows"))
+        return json.dumps({"segments": [one.to_dict() for one in transcripts]})
 
 
 def transcribe(
@@ -620,7 +664,9 @@ def band_prompt(index: int, of: int, numbers: list[int], so_far: list[str]) -> s
     above = "\n".join(so_far)
     prompt = (
         f"This image is band {index + 1} of {of} of one page, and it carries exactly {carried} — no others. "
-        "Return a reading for each of those rows and nothing else"
+        "Return the writing on those rows, as ONE segment per piece of writing: rows that are one "
+        "quotation, address, date block, marginal note or sentence broken across rows are ONE segment, "
+        "its rows listed in order. Never split one piece of writing into a segment per row"
     )
     return prompt + (f". The writing above it, already read, is:\n{above}" if above else ".")
 

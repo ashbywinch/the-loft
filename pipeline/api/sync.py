@@ -15,15 +15,19 @@ from __future__ import annotations
 import json
 import logging
 import re
-from collections.abc import Callable
+import time
+from collections.abc import Callable, Mapping
+from contextlib import suppress
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from enum import StrEnum
 from pathlib import Path
 from typing import Any, NamedTuple
 
 from PIL import Image, ImageOps
 
 from document.document import Document
+from document.document_facts import DocumentFacts
 from document.page_size import PageSize
 from document.rectangle import Rectangle
 from document.row import Row
@@ -60,7 +64,6 @@ from pipeline.transcribe.printed import printed_transcript, structured_transcrip
 from pipeline.transcribe.row_texts import RowTexts
 from tools.archive import Archive, ArchiveError
 from tools.atomic import atomic_write
-from tools.dated_fact import PRECISIONS
 from tools.loft_paths import LoftPaths
 from tools.memory import ChatClient, Knowledge
 from tools.records import Item
@@ -332,16 +335,9 @@ class ConfirmationPayload:
         if payload["status"] == "confirmed":
             if not isinstance(payload["text"], str):
                 raise ValueError("confirmation text must be a string")
-            title = payload.get("title")
-            if not isinstance(title, str) or not title.strip():
-                raise ValueError("an agreed document needs a title")
-            if not isinstance(payload.get("date"), str) or not payload["date"].strip():
-                raise ValueError("an agreed document needs a date")
-            if payload.get("date_precision") not in PRECISIONS:
-                raise ValueError(
-                    f"confirmation date_precision must be one of {sorted(PRECISIONS)}, "
-                    f"got {payload.get('date_precision')!r}"
-                )
+            # the facts ride in one record: one parser, one validation, one
+            # wire shape, wherever a document's facts are stated
+            DocumentFacts.from_wire(payload).validate()
 
 
 class PendingConfirmation(NamedTuple):
@@ -415,6 +411,10 @@ def record_confirmation(
     becomes a path segment, and no write precedes the guard."""
     if not BATCH_ID.match(batch_id):
         raise ValueError(f"invalid batch id: {batch_id!r}")
+    # the facts are checked by the one record before anything is written — a
+    # rejected confirmation must not leave a half-minted item behind
+    if text is not None:
+        DocumentFacts(title=title, date=date, date_precision=date_precision).validate()
     # load (and so validate the batch was adopted) BEFORE any write — an
     # unknown batch must fabricate nothing and raise RegistryError -> 4xx,
     # not leave a stray archive item behind.
@@ -578,9 +578,8 @@ def apply_row_adjustments(
 def safe_page_name(page: str) -> bool:
     """A page name that is a safe relative path (charset excludes every
     separator except "/"; no absolute path, no "..") — the drafts read and the
-    review surface's image route share this one guard (defense-in-depth,
-    review, 2026-08-14). A pile scanned into a dated subfolder keeps its
-    relative page names."""
+    review surface's image route share this one guard (defense-in-depth). A
+    pile scanned into a dated subfolder keeps its relative page names."""
     return bool(_PAGE_NAME.match(page)) and ".." not in page
 
 
@@ -602,8 +601,8 @@ def _page_review_state(readings: BatchReadings, pages: list[str]) -> PageReviewS
     corrections are the drawn lines and the rows they made — a reopened
     page shows what was drawn and the correction, not the proposal it
     replaced. The page's layout is the rows reading where one exists,
-    else the strip-era layout.json — validated BEFORE serving (fail-fast,
-    2026-08-17: a degenerate or out-of-image box must NEVER reach the
+    else the strip-era layout.json — validated BEFORE serving (fail-fast: a
+    degenerate or out-of-image box must never reach the
     review surface — the page gets no layout, its text still shows, and
     a loud marker instead of wrong boxes).
 
@@ -668,7 +667,7 @@ def draft_payloads(batch_id: str, work_dir: Path) -> list[dict[str, Any]]:
     + the document boundaries + the per-page layout (TECHSPEC §16.16:
     line boxes + per-word confidence, when the layout pass has run), for
     one batch. The batch id is validated (it becomes a path segment —
-    traversal guard, 2026-08-14 review)."""
+    traversal guard)."""
     if not BATCH_ID.match(batch_id):
         raise ValueError(f"invalid batch id: {batch_id!r}")
     readings = BatchReadings(work_dir, batch_id)
@@ -690,8 +689,8 @@ def draft_payloads(batch_id: str, work_dir: Path) -> list[dict[str, Any]]:
             if readings.artefacts.text(page).exists()
         }
         state = _page_review_state(readings, pages)
-        # the orientations the pipeline already read on each page (VR15,
-        # 2026-08-17): the distinct per-line orientations from the layout.
+        # the orientations the pipeline already read on each page (VR15): the
+        # distinct per-line orientations from the layout.
         # The reviewer's rotate to a covered orientation is view-only — no
         # queued re-read. A page with a layout but no per-line orientations
         # was read at the image's upright (0); a page with no layout has
@@ -960,44 +959,170 @@ def rotate_page(batch_id: str, page: str, quarters: int, work_dir: Path, *, arch
 
 
 def _job_state_path(batch_id: str, work_dir: Path) -> Path:
-    return BatchArtefacts(work_dir, batch_id).guess_dir / ".jobs.json"
+    return BatchArtefacts(work_dir, batch_id).jobs_path
+
+
+def _job_state_files(work_dir: Path) -> list[Path]:
+    """Every batch's job-state file, found through the artefact layout — the
+    path is the class's, never spelled here."""
+    return sorted(
+        path
+        for batch in work_dir.iterdir()
+        if batch.is_dir() and (path := BatchArtefacts(work_dir, batch.name).jobs_path).exists()
+    )
+
+
+class JobState(StrEnum):
+    """The re-read states the review surface polls: a re-read running, or the
+    last one failed. Anything else is not a state the surface acts on."""
+
+    TRANSCRIBING = "transcribing"
+    FAILED = "failed"
+
+
+@dataclass(frozen=True)
+class PageJobState:
+    """One page's re-read state and the moment it was recorded.
+
+    The moment is part of the record: it is what decides whether the state
+    still speaks about the page's text (`page_job_state`)."""
+
+    state: JobState
+    at: float
+
+    def to_dict(self) -> dict[str, Any]:
+        return {"state": self.state.value, "at": self.at}
+
+    @classmethod
+    def from_dict(cls, raw: Mapping[str, Any]) -> PageJobState | None:
+        """The record `to_dict` writes, or None when it names no known state.
+        A bare state string is read by `page_job_state`, never here."""
+        try:
+            at = raw.get("at")
+            return cls(JobState(raw.get("state")), float(at) if isinstance(at, (int, float)) else 0.0)
+        except ValueError:
+            return None
+
+
+def _page_reading_time(work_dir: Path, batch_id: str, page: str) -> float:
+    """When the page's current reading was written; 0 when it has none."""
+    artefacts = BatchArtefacts(work_dir, batch_id)
+    times = [path.stat().st_mtime for path in artefacts.read_receipts(page) if path.exists()]
+    return max(times, default=0.0)
+
+
+# one page's state per page name: the file's whole content, named
+type PageJobRecords = dict[str, PageJobState]
+
+
+def _job_records(path: Path) -> PageJobRecords:
+    """The file's states as records.
+
+    A reader sees records only. A file still holding the bare state string is
+    converted once by `migrate_job_states`, which is the only code that knows
+    that shape — so no reader keeps it alive."""
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return {}  # no file is no state — the caller's normal case
+    except (ValueError, OSError) as error:
+        # a corrupt or unreadable state file must not read as "nothing wrong":
+        # it is quarantined under a name an operator can find, and the next
+        # write starts from a clean file rather than overwriting the evidence
+        logger.error(f"the page job state {path} is unreadable ({error}) — quarantined")
+        with suppress(OSError):
+            path.replace(path.with_name(path.name + ".corrupt"))
+        return {}
+    if not isinstance(raw, dict):
+        return {}
+    records: PageJobRecords = {}
+    for page, entry in raw.items():
+        if not isinstance(entry, dict):
+            continue  # a bare state string is the migration's shape, never a reader's
+        record = PageJobState.from_dict(entry)
+        if record is not None:
+            records[page] = record
+    return records
+
+
+def _write_job_records(path: Path, records: PageJobRecords) -> None:
+    """The one writer: a file never holds a bare state again."""
+    if not records:
+        path.unlink(missing_ok=True)
+        return
+    atomic_write(path, json.dumps({page: record.to_dict() for page, record in records.items()}, indent=1) + "\n")
 
 
 def page_job_state(batch_id: str, work_dir: Path) -> dict[str, str]:
-    """The pages currently being reprocessed (the rotate's async job) —
-    the drafts payload exposes the names so the surface can grey the
-    document with a note while the transcription re-runs (2026-08-16)."""
+    """The pages whose re-read is running, or whose last one failed.
+
+    A state speaks about the text it produced, so it is only reported while it
+    is NEWER than that text: a state older than the page's reading cannot say
+    the reading is stale, and a failure that a later read has superseded must
+    not keep warning about text it never produced."""
     path = _job_state_path(batch_id, work_dir)
     if not path.exists():
         return {}
-    try:
-        state = json.loads(path.read_text(encoding="utf-8"))
-        return state if isinstance(state, dict) else {}
-    except (ValueError, OSError):
-        return {}
+    live: dict[str, str] = {}
+    for page, record in _job_records(path).items():
+        if record.at < _page_reading_time(work_dir, batch_id, page):
+            continue
+        live[page] = record.state.value
+    return live
 
 
 def set_page_job(batch_id: str, page: str, state: str | None, work_dir: Path) -> None:
     """Record or clear a page's reprocess state (atomic — the payload reads
-    it live)."""
+    it live). Each state carries the moment it was set: that is what decides
+    whether it still speaks about the page's text (see `page_job_state`)."""
     path = _job_state_path(batch_id, work_dir)
-    current = page_job_state(batch_id, work_dir)
+    records = _job_records(path)
     if state is None:
-        current.pop(page, None)
+        records.pop(page, None)
     else:
-        current[page] = state
-    if current:
-        atomic_write(path, json.dumps(current, indent=1) + "\n")
-    else:
-        path.unlink(missing_ok=True)
+        records[page] = PageJobState(JobState(state), time.time())
+    _write_job_records(path, records)
+
+
+def migrate_job_states(work_dir: Path) -> None:
+    """Rewrite a `.jobs.json` written before states carried their moment.
+
+    Run once at startup: the old file held a bare state string, the record now
+    carries `at`. The file's own mtime is the moment those states were written.
+    Migration is a one-off; leaving the conversion in the reader would keep the
+    old shape alive forever (docs/coding-standards.md: no backward-compat
+    shims)."""
+    for jobs_path in _job_state_files(work_dir):
+        try:
+            raw = json.loads(jobs_path.read_text(encoding="utf-8"))
+            written = jobs_path.stat().st_mtime
+        except (ValueError, OSError) as error:
+            # the migration cannot convert what it cannot read; the reader
+            # quarantines it, and the operator must see why it was skipped
+            logger.warning("job-state migration: %s is unreadable (%s) — left for the reader", jobs_path, error)
+            continue
+        if not isinstance(raw, dict) or not any(isinstance(entry, str) for entry in raw.values()):
+            continue
+        # the old shape is converted here, once, so no reader has to know it
+        records: PageJobRecords = {}
+        for page, entry in raw.items():
+            if isinstance(entry, str):
+                try:
+                    records[page] = PageJobState(JobState(entry), written)
+                except ValueError:
+                    continue
+            elif isinstance(entry, dict):
+                record = PageJobState.from_dict(entry)
+                if record is not None:
+                    records[page] = record
+        _write_job_records(jobs_path, records)
 
 
 def demote_stale_jobs(work_dir: Path) -> None:
     """A server restart kills the reprocess threads mid-flight — any page
     left "transcribing" never got its re-read (its text is stale), so it
-    demotes to "failed": the warning shows, never a silent half-done page
-    (2026-08-16)."""
-    for jobs_path in sorted(work_dir.glob("*/ocr-guess/.jobs.json")):
+    demotes to "failed": the warning shows, never a silent half-done page."""
+    for jobs_path in _job_state_files(work_dir):
         batch_id = jobs_path.parent.parent.name
         for page, state in page_job_state(batch_id, work_dir).items():
             if state == "transcribing":

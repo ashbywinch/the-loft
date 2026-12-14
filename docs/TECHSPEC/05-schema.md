@@ -300,8 +300,10 @@ It carries `source` (`machine` | `human`), `trust` (`raw` | `guess` |
 `confirmed`), the page `revision` and the segment `orientation`; the seam
 refuses a re-read whose input is older than the human rows. `row_checks`
 holds each reviewer's tick, and `page_row_links` the insertion target,
-character offset and state. The payload is still the reading; the projection
-is the constraint surface.
+character offset and state. Both are the page event's children: its payload
+carries the ticks and the links, so a rebuild replays them with the page, and
+writing a tick never re-derives a row set. The payload is still the reading;
+the projection is the constraint surface.
 
 **Rows are the grain; the document text is a cache.** The confirmed
 `page_rows` are the letter's words; `documents.text_sha` is a cache of them,

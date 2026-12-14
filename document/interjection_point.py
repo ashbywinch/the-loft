@@ -8,8 +8,9 @@ the point is the reader's proposal, still unset for the reviewer, or confirmed.
 The offset is absent exactly when the state is `unset`: a point nobody could
 place has no position to pretend to.
 
-One link per interjection row (TECHSPEC §16.18). The record keeps the wire and
-the invariant in one place, so no caller can write half a point.
+One link per interjection row (TECHSPEC §16.18). Rows are numbered from 1 (the
+numbered read's own numbering), so `target_row` is at least 1. The record keeps
+the wire and the invariant in one place, so no caller can write half a point.
 """
 
 from __future__ import annotations

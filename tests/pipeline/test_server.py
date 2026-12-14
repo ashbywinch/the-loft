@@ -716,6 +716,62 @@ def test_a_write_over_the_body_cap_is_refused(server: ServerFixture) -> None:
     assert "too large" in body["error"]
 
 
+def test_a_chunked_write_is_capped_and_a_small_one_is_handled(server: ServerFixture) -> None:
+    """`Transfer-Encoding: chunked` has no Content-Length; the middleware
+    enforces the cap on the streamed bytes and hands a small body downstream."""
+    import http.client
+
+    from pipeline.api.server import _Routes
+
+    token = auth.csrf_token_from_cookie(server.cookie)
+    assert token is not None
+    common = {
+        "Content-Type": "application/json",
+        "Cookie": server.cookie,
+        "X-CSRF-Token": token,
+        "Transfer-Encoding": "chunked",
+    }
+    conn = http.client.HTTPConnection("127.0.0.1", server.port, timeout=10)
+    try:
+        conn.putrequest("POST", "/api/save")
+        for name, value in common.items():
+            conn.putheader(name, value)
+        conn.endheaders()
+        chunk = b"x" * 65536
+        for _ in range((_Routes.REQUEST_BODY_CAP // len(chunk)) + 2):
+            conn.send(f"{len(chunk):x}\r\n".encode() + chunk + b"\r\n")
+        conn.send(b"0\r\n\r\n")
+        response = conn.getresponse()
+        body = json.loads(response.read().decode("utf-8"))
+        assert response.status == 413 and "too large" in body["error"]
+    finally:
+        conn.close()
+
+    payload = json.dumps(
+        {
+            "anchor": {"kind": "theme", "id": "t-the-boats", "name": "The boats"},
+            "who": "Alex",
+            "title": "T",
+            "account": "x",
+            "extractions": [],
+            "facts": [{"kind": "event_date", "text": "in 1963", "value": "1963", "precision": "year"}],
+            "status": "draft",
+        }
+    ).encode("utf-8")
+    conn = http.client.HTTPConnection("127.0.0.1", server.port, timeout=10)
+    try:
+        conn.putrequest("POST", "/api/save")
+        for name, value in common.items():
+            conn.putheader(name, value)
+        conn.endheaders()
+        conn.send(f"{len(payload):x}\r\n".encode() + payload + b"\r\n0\r\n\r\n")
+        response = conn.getresponse()
+        body = json.loads(response.read().decode("utf-8"))
+        assert response.status == 200, body
+    finally:
+        conn.close()
+
+
 def test_the_sign_in_endpoint_is_rate_limited(server: ServerFixture) -> None:
     from pipeline.api.rate_limiter import RateLimiter
 

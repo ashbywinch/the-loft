@@ -1,7 +1,7 @@
 /**
  * The row review (docs/PLAN/row-review-ux.md) — one page, its rows in the
  * pipeline's own colours, and the reviewer's yellow lines over them. The
- * screen has one job (user): correct the guessed lines by drawing your own.
+ * screen has one job: correct the guessed lines by drawing your own.
  *
  * The tints are NOT computed here: the drafts payload carries `tints[page]`
  * — `RowTint` records (a colour and the rectangles that colour fills) built

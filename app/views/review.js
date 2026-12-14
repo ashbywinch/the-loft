@@ -28,6 +28,7 @@ import { navigate } from "../router.js";
 import { gateScreen } from "../gate.js";
 import { documentsToIdentify, drafts as draftItems, isMine, me, pendingImports, proposedPeople } from "../data.js";
 import { paintTints, tintPath } from "./rows.js";
+import { PageRecords } from "./review_page_state.js";
 
 const OUTBOX_KEY = "loft-review-outbox";
 const EDITS_KEY = "loft-review-edits";
@@ -43,6 +44,62 @@ const VERIFIED_KEY = "loft-review-verified";
 /** Where the row screen was opened from: the batch it returns to on finishing. */
 export const ROWS_ORIGIN_KEY = "loft-rows-origin";
 
+// -- a device store that cannot save is shown, never swallowed --------------
+// The session keeps the reviewer's work; the device copy is what survives a
+// reload. A full or unavailable store is the one failure the reviewer must
+// see while they can still act, so every storage catch logs the cause and
+// raises the surface's failure event; the open session listens for it.
+export const STORAGE_FAILURE_EVENT = "loft:review-storage-failure";
+
+function storageFailed(message, error) {
+  console.error(`review: ${message}`, error);
+  window.dispatchEvent(new CustomEvent(STORAGE_FAILURE_EVENT, { detail: { message } }));
+}
+
+/** One banner per session — the first failure the reviewer can still act on. */
+function showNotice(session, message) {
+  if (!session || session.notice) return;
+  session.notice = message;
+  session.root?.prepend(noticeEl(message));
+}
+
+function noticeEl(message) {
+  return el("div", { class: "rv-notice", role: "status" }, message);
+}
+
+/** The live review surface: the session the router's cleanup releases.
+ *
+ *  One instance holds it, so the visibility handler, the storage listener and
+ *  cleanup share the same session without a loose module variable; binding a
+ *  new session retires the last listener, and release removes the live one. */
+export class ReviewSurface {
+  constructor() {
+    this.session = null;
+  }
+
+  bind(session) {
+    if (this.session && this.session !== session && this.session.storageListener) {
+      window.removeEventListener(STORAGE_FAILURE_EVENT, this.session.storageListener);
+      delete this.session.storageListener;
+    }
+    session.storageListener = (event) => showNotice(session, event.detail.message);
+    window.addEventListener(STORAGE_FAILURE_EVENT, session.storageListener);
+    this.session = session;
+  }
+
+  release() {
+    const session = this.session;
+    if (session?.storageListener) {
+      window.removeEventListener(STORAGE_FAILURE_EVENT, session.storageListener);
+      delete session.storageListener;
+    }
+    this.session = null;
+    return session;
+  }
+}
+
+const surface = new ReviewSurface();
+
 // -- the reviewer's edits persist (VR9: bounded and resumable) ----------------
 // The confirmed write happens only on the last page, but the fixes must
 // survive an accidental exit mid-document — per (batch, doc), restored on
@@ -52,7 +109,8 @@ export function loadEdits(batchId, docIndex) {
   try {
     const all = JSON.parse(localStorage.getItem(EDITS_KEY) || "{}");
     return all?.[batchId]?.[String(docIndex)] || {};
-  } catch {
+  } catch (error) {
+    storageFailed("The saved corrections could not be read — this session starts without them.", error);
     return {};
   }
 }
@@ -67,12 +125,10 @@ export function reconcileEdits(edits, layout) {
   // An edit (a corrected text, or a "mark fine" of the verbatim text)
   // stays valid ONLY while the line it belongs to still carries the same
   // text. When the pipeline rebuilds a page and the transcription changes,
-  // the old edits must ORPHAN — the reviewer re-verifies the changed lines
-  // (user: "keeping the state if the new boxes or guessed
-  // transcriptions are different would also be bad"). The match is EXACT —
-  // a fuzzy re-map (edit distance <=3) attached old corrections to the
-  // wrong lines after a rebuild, mixing the user's verified text with the
-  // raw transcription.
+  // the old edits must ORPHAN — the reviewer re-verifies the changed lines.
+  // The match is EXACT: a fuzzy re-map attaches old corrections to the
+  // wrong lines after a rebuild, mixing the reviewer's text into the raw
+  // transcription.
   if (!layout || !layout.lines) return edits;
   const lines = layout.lines;
   const result = {};
@@ -132,8 +188,11 @@ export function saveEdits(batchId, docIndex, edits) {
     all[batchId] = all[batchId] || {};
     all[batchId][String(docIndex)] = edits;
     localStorage.setItem(EDITS_KEY, JSON.stringify(all));
-  } catch {
-    // storage unavailable — the session still holds the edits
+  } catch (error) {
+    storageFailed(
+      "The corrections could not be saved on this device — this session still holds them, but a reload will not.",
+      error,
+    );
   }
 }
 
@@ -142,57 +201,79 @@ export function clearEdits(batchId, docIndex) {
     const all = JSON.parse(localStorage.getItem(EDITS_KEY) || "{}");
     delete all?.[batchId]?.[String(docIndex)];
     localStorage.setItem(EDITS_KEY, JSON.stringify(all));
-  } catch {
-    // nothing to clear
+  } catch (error) {
+    storageFailed("The saved corrections could not be cleared.", error);
   }
+}
+
+/** One document's five per-page maps, as stored on the device. */
+function loadPageState(batchId, docIndex) {
+  return {
+    edits: loadEdits(batchId, docIndex),
+    kinds: loadKinds(batchId, docIndex),
+    points: loadPoints(batchId, docIndex),
+    verified: loadVerified(batchId, docIndex),
+    regions: loadRegions(batchId, docIndex),
+  };
+}
+
+/** Forget one document's working copy on the device (the round trip landed). */
+function clearPageStorage(batchId, docIndex) {
+  clearEdits(batchId, docIndex);
+  clearKinds(batchId, docIndex);
+  clearPoints(batchId, docIndex);
+  clearVerified(batchId, docIndex);
+  clearRegions(batchId, docIndex);
 }
 
 // -- the reviewer's reclassifications and placements (same resumability) ------
 
-function loadReviewMap(key, batchId, docIndex) {
+function loadReviewMap(key, batchId, docIndex, label) {
   try {
     const all = JSON.parse(localStorage.getItem(key) || "{}");
     return all?.[batchId]?.[String(docIndex)] || {};
   } catch (error) {
-    console.warn("review: could not read the saved classifications — starting fresh", error);
+    storageFailed(`The saved ${label} could not be read — this session starts without them.`, error);
     return {};
   }
 }
 
-function saveReviewMap(key, batchId, docIndex, value) {
+function saveReviewMap(key, batchId, docIndex, value, label) {
   try {
     const all = JSON.parse(localStorage.getItem(key) || "{}");
     all[batchId] = all[batchId] || {};
     all[batchId][String(docIndex)] = value;
     localStorage.setItem(key, JSON.stringify(all));
   } catch (error) {
-    // the session still holds the value; the failure must still be visible
-    console.warn("review: could not save the reviewer's classifications — this session still holds them", error);
+    storageFailed(
+      `The ${label} could not be saved on this device — this session still holds them, but a reload will not.`,
+      error,
+    );
   }
 }
 
 export function loadKinds(batchId, docIndex) {
-  return loadReviewMap(KINDS_KEY, batchId, docIndex);
+  return loadReviewMap(KINDS_KEY, batchId, docIndex, "reclassifications");
 }
 
 export function saveKinds(batchId, docIndex, kinds) {
-  saveReviewMap(KINDS_KEY, batchId, docIndex, kinds);
+  saveReviewMap(KINDS_KEY, batchId, docIndex, kinds, "reclassifications");
 }
 
 export function loadPoints(batchId, docIndex) {
-  return loadReviewMap(POINTS_KEY, batchId, docIndex);
+  return loadReviewMap(POINTS_KEY, batchId, docIndex, "placements");
 }
 
 export function loadVerified(batchId, docIndex) {
-  return loadReviewMap(VERIFIED_KEY, batchId, docIndex);
+  return loadReviewMap(VERIFIED_KEY, batchId, docIndex, "ticks");
 }
 
 export function saveVerified(batchId, docIndex, verified) {
-  saveReviewMap(VERIFIED_KEY, batchId, docIndex, verified);
+  saveReviewMap(VERIFIED_KEY, batchId, docIndex, verified, "ticks");
 }
 
 export function clearVerified(batchId, docIndex) {
-  clearReviewMap(VERIFIED_KEY, batchId, docIndex);
+  clearReviewMap(VERIFIED_KEY, batchId, docIndex, "ticks");
 }
 
 /** The page's tint record for a row: the one whose rectangles cover the most
@@ -225,25 +306,25 @@ export function isVerified(verified, line, edits) {
 }
 
 export function savePoints(batchId, docIndex, points) {
-  saveReviewMap(POINTS_KEY, batchId, docIndex, points);
+  saveReviewMap(POINTS_KEY, batchId, docIndex, points, "placements");
 }
 
-function clearReviewMap(key, batchId, docIndex) {
+function clearReviewMap(key, batchId, docIndex, label) {
   try {
     const all = JSON.parse(localStorage.getItem(key) || "{}");
     delete all?.[batchId]?.[String(docIndex)];
     localStorage.setItem(key, JSON.stringify(all));
   } catch (error) {
-    console.warn("review: could not clear the saved classifications", error);
+    storageFailed(`The saved ${label} could not be cleared.`, error);
   }
 }
 
 export function clearKinds(batchId, docIndex) {
-  clearReviewMap(KINDS_KEY, batchId, docIndex);
+  clearReviewMap(KINDS_KEY, batchId, docIndex, "reclassifications");
 }
 
 export function clearPoints(batchId, docIndex) {
-  clearReviewMap(POINTS_KEY, batchId, docIndex);
+  clearReviewMap(POINTS_KEY, batchId, docIndex, "placements");
 }
 
 /** Drop a reclassification whose line changed under it — the same exact-text
@@ -294,7 +375,8 @@ export function loadDocFacts(batchId, docIndex) {
   try {
     const all = JSON.parse(localStorage.getItem(DOC_FACTS_KEY) || "{}");
     return all?.[batchId]?.[String(docIndex)] || null;
-  } catch {
+  } catch (error) {
+    storageFailed("The document's saved facts could not be read — its fields start empty.", error);
     return null;
   }
 }
@@ -305,8 +387,11 @@ export function saveDocFacts(batchId, docIndex, facts) {
     all[batchId] = all[batchId] || {};
     all[batchId][String(docIndex)] = facts;
     localStorage.setItem(DOC_FACTS_KEY, JSON.stringify(all));
-  } catch {
-    // storage unavailable — the session still holds the facts
+  } catch (error) {
+    storageFailed(
+      "The document's facts could not be saved on this device — this session still holds them, but a reload will not.",
+      error,
+    );
   }
 }
 
@@ -315,8 +400,8 @@ export function clearDocFacts(batchId, docIndex) {
     const all = JSON.parse(localStorage.getItem(DOC_FACTS_KEY) || "{}");
     delete all?.[batchId]?.[String(docIndex)];
     localStorage.setItem(DOC_FACTS_KEY, JSON.stringify(all));
-  } catch {
-    // nothing to clear
+  } catch (error) {
+    storageFailed("The saved document facts could not be cleared.", error);
   }
 }
 
@@ -328,8 +413,8 @@ export function saveResumePosition(batchId, docIndex, pageId, selLine, view, scr
     const key = `rv-res-${batchId}-${pageId}`;
     const data = JSON.stringify({ docIndex, selLine, view, scrollTop, readRotation, ts: Date.now() });
     localStorage.setItem(key, data);
-  } catch {
-    /* quota exceeded */
+  } catch (error) {
+    storageFailed("The review position could not be saved on this device.", error);
   }
 }
 
@@ -339,7 +424,8 @@ export function loadResumePosition(batchId, pageId) {
     const raw = localStorage.getItem(key);
     if (!raw) return null;
     return JSON.parse(raw);
-  } catch {
+  } catch (error) {
+    storageFailed("The saved review position could not be read.", error);
     return null;
   }
 }
@@ -347,8 +433,8 @@ export function loadResumePosition(batchId, pageId) {
 export function clearResumePosition(batchId, pageId) {
   try {
     localStorage.removeItem(`rv-res-${batchId}-${pageId}`);
-  } catch {
-    /* ignore */
+  } catch (error) {
+    storageFailed("The saved review position could not be cleared.", error);
   }
 }
 
@@ -366,11 +452,9 @@ function saveCurrentResumePosition(session) {
  * are no line boxes. The margin is the line-0 top: the band anchor\'s
  * half-line margin. */
 export function initialViewRect(layout) {
-  // The WHOLE letter, centered (user: "the first line
-  // appears anchored at the top left, instead of the letter itself being
-  // centered so that as we continue on down we can display all the lines
-  // without having to jog the letter left and right"). A first-line
-  // zoom is the wrong anchor: every other line's x-extent needs a jog.
+  // The WHOLE letter, centered. A first-line zoom is the wrong anchor: the
+  // first line is not the extent every later line needs, so the letter
+  // would jog sideways as the reviewer reads down.
   // The letter's full extent fills the pane; the vertical scroll then
   // reveals the rest with the letter centered the whole way down.
   return contentBounds(layout);
@@ -397,8 +481,8 @@ export function saveRejection(batchId, docIndex) {
   try {
     const key = `rv-rej-${batchId}-${docIndex}`;
     localStorage.setItem(key, "1");
-  } catch {
-    /* ignore */
+  } catch (error) {
+    storageFailed("The rejected document could not be recorded on this device.", error);
   }
 }
 
@@ -411,7 +495,8 @@ export function loadRejections(batchId) {
       if (k && k.startsWith(prefix)) set.add(k.slice(prefix.length));
     }
     return set;
-  } catch {
+  } catch (error) {
+    storageFailed("The rejected documents could not be read — the list starts empty.", error);
     return new Set();
   }
 }
@@ -419,8 +504,8 @@ export function loadRejections(batchId) {
 export function clearRejection(batchId, docIndex) {
   try {
     localStorage.removeItem(`rv-rej-${batchId}-${docIndex}`);
-  } catch {
-    /* ignore */
+  } catch (error) {
+    storageFailed("The rejected document could not be restored on this device.", error);
   }
 }
 
@@ -553,15 +638,10 @@ async function retryOutbox() {
 // -- the view -----------------------------------------------------------------
 
 export function render(main, ctx, state) {
-  // Any orientation intent stored by an older build is delivered on the next
-  // batch open (deliverOwed); the transcript itself no longer rotates. Drop
-  // the stale `loft-review-rotates` entries so they can never re-deliver.
-  localStorage.removeItem("loft-review-rotates");
   if (ctx.arg) {
     // #/review/<batch>/<doc>/<page> — the surface's position lives in the
-    // URL (user: refreshing the browser must restore the page
-    // you're on, not drop you back to the document list). rest is
-    // [review, <batch>, <doc>, <page>] — the batch is also ctx.arg.
+    // URL, so a refresh restores the current page, never the document
+    // list. rest is [review, <batch>, <doc>, <page>] — the batch is ctx.arg.
     const doc = Number(ctx.rest?.[2]);
     const page = Number(ctx.rest?.[3]);
     const initial = Number.isInteger(doc) && Number.isInteger(page) ? { doc, page } : null;
@@ -661,10 +741,9 @@ async function renderBatchList(main, state) {
   }
   main.replaceChildren();
   // a batch with nothing left to review (all boundaries confirmed, or the
-  // registry says so) does not belong on the review hub (user);
-  // the empty message appears only when there is genuinely no review work
-  // anywhere — state is always the app state object, so `!state` never
-  // fires
+  // registry says so) does not belong on the review hub; the empty message
+  // appears only when there is no review work anywhere — state is always the
+  // app state object, so `!state` never fires
   // The transcription review is the stage AFTER the row check: only a batch
   // whose documents have all their pages checked is reviewable words. A batch
   // with boundaries but none ready is waiting on the row check (its pages may
@@ -827,7 +906,7 @@ async function renderBatchList(main, state) {
     main.append(list);
   }
 
-  // Drafts — unfinished stories (user: "Drafts ARE review work")
+  // Drafts — unfinished stories are review work too
   if (state) {
     const allDrafts = draftItems(state.items);
     const signedIn = me(state);
@@ -867,10 +946,6 @@ async function renderBatch(main, batchId, state, initial = null) {
     return;
   }
   await retryOutbox();
-  // safely attempt any owed reorientations (the display never reads the
-  // delivery state, so this cannot reorient a page the reviewer didn't
-  // press — VR10 AC13); fire-and-forget: the batch list renders now
-  void deliverOwed();
   // a document's checked pages are its reviewable pages: the unchecked ones
   // carry the machine's draft rows, so they wait (the transcript stage is
   // after the row check). The document itself can only be confirmed once
@@ -923,8 +998,7 @@ async function renderBatch(main, batchId, state, initial = null) {
     }
   }
   // Confirmed and rejected documents are not listed — the review list is
-  // the work still to do (user: "if it WAS confirmed it
-  // shouldn't be listed"). The original documents index is kept for the
+  // the work still to do. The original documents index is kept for the
   // confirmation payload (the CLI gate's 1-based boundaries order).
   // apply persisted rejections before filtering
   const rejectedSet = loadRejections(batchId);
@@ -992,11 +1066,10 @@ async function renderBatch(main, batchId, state, initial = null) {
 
 // -- the review surface -------------------------------------------------------
 
-/** The surface's position lives in the URL (#/review/<batch>/<doc>/<page>)
- * so the browser refresh restores the page you're on (user:
- * refreshing must never drop you back to a different page). replaceState
- * keeps the flips in-place (fast, selection preserved) while making the
- * position refreshable. */
+/** The surface's position lives in the URL (#/review/<batch>/<doc>/<page>),
+ * so a browser refresh restores the current page. replaceState keeps the
+ * flips in-place (fast, selection preserved) while making the position
+ * refreshable. */
 function syncSurfaceUrl(session) {
   if (!session?.batch?.batchId) return;
   const target = `#/review/${session.batch.batchId}/${session.docIndex}/${session.pageIndex}`;
@@ -1004,18 +1077,18 @@ function syncSurfaceUrl(session) {
 }
 
 function makeSession(batch, docIndex) {
-  return {
+  const session = {
     layoutRevisions: collectLayoutRevisions(batch.documents), // page -> revision, the staleness baseline
     processingWas: false, // the re-read poll's previous processing state
     visHandler: null, // the visibility-change refresh handler
     batch,
     docIndex,
     pageIndex: 0,
-    edits: loadEdits(batch.batchId, docIndex), // page -> {lineIndex: correctedText} — resumable (VR9)
-    kinds: loadKinds(batch.batchId, docIndex), // page -> {lineIndex: {kind, original}} — the reviewer's reclassification
-    points: loadPoints(batch.batchId, docIndex), // page -> {lineIndex: {point, original}} — the reviewer's placement
-    verified: loadVerified(batch.batchId, docIndex), // page -> {lineIndex: the text the reviewer verified}
-    regions: loadRegions(batch.batchId, docIndex), // page -> {groups: [[lineIndex, …]]} — the reviewer's pieces
+    edits: {}, // page -> {lineIndex: correctedText} — resumable (VR9), loaded below
+    kinds: {}, // page -> {lineIndex: {kind, original}} — the reviewer's reclassification
+    points: {}, // page -> {lineIndex: {point, original}} — the reviewer's placement
+    verified: {}, // page -> {lineIndex: the text the reviewer verified}
+    regions: {}, // page -> {groups: [[lineIndex, …]]} — the reviewer's pieces
     moving: null, // the interjection line being moved in the transcript
     ctxHost: null, // the pane's selected-row region (its kinds and its acts)
     moveHost: null, // the pane's caret-mode bar
@@ -1041,6 +1114,12 @@ function makeSession(batch, docIndex) {
     syncLock: false, // the dual-pane link's feedback lock
     processingTimer: null, // the poll while the backend re-reads the page
   };
+  session.pages = new PageRecords(session);
+  // a load failure is a device-store failure too: listen before loading, so
+  // the session can show what it could not read
+  surface.bind(session);
+  Object.assign(session, loadPageState(batch.batchId, docIndex));
+  return session;
 }
 
 function openReview(main, batch, docIndex) {
@@ -1187,21 +1266,54 @@ function goToPosition(session, targetDoc, targetPage) {
   const { batch } = session;
   if (!batch.documents[targetDoc]) return;
   acceptEdit(session);
-  // fire-and-forget BY CONTRACT: queueRotation never rejects (a failure leaves
-  // the intent owed and the next commit retries), and navigation must not wait
-  // on the network for a rotation the surface already applied locally
-  void queueRotation(session);
   saveCurrentResumePosition(session);
   session.docIndex = targetDoc;
   session.pageIndex = Math.max(0, Math.min(targetPage, batch.documents[targetDoc].pages.length - 1));
-  session.edits = loadEdits(batch.batchId, targetDoc);
-  session.kinds = loadKinds(batch.batchId, targetDoc);
-  session.points = loadPoints(batch.batchId, targetDoc);
-  session.verified = loadVerified(batch.batchId, targetDoc);
+  Object.assign(session, loadPageState(batch.batchId, targetDoc));
   session.selLine = null;
   session.editing = null;
   session.moving = null;
   renderSurface(session.root, session);
+}
+
+/** Settle the page's working state before it is shown.
+ *
+ *  A confirmed document has produced the archive's copy, so the working copy
+ *  is dropped — the surface renders the agreed text from here. Until it lands
+ *  (`doc.text` absent), the working copy stays, so nothing is lost while the
+ *  push is in flight. Otherwise a classification or placement whose line
+ *  changed since it was made is reconciled and saved, so render only reads.
+ */
+function prepareSessionPage(session) {
+  const { batch, docIndex } = session;
+  const doc = batch.documents[docIndex];
+  if (!doc) return;
+  if (doc.status === "confirmed" && typeof doc.text === "string") {
+    if (session.pages.hasWork()) {
+      clearPageStorage(batch.batchId, docIndex);
+      session.pages.forgetAll();
+    }
+    return;
+  }
+  const page = doc.pages[session.pageIndex];
+  if (page === undefined) return;
+  const layout = doc.layouts?.[page] || null;
+  const state = session.pages.ensure(page);
+  const edits = reconcileEdits(state.edits, layout);
+  if (edits !== state.edits) {
+    state.edits = edits;
+    saveEdits(batch.batchId, docIndex, session.edits);
+  }
+  const kinds = reconcileKinds(state.kinds, layout);
+  if (kinds !== state.kinds) {
+    state.kinds = kinds;
+    saveKinds(batch.batchId, docIndex, session.kinds);
+  }
+  const points = reconcilePoints(state.points, layout, state.edits);
+  if (points !== state.points) {
+    state.points = points;
+    savePoints(batch.batchId, docIndex, session.points);
+  }
 }
 
 function renderSurface(main, session) {
@@ -1212,37 +1324,10 @@ function renderSurface(main, session) {
     return;
   }
   const page = doc.pages[session.pageIndex];
-  // THE ROUND TRIP: once the archive holds this document's agreed text, that
-  // copy REPLACES the draft plus the reviewer's amends. The working copy has
-  // done its job — it produced the archive's text — so the surface renders
-  // the archive's copy from here, and the local draft/amends are dropped.
-  // Until it lands (`doc.text` absent), the working copy stays, so nothing is
-  // lost while the push is in flight.
-  const agreed = doc.status === "confirmed" && typeof doc.text === "string" ? doc.text : null;
-  session.readOnly = agreed !== null;
-  if (agreed !== null) {
-    const empty =
-      !Object.keys(session.edits?.[page] || {}).length &&
-      !Object.keys(session.kinds?.[page] || {}).length &&
-      !Object.keys(session.points?.[page] || {}).length &&
-      !Object.keys(session.verified?.[page] || {}).length &&
-      !Object.keys(session.regions?.[page] || {}).length;
-    if (!empty) {
-      clearEdits(batch.batchId, docIndex);
-      clearKinds(batch.batchId, docIndex);
-      clearPoints(batch.batchId, docIndex);
-      clearVerified(batch.batchId, docIndex);
-      clearRegions(batch.batchId, docIndex);
-      session.edits = {};
-      session.kinds = {};
-      session.points = {};
-      session.verified = {};
-      session.regions = {};
-    }
-  }
+  session.readOnly = doc.status === "confirmed" && typeof doc.text === "string";
+  prepareSessionPage(session);
   // a page being reworked on the backend must not be shown — land on the
-  // next available page instead (user: "it shouldn't have
-  // shown me it at all once we'd established that it needed rework")
+  // next available page instead: its text is not reviewable yet
   if (isReworking(batch, page)) {
     // land on the next available page after this one — never backward
     // (a wrap would loop the confirm on a doc whose tail is all reworking)
@@ -1259,6 +1344,7 @@ function renderSurface(main, session) {
     // fixing note
   }
   const root = el("div", { class: "rv" });
+  if (session.notice) root.append(noticeEl(session.notice));
   // One bar for the whole chrome: back, the document's name, and the
   // pagers. The wide form names the two sequences; the phone collapses them
   // into one linear walk through every page of every document.
@@ -1270,7 +1356,6 @@ function renderSurface(main, session) {
         onclick: async () => {
           saveCurrentResumePosition(session);
           acceptEdit(session);
-          await queueRotation(session);
           navigate(`review/${batch.batchId}`);
         },
       },
@@ -1331,13 +1416,12 @@ function renderSurface(main, session) {
   const txBody = el("div", { class: "rv-txb", tabindex: "-1" });
   const txPane = el("div", { class: "rv-txpane" }, [txBody]);
   const split = el("div", { class: "rv-split" }, [imgPane, txPane]);
-  // the dual-pane link (user): scrolling the words pans the
-  // picture so they stay matched (the reverse runs inside renderView)
+  // the dual-pane link: scrolling the words pans the picture so both panes
+  // show the same text (the reverse runs inside renderView)
   txBody.addEventListener("scroll", () => syncImageFromTx(session));
   txBody.addEventListener("keydown", (event) => handleMoveKey(session, event));
-  // clicking AWAY from a line accepts the open edit (user: one
-  // click edits, a click away accepts — the line's own click handles
-  // itself and stops propagation)
+  // clicking away from a line accepts the open edit — one click edits, a
+  // click away accepts; the line's own click stops propagation
   txBody.addEventListener("click", (e) => {
     if (e.target.closest(".rv-line")) return;
     acceptEdit(session);
@@ -1389,8 +1473,8 @@ function renderSurface(main, session) {
 
   // the honest label: only the LAST page's press confirms — earlier pages
   // just advance; the page rail is the pager.
-  // The "Next flagged" button is GONE (user): the page chips
-  // carry the flag dots — the reviewer taps the flagged chip to jump.
+  // The page chips carry the flag dots — the reviewer taps a flagged chip
+  // to jump; there is no separate "Next flagged" button.
   const isLastPage = session.pageIndex === doc.pages.length - 1;
   const skipBtn = el(
     "button",
@@ -1430,7 +1514,6 @@ function renderSurface(main, session) {
         // row is fixed by drawing the lines again, and the page is re-read
         saveCurrentResumePosition(session);
         acceptEdit(session);
-        await queueRotation(session);
         sessionStorage.setItem(
           ROWS_ORIGIN_KEY,
           JSON.stringify({ batchId: batch.batchId, docIndex, pageIndex: session.pageIndex }),
@@ -1644,7 +1727,6 @@ function renderSurface(main, session) {
   session.txBody = txBody;
   session.fixingNote = null;
   syncSurfaceUrl(session);
-  currentSession = session;
   renderRowPanel(session);
   renderProgress(session);
 
@@ -1711,7 +1793,7 @@ function renderSurface(main, session) {
   // When the reviewer comes back to the tab, re-check the layouts and
   // refresh if the server's moved on — the only moment the stale geometry
   // matters is the moment it is looked at.
-  if (currentSession?.visHandler) document.removeEventListener("visibilitychange", currentSession.visHandler);
+  if (surface.session?.visHandler) document.removeEventListener("visibilitychange", surface.session.visHandler);
   session.visHandler = () => {
     if (document.visibilityState === "visible") void refreshBatchState(session);
   };
@@ -1831,10 +1913,9 @@ export function bandAnchor(layout) {
  *  top line is often merged into the next line's taller box — page-05's
  *  first line had no box at all, its ink 83px above the topmost box;
  *  page-02's cursive first line is 60px below its ink), so an anchor at
- *  the topmost box's own top clips the first line and the pan floor hides
- *  it entirely (user: "the image won't let me scroll up at
- *  all"). Half a line covers the observed shifts; the writing still
- *  dominates the view above it. */
+ *  the topmost box's own top clips the first line and the pan floor would
+ *  hide it entirely. Half a line covers the observed shifts; the writing
+ *  still dominates the view above it. */
 export function bandMargin(layout) {
   const boxes = (layout?.lines || []).filter((l) => l.box);
   if (!boxes.length) return 0;
@@ -1867,11 +1948,9 @@ export function fitRect(paneW, paneH, rect) {
 }
 
 /** The width-fit — the letter's horizontal extent fills the pane, the
- *  height follows the pane's aspect. The initial view's fit (user:
- *  "as we continue on down we can display all the lines without
- *  having to jog the letter left and right"): the whole-letter height-fit
- *  makes the letter one screen tall — nothing to pan, tiny text. The
- *  width-fit keeps the letter readable AND centered (the x-extent fills
+ *  height follows the pane's aspect. The whole-letter height-fit makes the
+ *  letter one screen tall — nothing to pan, tiny text. The width-fit keeps
+ *  the letter readable AND centered (the x-extent fills
  *  the view), and the vertical scroll reveals the rest. */
 export function widthFitRect(paneW, paneH, rect) {
   // The height cap: on a pane taller than the content's
@@ -2028,8 +2107,7 @@ function openViewer(session, imgBox) {
       // below the true ink tops (page-05's first line "piano-practising
       // facilities. At the" had NO box — its ink starts 83px above the
       // topmost box; page-02's is 60px above), so without the margin the
-      // first line's top is clipped and the pan floor hides it entirely —
-      // the image "wouldn't let me scroll up at all" (user).
+      // first line's top is clipped and the pan floor would hide it.
       session.contentTop = bandAnchor(layout) - bandMargin(layout);
     }
 
@@ -2117,7 +2195,7 @@ function openViewer(session, imgBox) {
       const s = paneScale(session);
       session.view.x = dragStart.view.x - (e.clientX - dragStart.x) / s;
       session.view.y = dragStart.view.y - (e.clientY - dragStart.y) / s;
-      clampView(session); // never pan into the margins (user)
+      clampView(session); // never pan into the margins
       session.userMoved = true;
       renderView(session);
     } else if (pointers.size === 2 && pinchStart && session.imgSize) {
@@ -2211,7 +2289,7 @@ function openViewer(session, imgBox) {
     const s = paneScale(session);
     const imageX = session.view.x + (e.clientX - rect.left) / s;
     const imageY = session.view.y + (e.clientY - rect.top) / s;
-    // blank margin is a click-away, not a selection (user)
+    // blank margin is a click-away, not a selection
     const layout = doc.layouts?.[page];
     let idx = null;
     if (layout) {
@@ -2246,9 +2324,8 @@ export function lineIndexForY(layout, rotation, imgSize, y) {
 }
 
 /** The transcription scrolled — pan the image so the top visible line's
- *  box sits near the pane's top, at the SAME zoom (user: the
- *  panes should show roughly the same text at once; and selecting must
- *  never zoom). */
+ *  box sits near the pane's top, at the SAME zoom: the panes show the same
+ *  text, and selecting never zooms. */
 function syncImageFromTx(session) {
   if (session.syncLock || !session.view || !session.imgSize) return;
   const txb = session.txBody;
@@ -2259,10 +2336,9 @@ function syncImageFromTx(session) {
   const layout = doc.layouts?.[page];
   if (!layout) {
     // A LAYOUT-LESS page (the refused set): no boxes to pan to, but
-    // the document still has position — the transcript's scroll
-    // FRACTION maps to the same fraction of the page height (user:
-    // "scrolling the transcript still does nothing to the
-    // image" on the phone — doc 0's refused pages).
+    // the document still has position — the transcript's scroll FRACTION
+    // maps to the same fraction of the page height (a layout-less page has
+    // no boxes to name a line).
     const f = displayFrame(viewRotation(session), session.imgSize.w, session.imgSize.h);
     const span = Math.max(1, txb.scrollHeight - txb.clientHeight);
     const frac = Math.min(1, Math.max(0, txb.scrollTop / span));
@@ -2323,10 +2399,10 @@ function syncImageFromTx(session) {
  *  the image-side sync and fight the drag — the established dual-pane
  *  pattern: isSyncing + requestAnimationFrame. */
 export function lineScrollFor(viewY, layout, frame, offsets) {
-  // The transcript shows the LINE at the image's view top (user:
-  // the proportional fraction "tracks along but doesn't display the
-  // actual line from the image"). The physical y selects the line whose
-  // box is there (the first below when the view sits in a gap), and the
+  // The transcript shows the LINE at the image's view top; a proportional
+  // fraction alone tracks the scroll without naming a line. The physical y
+  // selects the line whose box is there (the first below when the view sits
+  // in a gap), and the
   // transcript scrolls to THAT line's offset — the transcript's top is
   // the actual line from the image.
   const lines = layout?.lines || [];
@@ -2357,8 +2433,8 @@ function syncTxFromImage(session) {
   const page = doc.pages[pageIndex];
   const layout = doc.layouts?.[page];
   if (!layout) {
-    // The refused set's fractional mirror: the view's fraction of the
-    // page height maps to the transcript's scroll fraction (user).
+    // A layout-less page: the view's fraction of the page height maps to
+    // the transcript's scroll fraction.
     const f = displayFrame(viewRotation(session), session.imgSize.w, session.imgSize.h);
     const span = Math.max(1, txb.scrollHeight - txb.clientHeight);
     const frac = Math.min(1, Math.max(0, session.view.y / Math.max(1, f.dh - session.view.height)));
@@ -2387,10 +2463,9 @@ function syncTxFromImage(session) {
   });
 }
 
-/** Clamp the view to the content's bounds — a pan can never scroll off
- *  into the blank top margin (user: "it allows me to scroll
- *  off the top"). The y-floor is the writing's top (the band anchor); the
- *  rotated views' floor is the page's own top. */
+/** Clamp the view to the content's bounds — a pan never scrolls off into
+ *  the blank top margin. The y-floor is the writing's top (the band anchor);
+ *  a rotated view's floor is the page's own top. */
 function clampView(session) {
   if (!session.view || !session.imgSize) return;
   const f = displayFrame(viewRotation(session), session.imgSize.w, session.imgSize.h);
@@ -2435,15 +2510,10 @@ export function viewRotation(session) {
   return ((((session.rotation ?? 0) + (session.readRotation ?? 0)) % 360) + 360) % 360;
 }
 
-// -- the old orientation intent (delivery only). The transcript no longer
-//    rotates — the row screen does — so nothing here feeds the display;
-//    these functions drain any intent an older build stored. ---------------
-
 /** A page being reworked on the backend: its transcription re-read is in
- *  flight (the async treat after a rotate) — it must not appear in the
- *  review flow until the backend has updated it (user: "it
- *  shouldn't have shown me it at all once we'd established that it needed
- *  rework on the back end"). A page the reviewer merely reoriented is
+ *  flight (the async treatment after a rotate) — it must not appear in the
+ *  review flow until the backend has updated it. A page the reviewer merely
+ *  reoriented is
  *  shown as its desired orientation (VR10) — reworking is about the text,
  *  not the orientation. */
 export function isReworking(batch, page) {
@@ -2458,119 +2528,6 @@ function nextAvailableAfter(doc, batch, from) {
     if (!isReworking(batch, doc.pages[i])) return i;
   }
   return -1;
-}
-
-const ORIENT_KEY = "loft-review-orientations";
-
-/** The orientation intent an older build stored for a page: { desired,
- *  acked } in quarter-turns (0-3), or null when none exists. It is drained
- *  by `deliverOwed`/`queueRotation`; it never drives the display. */
-export function orientationState(batchId, page) {
-  try {
-    const m = JSON.parse(localStorage.getItem(ORIENT_KEY) || "{}") || {};
-    return m[`${batchId}|${page}`] ?? null;
-  } catch {
-    return null;
-  }
-}
-
-/** Persist { desired, acked } for a page. Passing acked = desired is how a
- *  delivered correction is acknowledged (nothing owed). */
-export function saveOrientation(batchId, page, state) {
-  let m = {};
-  try {
-    const stored = JSON.parse(localStorage.getItem(ORIENT_KEY) || "{}");
-    if (stored && typeof stored === "object") m = stored;
-  } catch {
-    // corrupt storage — start fresh from the empty map
-  }
-  const key = `${batchId}|${page}`;
-  if (state.desired == null) m[key] = null;
-  else m[key] = { desired: state.desired, acked: state.acked ?? state.desired };
-  if (m[key] == null) delete m[key];
-  localStorage.setItem(ORIENT_KEY, JSON.stringify(m));
-}
-
-/** Push the queued corrections to the backend (the fast rotation applies
- *  there; the slow re-transcription runs as its async job). Drop each
- *  intent once the backend records it. Returns whether anything was
- *  delivered. */
-/** Commit the current page's owed reorientation: if the reviewer's desired
- *  orientation is not yet acknowledged by the backend, deliver it (the
- *  rotate route applies an idempotent delta — a retried intent is a no-op)
- *  and ack on success. Outbound only: the delivery state is never read back
- *  into the display. A failed delivery leaves `acked` unchanged, so the
- *  next commit retries (VR8 reliability). */
-async function queueRotation(session) {
-  const { batchId, page } = currentPage(session);
-  const st = orientationState(batchId, page);
-  if (!st || st.desired === st.acked) return; // nothing owed
-  try {
-    const res = await fetch(`/api/sync/batch/${encodeURIComponent(batchId)}/page/${encodeURIComponent(page)}/rotate`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ quarters: st.desired }),
-    });
-    if (!res.ok) throw new Error(`rotate rejected (${res.status})`);
-    // acknowledged — the backend has applied the rotation to its image
-    saveOrientation(batchId, page, { desired: st.desired, acked: st.desired });
-    // refresh the drafts so the reprocess state (grey-out note) and the
-    // corrected layout surface; best-effort
-    try {
-      const data = await (
-        await fetch(`/api/sync/batch/${encodeURIComponent(batchId)}/drafts`, {
-          headers: { Accept: "application/json" },
-        })
-      ).json();
-      if (Array.isArray(data.documents)) {
-        session.batch.documents = data.documents;
-        session.batch.processing = data.processing || {};
-      }
-    } catch {
-      // the refetch is best-effort — the next visit refreshes
-    }
-  } catch {
-    // backend unreachable — acked unchanged, so it stays owed and the next
-    // commit retries (idempotent backend makes a duplicate delivery a no-op)
-  }
-}
-
-/** Deliver every OWED reorientation to the backend (the reliable half of
- *  the rotate seam): one attempt whenever the app opens a batch list, ack
- *  on success, leave owed on failure (retried next open/commit). Outbound
- *  only — it never feeds the display, so it cannot reorient anything. It is
- *  safe BECAUSE an entry exists only for a page the reviewer actually
- *  pressed (VR10 AC13): a page with no stored desired owes nothing, so a
- *  stale value cannot be replayed. */
-export async function deliverOwed() {
-  let m = {};
-  try {
-    const stored = JSON.parse(localStorage.getItem(ORIENT_KEY) || "{}");
-    if (stored && typeof stored === "object") m = stored;
-  } catch {
-    // corrupt storage — nothing owned
-  }
-  for (const [key, s] of Object.entries(m)) {
-    if (!s || s.desired == null || s.desired === s.acked) continue; // not owed
-    const sep = key.indexOf("|");
-    const batchId = key.slice(0, sep);
-    const page = key.slice(sep + 1);
-    try {
-      const res = await fetch(
-        `/api/sync/batch/${encodeURIComponent(batchId)}/page/${encodeURIComponent(page)}/rotate`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ quarters: s.desired }),
-        },
-      );
-      if (!res.ok) throw new Error(`rotate rejected (${res.status})`);
-      // acknowledge ONLY the delivery — the display keeps reading `desired`
-      saveOrientation(batchId, page, { desired: s.desired, acked: s.desired });
-    } catch {
-      // backend unreachable — leave owed; retried on the next open/commit
-    }
-  }
 }
 
 /** Retry a failed re-read (PRD VR10 AC14): ask the backend to re-run the
@@ -2675,7 +2632,7 @@ function applyEdit(session, lineIndex, text) {
   // empty original; their edits are never reconciled.
   const line = pageLines(doc, page).find((l) => l.index === lineIndex);
   const original = line?.text ?? "";
-  session.edits[page] = { ...(session.edits[page] || {}), [lineIndex]: { text, original } };
+  session.pages.ensure(page).edits[lineIndex] = { text, original };
   saveEdits(batch.batchId, docIndex, session.edits);
   session.editing = null;
   session.selLine = lineIndex;
@@ -2688,13 +2645,10 @@ function applyEdit(session, lineIndex, text) {
   // original they can't see. The advance fires whenever the accepted line
   // is NOT the top visible row (a line above it is still in view): three
   // rows visible and the SECOND is ticked → scroll up a line so the next
-  // line becomes the middle row and the image (through the dual-pane
-  // link) shows its original centered (user: "if I can see
-  // three rows of transcription and I tick the second one, it should
-  // scroll up a line, with nice animation and ease"). A TOP-row accept
-  // holds — the next line is already the second row. Without any of this
-  // the browser's scroll-anchoring (the edit row shrinks on accept)
-  // drifts the view UP (user).
+  // line becomes the middle row and the image (through the dual-pane link)
+  // shows its original centered. A TOP-row accept holds — the next line is
+  // already the second row. Without the advance, the browser's
+  // scroll-anchoring (the edit row shrinks on accept) drifts the view up.
   // The advance fires ONLY when the next line continues physically BELOW:
   // the page's marginal notes sit far ABOVE the reading order (line 28's
   // box at y2725 vs line 27's at y4142) — advancing to one yanks the
@@ -2727,13 +2681,13 @@ function applyMarkedFine(session, lineIndex, group = [lineIndex]) {
   const doc = batch.documents[docIndex];
   const page = doc.pages[pageIndex];
   const lines = pageLines(doc, page);
-  const edits = session.edits[page] || {};
-  const next = { ...(session.verified[page] || {}) };
+  const state = session.pages.of(page);
+  const next = { ...state.verified };
   for (const index of group) {
     const line = lines.find((one) => one.index === index);
-    if (line) next[index] = editedText(line, edits);
+    if (line) next[index] = editedText(line, state.edits);
   }
-  session.verified[page] = next;
+  session.pages.set(page, "verified", next);
   saveVerified(batch.batchId, docIndex, session.verified);
   renderTx(session);
   renderRowPanel(session);
@@ -2990,15 +2944,15 @@ export function verifiedProgress(doc, page, verified, edits, kinds = {}, points 
 const REGIONS_KEY = "loft-review-regions";
 
 export function loadRegions(batchId, docIndex) {
-  return loadReviewMap(REGIONS_KEY, batchId, docIndex);
+  return loadReviewMap(REGIONS_KEY, batchId, docIndex, "pieces");
 }
 
 export function saveRegions(batchId, docIndex, regions) {
-  saveReviewMap(REGIONS_KEY, batchId, docIndex, regions);
+  saveReviewMap(REGIONS_KEY, batchId, docIndex, regions, "pieces");
 }
 
 export function clearRegions(batchId, docIndex) {
-  clearReviewMap(REGIONS_KEY, batchId, docIndex);
+  clearReviewMap(REGIONS_KEY, batchId, docIndex, "pieces");
 }
 
 /** One page's regions: the stored grouping restricted to the lines that still
@@ -3145,7 +3099,8 @@ function inlineInterjection(session, row) {
   const { batch, docIndex, pageIndex } = session;
   const doc = batch.documents[docIndex];
   const page = doc.pages[pageIndex];
-  const verified = isVerified(session.verified[page] || {}, row.line, session.edits[page] || {});
+  const state = session.pages.of(page);
+  const verified = isVerified(state.verified, row.line, state.edits);
   const wrap = el("span", {
     class:
       "rv-int" + (session.selLine === row.line.index ? " rv-int--sel" : "") + (verified ? " rv-int--verified" : ""),
@@ -3180,9 +3135,10 @@ function verifiedControl(session, lineIndex, kind, group = [lineIndex]) {
   const doc = batch.documents[docIndex];
   const page = doc.pages[pageIndex];
   const lines = pageLines(doc, page);
-  const edits = session.edits[page] || {};
+  const state = session.pages.of(page);
+  const edits = state.edits;
   const line = lines.find((one) => one.index === lineIndex);
-  const verifiedMap = session.verified[page] || {};
+  const verifiedMap = state.verified;
   const members = group.filter((index) => lines.some((one) => one.index === index));
   const isChecked =
     members.length > 0 &&
@@ -3193,7 +3149,7 @@ function verifiedControl(session, lineIndex, kind, group = [lineIndex]) {
         edits,
       ),
     );
-  const blocked = kind === "interjection" && !placedPoint(effectivePoint(line || {}, session.points?.[page]));
+  const blocked = kind === "interjection" && !placedPoint(effectivePoint(line || {}, state.points));
   const text = line ? editedText(line, edits) : "";
   const one = members.length <= 1;
   const name = one
@@ -3222,7 +3178,7 @@ function verifiedControl(session, lineIndex, kind, group = [lineIndex]) {
           // correction to the row stays
           const next = { ...verifiedMap };
           for (const index of members) delete next[index];
-          session.verified[page] = next;
+          session.pages.set(page, "verified", next);
           saveVerified(batch.batchId, docIndex, session.verified);
           renderTx(session);
           renderRowPanel(session);
@@ -3302,7 +3258,7 @@ function phraseLabel(text, limit = 34) {
  *  the act it does — no note telling the reviewer to place a line. */
 function placeButton(session, entry) {
   const { pageIndex } = session;
-  const text = editedText(entry.line, session.edits?.[entry.page] || {});
+  const text = editedText(entry.line, session.pages.of(entry.page).edits);
   const elsewhere = entry.pageIndex !== pageIndex;
   const button = el(
     "button",
@@ -3357,10 +3313,8 @@ function focusLine(session, lineIndex) {
   // a selected interjection's own ink can sit anywhere; the PAGE place that
   // matters is its point — focus the target row, so the caret is in view and
   // the reviewer sees the line the phrase goes into
-  const point =
-    line && effectiveKind(line, session.kinds?.[page]) === "interjection"
-      ? effectivePoint(line, session.points?.[page])
-      : null;
+  const state = session.pages.of(page);
+  const point = line && effectiveKind(line, state.kinds) === "interjection" ? effectivePoint(line, state.points) : null;
   const target = placedPoint(point) ? lines.find((l) => l.index === point.target_row - 1) : null;
   const focus = target || line;
   const orientation = focus?.orientation ?? 0;
@@ -3432,9 +3386,10 @@ function toggleSelect(session, lineIndex) {
  *  holds the given line. */
 function pieceGroups(session, page, lineIndex) {
   const doc = session.batch.documents[session.docIndex];
-  const { rows } = readingRows(doc, page, session.edits[page] || {}, session.kinds[page], session.points[page]);
+  const state = session.pages.of(page);
+  const { rows } = readingRows(doc, page, state.edits, state.kinds, state.points);
   const { groups } = pageRegions(
-    session.regions?.[page],
+    state.regions,
     rows.map((row) => row.line.index),
   );
   return { rows, groups, group: groups.find((one) => one.includes(lineIndex)) || [lineIndex] };
@@ -3443,7 +3398,7 @@ function pieceGroups(session, page, lineIndex) {
 /** Store a new grouping for the page and redraw the surface it changed. */
 function setPieces(session, page, regions) {
   const { batch, docIndex } = session;
-  session.regions[page] = regions;
+  session.pages.set(page, "regions", regions);
   saveRegions(batch.batchId, docIndex, session.regions);
   renderTx(session);
   renderRowPanel(session);
@@ -3480,12 +3435,12 @@ function setLineKind(session, lineIndex, kind) {
   const line = lines.find((one) => one.index === lineIndex);
   if (!line) return;
   const { group } = pieceGroups(session, page, lineIndex);
-  session.kinds[page] = { ...(session.kinds[page] || {}) };
+  const state = session.pages.ensure(page);
   for (const index of group) {
     const member = lines.find((one) => one.index === index);
     if (!member) continue;
-    if ((member.kind || "body") === kind) delete session.kinds[page][index];
-    else session.kinds[page][index] = { kind, original: member.text };
+    if ((member.kind || "body") === kind) delete state.kinds[index];
+    else state.kinds[index] = { kind, original: member.text };
   }
   saveKinds(batch.batchId, docIndex, session.kinds);
   renderTx(session);
@@ -3494,7 +3449,7 @@ function setLineKind(session, lineIndex, kind) {
   refreshPointGate(session);
   // a line just made an interjection has no point: open the placement now,
   // rather than showing a message with no obvious next act
-  if (kind === "interjection" && !placedPoint(effectivePoint(line, session.points?.[page]))) {
+  if (kind === "interjection" && !placedPoint(effectivePoint(line, state.points))) {
     startMove(session, lineIndex);
   }
 }
@@ -3536,8 +3491,9 @@ function renderRowPanel(session) {
   if (!doc || !page || session.selLine === null) return;
   const line = pageLines(doc, page).find((one) => one.index === session.selLine);
   if (!line) return;
-  const kind = effectiveKind(line, session.kinds?.[page]);
-  const text = editedText(line, session.edits[page] || {});
+  const state = session.pages.of(page);
+  const kind = effectiveKind(line, state.kinds);
+  const text = editedText(line, state.edits);
   const excerpt = text.length > EXCERPT_CHARS ? `${text.slice(0, EXCERPT_CHARS)}…` : text;
   host.append(el("div", { class: "rv-ctx__excerpt" }, `“${excerpt}”`));
   const kinds = el("div", { class: "rv-ctx__kinds" });
@@ -3609,7 +3565,7 @@ function renderRowPanel(session) {
     host.append(piece);
   }
   if (kind === "interjection") {
-    const point = effectivePoint(line, session.points?.[page]);
+    const point = effectivePoint(line, state.points);
     const placed = placedPoint(point);
     const note = el("div", {
       class: "rv-ctx__note" + (placed ? " rv-ctx__note--placed" : " rv-ctx__note--unplaced"),
@@ -3620,7 +3576,7 @@ function renderRowPanel(session) {
       note.textContent = "This phrase has no place yet — the document can’t be confirmed until it has one.";
     } else {
       const target = pageLines(doc, page).find((one) => one.index === point.target_row - 1);
-      const targetText = target ? editedText(target, session.edits[page] || {}) : "";
+      const targetText = target ? editedText(target, state.edits) : "";
       const before = targetText.match(/\S+/g) || [];
       const word = before[Math.max(0, pointAfter(target || line, point) - 1)];
       note.textContent = word
@@ -3660,7 +3616,7 @@ function renderMove(session) {
   const doc = batch?.documents?.[docIndex];
   const page = doc?.pages?.[pageIndex];
   const line = pageLines(doc, page).find((one) => one.index === session.moving);
-  const text = line ? editedText(line, session.edits[page] || {}) : "";
+  const text = line ? editedText(line, session.pages.of(page).edits) : "";
   const cancel = el("button", { class: "btn rv-move__cancel", type: "button" }, "Cancel");
   cancel.addEventListener("click", (event) => {
     event.stopPropagation();
@@ -3692,14 +3648,8 @@ function renderProgress(session) {
   const doc = batch?.documents?.[docIndex];
   const page = doc?.pages?.[pageIndex];
   if (!doc || !page) return;
-  const { done, total } = verifiedProgress(
-    doc,
-    page,
-    session.verified[page] || {},
-    session.edits[page] || {},
-    session.kinds?.[page],
-    session.points?.[page],
-  );
+  const state = session.pages.of(page);
+  const { done, total } = verifiedProgress(doc, page, state.verified, state.edits, state.kinds, state.points);
   if (!total) return;
   const markAll = el(
     "button",
@@ -3723,16 +3673,17 @@ function markAllVerified(session) {
   const { batch, docIndex, pageIndex } = session;
   const doc = batch.documents[docIndex];
   const page = doc.pages[pageIndex];
-  const pageVerified = { ...(session.verified[page] || {}) };
+  const state = session.pages.of(page);
+  const pageVerified = { ...state.verified };
   for (const line of pageLines(doc, page)) {
-    const text = editedText(line, session.edits[page] || {});
-    if (isVerified(pageVerified, line, session.edits[page] || {})) continue;
+    const text = editedText(line, state.edits);
+    if (isVerified(pageVerified, line, state.edits)) continue;
     if (!rowHasWords(text)) continue;
-    const kind = effectiveKind(line, session.kinds?.[page]);
-    if (kind === "interjection" && !placedPoint(effectivePoint(line, session.points?.[page]))) continue;
+    const kind = effectiveKind(line, state.kinds);
+    if (kind === "interjection" && !placedPoint(effectivePoint(line, state.points))) continue;
     pageVerified[line.index] = text;
   }
-  session.verified[page] = pageVerified;
+  session.pages.set(page, "verified", pageVerified);
   saveVerified(batch.batchId, docIndex, session.verified);
   renderTx(session);
   renderRowPanel(session);
@@ -3746,13 +3697,10 @@ function moveTargets(session) {
   const { batch, docIndex, pageIndex } = session;
   const doc = batch.documents[docIndex];
   const page = doc.pages[pageIndex];
+  const state = session.pages.of(page);
   return pageLines(doc, page)
-    .filter(
-      (line) =>
-        rowHasWords(editedText(line, session.edits[page] || {})) &&
-        effectiveKind(line, session.kinds?.[page]) !== "interjection",
-    )
-    .map((line) => ({ line, text: editedText(line, session.edits[page] || {}) }));
+    .filter((line) => rowHasWords(editedText(line, state.edits)) && effectiveKind(line, state.kinds) !== "interjection")
+    .map((line) => ({ line, text: editedText(line, state.edits) }));
 }
 
 /** The caret position the phrase is being moved to, or null before the first
@@ -3761,7 +3709,7 @@ function startMove(session, lineIndex) {
   const { batch, docIndex, pageIndex } = session;
   const page = batch.documents[docIndex].pages[pageIndex];
   const phrase = pageLines(batch.documents[docIndex], page).find((one) => one.index === lineIndex);
-  const point = phrase ? effectivePoint(phrase, session.points?.[page]) : null;
+  const point = phrase ? effectivePoint(phrase, session.pages.of(page).points) : null;
   const targets = moveTargets(session);
   const target = placedPoint(point) ? targets.find((one) => one.line.index === point.target_row - 1) : targets[0];
   session.moving = lineIndex;
@@ -3827,7 +3775,7 @@ function placeAtPointer(session, line, event, textEl) {
   const page = batch.documents[docIndex].pages[pageIndex];
   const offset = caretOffsetIn(textEl, event.clientX, event.clientY);
   if (offset === null) return;
-  moveInterjectionTo(session, line, gapAtOffset(editedText(line, session.edits[page] || {}), offset));
+  moveInterjectionTo(session, line, gapAtOffset(editedText(line, session.pages.of(page).edits), offset));
 }
 
 /** Keyboard caret movement in move mode: Word's move-text model — arrows
@@ -3887,20 +3835,18 @@ function moveInterjectionTo(session, line, after) {
   const page = batch.documents[docIndex].pages[pageIndex];
   const interjection = session.moving;
   if (interjection === null) return;
-  const text = editedText(line, session.edits[page] || {});
+  const state = session.pages.ensure(page);
+  const text = editedText(line, state.edits);
   const phrase = pageLines(batch.documents[docIndex], page).find((one) => one.index === interjection);
-  session.points[page] = {
-    ...(session.points[page] || {}),
-    [interjection]: {
-      point: {
-        target_row: line.index + 1,
-        char_offset: charOffsetAfter(text, after),
-        after,
-        state: "proposed",
-      },
-      original: phrase?.text ?? "",
-      target_original: text,
+  state.points[interjection] = {
+    point: {
+      target_row: line.index + 1,
+      char_offset: charOffsetAfter(text, after),
+      after,
+      state: "proposed",
     },
+    original: phrase?.text ?? "",
+    target_original: text,
   };
   savePoints(batch.batchId, docIndex, session.points);
   session.moving = null;
@@ -3930,39 +3876,17 @@ function renderTx(session) {
   }
   const doc = batch.documents[docIndex];
   const page = doc.pages[pageIndex];
-  const layout = doc.layouts?.[page] || null;
-  const pageEdits = session.edits[page] || {};
-  // reconcile edits when the layout changed (different line indices, new
-  // pipeline run) — stale edits are re-mapped by text or dropped
-  const reconciled = reconcileEdits(pageEdits, layout);
-  if (reconciled !== pageEdits) {
-    session.edits[page] = reconciled;
-    saveEdits(batch.batchId, docIndex, session.edits);
-  }
-  // a reclassification or a placement survives only while the line it
-  // belongs to still carries the same text (the same rule as the edits)
-  const priorKinds = session.kinds[page] || {};
-  const kinds = reconcileKinds(priorKinds, layout);
-  if (kinds !== priorKinds) {
-    session.kinds[page] = kinds;
-    saveKinds(batch.batchId, docIndex, session.kinds);
-  }
-  const priorPoints = session.points[page] || {};
-  const points = reconcilePoints(priorPoints, layout, session.edits[page] || {});
-  if (points !== priorPoints) {
-    session.points[page] = points;
-    savePoints(batch.batchId, docIndex, session.points);
-  }
+  const state = session.pages.of(page);
   const txb = session.txBody;
   const savedScroll = txb?.scrollTop ?? 0;
 
   session.txBody.replaceChildren();
-  const { rows, inline } = readingRows(doc, page, session.edits[page] || {}, session.kinds[page], session.points[page]);
+  const { rows, inline } = readingRows(doc, page, state.edits, state.kinds, state.points);
   // one block per piece: the rows of a group share a block element, so the
   // piece's typing and its one Verified read as one thing
   const visible = rows.filter((row) => !(session.moving !== null && row.kind === "interjection"));
   const pieces = pageRegions(
-    session.regions?.[page],
+    state.regions,
     visible.map((row) => row.line.index),
   );
   const pieceAt = new Map();
@@ -3984,7 +3908,7 @@ function renderTx(session) {
   visible.forEach((row) => {
     const line = row.line;
     const shown = row.text;
-    const verified = isVerified(session.verified[page] || {}, line, session.edits[page] || {});
+    const verified = isVerified(state.verified, line, state.edits);
     const sel = session.selLine === line.index ? " rv-line--sel" : "";
     const margin = row.margin ? ` rv-line--margin-${row.margin}` : "";
     const checked = verified ? " rv-line--verified" : "";
@@ -4029,7 +3953,7 @@ function renderTx(session) {
         insertAfterWord(
           textEl,
           shown,
-          pointAfter(line, effectivePoint(interjection.line, session.points[page]) || {}),
+          pointAfter(line, effectivePoint(interjection.line, state.points) || {}),
           inlineInterjection(session, interjection),
         );
       }
@@ -4070,10 +3994,9 @@ function renderTx(session) {
  *  seam (outbox fallback), then moves on; earlier pages just advance. The
  *  confirmation is blocked while the page's orientation fix is in flight
  *  (the text would be the stale pre-fix reading). */
-/** Skip — advance WITHOUT confirming (user: the agreed
- *  replacement for the next-red-word button — a way to give up on
- *  something temporarily). The page, and on the last page the document,
- *  stays unconfirmed — the reviewer can come back to it. */
+/** Skip — advance WITHOUT confirming, giving up on a line for now. The
+ *  page, and on the last page the document, stays unconfirmed — the
+ *  reviewer can come back to it. */
 function skipNext(session) {
   acceptEdit(session);
   const { batch, docIndex } = session;
@@ -4160,7 +4083,6 @@ async function settleDocument(session) {
     return;
   }
   acceptEdit(session);
-  await queueRotation(session);
   if (session.pageIndex < doc.pages.length - 1) {
     // advance to the next AVAILABLE page — a page being reworked on the
     // backend is skipped (the reviewer must get past it to the next one,
@@ -4271,8 +4193,6 @@ async function settleDocument(session) {
 
 // -- the view's own wiring (app.js calls cleanup before each route) -----------
 
-let currentSession = null; // the live surface (cleanup disconnects its observer)
-
 export function cleanup() {
   // Leaving the surface must never cost the reviewer's work. The in-app back
   // and the pagers already accept an open edit; the router's cleanup is the
@@ -4280,15 +4200,14 @@ export function cleanup() {
   // the one place a half-typed correction vanished. Everything else the
   // reviewer changed is persisted as it happens (edits, kinds, placements,
   // ticks, the document's facts), and cleared only by the confirmation.
-  if (currentSession) {
-    acceptEdit(currentSession);
-    saveCurrentResumePosition(currentSession);
-    void queueRotation(currentSession);
+  const session = surface.release();
+  if (session) {
+    acceptEdit(session);
+    saveCurrentResumePosition(session);
   }
   // the pane's ResizeObserver and the reprocess poll are the only
   // long-lived resources — the DOM itself is discarded by the router's
   // replaceChildren
-  clearInterval(currentSession?.processingTimer);
-  currentSession?.resizer?.disconnect();
-  currentSession = null;
+  clearInterval(session?.processingTimer);
+  session?.resizer?.disconnect();
 }

@@ -8,6 +8,7 @@ import { onRoute, parseHash } from "./router.js";
 import { continuityBanner, el } from "./ui.js";
 import { gateScreen } from "./gate.js";
 import { loadLeaflet } from "./leaflet.js";
+import { migrateOwedRotations } from "./orientation_migration.js";
 import { render as home } from "./views/home.js";
 
 // The home is the only view in the boot bundle; every other view is imported
@@ -79,6 +80,9 @@ export async function boot() {
     window.__loftStage = message; // the visible loading marker repaints with this
   };
   mark("start");
+  // an older build's owed rotations are delivered once, then forgotten; the
+  // surface never reads the store (app/orientation_migration.js)
+  void migrateOwedRotations();
   const initial = parseHash();
   const emptyState = (me) => ({
     items: [],

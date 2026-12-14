@@ -1607,6 +1607,17 @@ summary:focus-visible {
   color: var(--muted);
   font-size: 0.95rem;
 }
+/* A device store that cannot save the reviewer's work: shown while they can
+ * still act, because the session copy does not survive a reload. */
+.rv-notice {
+  margin: var(--gap) var(--gap-lg) 0;
+  padding: var(--gap) var(--gap-lg);
+  border: 1px solid #d9a441;
+  border-radius: 8px;
+  background: #fff4e5;
+  color: #6b4200;
+  font-size: 0.92rem;
+}
 .rv-topbar {
   display: flex;
   align-items: center;

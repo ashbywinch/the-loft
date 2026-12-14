@@ -22,6 +22,7 @@ import {
   loadEdits,
   loadKinds,
   loadVerified,
+  ReviewSurface,
   saveVerified,
   outboxAdd,
   outboxDrop,
@@ -39,14 +40,12 @@ import {
   tintAt,
   rowAdjustmentLine,
   strokesFromAdjustments,
-  deliverOwed,
-  orientationState,
   pagesAwaitingReRead,
   render,
   saveEdits,
+  STORAGE_FAILURE_EVENT,
   saveKinds,
   clearKinds,
-  saveOrientation,
   verifiedProgress,
   viewRotation,
   zoomView,
@@ -507,7 +506,7 @@ describe("the plain-image viewer geometry", () => {
     expect(view.width).toBeCloseTo(79 * (812 / 131), 5);
   });
 
-  it("widthFitRect: the letter's width fills the pane; the height follows the aspect — the vertical scroll has room (user)", () => {
+  it("widthFitRect: the letter's width fills the pane; the height follows the aspect — the vertical scroll has room", () => {
     // page-06-like: the tall letter [481, 2246, 1881, 4642] in a 654×524
     // pane. The old whole-letter fit made the letter one screen tall —
     // nothing to pan, tiny text. The width-fit: the letter's x-extent
@@ -547,7 +546,7 @@ describe("the plain-image viewer geometry", () => {
     expect(deep.width).toBe(2544 * 8);
   });
 
-  it("initialViewRect spans the WHOLE letter, not the first line (user)", async () => {
+  it("initialViewRect spans the WHOLE letter, not the first line", async () => {
     const { initialViewRect } = await import("../../views/review.js");
     // page-01-like: the reading-first line sits mid-letter; other lines
     // extend LEFT (the P.S. margin at x 526) and RIGHT (2017). The old
@@ -565,72 +564,6 @@ describe("the plain-image viewer geometry", () => {
     expect(rect.x).toBeLessThanOrEqual(526); // the letter's left edge
     expect(rect.x + rect.width).toBeGreaterThanOrEqual(2017); // the letter's right edge
     expect(rect.y).toBeLessThanOrEqual(2247); // the letter's top, not below it
-  });
-});
-
-describe("the orientation intent an older build stored — delivery only", () => {
-  beforeEach(() => localStorage.clear());
-
-  it("persists the intent per page, independently of the backend", () => {
-    saveOrientation("adopt-1", "p1.jpg", { desired: 1, acked: 0 }); // pressed, not yet delivered
-    expect(orientationState("adopt-1", "p1.jpg")).toEqual({ desired: 1, acked: 0 });
-  });
-
-  it("different pages keep their own intent", () => {
-    saveOrientation("adopt-1", "p1.jpg", { desired: 1, acked: 0 });
-    saveOrientation("adopt-1", "p2.jpg", { desired: 2, acked: 2 });
-    expect(orientationState("adopt-1", "p1.jpg")).toEqual({ desired: 1, acked: 0 });
-    expect(orientationState("adopt-1", "p2.jpg")).toEqual({ desired: 2, acked: 2 });
-  });
-
-  it("acknowledging a delivery sets acked = desired — nothing owed thereafter", () => {
-    saveOrientation("adopt-1", "p1.jpg", { desired: 1, acked: 0 });
-    saveOrientation("adopt-1", "p1.jpg", { desired: 1, acked: 1 });
-    expect(orientationState("adopt-1", "p1.jpg")).toEqual({ desired: 1, acked: 1 });
-  });
-
-  it("deliverOwed posts each owed reorientation and acks it", async () => {
-    saveOrientation("adopt-1", "p1.jpg", { desired: 2, acked: 0 }); // pressed twice, not yet delivered
-    const calls = [];
-    const fetchMock = vi.fn(async (url, opts) => {
-      calls.push([url, opts]);
-      return { ok: true };
-    });
-    vi.stubGlobal("fetch", fetchMock);
-    try {
-      await deliverOwed();
-    } finally {
-      vi.unstubAllGlobals();
-    }
-    expect(calls).toHaveLength(1);
-    expect(calls[0][0]).toBe("/api/sync/batch/adopt-1/page/p1.jpg/rotate");
-    expect(JSON.parse(calls[0][1].body)).toEqual({ quarters: 2 });
-    expect(orientationState("adopt-1", "p1.jpg")).toEqual({ desired: 2, acked: 2 });
-  });
-
-  it("deliverOwed can never replay a page the reviewer didn't press — nothing owned, nothing posted", async () => {
-    const fetchMock = vi.fn(async () => ({ ok: true }));
-    vi.stubGlobal("fetch", fetchMock);
-    try {
-      await deliverOwed();
-    } finally {
-      vi.unstubAllGlobals();
-    }
-    expect(fetchMock).not.toHaveBeenCalled();
-  });
-
-  it("deliverOwed leaves an owed rotation alone when the backend is unreachable", async () => {
-    saveOrientation("adopt-1", "p1.jpg", { desired: 1, acked: 0 }); // owed
-    const fetchMock = vi.fn(async () => {
-      throw new TypeError("network down");
-    });
-    vi.stubGlobal("fetch", fetchMock);
-    try {
-      await deliverOwed();
-    } finally {
-      vi.unstubAllGlobals();
-    }
-    expect(orientationState("adopt-1", "p1.jpg")).toEqual({ desired: 1, acked: 0 });
   });
 });
 
@@ -674,6 +607,7 @@ describe("a word gap is found by token position, not by the word's text", () => 
 describe("the review's storage failures are observable", () => {
   beforeEach(() => localStorage.clear());
   afterEach(() => {
+    cleanup();
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
   });
@@ -691,25 +625,124 @@ describe("the review's storage failures are observable", () => {
     });
   };
 
-  it("a failed classification write warns instead of vanishing", () => {
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  it("a failed classification write is logged and reported to the surface", () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const reported = [];
+    const listener = (event) => reported.push(event.detail.message);
+    window.addEventListener(STORAGE_FAILURE_EVENT, listener);
     failingStorage();
-    saveKinds("b1", 0, { "p1.jpg": { 0: { kind: "note", original: "a line" } } });
-    expect(warn).toHaveBeenCalled();
+    try {
+      saveKinds("b1", 0, { "p1.jpg": { 0: { kind: "note", original: "a line" } } });
+    } finally {
+      window.removeEventListener(STORAGE_FAILURE_EVENT, listener);
+    }
+    expect(error).toHaveBeenCalled();
+    expect(reported).toEqual([
+      "The reclassifications could not be saved on this device — this session still holds them, but a reload will not.",
+    ]);
   });
 
-  it("a failed clear warns instead of vanishing", () => {
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  it("a failed clear is logged and reported to the surface", () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const reported = [];
+    const listener = (event) => reported.push(event.detail.message);
+    window.addEventListener(STORAGE_FAILURE_EVENT, listener);
     failingStorage();
-    clearKinds("b1", 0);
-    expect(warn).toHaveBeenCalled();
+    try {
+      clearKinds("b1", 0);
+    } finally {
+      window.removeEventListener(STORAGE_FAILURE_EVENT, listener);
+    }
+    expect(error).toHaveBeenCalled();
+    expect(reported).toEqual(["The saved reclassifications could not be cleared."]);
   });
 
-  it("a corrupt store warns and starts fresh", () => {
+  it("a failed save is shown in the surface while the reviewer is still there", () => {
+    const live = {
+      root: document.createElement("div"),
+      batch: { batchId: "b9", documents: [] },
+      docIndex: 0,
+      pageIndex: 0,
+      editing: null,
+      selLine: null,
+      moving: null,
+    };
+    const surface = new ReviewSurface();
+    surface.bind(live);
+    failingStorage();
+
+    saveEdits("b9", 0, { "p1.jpg": { 0: { text: "my correction", original: "the line" } } });
+
+    expect(live.root.querySelector(".rv-notice")?.textContent).toContain("The corrections could not be saved");
+    surface.release();
+  });
+
+  it("a corrupt store is reported and starts fresh", () => {
     localStorage.setItem("loft-review-kinds", "{not json");
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    expect(loadKinds("b1", 0)).toEqual({});
-    expect(warn).toHaveBeenCalled();
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const reported = [];
+    const listener = (event) => reported.push(event.detail.message);
+    window.addEventListener(STORAGE_FAILURE_EVENT, listener);
+    try {
+      expect(loadKinds("b1", 0)).toEqual({});
+    } finally {
+      window.removeEventListener(STORAGE_FAILURE_EVENT, listener);
+    }
+    expect(error).toHaveBeenCalled();
+    expect(reported).toEqual(["The saved reclassifications could not be read — this session starts without them."]);
+  });
+});
+
+describe("the storage listener lives with its session", () => {
+  const session = () => ({
+    root: document.createElement("div"),
+    batch: { batchId: "b1", documents: [] },
+    docIndex: 0,
+    pageIndex: 0,
+    editing: null,
+    selLine: null,
+    moving: null,
+  });
+  beforeEach(() => cleanup());
+  afterEach(() => {
+    cleanup();
+    vi.restoreAllMocks();
+  });
+
+  const storageListeners = (spy) =>
+    spy.mock.calls.filter(([type]) => type === STORAGE_FAILURE_EVENT).map(([, fn]) => fn);
+
+  it("binds one listener per session and shows its failure there", () => {
+    const add = vi.spyOn(window, "addEventListener");
+    const live = session();
+    const surface = new ReviewSurface();
+
+    surface.bind(live);
+
+    expect(storageListeners(add)).toHaveLength(1);
+    window.dispatchEvent(
+      new CustomEvent(STORAGE_FAILURE_EVENT, { detail: { message: "The corrections could not be saved." } }),
+    );
+    expect(live.root.querySelector(".rv-notice")?.textContent).toBe("The corrections could not be saved.");
+    surface.release();
+  });
+
+  it("a new session retires the previous listener and receives its own failures", () => {
+    const add = vi.spyOn(window, "addEventListener");
+    const remove = vi.spyOn(window, "removeEventListener");
+    const first = session();
+    const second = session();
+    const surface = new ReviewSurface();
+    surface.bind(first);
+    const [firstListener] = storageListeners(add);
+
+    surface.bind(second);
+
+    expect(storageListeners(remove)).toEqual([firstListener]);
+    window.dispatchEvent(new CustomEvent(STORAGE_FAILURE_EVENT, { detail: { message: "second" } }));
+    expect(second.root.querySelector(".rv-notice")?.textContent).toBe("second");
+    expect(first.root.querySelector(".rv-notice")).toBeNull();
+    surface.release();
   });
 });
 

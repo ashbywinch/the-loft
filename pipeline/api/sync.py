@@ -577,9 +577,8 @@ def apply_row_adjustments(
 def safe_page_name(page: str) -> bool:
     """A page name that is a safe relative path (charset excludes every
     separator except "/"; no absolute path, no "..") — the drafts read and the
-    review surface's image route share this one guard (defense-in-depth,
-    review, 2026-08-14). A pile scanned into a dated subfolder keeps its
-    relative page names."""
+    review surface's image route share this one guard (defense-in-depth). A
+    pile scanned into a dated subfolder keeps its relative page names."""
     return bool(_PAGE_NAME.match(page)) and ".." not in page
 
 
@@ -601,8 +600,8 @@ def _page_review_state(readings: BatchReadings, pages: list[str]) -> PageReviewS
     corrections are the drawn lines and the rows they made — a reopened
     page shows what was drawn and the correction, not the proposal it
     replaced. The page's layout is the rows reading where one exists,
-    else the strip-era layout.json — validated BEFORE serving (fail-fast,
-    2026-08-17: a degenerate or out-of-image box must NEVER reach the
+    else the strip-era layout.json — validated BEFORE serving (fail-fast: a
+    degenerate or out-of-image box must never reach the
     review surface — the page gets no layout, its text still shows, and
     a loud marker instead of wrong boxes).
 
@@ -667,7 +666,7 @@ def draft_payloads(batch_id: str, work_dir: Path) -> list[dict[str, Any]]:
     + the document boundaries + the per-page layout (TECHSPEC §16.16:
     line boxes + per-word confidence, when the layout pass has run), for
     one batch. The batch id is validated (it becomes a path segment —
-    traversal guard, 2026-08-14 review)."""
+    traversal guard)."""
     if not BATCH_ID.match(batch_id):
         raise ValueError(f"invalid batch id: {batch_id!r}")
     readings = BatchReadings(work_dir, batch_id)
@@ -689,8 +688,8 @@ def draft_payloads(batch_id: str, work_dir: Path) -> list[dict[str, Any]]:
             if readings.artefacts.text(page).exists()
         }
         state = _page_review_state(readings, pages)
-        # the orientations the pipeline already read on each page (VR15,
-        # 2026-08-17): the distinct per-line orientations from the layout.
+        # the orientations the pipeline already read on each page (VR15): the
+        # distinct per-line orientations from the layout.
         # The reviewer's rotate to a covered orientation is view-only — no
         # queued re-read. A page with a layout but no per-line orientations
         # was read at the image's upright (0); a page with no layout has

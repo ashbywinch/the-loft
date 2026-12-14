@@ -149,7 +149,7 @@ def test_draft_payloads_serves_the_review_surface(tmp_path: Path) -> None:
 
 
 def test_draft_payloads_never_serves_a_bad_layout(tmp_path: Path) -> None:
-    """Fail-fast (2026-08-17): a layout with a degenerate or out-of-image
+    """Fail-fast: a layout with a degenerate or out-of-image
     box is NOT served to the review surface — the page keeps its text but
     loses the layout, and a loud ``layout_errors`` marker names the
     violation. Wrong boxes must never reach the reviewer."""
@@ -515,7 +515,7 @@ def test_rotate_page_drops_the_drawn_lines(tmp_path: Path) -> None:
 
 
 def test_rotate_page_fixes_the_orientation(tmp_path: Path) -> None:
-    """The reviewer's orientation fix (2026-08-16): rotate the page by
+    """The reviewer's orientation fix: rotate the page by
     quarter-turns CW and re-anchor the layout in place — the transcription
     and flags stay (the rotation is a rigid remap; the words are
     rotation-invariant)."""
@@ -842,8 +842,8 @@ def test_demote_stale_jobs_marks_killed_transcriptions_failed(tmp_path: Path) ->
 
 def test_rotate_page_accepts_desired_zero_rotate_back(tmp_path: Path) -> None:
     """A reviewer rotating the wrong way back to the ORIGINAL orientation
-    sends the desired 0 — the delta is the no-op check, not the desired
-    (2026-08-16: the early return on quarters==0 ignored the rotate-back)."""
+    sends the desired 0 — the delta is the no-op check, not the desired,
+    so a rotate-back is delivered."""
     batch = tmp_path / "adopt-0001"
     (batch / "oriented").mkdir(parents=True)
     (batch / "ocr-guess").mkdir(parents=True)
@@ -865,7 +865,7 @@ def test_rotate_page_accepts_desired_zero_rotate_back(tmp_path: Path) -> None:
 
 def test_rotate_page_recovers_a_half_rotated_crash(tmp_path: Path) -> None:
     """A crash between the image swap and the layout write (the pair is not
-    transactional — bot review 2026-08-16) leaves the image rotated with a
+    transactional) leaves the image rotated with a
     stale layout. The journal's {from, rotation} lets the next rotate
     complete the layout BEFORE the delta, so the boxes never misalign."""
     import json as _json

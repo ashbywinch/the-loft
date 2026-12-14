@@ -1063,7 +1063,7 @@ class _Routes:
         """Open the page's reprocess job — the live store when bound, the old
         work file otherwise."""
         if self.archive.page_writes is not None:
-            self.archive.start_page_job(page_id_of(batch_id, page), "reread", actor="review")
+            self.archive.start_page_job(page_id_of(batch_id, page), "reread", actor="pipeline")
         else:
             set_page_job(batch_id, page, "transcribing", self.work_dir)
 
@@ -1073,9 +1073,9 @@ class _Routes:
         if self.archive.page_writes is not None:
             page_id = page_id_of(batch_id, page)
             if state is None:
-                self.archive.finish_page_job(page_id, actor="review")
+                self.archive.finish_page_job(page_id, actor="pipeline")
             else:
-                self.archive.fail_page_job(page_id, "the re-read failed", actor="review")
+                self.archive.fail_page_job(page_id, "the re-read failed", actor="pipeline")
         else:
             set_page_job(batch_id, page, state, self.work_dir)
 
@@ -1513,7 +1513,7 @@ def _bind_live_services(
     archive.bind_document_service(DocumentWrites(live), document_export.write_record)
     # a previous process's reprocess threads died with it: a live running
     # job is stale, so it demotes to failed and the batch's file follows
-    archive.demote_page_jobs(actor="review")
+    archive.demote_page_jobs(actor="pipeline")
 
 
 def build_app(

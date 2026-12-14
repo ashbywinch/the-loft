@@ -84,6 +84,11 @@ class BatchArtefacts:
         return self.batch_dir / "ocr-guess"
 
     @property
+    def jobs_path(self) -> Path:
+        """The re-read states the review surface polls (`sync.page_job_state`)."""
+        return self.guess_dir / ".jobs.json"
+
+    @property
     def boundaries(self) -> Path:
         return self.guess_dir / "boundaries.json"
 

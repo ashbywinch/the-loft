@@ -21,6 +21,8 @@ from loft.live.batches import Batches
 from loft.live.change import Change, ChangeContext
 from loft.live.claim_row import ClaimPayload, ClaimProjection
 from loft.live.claims import Claims
+from loft.live.command_row import CommandProjection
+from loft.live.commands import Commands
 from loft.live.content import ContentStore
 from loft.live.database import LiveDatabase
 from loft.live.document_row import DocumentPayload, DocumentProjection
@@ -44,6 +46,7 @@ from loft.live.tables import (
     AssetsTable,
     BatchesTable,
     ClaimsTable,
+    CommandsTable,
     DocumentPagesTable,
     DocumentsTable,
     EventsTable,
@@ -95,6 +98,7 @@ class LiveStore:
         "claim",
         "job",
         "withdrawal",
+        "command",
     )
 
     def __init__(self, database: LiveDatabase, app_version: str) -> None:
@@ -109,6 +113,7 @@ class LiveStore:
         self.pages: Pages = Pages(database.connection, content)
         self.documents: Documents = Documents(database.connection)
         self.claims: Claims = Claims(database.connection, content)
+        self.commands: Commands = Commands(database.connection)
         self.jobs: Jobs = Jobs(database.connection)
         self.places: Collection = Collection(database.connection, PLACE)
         self.orgs: Collection = Collection(database.connection, ORG)
@@ -407,6 +412,13 @@ class LiveStore:
                 ),
             )
 
+    def rebuild_commands(self) -> None:
+        """Drop the outbox rows and replay the command events (C5e-vi)."""
+        CommandsTable(self.connection).clear()
+        projection = CommandProjection(self.connection)
+        for row in EventsTable(self.connection).for_kind("command"):
+            projection.replay(dict(row))
+
     def rebuild_withdrawals(self) -> None:
         """Drop the withdrawal markers and replay their events — the marker is
         a projection of the `withdrawn` events (TECHSPEC/05 §18.7)."""
@@ -439,6 +451,7 @@ class LiveStore:
                 self.rebuild_reviews()
                 self.rebuild_pipeline()
                 self.rebuild_claims()
+                self.rebuild_commands()
                 self.rebuild_withdrawals()
                 self.rebuild_jobs()
                 self.search.rebuild()

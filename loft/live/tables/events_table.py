@@ -63,6 +63,11 @@ class EventsTable(Table):
             (entity_kind,),
         ).fetchall()
 
+    def kinds(self) -> set[str]:
+        """Every entity kind the log holds — the projection-coverage gate's read."""
+        rows = self.connection.execute("SELECT DISTINCT entity_kind FROM events").fetchall()
+        return {str(row["entity_kind"]) for row in rows}
+
     def for_change(self, change_id: str) -> list[sqlite3.Row]:
         """One change's events, in sequence order — the withdrawal's target."""
         return self.connection.execute(

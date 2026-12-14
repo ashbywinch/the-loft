@@ -92,6 +92,8 @@ def _links(store: Any) -> list[tuple[int, int | None, int | None, str]]:
 
 def test_a_tick_and_an_insertion_link_survive_a_rebuild(store: Any) -> None:
     _seed(store)
+    reading_before = store.pages.reading(PAGE_ID)
+    rows_before = store.pages.rows(PAGE_ID)
     with store.change(actor="p-aria") as change:
         change.pages.set_checks(PAGE_ID, (_check(0, "p-aria"),))
     with store.change(actor="p-aria") as change:
@@ -99,6 +101,10 @@ def test_a_tick_and_an_insertion_link_survive_a_rebuild(store: Any) -> None:
 
     assert _checks(store) == [(0, "p-aria", "checked")]
     assert _links(store) == [(0, 1, 4, "confirmed")]
+    # a tick or placement write never re-derives the row set: the live page
+    # still holds its reading and rows before any rebuild runs
+    assert store.pages.reading(PAGE_ID) == reading_before
+    assert store.pages.rows(PAGE_ID) == rows_before
 
     store.rebuild_all()
 

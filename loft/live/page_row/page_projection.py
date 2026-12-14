@@ -143,10 +143,10 @@ class PageProjection(Projection[PageState, PagesTable]):
         if bundle.restart:
             self._clear_stage_state(bundle.page.page_id)
             return
+        # a save that carries no reading (a status-only supersede, a tick, a
+        # placement link) keeps the page's reading AND its rows: the delete is
+        # the replacement's, never the absence's
         if bundle.reading is not None:
-            # a save that carries no reading (a status-only supersede) keeps
-            # the page's reading and rows: the delete is the replacement's,
-            # never the absence's
             self.readings.clear_for_page(bundle.page.page_id)
             self.readings.insert(
                 (
@@ -158,7 +158,6 @@ class PageProjection(Projection[PageState, PagesTable]):
                     position.event_seq,
                 )
             )
-        if bundle.reading is not None:
             self.rows_table.clear_for_page(bundle.page.page_id)
         for row in bundle.rows:
             self.rows_table.insert(

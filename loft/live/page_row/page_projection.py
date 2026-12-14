@@ -10,9 +10,18 @@ from loft.live.page_row.page_bundle import PageBundle
 from loft.live.page_row.page_row import PageRow
 from loft.live.page_row.page_state import PageState
 from loft.live.page_row.reading_state import ReadingState
+from loft.live.page_row.row_check import RowCheck
+from loft.live.page_row.row_link import RowLink
 from loft.live.person_row import RowPosition
 from loft.live.projection import Projection
-from loft.live.tables import PageRowsTable, PagesTable, ReadingsTable, RowAdjustmentsTable
+from loft.live.tables import (
+    PageRowLinksTable,
+    PageRowsTable,
+    PagesTable,
+    ReadingsTable,
+    RowAdjustmentsTable,
+    RowChecksTable,
+)
 
 
 class PageProjection(Projection[PageState, PagesTable]):
@@ -22,12 +31,16 @@ class PageProjection(Projection[PageState, PagesTable]):
     readings: ReadingsTable
     rows_table: PageRowsTable
     adjustments: RowAdjustmentsTable
+    checks_table: RowChecksTable
+    links_table: PageRowLinksTable
 
     def __init__(self, connection: sqlite3.Connection) -> None:
         super().__init__(connection)
         self.readings = ReadingsTable(connection)
         self.rows_table = PageRowsTable(connection)
         self.adjustments = RowAdjustmentsTable(connection)
+        self.checks_table = RowChecksTable(connection)
+        self.links_table = PageRowLinksTable(connection)
 
     def get(self, page_id: str) -> PageState | None:
         row = self.table.select(page_id)
@@ -81,6 +94,32 @@ class PageProjection(Projection[PageState, PagesTable]):
             return None
         return AdjustmentState(
             page_id=row["page_id"], sha256=row["sha256"], updated_at=row["updated_at"], event_seq=row["event_seq"]
+        )
+
+    def checks(self, page_id: str) -> tuple[RowCheck, ...]:
+        return tuple(
+            RowCheck(
+                page_id=row["page_id"],
+                ordinal=row["ordinal"],
+                reviewer_person_id=row["reviewer_person_id"],
+                state=row["state"],
+                at=row["at"],
+                event_seq=row["event_seq"],
+            )
+            for row in self.checks_table.for_page(page_id)
+        )
+
+    def links(self, page_id: str) -> tuple[RowLink, ...]:
+        return tuple(
+            RowLink(
+                page_id=row["page_id"],
+                insertion_row=row["insertion_row"],
+                target_row=row["target_row"],
+                char_offset=row["char_offset"],
+                state=row["state"],
+                event_seq=row["event_seq"],
+            )
+            for row in self.links_table.for_page(page_id)
         )
 
     def write(self, bundle: PageBundle, position: RowPosition, *, base: int | None) -> None:
@@ -148,13 +187,43 @@ class PageProjection(Projection[PageState, PagesTable]):
                     position.event_seq,
                 )
             )
+        # the reviewer's ticks and insertion links are the page's own child
+        # state: the bundle carries all of them, so the write replaces them
+        self.checks_table.clear_for_page(bundle.page.page_id)
+        for check in bundle.checks:
+            self.checks_table.insert(
+                (
+                    check.page_id,
+                    check.ordinal,
+                    check.reviewer_person_id,
+                    check.state,
+                    check.at,
+                    position.event_seq,
+                )
+            )
+        self.links_table.clear_for_page(bundle.page.page_id)
+        for link in bundle.links:
+            self.links_table.insert(
+                (
+                    link.link_id,
+                    link.page_id,
+                    link.insertion_row,
+                    link.target_row,
+                    link.char_offset,
+                    link.state,
+                    position.event_seq,
+                )
+            )
 
     def _clear_stage_state(self, page_id: str) -> None:
         """Drop everything a page's stages derived from its old image: the
-        reading, its rows and the reviewer's drawn-lines correction."""
+        reading, its rows, the reviewer's drawn-lines correction, and their
+        ticks and insertion links (they judged those rows)."""
         self.readings.clear_for_page(page_id)
         self.rows_table.clear_for_page(page_id)
         self.adjustments.clear_for_page(page_id)
+        self.checks_table.clear_for_page(page_id)
+        self.links_table.clear_for_page(page_id)
 
     def write_correction(
         self, page: PageState, adjustment: AdjustmentState, position: RowPosition, *, base: int

@@ -14,6 +14,8 @@ import sqlite3
 from dataclasses import dataclass
 from typing import Any, ClassVar
 
+from loft.live.tables import WithdrawalsTable
+
 
 @dataclass(frozen=True)
 class Withdrawal:
@@ -61,3 +63,35 @@ class Withdrawal:
             at=str(row["at"]),
             event_seq=int(row["event_seq"]),
         )
+
+    @classmethod
+    def from_payload(cls, payload: str, *, event_seq: int) -> Withdrawal:
+        """The marker a `withdrawn` event carries, with its own row's sequence."""
+        raw = json.loads(payload)
+        return cls(
+            withdrawal_id=str(raw["withdrawal_id"]),
+            target_kind=str(raw["target_kind"]),
+            target_ref=str(raw["target_ref"]),
+            affected_change_ids=tuple(raw["affected_change_ids"]),
+            compensation_change_id=str(raw["compensation_change_id"]),
+            needs_attention=tuple(raw.get("needs_attention") or ()),
+            reason=str(raw["reason"]),
+            at=str(raw["at"]),
+            event_seq=event_seq,
+        )
+
+    def row(self) -> tuple[Any, ...]:
+        """The row's values, in `withdrawals`' column order."""
+        # lucidlint: ignore record-shape the withdrawal row wire; the keys are the table's columns
+        raw = {
+            "withdrawal_id": self.withdrawal_id,
+            "target_kind": self.target_kind,
+            "target_ref": self.target_ref,
+            "affected_change_ids": json.dumps(list(self.affected_change_ids)),
+            "compensation_change_id": self.compensation_change_id,
+            "needs_attention": json.dumps(list(self.needs_attention)) if self.needs_attention else None,
+            "reason": self.reason,
+            "at": self.at,
+            "event_seq": self.event_seq,
+        }
+        return tuple(raw[column] for column in WithdrawalsTable.COLUMNS)

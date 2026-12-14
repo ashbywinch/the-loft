@@ -1,0 +1,153 @@
+"""C5e-i — the store's validity gates: content shas and document authority.
+
+`loft verify --gates` re-checks what the write seam promises: every content
+blob hashes to its sha (a flipped byte is caught), and a confirmed document
+names a live item — the document cannot be confirmed into nothing
+(TECHSPEC/05 §18.12's content-addressing and document-authority gates).
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterator
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from loft.live.document_row import DocumentState
+from loft.live.items import ContentInput
+from loft.live.store import LiveStore
+from loft.live.verify.gates import Gates
+from tools.cli import main
+from tools.records import Item
+
+
+@pytest.fixture(params=["sqlite", "memory"])
+def store(request: pytest.FixtureRequest, tmp_path: Path) -> Iterator[Any]:
+    if request.param == "sqlite":
+        live = LiveStore.create(tmp_path / "loft.db", app_version="test")
+    else:
+        live = LiveStore.in_memory(app_version="test")
+    yield live
+    live.close()
+
+
+def _item(item_id: str = "i-letter") -> Item:
+    return Item.from_dict(
+        {
+            "id": item_id,
+            "type": "story",
+            "title": "The flat",
+            "date": "1960",
+            "date_precision": "year",
+            "status": "catalogued",
+            "people": [],
+            "places": [],
+            "assets": [{"kind": "story", "file": "story.txt", "caption": "The story, verbatim"}],
+        }
+    )
+
+
+def _tombstone(item_id: str = "i-letter") -> Item:
+    return Item.from_dict(
+        {"id": item_id, "type": "story", "title": "The flat", "status": "deleted", "reason": "withdrawn"}
+    )
+
+
+def _story() -> tuple[ContentInput, ...]:
+    return (ContentInput(kind="story", data=b"The words.\n", trust="confirmed"),)
+
+
+def _document(*, item_id: str | None, status: str = "confirmed") -> DocumentState:
+    return DocumentState(
+        document_id="adopt-0001/doc-1",
+        item_id=item_id,
+        batch_id="adopt-0001",
+        doc_index=1,
+        title=None,
+        date_json=None,
+        date=None,
+        date2=None,
+        date_precision=None,
+        status=status,
+        greeting=None,
+        signoff=None,
+        text_sha=None,
+        confirmed_at=None,
+    )
+
+
+def _stored_item(store: Any) -> None:
+    with store.change(actor="import") as change:
+        change.items.save(_item(), content=_story(), files={"story.txt": b"The words.\n"})
+
+
+def test_a_clean_store_passes_the_gates(store: Any) -> None:
+    _stored_item(store)
+    with store.change(actor="import") as change:
+        change.documents.save(_document(item_id="i-letter"), ("adopt-0001/p1.jpg",))
+
+    assert Gates(store).findings() == ()
+
+
+def test_a_flipped_content_byte_is_a_finding(store: Any) -> None:
+    store.connection.execute(
+        "INSERT INTO content (sha256, mime, size, bytes, path, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+        ("0" * 64, "text/plain", 3, b"bad", None, datetime.now(UTC).isoformat()),
+    )
+
+    findings = Gates(store).findings()
+
+    assert findings == (f"content {'0' * 64} does not match its bytes",)
+
+
+def test_a_confirmed_document_with_a_blank_item_is_a_finding(store: Any) -> None:
+    """The seam refuses this state and the row CHECK refuses NULL; a blank id
+    written by a bug is what the gate catches."""
+    _stored_item(store)
+    with store.change(actor="import") as change:
+        change.documents.save(_document(item_id="i-letter"), ("adopt-0001/p1.jpg",))
+    store.connection.execute("UPDATE documents SET item_id = '' WHERE document_id = 'adopt-0001/doc-1'")
+
+    assert Gates(store).findings() == ("document adopt-0001/doc-1 is confirmed without an item",)
+
+
+def test_a_confirmed_document_into_a_missing_item_is_a_finding(store: Any) -> None:
+    with store.change(actor="import") as change:
+        change.documents.save(_document(item_id="i-ghost"), ("adopt-0001/p1.jpg",))
+
+    assert Gates(store).findings() == (
+        "document adopt-0001/doc-1 is confirmed into item i-ghost, which the store does not hold",
+    )
+
+
+def test_a_confirmed_document_into_a_withdrawn_item_is_a_finding(store: Any) -> None:
+    _stored_item(store)
+    with store.change(actor="import") as change:
+        change.documents.save(_document(item_id="i-letter"), ("adopt-0001/p1.jpg",))
+    with store.change(actor="p-keeper") as change:
+        change.items.save(_tombstone(), base=1)
+
+    assert Gates(store).findings() == ("document adopt-0001/doc-1 is confirmed into item i-letter, which is deleted",)
+
+
+def test_a_draft_document_without_an_item_is_not_a_finding(store: Any) -> None:
+    with store.change(actor="import") as change:
+        change.documents.save(_document(item_id=None, status="review"), ("adopt-0001/p1.jpg",))
+
+    assert Gates(store).findings() == ()
+
+
+def test_the_gates_run_from_the_cli(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    path = tmp_path / "loft.db"
+    store = LiveStore.create(path, app_version="test")
+    try:
+        with store.change(actor="import") as change:
+            change.documents.save(_document(item_id="i-ghost"), ("adopt-0001/p1.jpg",))
+    finally:
+        store.close()
+
+    assert main(["verify", "--gates", "--path", str(path)]) == 1
+    output = capsys.readouterr().out
+    assert "document adopt-0001/doc-1 is confirmed into item i-ghost" in output

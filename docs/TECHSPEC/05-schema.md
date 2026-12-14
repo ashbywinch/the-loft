@@ -477,8 +477,9 @@ withdraws a merge of any identity record (an `unmerged` event drops the alias
 and restores the record the loser held before it; a person merge's moved edges
 come back with it). It takes one change or one build (`--release`, the
 events' `app_version`), and a release's compensation is one change with every
-entity's event. After the write the projections replay from the log and the
-work files the withdrawal touched are rewritten from the rows. A created page
+entity's event. After the write the projections replay from the log — the
+marker included — and the work files the withdrawal touched are rewritten from
+the rows. A created page
 or batch is refused by name and points at the pipeline's re-run (its
 content-change path), never a half-compensation.
 

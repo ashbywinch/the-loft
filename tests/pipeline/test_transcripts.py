@@ -118,7 +118,7 @@ def test_the_engine_reads_a_page_of_rows(tmp_path: Path) -> None:
     assert report.rows == 2, f"the fixture's two lines should make two rows, got {report.rows}"
 
 
-def test_a_segment_spanning_two_rows_is_written_once(tmp_path: Path) -> None:
+def test_a_segment_spanning_two_rows_stays_one_segment(tmp_path: Path) -> None:
     """The model may answer one sentence across several rows (a letter's
     sentence runs on). The sentence belongs to the first row of its span: the
     page text joins the rows, so copying it onto every row repeats it in the
@@ -150,7 +150,10 @@ def test_a_segment_spanning_two_rows_is_written_once(tmp_path: Path) -> None:
 
     report = transcribe(page_path, fixture=fixture, call=stub_call, out_dir=tmp_path)
 
-    assert report.transcripts == {"1": "one sentence across both rows", "2": ""}
+    # the span's text is recorded on its FIRST row: the answer keeps the segment
+    # as one piece of writing, and the reading joins the rows it covers into one
+    # line — the second row never carries the same sentence again
+    assert report.transcripts == {"1": "one sentence across both rows"}
 
 
 def test_a_page_whose_reading_answers_nothing_reads_nothing(tmp_path: Path) -> None:
@@ -162,3 +165,44 @@ def test_a_page_whose_reading_answers_nothing_reads_nothing(tmp_path: Path) -> N
     read = row_transcripts(page_path, tmp_path, call=lambda *_a, **_k: VlmAnswer('{"segments": []}', TokenUsage()))
 
     assert read == {}
+
+
+def test_a_row_read_alone_replaces_the_bands_doubled_reading() -> None:
+    """A band read the row twice (or blank); the masked crop read it once. The
+    transcript carries the crop's text, one segment, with the band's kind."""
+    from types import SimpleNamespace
+
+    from pipeline.transcribe.transcripts import RowTranscript, Transcriber
+
+    transcriber = Transcriber.__new__(Transcriber)
+    object.__setattr__(transcriber, "rows", [SimpleNamespace(number=1), SimpleNamespace(number=2)])
+    bands = [
+        RowTranscript(rows=(1,), text="the same words here", kind="note", injection_after=None),
+        RowTranscript(rows=(1,), text="the same words here", kind="note", injection_after=None),
+        RowTranscript(rows=(2,), text="the second line", kind="body", injection_after=None),
+    ]
+
+    answer = json.loads(transcriber.answer(bands, {1: "the settled line"}))
+
+    assert [segment["rows"] for segment in answer["segments"]] == [[1], [2]]
+    assert answer["segments"][0]["transcript"] == "the settled line"
+    assert answer["segments"][0]["type"] == "note"
+
+
+def test_a_row_named_by_two_bands_is_read_once() -> None:
+    """Bands overlap at their edges: the same row named by two segments is one
+    line on the page, not two."""
+    from types import SimpleNamespace
+
+    from pipeline.transcribe.transcripts import RowTranscript, Transcriber
+
+    transcriber = Transcriber.__new__(Transcriber)
+    object.__setattr__(transcriber, "rows", [SimpleNamespace(number=1)])
+    bands = [
+        RowTranscript(rows=(1,), text="the line", kind="body", injection_after=None),
+        RowTranscript(rows=(1,), text="the line again", kind="body", injection_after=None),
+    ]
+
+    answer = json.loads(transcriber.answer(bands, {}))
+
+    assert [segment["rows"] for segment in answer["segments"]] == [[1]]

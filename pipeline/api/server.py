@@ -6,7 +6,7 @@ breeding: FastAPI decodes query parameters (the percent-encoded auth code),
 parses cookies and JSON bodies, and issues redirects — every one of those
 was hand-reimplemented wrong at least once.
 
-The archive's data is the private layer (user): /data/* 401s
+The archive's data is the private layer: /data/* 401s
 without a signed-in session; the app shell stays public so the gate loads.
 The capture API (assess/save/delete) requires the session and mints the
 narrator from it — never from a client-claimed name.
@@ -21,7 +21,7 @@ import socket
 import subprocess
 import threading
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -100,6 +100,7 @@ from pipeline.api.sync import (
     document_readiness,
     draft_payloads,
     identify_document,
+    migrate_job_states,
     page_job_state,
     pages_pending,
     record_confirmation,
@@ -564,7 +565,7 @@ class _Routes:
                 knowledge=knowledge(),
                 existing_ids=existing_ids(),
             )
-            # drafts are committed during dev (user): the archive
+            # drafts are committed during dev: the archive
             # store holds the canonical sidecar, and the projection is refreshed
             # so the story renders in the app — idempotent, atomic. All archive
             # writes go through the archive library (docs/CONTRIBUTIONS.md). The
@@ -587,7 +588,7 @@ class _Routes:
         @app.post("/api/delete", response_model=None)
         def delete(request: Request, body: Mapping[str, Any]) -> OkAnswer | JSONResponse:
             """Abandon: the draft is superseded with a tombstone — append-only,
-            the files stay, the newest version says deleted (user)."""
+            the files stay; the newest version says deleted."""
             mine = _require_signed_in(narrator, request, message="sign in to tell a story")
             try:
                 fields = DeleteRequest.from_dict(body)
@@ -635,8 +636,7 @@ class _Routes:
         @app.post("/api/review/message", response_model=None)
         def review_message(request: Request, body: Mapping[str, Any]) -> OkAnswer | JSONResponse:
             """Record one of the app's own rendered lines (the opening, the
-            claim) so the transcript is exactly what the family saw (user:
-            "when you load a given transcript, you see exactly what I saw")."""
+            claim) so the transcript is exactly what the family saw."""
             _require_signed_in(narrator, request, message="sign in to review the import")
             try:
                 fields = ReviewMessageRequest.from_dict(body)
@@ -663,7 +663,7 @@ class _Routes:
 
         @app.post("/api/review/decide", response_model=None)
         def review_decide(request: Request, body: Mapping[str, Any]) -> ReviewDecideAnswer | JSONResponse:
-            """The import review (user): one decision per proposed
+            """The import review: one decision per proposed
             link — attested (→ confirmed, the reviewer's own verified word),
             estimated (→ estimated with the recorded basis {text, by, when}),
             pending (→ the import's guess stays proposed), delete (→ gone).
@@ -686,7 +686,7 @@ class _Routes:
                 return _refusal(404, f"no import session {session_id}")
             # the determination is always applied and recorded: the record's state is
             # whatever the latest one says, and the append-only chain keeps the
-            # earlier ones — there is no staleness to detect (2026-10-21, user). The
+            # earlier ones — there is no staleness to detect. The
             # name is read before the mutation because a delete answers with the gone
             # marker, which carries no name.
             actor = mine.person or "review"
@@ -774,7 +774,7 @@ class _Routes:
             try:
                 # the model sees the whole conversation — its own reasoning and
                 # speech, verbatim — so a message that re-answers an earlier
-                # question is recognised (user). The history is the
+                # question is recognised. The history is the
                 # conversation BEFORE this line: the investigation appends the
                 # line itself, so a history that already held it would double
                 # the latest message for the model
@@ -875,9 +875,9 @@ class _Routes:
         @app.middleware("http")
         async def gate_data(request: Request, call_next: Any) -> Any:
             # the archive's data is the private layer — a session is required
-            # to read it (user: content gated behind sign-in), and the session
+            # to read it, and the session
             # must be one of the FAMILY's: a Google account that signs in is not
-            # family (user: the household's allowlist). The app shell stays
+            # family. The app shell stays
             # public so the gate can load, and so does sign-in itself.
             path = request.url.path
             # first match is public: the sign-in flow and the health probe. Every
@@ -978,11 +978,16 @@ class _Routes:
             _require_signed_in(session_user, request, message="sign in to read the drafts")
             try:
                 record = load_batch(batch_id, registry_dir)
-                by_pages = {tuple(b.pages): b.status or Document.DRAFT for b in (record.boundaries or [])}
+                # the REGISTRY's boundary is the review's record: its status,
+                # the item it became, and the confirmation's facts (title,
+                # date, precision). The work-file boundary is the grouping's
+                # draft, so the record's entry is laid over it: a reopened
+                # document shows the facts the archive holds rather than an
+                # empty strip.
+                by_pages = {tuple(b.pages): b for b in (record.boundaries or [])}
                 # The transcription review shows only documents with a text
-                # page, and only their TEXT pages (2026-08-17, user: "we just
-                # don't need to show users any of the photos when they're
-                # checking transcription"). A photo-only item has nothing to
+                # page, and only their TEXT pages: a photo carries no
+                # transcription to check. A photo-only item has nothing to
                 # transcribe — it belongs to the people/places identification
                 # flow, which reads the same structure with no filter (the
                 # photo docs stay "review" until that flow claims them). The
@@ -1005,11 +1010,15 @@ class _Routes:
                         for p in text_pages
                         if readings.page_status(p) in (PageStatus.ROWS_ADJUSTED, PageStatus.TRANSCRIPTS_PROPOSED)
                     ]
+                    boundary = by_pages.get(tuple(document.get("pages", [])))
                     documents.append(
                         {
                             **document,
+                            **(boundary.to_dict() if boundary is not None else {}),
+                            # the review pages through TEXT pages only, whatever
+                            # the boundary's full set
                             "pages": text_pages,
-                            "status": by_pages.get(tuple(document.get("pages", [])), Document.DRAFT),
+                            "status": (boundary.status if boundary is not None else None) or Document.DRAFT,
                             "pages_ready": pages_ready,
                             "ready": bool(text_pages) and len(pages_ready) == len(text_pages),
                         }
@@ -1165,7 +1174,7 @@ class _Routes:
             _require_signed_in(session_user, request, message="sign in to fix pages")
             # 0 is a real intent: the reviewer's rotate-back to the ORIGINAL
             # orientation (the UI's % 4 range) — rejecting it defaulted to a
-            # wrong +90 (bot review, 2026-08-16)
+            # wrong +90
             quarters = RotatePageRequest.from_dict(body or {}).quarters
             try:
                 rotated = rotate_page(batch_id, page, quarters, work_dir, archive=archive)
@@ -1180,7 +1189,7 @@ class _Routes:
             """Retry a page's re-read after its last one failed (the reading
             model was unreachable): clear the failed state, mark transcribing,
             and re-run the reprocess over the CURRENT image. Orientation is
-            untouched — this only re-runs OCR (2026-08-16, PRD VR10 AC14)."""
+            untouched — this only re-runs OCR (PRD VR10 AC14)."""
             _require_signed_in(session_user, request, message="sign in to re-read pages")
             if not BATCH_ID.match(batch_id) or not safe_page_name(page):
                 return JSONResponse({"error": "invalid batch or page name"}, status_code=400)
@@ -1263,10 +1272,11 @@ class _Routes:
                     page,
                     text,
                     context=ApprovalContext(archive, work_dir, registry_dir),
-                    facts=DocumentFacts(
-                        title=str(payload.get("title", "")),
-                        date=str(payload.get("date", "")),
-                        date_precision=str(payload.get("date_precision", "")),
+                    # one record, one wire shape (the nested `facts` object;
+                    # a flat title/date/date_precision from an older outbox
+                    # still parses)
+                    facts=replace(
+                        DocumentFacts.from_wire(payload),
                         by=str(getattr(session_user(request), "email", "") or ""),
                     ),
                 )
@@ -1296,9 +1306,9 @@ class _Routes:
                     confirmation.boundary,
                     confirmation.text,
                     archive=archive,
-                    title=confirmation.title,
-                    date=confirmation.date,
-                    date_precision=confirmation.date_precision,
+                    title=confirmation.facts.title,
+                    date=confirmation.facts.date,
+                    date_precision=confirmation.facts.date_precision,
                     registry_dir=registry_dir,
                     actor=mine.person or "review",
                 )
@@ -1601,8 +1611,8 @@ def _hostname_i_addresses() -> list[str]:
 def lan_addresses() -> list[str]:
     """Every non-loopback address this machine answers on.
     gethostbyname_ex misses hosts whose name doesn't resolve to the LAN
-    interface — fall back to `hostname -I` (2026-08-05: this machine's
-    hostname returned nothing)."""
+    interface — fall back to `hostname -I` when the hostname does not
+    resolve to the LAN interface."""
     try:
         addresses = socket.gethostbyname_ex(socket.gethostname())[2]
     except OSError:
@@ -1655,10 +1665,14 @@ class Server:
 
     def serve(self) -> None:
         """Run until interrupted — the surface the `loft serve` command starts."""
+        # a `.jobs.json` written before states carried their moment is
+        # rewritten once, here — the record shape is the only shape a reader
+        # meets, so the old one is converted, never tolerated
+        migrate_job_states(LoftPaths.WORK_DIR)
         # a previous run's reprocess threads died with the process — any page
         # left "transcribing" demotes to "failed" (its text is stale; the
-        # warning shows, never a silent half-done page, 2026-08-16). The live
-        # store's demotion runs in build_app, after the services are bound.
+        # warning shows, never a silent half-done page). The live store's
+        # demotion runs in build_app, after the services are bound.
         if self.config.live is None:
             demote_stale_jobs(LoftPaths.WORK_DIR)
         app = build_app(self.config)

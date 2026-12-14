@@ -9,6 +9,7 @@ import sqlite3
 from pathlib import Path
 from typing import Any, ClassVar
 
+from document.date_form import PRECISIONS
 from loft.live.content_identity import ContentIdentity
 from loft.live.database import LiveDatabase
 from loft.live.operational.backup_error import BackupError
@@ -19,7 +20,6 @@ from loft.live.schema import Schema
 from loft.live.store import LiveStore
 from loft.live.tables import AssetsTable, ContentTable, EventsTable, SchemaMigrationsTable, SearchTable, Tables
 from loft.live.verify import Projections
-from tools.dated_fact import PRECISIONS
 from tools.loft_paths import LoftPaths
 from tools.records import (
     EVENT_KINDS,

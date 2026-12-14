@@ -1018,7 +1018,7 @@ class Archive:
         Supersedes the people table; a confirmed record omits the status
         key. ``relation`` pins the SPECIFIC kinship the review settled on
         ("first cousin once removed (Nora's cousin via Fern)") — never a
-        bare "cousin" (user). Idempotent: confirming a
+        bare "cousin". Idempotent: confirming a
         confirmed person changes nothing."""
         if self.identities is not None:
             person = self.identities.confirm_person(person_id, relation, actor=actor)
@@ -1051,7 +1051,7 @@ class Archive:
     def resolve_person(
         self, person_id: str, decision: str, basis: dict[str, str] | None = None, *, actor: str = "import"
     ) -> Person | GonePerson | None:
-        """The review's four determinations for a person (user): the decision
+        """The review's four determinations for a person: the decision
         vocabulary is NOT the status vocabulary — "confirm" is a status, never an
         action. ``attested`` -> confirmed (the reviewer's own verified word);
         ``estimated`` -> the status estimated with the recorded basis {text, by,
@@ -1060,7 +1060,7 @@ class Archive:
 
         Every determination is applied to the record as it stands: a later
         determination supersedes an earlier one, and staleness is never detected
-        and never tracked (2026-10-21, user). Returns the record as it now stands
+        and never tracked. Returns the record as it now stands
         — None for an id the table does not hold. The determination itself is the
         table's own rule (PeopleTable.resolved); this seam only makes the
         read-apply-write atomic. When the live service is bound, the
@@ -1281,7 +1281,7 @@ class Archive:
     def refresh_import_status(self) -> None:
         """Complete pending import sessions when nothing is left to review:
         the import's proposals (proposed people) are all confirmed or
-        dismissed, so the session is done (user)."""
+        dismissed, so the session is done."""
         if self.reviews is not None:
             self.reviews.refresh(actor="import")
             self._imports_changed()
@@ -1302,11 +1302,9 @@ class Archive:
 
     # -- the sessions API (the archive's slice of the store API)
     # The import session's page carries its review record — the transcript,
-    # the decisions, and the resume point — persisted on the imports table
-    # (user: "all these transcripts should be available from the page of the
-    # artifact being transcribed"; user: "extend the API to cover the
-    # sessions so nobody has to look at the files unless they're working on
-    # the API"). The review flow touches the sessions ONLY through these
+    # the decisions and the resume point — persisted on the imports table, so
+    # the transcript is readable from the document's page rather than from
+    # files. The review flow touches the sessions ONLY through these
     # methods, and the Session class (tools/records.py) owns the wire
     # format and the invariants — the write seam validates, never the
     # callers (coding-standards: enforce at the write seam).

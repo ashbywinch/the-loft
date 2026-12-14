@@ -6,7 +6,7 @@ breeding: FastAPI decodes query parameters (the percent-encoded auth code),
 parses cookies and JSON bodies, and issues redirects — every one of those
 was hand-reimplemented wrong at least once.
 
-The archive's data is the private layer (user): /data/* 401s
+The archive's data is the private layer: /data/* 401s
 without a signed-in session; the app shell stays public so the gate loads.
 The capture API (assess/save/delete) requires the session and mints the
 narrator from it — never from a client-claimed name.
@@ -565,7 +565,7 @@ class _Routes:
                 knowledge=knowledge(),
                 existing_ids=existing_ids(),
             )
-            # drafts are committed during dev (user): the archive
+            # drafts are committed during dev: the archive
             # store holds the canonical sidecar, and the projection is refreshed
             # so the story renders in the app — idempotent, atomic. All archive
             # writes go through the archive library (docs/CONTRIBUTIONS.md). The
@@ -588,7 +588,7 @@ class _Routes:
         @app.post("/api/delete", response_model=None)
         def delete(request: Request, body: Mapping[str, Any]) -> OkAnswer | JSONResponse:
             """Abandon: the draft is superseded with a tombstone — append-only,
-            the files stay, the newest version says deleted (user)."""
+            the files stay; the newest version says deleted."""
             mine = _require_signed_in(narrator, request, message="sign in to tell a story")
             try:
                 fields = DeleteRequest.from_dict(body)
@@ -636,8 +636,7 @@ class _Routes:
         @app.post("/api/review/message", response_model=None)
         def review_message(request: Request, body: Mapping[str, Any]) -> OkAnswer | JSONResponse:
             """Record one of the app's own rendered lines (the opening, the
-            claim) so the transcript is exactly what the family saw (user:
-            "when you load a given transcript, you see exactly what I saw")."""
+            claim) so the transcript is exactly what the family saw."""
             _require_signed_in(narrator, request, message="sign in to review the import")
             try:
                 fields = ReviewMessageRequest.from_dict(body)
@@ -664,7 +663,7 @@ class _Routes:
 
         @app.post("/api/review/decide", response_model=None)
         def review_decide(request: Request, body: Mapping[str, Any]) -> ReviewDecideAnswer | JSONResponse:
-            """The import review (user): one decision per proposed
+            """The import review: one decision per proposed
             link — attested (→ confirmed, the reviewer's own verified word),
             estimated (→ estimated with the recorded basis {text, by, when}),
             pending (→ the import's guess stays proposed), delete (→ gone).
@@ -687,7 +686,7 @@ class _Routes:
                 return _refusal(404, f"no import session {session_id}")
             # the determination is always applied and recorded: the record's state is
             # whatever the latest one says, and the append-only chain keeps the
-            # earlier ones — there is no staleness to detect (2026-10-21, user). The
+            # earlier ones — there is no staleness to detect. The
             # name is read before the mutation because a delete answers with the gone
             # marker, which carries no name.
             actor = mine.person or "review"
@@ -775,7 +774,7 @@ class _Routes:
             try:
                 # the model sees the whole conversation — its own reasoning and
                 # speech, verbatim — so a message that re-answers an earlier
-                # question is recognised (user). The history is the
+                # question is recognised. The history is the
                 # conversation BEFORE this line: the investigation appends the
                 # line itself, so a history that already held it would double
                 # the latest message for the model
@@ -876,9 +875,9 @@ class _Routes:
         @app.middleware("http")
         async def gate_data(request: Request, call_next: Any) -> Any:
             # the archive's data is the private layer — a session is required
-            # to read it (user: content gated behind sign-in), and the session
+            # to read it, and the session
             # must be one of the FAMILY's: a Google account that signs in is not
-            # family (user: the household's allowlist). The app shell stays
+            # family. The app shell stays
             # public so the gate can load, and so does sign-in itself.
             path = request.url.path
             # first match is public: the sign-in flow and the health probe. Every
@@ -1175,7 +1174,7 @@ class _Routes:
             _require_signed_in(session_user, request, message="sign in to fix pages")
             # 0 is a real intent: the reviewer's rotate-back to the ORIGINAL
             # orientation (the UI's % 4 range) — rejecting it defaulted to a
-            # wrong +90 (bot review, 2026-08-16)
+            # wrong +90
             quarters = RotatePageRequest.from_dict(body or {}).quarters
             try:
                 rotated = rotate_page(batch_id, page, quarters, work_dir, archive=archive)
@@ -1190,7 +1189,7 @@ class _Routes:
             """Retry a page's re-read after its last one failed (the reading
             model was unreachable): clear the failed state, mark transcribing,
             and re-run the reprocess over the CURRENT image. Orientation is
-            untouched — this only re-runs OCR (2026-08-16, PRD VR10 AC14)."""
+            untouched — this only re-runs OCR (PRD VR10 AC14)."""
             _require_signed_in(session_user, request, message="sign in to re-read pages")
             if not BATCH_ID.match(batch_id) or not safe_page_name(page):
                 return JSONResponse({"error": "invalid batch or page name"}, status_code=400)
@@ -1612,8 +1611,8 @@ def _hostname_i_addresses() -> list[str]:
 def lan_addresses() -> list[str]:
     """Every non-loopback address this machine answers on.
     gethostbyname_ex misses hosts whose name doesn't resolve to the LAN
-    interface — fall back to `hostname -I` (2026-08-05: this machine's
-    hostname returned nothing)."""
+    interface — fall back to `hostname -I` when the hostname does not
+    resolve to the LAN interface."""
     try:
         addresses = socket.gethostbyname_ex(socket.gethostname())[2]
     except OSError:

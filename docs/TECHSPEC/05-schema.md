@@ -379,7 +379,10 @@ typed table and the wire shape stay in one place.
 - **Idempotent.** `event_id` is unique, and `events_one_apply` is a unique
   index on `command_id` where `event_type = 'applied'`; a second apply
   aborts inside the transaction. A decision is protected by the same index,
-  not by a pre-read.
+  not by a pre-read. The command's own row is a fold of `command/*`:
+  `received` inserts it pending with the work item, and `applied` or
+  `rejected` moves its outcome; an applied marker with no received row is
+  idempotency state, not an outbox entry.
 - **Version-checked atomically.** The guard is the typed table's
   conditional UPSERT, `WHERE <table>.version IS :base_version`
   (`pages.revision` for a page and everything under it: its rows, its drawn

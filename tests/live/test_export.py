@@ -255,3 +255,123 @@ def test_the_manifests_are_content_addressed_not_clock_addressed(tmp_path: Path)
         assert OperationalBackup(store, first).verify_standalone().ok
     finally:
         store.close()
+
+
+# -- C5e-ii: the human archive states nothing unfinished ----------------------
+
+
+def _add_proposed_person(store: LiveStore) -> None:
+    from tools.records import Person
+
+    with store.change(actor="import") as change:
+        change.people.save(Person.from_dict({"id": "p-2", "name": "Proposed Person", "status": "proposed"}))
+
+
+def _add_thinking_session(store: LiveStore) -> str:
+    """One import-review session whose assistant message carries reasoning."""
+    from tools.records import Session
+
+    session = Session.from_dict(
+        {
+            "id": "import-thinking",
+            "kind": "import-review",
+            "title": "The import",
+            "status": "pending",
+            "current": "p-1",
+            "attempts": [
+                {
+                    "started": "2026-01-01T00:00:00+00:00",
+                    "messages": [
+                        {"role": "assistant", "text": "Thanks", "when": "2026-01-01", "thinking": "raw verdict"},
+                    ],
+                    "decisions": [],
+                }
+            ],
+        }
+    )
+    with store.change(actor="import") as change:
+        change.reviews.save(session)
+    return hashlib.sha256(b"raw verdict").hexdigest()
+
+
+def _update_manifest(out: Path, name: str) -> None:
+    """Record a tampered file's new sha, so the failure under test is the
+    exclusion rather than the manifest."""
+    digest = hashlib.sha256((out / name).read_bytes()).hexdigest()
+    lines = [
+        f"{digest}  {name}" if line.partition("  ")[2] == name else line
+        for line in (out / "manifest.sha256").read_text(encoding="utf-8").splitlines()
+    ]
+    (out / "manifest.sha256").write_text("\n".join(line for line in lines if line) + "\n", encoding="utf-8")
+
+
+def test_a_proposed_identity_is_not_exported_and_verify_refuses_one_added(tmp_path: Path) -> None:
+    store, _archive, _workspace, _marker = _migrated(tmp_path)
+    _add_proposed_person(store)
+    try:
+        out = tmp_path / "human"
+        HumanArchive(store, out).write()
+        people = json.loads((out / "people.json").read_text(encoding="utf-8"))["people"]
+        assert [person["id"] for person in people] == ["p-1"]
+        assert HumanArchive(store, out).verify().ok
+
+        published = json.loads((out / "people.json").read_text(encoding="utf-8"))
+        published["people"].append({"id": "p-2", "name": "Proposed Person", "status": "proposed"})
+        (out / "people.json").write_text(
+            json.dumps(published, sort_keys=True, indent=1, ensure_ascii=False) + "\n", encoding="utf-8"
+        )
+        _update_manifest(out, "people.json")
+
+        check = HumanArchive(store, out).verify()
+        assert not check.ok
+        assert any("people.json holds p-2, which is not a confirmed record" in f for f in check.findings)
+    finally:
+        store.close()
+
+
+def test_a_draft_transcript_is_not_exported_and_verify_refuses_one_planted(tmp_path: Path) -> None:
+    store, _archive, _workspace, _marker = _migrated(tmp_path)
+    _add_pending_item(store)
+    try:
+        out = tmp_path / "human"
+        HumanArchive(store, out).write()
+        leaf = out / "documents" / "All Time" / "item-2"
+        assert json.loads((leaf / "item.json").read_text(encoding="utf-8"))["transcription"] == "pending"
+        assert not (leaf / "transcription.txt").exists()
+        assert HumanArchive(store, out).verify().ok
+
+        (leaf / "transcription.txt").write_bytes(b"Draft words\n")
+        _update_manifest(out, "documents/All Time/item-2/transcription.txt")
+
+        check = HumanArchive(store, out).verify()
+        assert not check.ok
+        assert any("item item-2 transcription was exported despite being a draft" in f for f in check.findings)
+    finally:
+        store.close()
+
+
+def test_a_thinking_blob_is_not_exported_and_verify_refuses_one_copied_in(tmp_path: Path) -> None:
+    store, _archive, _workspace, _marker = _migrated(tmp_path)
+    thinking_sha = _add_thinking_session(store)
+    try:
+        out = tmp_path / "human"
+        HumanArchive(store, out).write()
+        assert not any(
+            hashlib.sha256(path.read_bytes()).hexdigest() == thinking_sha for path in out.rglob("*") if path.is_file()
+        )
+        assert HumanArchive(store, out).verify().ok
+
+        planted = out / "documents" / "All Time" / "item-1" / "thinking.txt"
+        planted.write_bytes(b"raw verdict")
+        with (out / "manifest.sha256").open("a", encoding="utf-8") as manifest:
+            manifest.write(f"{thinking_sha}  {planted.relative_to(out).as_posix()}\n")
+
+        check = HumanArchive(store, out).verify()
+        assert not check.ok
+        assert f"thinking blob {thinking_sha} was exported" in check.findings
+
+        backup = tmp_path / "backup"
+        OperationalBackup(store, backup).write()
+        assert any(path.name == thinking_sha for path in (backup / "content").rglob("*"))
+    finally:
+        store.close()

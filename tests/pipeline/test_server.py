@@ -710,11 +710,25 @@ def test_a_cross_site_write_without_the_token_is_refused(server: ServerFixture) 
 
 
 def test_a_write_over_the_body_cap_is_refused(server: ServerFixture) -> None:
+    """The cap answers from the declared length before any body bytes are
+    read or buffered."""
     from pipeline.api.server import _Routes
 
-    status, body = server.post("/api/save", {"account": "x" * (_Routes.REQUEST_BODY_CAP + 1)})
-    assert status == 413
-    assert "too large" in body["error"]
+    token = auth.csrf_token_from_cookie(server.cookie)
+    assert token is not None
+    conn = http.client.HTTPConnection("127.0.0.1", server.port, timeout=10)
+    try:
+        conn.putrequest("POST", "/api/save")
+        conn.putheader("Content-Type", "application/json")
+        conn.putheader("Cookie", server.cookie)
+        conn.putheader("X-CSRF-Token", token)
+        conn.putheader("Content-Length", str(_Routes.REQUEST_BODY_CAP + 1))
+        conn.endheaders()
+        response = conn.getresponse()
+        body = json.loads(response.read().decode("utf-8"))
+        assert response.status == 413 and "too large" in body["error"]
+    finally:
+        conn.close()
 
 
 def test_a_chunked_write_is_capped_and_a_small_one_is_handled(server: ServerFixture) -> None:

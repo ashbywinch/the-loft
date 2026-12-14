@@ -959,7 +959,6 @@ async function renderBatch(main, batchId, state, initial = null) {
     }
     if (Number.isInteger(doc) && doc >= 0 && doc < documents.length) {
       const session = makeSession({ batchId, label: data.label, documents, processing: data.processing || {} }, doc);
-      listenForStorageFailures(session);
       session.pageIndex = Math.min(Math.max(page, 0), documents[doc].pages.length - 1);
       renderSurface(root, session);
       return;
@@ -1052,11 +1051,11 @@ function makeSession(batch, docIndex) {
     batch,
     docIndex,
     pageIndex: 0,
-    edits: loadEdits(batch.batchId, docIndex), // page -> {lineIndex: correctedText} — resumable (VR9)
-    kinds: loadKinds(batch.batchId, docIndex), // page -> {lineIndex: {kind, original}} — the reviewer's reclassification
-    points: loadPoints(batch.batchId, docIndex), // page -> {lineIndex: {point, original}} — the reviewer's placement
-    verified: loadVerified(batch.batchId, docIndex), // page -> {lineIndex: the text the reviewer verified}
-    regions: loadRegions(batch.batchId, docIndex), // page -> {groups: [[lineIndex, …]]} — the reviewer's pieces
+    edits: {}, // page -> {lineIndex: correctedText} — resumable (VR9), loaded below
+    kinds: {}, // page -> {lineIndex: {kind, original}} — the reviewer's reclassification
+    points: {}, // page -> {lineIndex: {point, original}} — the reviewer's placement
+    verified: {}, // page -> {lineIndex: the text the reviewer verified}
+    regions: {}, // page -> {groups: [[lineIndex, …]]} — the reviewer's pieces
     moving: null, // the interjection line being moved in the transcript
     ctxHost: null, // the pane's selected-row region (its kinds and its acts)
     moveHost: null, // the pane's caret-mode bar
@@ -1083,19 +1082,26 @@ function makeSession(batch, docIndex) {
     processingTimer: null, // the poll while the backend re-reads the page
   };
   session.pages = new PageRecords(session);
+  // a load failure is a device-store failure too: listen before loading, so
+  // the session can show what it could not read
+  listenForStorageFailures(session);
+  Object.assign(session, loadPageState(batch.batchId, docIndex));
   return session;
 }
 
-/** Show the session's storage failures as they happen (removed by cleanup). */
+/** Bind the session's one storage-failure listener, retiring the last one.
+ *  A session is the only listener at a time; cleanup removes the live one. */
 function listenForStorageFailures(session) {
+  if (currentSession && currentSession !== session && currentSession.storageListener) {
+    window.removeEventListener(STORAGE_FAILURE_EVENT, currentSession.storageListener);
+    delete currentSession.storageListener;
+  }
   session.storageListener = (event) => showNotice(session, event.detail.message);
   window.addEventListener(STORAGE_FAILURE_EVENT, session.storageListener);
 }
 
 function openReview(main, batch, docIndex) {
-  const session = makeSession(batch, docIndex);
-  listenForStorageFailures(session);
-  renderSurface(main, session);
+  renderSurface(main, makeSession(batch, docIndex));
 }
 
 // The surface's text limits, named: a truncated string is a surface decision,

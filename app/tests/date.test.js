@@ -1,5 +1,17 @@
 import { describe, expect, it } from "vitest";
-import { ageInYears, dateLabel, daysFrom, monthDayDistance, sortByDate, yearOf } from "../date.js";
+import {
+  ageInYears,
+  dateFromParts,
+  dateLabel,
+  dateParts,
+  dayExists,
+  daysFrom,
+  monthDayDistance,
+  precisionFor,
+  sortByDate,
+  validDateValue,
+  yearOf,
+} from "../date.js";
 
 const exact = { date: "1963-05-14", date_precision: "exact" };
 const month = { date: "1971-05-16", date_precision: "month" };
@@ -104,5 +116,52 @@ describe("ageInYears — calculated, never stored", () => {
   it("returns null when a date is missing or not point-placed", () => {
     expect(ageInYears(null, { date: "1980", precision: "year" })).toBeNull();
     expect(ageInYears({ date: "1892", precision: "year" }, { date: "1917", precision: "after" })).toBeNull();
+  });
+});
+
+describe("dayExists — the platform's calendar, not a parser", () => {
+  it("accepts a real day, including a leap day", () => {
+    expect(dayExists(1976, 2, 29)).toBe(true);
+    expect(dayExists(1963, 5, 14)).toBe(true);
+  });
+
+  it("rejects a day the month does not have", () => {
+    expect(dayExists(2026, 2, 31)).toBe(false);
+    expect(dayExists(1963, 13, 1)).toBe(false);
+    expect(dayExists(1963, 5, 0)).toBe(false);
+  });
+});
+
+describe("precisionFor — certainty is the reviewer's, granularity is the form's", () => {
+  it("a year-only date is exact at year granularity, not uncertain", () => {
+    expect(precisionFor("1963")).toBe("year");
+    expect(precisionFor("1963-05")).toBe("month");
+    expect(precisionFor("1963-05-14")).toBe("exact");
+  });
+
+  it("the stated certainty wins over the form's granularity", () => {
+    expect(precisionFor("1963", "approx")).toBe("approx");
+    expect(precisionFor("1881", "before")).toBe("before");
+    expect(precisionFor("1917", "after")).toBe("after");
+  });
+});
+
+describe("the date is assembled from its parts — nothing is parsed", () => {
+  it("builds the archive's forms exactly", () => {
+    expect(dateFromParts({ year: "1963" })).toBe("1963");
+    expect(dateFromParts({ year: "1963", month: "05" })).toBe("1963-05");
+    expect(dateFromParts({ year: "1963", month: "05", day: "14" })).toBe("1963-05-14");
+  });
+
+  it("refuses what is not a date: a day with no month, an impossible day, a short year", () => {
+    expect(dateFromParts({ year: "1963", day: "14" })).toBe("");
+    expect(dateFromParts({ year: "2026", month: "02", day: "31" })).toBe("");
+    expect(dateFromParts({ year: "63" })).toBe("");
+  });
+
+  it("round-trips the archive's stored form", () => {
+    expect(dateFromParts(dateParts("1963-05-14"))).toBe("1963-05-14");
+    expect(validDateValue("1963-05-14")).toBe(true);
+    expect(validDateValue("1963-5")).toBe(false);
   });
 });

@@ -18,6 +18,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
+from document.document_facts import DocumentFacts
 from pipeline.api.sync import ConfirmationPayload
 from pipeline.boundary import Boundary
 
@@ -31,9 +32,7 @@ class ConfirmationRequest:
     doc_index: int
     boundary: Boundary
     text: str | None
-    title: str = ""
-    date: str = ""
-    date_precision: str = ""
+    facts: DocumentFacts = DocumentFacts()
 
     @classmethod
     def from_dict(cls, raw: Mapping[str, Any]) -> ConfirmationRequest:
@@ -44,7 +43,5 @@ class ConfirmationRequest:
             doc_index=int(payload["doc_index"]),
             boundary=Boundary.from_dict(payload),
             text=payload.get("text") if payload.get("status") == "confirmed" else None,
-            title=str(payload.get("title", "")),
-            date=str(payload.get("date", "")),
-            date_precision=str(payload.get("date_precision", "")),
+            facts=DocumentFacts.from_wire(payload),
         )

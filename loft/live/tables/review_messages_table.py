@@ -33,6 +33,13 @@ class ReviewMessagesTable(Table):
             (session_id,),
         ).fetchall()
 
+    def thinking_shas(self) -> frozenset[str]:
+        """Every stored thinking blob's sha — the draft-exclusion verify's read."""
+        rows = self.connection.execute(
+            "SELECT DISTINCT thinking_sha FROM review_messages WHERE thinking_sha IS NOT NULL"
+        ).fetchall()
+        return frozenset(str(row["thinking_sha"]) for row in rows)
+
     def thinking_sha(self, session_id: str, ordinal: int) -> str | None:
         """The message's stored reasoning sha, or None."""
         row = self.connection.execute(

@@ -12,7 +12,7 @@ from __future__ import annotations
 import hashlib
 import json
 from pathlib import Path
-from typing import ClassVar
+from typing import Any, ClassVar
 
 from loft.live.content_identity import ContentIdentity
 from loft.live.export.asset_json import AssetJson
@@ -22,6 +22,7 @@ from loft.live.export.error import ExportError
 from loft.live.export.export_report import ExportReport
 from loft.live.export.export_verification import ExportVerification
 from loft.live.export.identity_export import IdentityExport
+from loft.live.export.identity_files import IdentityFiles
 from loft.live.export.item_json import ContentEntry, ItemJson, ViewerExtra
 from loft.live.export.json_document import JsonDocument
 from loft.live.export.manifest import Manifest
@@ -34,6 +35,7 @@ from loft.live.identity_map import date_value
 from loft.live.items import ItemContent
 from loft.live.path_overlap import paths_overlap
 from loft.live.store import LiveStore
+from loft.live.tables import ReviewMessagesTable
 from tools.loft_paths import LoftPaths
 from tools.records import Item, Org, Person, Place, Relationship
 from tools.theme import Theme
@@ -91,7 +93,8 @@ class HumanArchive:
         return ExportReport(out=self.out, counts=manifest.counts, files=files)
 
     def verify(self) -> ExportVerification:
-        """Verify every file, the counts, and that no draft text was exported."""
+        """Verify every file, the counts, and that nothing unfinished was
+        exported: no draft text, no proposed identity, no thinking blob."""
         findings: list[str] = []
         self._items = tuple(item for item in self.store.items.all() if item.status == "catalogued")
         self._tree = DateTree(self._items)
@@ -100,6 +103,8 @@ class HumanArchive:
             return ExportVerification(findings=("manifest.sha256 is missing",), counts=counts)
         findings.extend(self._verify_manifest())
         findings.extend(self._verify_items())
+        findings.extend(self._verify_identities())
+        findings.extend(self._verify_thinking())
         manifest = json.loads((self.out / "manifest.json").read_text(encoding="utf-8"))
         manifest_counts = manifest.get("counts", {})
         findings.extend(
@@ -224,18 +229,20 @@ class HumanArchive:
     # -- the identity tables and views -------------------------------------
 
     def _write_identities(self) -> None:
-        people = self._confirmed_people()
-        places = self._confirmed_places()
-        orgs = self._confirmed_orgs()
-        themes = self._confirmed_themes()
-        relationships = self._confirmed_relationships()
-        self._write_json(self.out / "people.json", TableJson("people", tuple(self._person(p) for p in people)))
-        self._write_json(self.out / "places.json", TableJson("places", tuple(self._place(p) for p in places)))
-        self._write_json(self.out / "orgs.json", TableJson("orgs", tuple(self._org(o) for o in orgs)))
-        self._write_json(self.out / "themes.json", TableJson("themes", tuple(self._theme(t) for t in themes)))
-        self._write_json(
-            self.out / "relationships.json",
-            TableJson("relationships", tuple(self._relationship(edge) for edge in relationships)),
+        for name, table in self._identity_tables().files():
+            self._write_json(self.out / f"{name}.json", table)
+
+    def _identity_tables(self) -> IdentityFiles:
+        """The published identity tables — the confirmed records only, so the
+        writer and the verify derive them once."""
+        return IdentityFiles(
+            people=TableJson("people", tuple(self._person(p) for p in self._confirmed_people())),
+            places=TableJson("places", tuple(self._place(p) for p in self._confirmed_places())),
+            orgs=TableJson("orgs", tuple(self._org(o) for o in self._confirmed_orgs())),
+            themes=TableJson("themes", tuple(self._theme(t) for t in self._confirmed_themes())),
+            relationships=TableJson(
+                "relationships", tuple(self._relationship(edge) for edge in self._confirmed_relationships())
+            ),
         )
 
     def _confirmed_people(self) -> list[Person]:
@@ -501,21 +508,71 @@ class HumanArchive:
 
     def _verify_manifest(self) -> list[str]:
         findings: list[str] = []
-        listed: set[str] = set()
-        for line in (self.out / "manifest.sha256").read_text(encoding="utf-8").splitlines():
-            if not line:
-                continue
-            digest, _, name = line.partition("  ")
-            listed.add(name)
+        listed = self._manifest_digests()
+        for name, digest in listed.items():
             path = self.out / name
             if not path.is_file():
                 findings.append(f"manifest lists a missing file: {name}")
             elif _sha(path) != digest:
                 findings.append(f"{name} does not match its sha256")
         actual = self._files()
-        if actual - listed:
-            findings.append(f"files not in manifest.sha256: {sorted(actual - listed)}")
+        if actual - set(listed):
+            findings.append(f"files not in manifest.sha256: {sorted(actual - set(listed))}")
         return findings
+
+    def _manifest_digests(self) -> dict[str, str]:
+        """The manifest's file name -> sha256 pairs, in file order."""
+        digests: dict[str, str] = {}
+        for line in (self.out / "manifest.sha256").read_text(encoding="utf-8").splitlines():
+            if not line:
+                continue
+            digest, _, name = line.partition("  ")
+            digests[name] = digest
+        return digests
+
+    def _verify_identities(self) -> list[str]:
+        """Every published identity record is the confirmed one: a proposed,
+        rejected or vanished record is a guess the archive must not state."""
+        findings: list[str] = []
+        for name, expected in self._identity_tables().files():
+            path = self.out / f"{name}.json"
+            if not path.is_file():
+                findings.append(f"{name}.json is missing")
+                continue
+            published = json.loads(path.read_text(encoding="utf-8")).get(name, [])
+            wanted = {self._record_key(record): record for record in expected.to_dict()[name]}
+            found = {self._record_key(record): record for record in published}
+            findings.extend(
+                f"{name}.json holds {key}, which is not a confirmed record"
+                for key in sorted(found.keys() - wanted.keys())
+            )
+            findings.extend(
+                f"{name}.json is missing confirmed record {key}" for key in sorted(wanted.keys() - found.keys())
+            )
+            findings.extend(
+                f"{name}.json differs from confirmed record {key}"
+                for key in sorted(wanted.keys() & found.keys())
+                if found[key] != wanted[key]
+            )
+        return findings
+
+    @staticmethod
+    # lucidlint: ignore record-shape the published identity record wire; the old table's shape is the contract
+    def _record_key(record: dict[str, Any]) -> str:
+        """One published record's identity: its id, or an edge's ends and kind."""
+        if record.get("id"):
+            return str(record["id"])
+        return f"{record.get('a')}-{record.get('b')}-{record.get('kind')}"
+
+    def _verify_thinking(self) -> list[str]:
+        """A review message's thinking blob is the model's reasoning, never
+        family content; a published file whose sha is one was exported by
+        mistake."""
+        thinking = ReviewMessagesTable(self.store.connection).thinking_shas()
+        if not thinking:
+            return []
+        published = set(self._manifest_digests().values())
+        return [f"thinking blob {sha} was exported" for sha in sorted(thinking & published)]
 
     def _verify_items(self) -> list[str]:
         findings: list[str] = []

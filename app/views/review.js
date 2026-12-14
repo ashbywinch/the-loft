@@ -1091,7 +1091,7 @@ function makeSession(batch, docIndex) {
 
 /** Bind the session's one storage-failure listener, retiring the last one.
  *  A session is the only listener at a time; cleanup removes the live one. */
-function listenForStorageFailures(session) {
+export function listenForStorageFailures(session) {
   if (currentSession && currentSession !== session && currentSession.storageListener) {
     window.removeEventListener(STORAGE_FAILURE_EVENT, currentSession.storageListener);
     delete currentSession.storageListener;

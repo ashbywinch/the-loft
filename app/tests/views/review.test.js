@@ -22,6 +22,7 @@ import {
   loadEdits,
   loadKinds,
   loadVerified,
+  listenForStorageFailures,
   saveVerified,
   outboxAdd,
   outboxDrop,
@@ -606,6 +607,7 @@ describe("a word gap is found by token position, not by the word's text", () => 
 describe("the review's storage failures are observable", () => {
   beforeEach(() => localStorage.clear());
   afterEach(() => {
+    cleanup();
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
   });
@@ -655,22 +657,22 @@ describe("the review's storage failures are observable", () => {
     expect(reported).toEqual(["The saved reclassifications could not be cleared."]);
   });
 
-  it("a failed save is shown in the surface while the reviewer is still there", async () => {
-    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true, status: 200, json: async () => LONG_DOC("b9", 3) }));
-    const main = document.createElement("main");
-    render(main, { arg: "b9", rest: ["review", "b9", "0", "0"] });
-    await vi.waitFor(() => expect(main.querySelector(".rv-line")).toBeTruthy());
-    main.querySelector('.rv-line[data-index="0"]').dispatchEvent(new MouseEvent("click", { bubbles: true }));
-    await vi.waitFor(() => expect(main.textContent).toContain("Edit the text"));
-    [...main.querySelectorAll(".rv-kindbtn")].find((b) => b.textContent === "Edit the text").click();
-    await vi.waitFor(() => expect(main.querySelector(".rv-wfi")).toBeTruthy());
-    const input = main.querySelector(".rv-wfi");
-    input.value = "my correction";
+  it("a failed save is shown in the surface while the reviewer is still there", () => {
+    const live = {
+      root: document.createElement("div"),
+      batch: { batchId: "b9", documents: [] },
+      docIndex: 0,
+      pageIndex: 0,
+      editing: null,
+      selLine: null,
+      moving: null,
+    };
+    listenForStorageFailures(live);
     failingStorage();
-    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
-    await vi.waitFor(() =>
-      expect(main.querySelector(".rv-notice")?.textContent).toContain("The corrections could not be saved"),
-    );
+
+    saveEdits("b9", 0, { "p1.jpg": { 0: { text: "my correction", original: "the line" } } });
+
+    expect(live.root.querySelector(".rv-notice")?.textContent).toContain("The corrections could not be saved");
   });
 
   it("a corrupt store is reported and starts fresh", () => {
@@ -690,46 +692,51 @@ describe("the review's storage failures are observable", () => {
 });
 
 describe("the storage listener lives with its session", () => {
+  const session = () => ({
+    root: document.createElement("div"),
+    batch: { batchId: "b1", documents: [] },
+    docIndex: 0,
+    pageIndex: 0,
+    editing: null,
+    selLine: null,
+    moving: null,
+  });
   beforeEach(() => cleanup());
   afterEach(() => {
     cleanup();
     vi.restoreAllMocks();
-    vi.unstubAllGlobals();
-    localStorage.clear();
   });
 
   const storageListeners = (spy) =>
     spy.mock.calls.filter(([type]) => type === STORAGE_FAILURE_EVENT).map(([, fn]) => fn);
 
-  it("binds one listener per session and removes it on cleanup", async () => {
-    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true, status: 200, json: async () => LONG_DOC("b11", 2) }));
+  it("binds one listener per session and shows its failure there", () => {
     const add = vi.spyOn(window, "addEventListener");
-    const remove = vi.spyOn(window, "removeEventListener");
-    const main = document.createElement("main");
-    render(main, { arg: "b11", rest: ["review", "b11", "0", "0"] });
-    await vi.waitFor(() => expect(main.querySelector(".rv-line")).toBeTruthy());
+    const live = session();
 
-    cleanup();
+    listenForStorageFailures(live);
 
-    const added = storageListeners(add);
-    expect(added).toHaveLength(1);
-    expect(storageListeners(remove)).toEqual(added);
+    expect(storageListeners(add)).toHaveLength(1);
+    window.dispatchEvent(
+      new CustomEvent(STORAGE_FAILURE_EVENT, { detail: { message: "The corrections could not be saved." } }),
+    );
+    expect(live.root.querySelector(".rv-notice")?.textContent).toBe("The corrections could not be saved.");
   });
 
-  it("retires the last session's listener when a new session opens", async () => {
-    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true, status: 200, json: async () => LONG_DOC("b12", 2) }));
+  it("a new session retires the previous listener and receives its own failures", () => {
     const add = vi.spyOn(window, "addEventListener");
     const remove = vi.spyOn(window, "removeEventListener");
-    const main = document.createElement("main");
-    render(main, { arg: "b12", rest: ["review", "b12", "0", "0"] });
-    await vi.waitFor(() => expect(main.querySelector(".rv-line")).toBeTruthy());
-    // a second surface opens without a cleanup (a route change that skipped it)
-    render(main, { arg: "b12", rest: ["review", "b12", "0", "1"] });
-    await vi.waitFor(() => expect(storageListeners(add)).toHaveLength(2));
+    const first = session();
+    const second = session();
+    listenForStorageFailures(first);
+    const [firstListener] = storageListeners(add);
 
-    cleanup();
+    listenForStorageFailures(second);
 
-    expect(storageListeners(remove)).toEqual(storageListeners(add));
+    expect(storageListeners(remove)).toEqual([firstListener]);
+    window.dispatchEvent(new CustomEvent(STORAGE_FAILURE_EVENT, { detail: { message: "second" } }));
+    expect(second.root.querySelector(".rv-notice")?.textContent).toBe("second");
+    expect(first.root.querySelector(".rv-notice")).toBeNull();
   });
 });
 

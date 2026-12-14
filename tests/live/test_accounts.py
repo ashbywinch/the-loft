@@ -1,0 +1,64 @@
+"""C6a — the LAN accounts mirror: invite, resolve, link, disable."""
+
+from __future__ import annotations
+
+from collections.abc import Iterator
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from loft.live.errors import Conflict, NotFound
+from loft.live.store import LiveStore
+from tools.records import Person
+
+
+@pytest.fixture(params=["sqlite", "memory"])
+def store(request: pytest.FixtureRequest, tmp_path: Path) -> Iterator[Any]:
+    if request.param == "sqlite":
+        live = LiveStore.create(tmp_path / "loft.db", app_version="test")
+    else:
+        live = LiveStore.in_memory(app_version="test")
+    yield live
+    live.close()
+
+
+def _seed_people(store: Any) -> None:
+    with store.change(actor="import") as change:
+        change.people.save(Person.from_dict({"id": "p-alex", "name": "Alex Hale", "status": "confirmed"}))
+        change.people.save(Person.from_dict({"id": "p-other", "name": "Other", "status": "confirmed"}))
+
+
+def test_an_invited_account_resolves_to_its_person(store: Any) -> None:
+    _seed_people(store)
+    account = store.accounts.invite("Alex@Example.com", "p-alex", role="owner", account_id="acct-alex")
+
+    assert account.email == "alex@example.com"
+    assert account.person_id == "p-alex"
+    assert account.role == "owner"
+    assert account.is_active
+    assert store.accounts.get("acct-alex") == account
+    assert store.accounts.for_email("ALEX@example.com") == account
+    assert store.accounts.for_email("nobody@example.com") is None
+
+
+def test_an_account_can_be_linked_disabled_and_enabled(store: Any) -> None:
+    _seed_people(store)
+    store.accounts.invite("alex@example.com", "p-alex", account_id="acct-alex")
+    linked = store.accounts.link_person("acct-alex", "p-other")
+    disabled = store.accounts.disable("acct-alex", at="2026-01-01T00:00:00+00:00")
+    assert linked.person_id == "p-other"
+    assert disabled.disabled_at == "2026-01-01T00:00:00+00:00"
+    assert not store.accounts.require("acct-alex").is_active
+    enabled = store.accounts.enable("acct-alex")
+    assert enabled.is_active
+    assert [one.account_id for one in store.accounts.all()] == ["acct-alex"]
+
+
+def test_an_invite_refuses_an_unknown_person_and_a_duplicate_email(store: Any) -> None:
+    _seed_people(store)
+    with pytest.raises(NotFound, match="p-missing"):
+        store.accounts.invite("alex@example.com", "p-missing")
+    store.accounts.invite("alex@example.com", "p-alex")
+    with pytest.raises(Conflict, match="already exists"):
+        store.accounts.invite("ALEX@example.com", "p-other")

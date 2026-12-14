@@ -125,6 +125,16 @@ auth, attribution and backup. The owner invites an account by email; the first
 remote sign-in binds its Google subject; the laptop links the account to a
 person (or creates a proposed one) and writes the link back.
 
+**The LAN's mirror and sessions.** `loft account invite <email> --person <id>`
+writes the mirror row (with `link`, `disable`, `enable` and `list` beside it);
+the live store's mirror is the LAN gate, so an uninvited or disabled email is
+refused with `403` and a log line, and an invited account resolves to its
+person through `accounts.person_id`. The cookie carries only a signed session
+id and is `HttpOnly`, `Secure`, `SameSite=Strict`. The service keeps each
+session's identity and expiry (12 hours) server-side; signing out revokes it
+at once, so a copied or old cookie fails on the next request. A restart
+invalidates in-flight sessions.
+
 ## The local web service and the local daemon are separate processes
 
 They share one laptop and one database, and **only the service holds it**:

@@ -265,7 +265,10 @@ first sign-in binds the Google subject; the laptop links the person (creating
 a proposed one if new). The chat session is live in D1; the canonical
 transcript is SQLite `review_messages`, one row per session and ordinal; the
 D1 message carries a unique request key for the retry. Accounts are
-never written to the human archive.
+never written to the human archive. On the LAN the SQLite mirror is the gate:
+`loft account` invites an email for a person, links, disables or lists; the
+service holds the short-lived sessions server-side and the cookie carries only
+a signed session id, so sign-out or expiry revokes it at once.
 
 The shared columns on a state table are `version`, `event_no`, `event_seq`
 and `updated_at`; `version` is the optimistic token a command carries. The

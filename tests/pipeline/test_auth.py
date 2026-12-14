@@ -9,6 +9,7 @@ import pytest
 from pipeline.api import auth
 from pipeline.api.grant_answer import GrantAnswer
 from pipeline.api.minted_session import MintedSession
+from pipeline.api.session_store import SessionStore
 from pipeline.api.session_user import SessionUser
 from tools.archive import Archive
 from tools.records import validate_identity
@@ -44,6 +45,38 @@ def test_session_cookie_rejects_tampering() -> None:
     tampered = cookie[:-4] + ("AAAA" if cookie[-4:] != "AAAA" else "BBBB")
     assert auth.session_user_from_cookie(tampered) is None
     assert auth.session_user_from_cookie(None) is None
+
+
+def test_a_session_is_revocable_and_expires() -> None:
+    now = [1000.0]
+    sessions = SessionStore(ttl_seconds=60, clock=lambda: now[0])
+    user = SessionUser("alex@example.com", "Alex Hale", "")
+    session_id = sessions.start(user)
+    assert sessions.user(session_id) == user
+
+    assert sessions.revoke(session_id) is True
+    assert sessions.user(session_id) is None
+    assert sessions.revoke(session_id) is False
+
+    expiring = sessions.start(user)
+    now[0] += 61
+    assert sessions.user(expiring) is None
+
+
+def test_a_cookie_names_a_session_the_service_can_revoke() -> None:
+    user = SessionUser("revoke@example.com", "Revoke", "")
+    cookie = auth.session_cookie(user)
+    assert auth.session_user_from_cookie(cookie) == user
+    assert auth.revoke_cookie(cookie) is True
+    assert auth.session_user_from_cookie(cookie) is None
+
+
+def test_the_session_cookie_is_httponly_secure_and_strict() -> None:
+    options = auth.cookie_options()
+    assert options.httponly is True
+    assert options.secure is True
+    assert options.samesite == "strict"
+    assert options.max_age == int(auth.SESSION_MAX_AGE.total_seconds())
 
 
 def test_person_for_email_maps_from_the_archive() -> None:

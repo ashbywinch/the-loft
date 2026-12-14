@@ -216,3 +216,38 @@ def _place(place_id: str) -> Any:
     from tools.records import Place
 
     return Place.from_dict({"id": place_id, "name": "Riverfield", "precision": "town"})
+
+
+def test_an_unknown_actor_kind_is_a_finding(store: Any) -> None:
+    """The current schema's CHECK refuses a third kind; a restored or foreign
+    database can still carry one, so the gate is exhaustive."""
+    store.connection.execute("PRAGMA ignore_check_constraints = ON")
+    try:
+        store.connection.execute(
+            """INSERT INTO events (event_id, change_id, entity_kind, entity_id, event_no, entity_version,
+                   event_type, payload, payload_schema, recorded_at, actor_kind, actor_id, command_id,
+                   app_version, prev_hash, hash)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            (
+                "e-fake-kind",
+                "c-fake-kind",
+                "place",
+                "pl-ghost",
+                1,
+                1,
+                "created",
+                "{}",
+                1,
+                datetime.now(UTC).isoformat(),
+                "widget",
+                "x",
+                None,
+                "test",
+                None,
+                "h-fake-kind",
+            ),
+        )
+    finally:
+        store.connection.execute("PRAGMA ignore_check_constraints = OFF")
+
+    assert Gates(store).findings() == ("event actor 'x' has an unknown actor kind 'widget'",)

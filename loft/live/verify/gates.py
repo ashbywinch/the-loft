@@ -51,7 +51,9 @@ class Gates:
         people = PeopleTable(self.store.connection)
         for row in EventsTable(self.store.connection).actors():
             actor, kind = str(row["actor_id"]), str(row["actor_kind"])
-            if kind == "system" and actor not in self.RESERVED_ACTORS:
+            if kind not in ("person", "system"):
+                findings.append(f"event actor {actor!r} has an unknown actor kind {kind!r}")
+            elif kind == "system" and actor not in self.RESERVED_ACTORS:
                 findings.append(f"event actor {actor!r} is a system id, but not a reserved one")
             elif kind == "person" and people.select(actor) is None:
                 findings.append(f"event actor {actor} is not a person the store holds")

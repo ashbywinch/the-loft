@@ -40,6 +40,7 @@ Instructions for AI agents working in this repo. Humans can read this too.
 | The layout stage's grouping and strip path (the grouping read, the strip route) | `docs/TECHSPEC/03-import-and-pipeline.md` §16.14.1, §16.17 |
 | Acting on lucidlint findings (fix-engine workflow, baseline, per-file checks) | `skill://lucidlint-workflow`; the repo's findings log at `docs/PLAN/lucidlint-review-log.md` |
 | The layout requirements (VR19–24) | `docs/TECHSPEC/03-import-and-pipeline.md` §16.17; `docs/PRD/TRANSCRIPTION-REVIEW-PRD.md` VR19 |
+| The kinds of writing (body, interjection, marginalia, note) and the interjection's point | `docs/PRD/TRANSCRIPTION-REVIEW-PRD.md` ("The kinds of writing", "The interjection's point"); `docs/TECHSPEC/03-import-and-pipeline.md` §16.18 |
 | The reader — how a page's writing is found and boxed, and its acceptance check | `docs/box-detection.md`; `pipeline/detect/reader.py`, and the check `Rows.validate` in `pipeline/rows/rows.py` |
 | The per-word detection internals (ink → connected marks, baseline/waistline measurement, the streak-rule drop) | `pipeline/detect/mark.py` (`find_marks`, `baseline_row`, `waistline_row`); the page ruler `pipeline/detect/ruler.py`; pinned by `tests/pipeline/test_reader.py` |
 | Showing the user a visual artifact (renders, maps, zooms, case sheets) | `.omp/skills/show-the-user/SKILL.md` — existing tooling only, LAN URL, self-check before presenting |
@@ -48,7 +49,7 @@ Instructions for AI agents working in this repo. Humans can read this too.
 | The page categories (photograph, writing printed/handwritten, postcard face, form, drawing) and what each implies for the read | `docs/PLAN/page-categories.md` |
 | What a batch still needs, and the stage that completes it (the reconciler, the watch, the resync, `loft work --plan/--batch`) | `pipeline/stage_table.py` (the stage order and each stage's gap check), `pipeline/reconcile.py` (`Reconciler: plan + run`), `pipeline/worker.py` (`Worker.watch`); `docs/TECHSPEC/03-import-and-pipeline.md` §16.14.2 |
 | The derivative path layout — the oriented and view images | `pipeline/artefacts.py` (`BatchArtefacts`); the guard test is `tests/test_architecture.py` |
-| Which model is used where, and the Cloudflare AI Gateway endpoint | `pipeline/model/config.py` (`VISION_MODEL`, `CHAT_MODEL`, `BOUNDARY_MODEL`) |
+| Which model is used where, and the Cloudflare AI Gateway endpoint | `pipeline/model/config.py` (`CHAT_MODEL`, `BOUNDARY_MODEL`) |
 | How a drawn row line corrects a page (replace a covered row; claim only the words the line runs along; leave the rest) | `docs/PLAN/row-correction-rule.md`; `pipeline/rows/rows.py` (`_Claims`) |
 |Interview/observation instruments|`docs/DISCOVERY.md`, private session records|
 | The story-capture flow spec ("Add your memory") | `docs/PRD/MEMORIES.md` |

@@ -29,9 +29,9 @@ neighbouring rows.
 A second line passing over words a first line already owns is the
 same row drawn twice, not a new row (a reviewer's double pass): its
 words join the first row. Every row this builder makes is `body`: whether
-a row is an *interjection* or marginalia is decided at the transcription
-phase (the VLM reads the page and rules on its kinds and injection
-points), never by the geometry that found the rows.
+a row is an *interjection*, marginalia or a note is decided at the
+transcription phase (the VLM reads the page and rules on its kinds and the
+interjection's point), never by the geometry that found the rows.
 """
 
 from __future__ import annotations

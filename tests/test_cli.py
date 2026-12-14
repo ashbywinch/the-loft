@@ -121,6 +121,15 @@ def test_db_init_and_verify_are_wired(tmp_path: Path) -> None:
     assert init.fn.__name__ == "cmd_db_init" and init.path == str(path)
     verify = build_parser().parse_args(["verify", "--schema", "--path", str(path)])
     assert verify.fn.__name__ == "cmd_verify" and verify.schema is True
+    gates = build_parser().parse_args(["verify", "--gates", "--path", str(path)])
+    assert gates.fn.__name__ == "cmd_verify" and gates.gates is True
+
+
+def test_the_gates_pass_on_a_fresh_database(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    path = tmp_path / "loft.db"
+    assert main(["db", "init", "--path", str(path)]) == 0
+    assert main(["verify", "--gates", "--path", str(path)]) == 0
+    assert "gates ok" in capsys.readouterr().out
 
 
 def test_db_init_and_verify_run(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:

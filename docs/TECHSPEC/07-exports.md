@@ -26,8 +26,9 @@ the timer runs; `make install` installs the user timer (the script is
    the same off-site copy. No drafts, no proposed records, no model
    reasoning. The tree and its format are §18.8.
 4. **Verify the human archive**: every file against the manifest; no
-   `trust='draft'` content anywhere; the confirmed subset equals the DB's
-   confirmed rows; fail loudly on any mismatch.
+   `trust='draft'` content, no proposed or rejected identity and no model
+   reasoning anywhere; the confirmed subset equals the DB's confirmed rows;
+   fail loudly on any mismatch.
 5. **Verify the backup**: restore the dump and `content/` into a scratch DB,
    compare the §18.8 backup contract, and check every hash; fail loudly.
 6. **Trim**: keep one nightly (the latest distinct archive) and two monthly

@@ -46,7 +46,7 @@ class RowTranscript:
 
     # What a segment of writing can be. `rule` is absent on purpose: a rule is a
     # detector artefact, not writing, and it carries no transcript.
-    _KINDS: ClassVar[tuple[str, ...]] = ("body", "injection", "marginalia")
+    _KINDS: ClassVar[tuple[str, ...]] = ("body", "injection", "marginalia", "note")
 
     @classmethod
     def from_dict(cls, raw: dict[str, Any], *, index: int, rows: int) -> RowTranscript:

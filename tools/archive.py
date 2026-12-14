@@ -14,10 +14,14 @@ in 2060 can follow the chain (docs/archive-durability.md).
 
 from __future__ import annotations
 
+import fcntl
+import hashlib
 import json
 import re
+import tempfile
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, NamedTuple, TypeVar, cast, overload
@@ -167,6 +171,25 @@ def _escapes(filename: str) -> bool:
     return "/" in filename or "\\" in filename or ".." in filename
 
 
+@contextmanager
+def _publish_file_lock(data_dir: Path) -> Iterator[None]:
+    """A host-wide exclusive lock for one projection directory.
+
+    Keyed by the resolved output path in the temp directory, so the server and
+    a CLI run (different processes, same `app/data`) serialize; the lock file
+    never lands in the repo. The lock is a POSIX facility, like the host the
+    archive runs on."""
+    key = hashlib.sha1(str(Path(data_dir).resolve()).encode()).hexdigest()[:12]
+    path = Path(tempfile.gettempdir()) / f"loft-publish-{key}.lock"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("w") as handle:
+        fcntl.flock(handle, fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(handle, fcntl.LOCK_UN)
+
+
 class ArchiveError(RuntimeError):
     """Raised when the archive invariant is broken."""
 
@@ -193,6 +216,12 @@ class Archive:
     # one Archive, and save_identity's read-compute-write must be atomic
     # between them — see save_identity for the full story
     _save_lock = threading.RLock()
+
+    # the projection's build stages into one `assets.tmp`: concurrent
+    # publishes (a page approval and a document confirmation in the same
+    # request burst) would remove and re-create it under each other, and one
+    # would fail on a folder the other had just made
+    _publish_lock = threading.Lock()
 
     def __init__(self, store: FileStore) -> None:
         self.store: FileStore = store
@@ -1229,8 +1258,14 @@ class Archive:
 
     def publish(self, data_dir: Path = Path("app/data")) -> None:
         """Regenerate the projection (app/data) from the archive — the
-        curator's publish act; the derivation is Projection's machinery."""
-        Projection(self, data_dir).build()
+        curator's publish act; the derivation is Projection's machinery.
+
+        One writer at a time, ACROSS PROCESSES: the server publishes on every
+        approval and confirmation, and a `loft publish` run beside it stages
+        into the same `assets.tmp`. The thread lock covers this process; the
+        file lock covers the CLI beside the server."""
+        with self._publish_lock, _publish_file_lock(data_dir):
+            Projection(self, data_dir).build()
 
     def _ensure_import_session(self) -> None:
         """Idempotent: write the pending document-import session once — the

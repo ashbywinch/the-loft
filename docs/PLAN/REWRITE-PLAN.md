@@ -232,7 +232,7 @@ capability it changes first.
 | C6b | Server-side sessions: the cookie carries only a signed session id and is HttpOnly, Secure, SameSite=Strict; sessions are short-lived and expiry/revocation are server-side | signing out revokes the cookie at once; an expired session fails | 17.12.9; spike 26 | in review (#265) |
 | C6c | CSRF and request hardening: a CSRF token on writes, body caps and auth rate limits | a cross-site write without the token is refused; oversized bodies are capped | 17.12.9; spike 26 | todo |
 | C6d | The daemon's service token: a bearer token gates the service-to-daemon internal routes | an internal request without the token is refused | 17.12.9; spike 26 | todo |
-| C7 | The app reads the date/status model: `date_json` and `date_text` on the timeline and filters; the `estimated` display; the GEDCOM adapter round-trips | every `DateValue` form renders and filters; GEDCOM in and out; the timeline is unchanged for exact dates | spike 33 | todo |
+| C7 | The app reads the date/status model: `date_json` and `date_text` on the timeline and filters; the `estimated` display; the GEDCOM adapter round-trips | every `DateValue` form renders and filters; GEDCOM in and out; the timeline is unchanged for exact dates | spike 33 | in review (#267) |
 | C8 | The pipeline-in-DB proofs: no work files in the served path; the 50k-page size, write time and backup size; lock-hold | the 50k measurement is recorded; no work file is read on the served path; the lock is never held across a model call or a file write | spike 31; 18.12.10 | todo |
 
 ### D — the remote

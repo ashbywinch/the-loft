@@ -45,6 +45,7 @@ class Projections:
         "assets",
         "aliases",
         "claims",
+        "withdrawals",
         "commands",
         "jobs",
         "accounts",

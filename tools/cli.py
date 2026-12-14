@@ -47,7 +47,7 @@ from loft.live.schema import SchemaError
 from loft.live.stage_writes import StageWrites, import_classes
 from loft.live.store import LiveStore
 from loft.live.tables import EventsTable
-from loft.live.verify import Projections, tree_digest
+from loft.live.verify import Gates, Projections, tree_digest
 from pipeline.api.server import Server, ServerConfig, build_app, lan_addresses
 from pipeline.model.ai_client import AIClient, AIClientError
 from pipeline.registry import RegistryError, list_batches
@@ -337,9 +337,11 @@ def cmd_db_init(args: argparse.Namespace) -> int:
 
 
 def cmd_verify(args: argparse.Namespace) -> int:
-    """Verify the live database against the canonical schema."""
+    """Verify the live database: its schema, or the store's validity gates."""
+    if args.gates:
+        return _verify_gates(Path(args.path))
     if not args.schema:
-        print("verify: choose --schema")
+        print("verify: choose --schema or --gates")
         return 2
     try:
         database = LiveDatabase.open(Path(args.path))
@@ -355,6 +357,25 @@ def cmd_verify(args: argparse.Namespace) -> int:
             print(f"verify: {finding}")
         return 1
     print(f"schema ok: {args.path}")
+    return 0
+
+
+def _verify_gates(path: Path) -> int:
+    """Run the store's validity gates and print each broken promise."""
+    try:
+        store = LiveStore.open(path, app_version=app_version())
+    except SchemaError as error:
+        print(f"verify: {error}")
+        return 1
+    try:
+        findings = Gates(store).findings()
+    finally:
+        store.close()
+    if findings:
+        for finding in findings:
+            print(f"verify: {finding}")
+        return 1
+    print(f"gates ok: {path}")
     return 0
 
 
@@ -834,9 +855,10 @@ def _db_command(sub: Any) -> None:
 
 
 def _verify_command(sub: Any) -> None:
-    """`loft verify` — the live database's schema and pragmas."""
+    """`loft verify` — the live database's schema and pragmas, or its gates."""
     p = _command(sub, name="verify", help_text="verify the live database", fn=cmd_verify)
     p.add_argument("--schema", action="store_true", help="verify the schema, pragmas and migration head")
+    p.add_argument("--gates", action="store_true", help="re-check the store's content shas and document authority")
     p.add_argument("--path", default=str(default_database_path()))
 
 

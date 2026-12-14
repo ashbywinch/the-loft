@@ -20,7 +20,7 @@ from dataclasses import replace
 from datetime import UTC, datetime
 
 from loft.live.job_row import JobClaim, JobState
-from loft.live.page_row import PageState, RowCheck, RowLink
+from loft.live.page_row import PageState, RowCheck, RowLink, RowTick
 from loft.live.protocols import PageStore
 from pipeline.rows_reading import RowsReading
 
@@ -40,7 +40,7 @@ class PageWrites:
     def set_checks(
         self,
         page_id: str,
-        ticks: tuple[tuple[int, str], ...],
+        ticks: tuple[RowTick, ...],
         *,
         reviewer_person_id: str,
         actor: str,
@@ -51,12 +51,12 @@ class PageWrites:
         mine = tuple(
             RowCheck(
                 page_id=page_id,
-                ordinal=ordinal,
+                ordinal=tick.ordinal,
                 reviewer_person_id=reviewer_person_id,
-                state=state,
+                state=tick.state,
                 at=at,
             )
-            for ordinal, state in ticks
+            for tick in ticks
         )
         with self.store.change(actor=actor, note=f"check rows {page_id}") as change:
             others = tuple(

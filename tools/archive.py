@@ -336,7 +336,7 @@ class Archive:
     def set_page_checks(
         self,
         page_id: str,
-        ticks: tuple[tuple[int, str], ...],
+        ticks: tuple[Any, ...],
         *,
         reviewer_person_id: str,
         actor: str,

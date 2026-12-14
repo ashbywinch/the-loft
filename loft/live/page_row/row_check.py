@@ -5,6 +5,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, ClassVar
 
+from loft.live.page_row.row_tick import RowTick
+
 
 @dataclass(frozen=True)
 class RowCheck:
@@ -14,7 +16,7 @@ class RowCheck:
     one page keep their own ticks (TECHSPEC/05 §18.4), and a re-read that
     rewrites the row does not carry another reviewer's verdict."""
 
-    STATES: ClassVar[tuple[str, ...]] = ("checked", "unchecked")
+    STATES: ClassVar[tuple[str, ...]] = RowTick.STATES
 
     page_id: str
     ordinal: int

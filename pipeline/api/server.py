@@ -82,7 +82,6 @@ from pipeline.api.page_review_state import (
     PageReviewStateAnswer,
     ReviewTarget,
     TicksRequest,
-    tick_states,
 )
 from pipeline.api.received_request import ReceivedRequest
 from pipeline.api.review_decide_answer import ReviewDecideAnswer
@@ -1317,7 +1316,7 @@ class _Routes:
                 parsed = TicksRequest.from_dict(body or {})
                 archive.set_page_checks(
                     target.page_id,
-                    tick_states(parsed),
+                    parsed.ticks,
                     reviewer_person_id=target.reviewer,
                     actor=target.reviewer,
                 )

@@ -19,7 +19,7 @@ import pytest
 from document.row_adjustments import RowAdjustments
 from loft.live.compat_pages import PageCompatibility, PageExportError
 from loft.live.errors import NotFound
-from loft.live.page_row import PageState, RowCheck, RowLink
+from loft.live.page_row import PageState, RowCheck, RowLink, RowTick
 from loft.live.page_writes import PageWrites
 from loft.live.store import LiveStore
 from pipeline.api.sync import BatchReadings, apply_row_adjustments
@@ -126,8 +126,8 @@ def test_ticks_are_one_change_per_reviewer_and_keep_the_other_reviewer(store: An
             PAGE_ID,
             (RowCheck(page_id=PAGE_ID, ordinal=1, reviewer_person_id="p-alex", state="checked", at="2026-01-01"),),
         )
-    writes.set_checks(PAGE_ID, ((1, "unchecked"),), reviewer_person_id="p-alex", actor="p-alex")
-    writes.set_checks(PAGE_ID, ((1, "checked"),), reviewer_person_id="p-other", actor="p-other")
+    writes.set_checks(PAGE_ID, (RowTick(ordinal=1, state="unchecked"),), reviewer_person_id="p-alex", actor="p-alex")
+    writes.set_checks(PAGE_ID, (RowTick(ordinal=1, state="checked"),), reviewer_person_id="p-other", actor="p-other")
 
     assert {(check.reviewer_person_id, check.state) for check in store.pages.checks(PAGE_ID)} == {
         ("p-alex", "unchecked"),

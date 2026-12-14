@@ -373,13 +373,48 @@ class _Routes:
     ) -> SessionUser | None:
         return auth.session_user_from_cookie(request.cookies.get(auth.GoogleOAuth.COOKIE_NAME))
 
+    def account_for(self, session: SessionUser) -> Any:
+        """The mirror account behind the session, when the live store is bound."""
+        if self.live is None:
+            return None
+        return self.live.accounts.for_email(session.email)
+
+    def person_for(self, session: SessionUser) -> str | None:
+        """The person the signed-in account resolves to. With the live store
+        the accounts mirror is the authority; without it the file-archive
+        fallback matches the person's email."""
+        if self.live is not None:
+            account = self.account_for(session)
+            return account.person_id if account is not None and account.disabled_at is None else None
+        return auth.person_for_email(self.archive, session.email)
+
+    def is_family_member(self, session: SessionUser) -> bool:
+        """Whether the account may read the archive: the live mirror's active
+        invitations, or the configured family list in file-archive mode."""
+        if self.live is not None:
+            account = self.account_for(session)
+            return account is not None and account.disabled_at is None
+        return auth.is_family(session)
+
+    def me_answer(self, session: SessionUser | None) -> MeAnswer:
+        """The identity answer, resolved through the live accounts mirror when
+        one is bound."""
+        if self.live is not None:
+            return auth.me_payload(
+                self.archive,
+                session,
+                resolve_via_accounts=True,
+                account=self.account_for(session) if session is not None else None,
+            )
+        return auth.me_payload(self.archive, session)
+
     def narrator(self, request: Request) -> Narrator | None:
         """The signed-in narrator — the verified session's person. The
         capture API never trusts a client-claimed name."""
         session = self.session_user(request)
         if not session:
             return None
-        person_id = auth.person_for_email(self.archive, session.email)
+        person_id = self.person_for(session)
         people = self.archive.get_identity("people") if person_id else None
         person = next((p for p in people.people if p.id == person_id), None) if people else None
         name = person.name if person else session.name
@@ -436,13 +471,13 @@ class _Routes:
 
     def _register_public_routes(self) -> None:
         """The public surface and the auth flows."""
-        app, archive, client, data_dir, session_user, _projection_document = (
+        app, client, data_dir, session_user, _projection_document, me_answer = (
             self.app,
-            self.archive,
             self.client,
             self.data_dir,
             self.session_user,
             self.projection_document,
+            self.me_answer,
         )
 
         @app.get("/api/health")
@@ -457,7 +492,7 @@ class _Routes:
         def me(request: Request) -> MeAnswer | JSONResponse:
             session = session_user(request)
             logger.info("auth: /me saw %s", "a session" if session else "no session")
-            return AnswerResponse(auth.me_payload(archive, session))
+            return AnswerResponse(me_answer(session))
 
         @app.get("/api/bootstrap")
         def bootstrap(request: Request) -> Any:
@@ -479,7 +514,7 @@ class _Routes:
                     status_code=503,
                 )
             return BootstrapAnswer(
-                me=auth.me_payload(archive, session).to_dict(),
+                me=me_answer(session).to_dict(),
                 index=_projection_document(ProjectionFiles.INDEX),
                 people=_projection_document("people.json"),
                 places=_projection_document("places.json"),
@@ -489,7 +524,8 @@ class _Routes:
             )
 
         @app.post("/api/auth/logout")
-        def logout() -> JSONResponse:
+        def logout(request: Request) -> JSONResponse:
+            auth.revoke_cookie(request.cookies.get(auth.GoogleOAuth.COOKIE_NAME))
             response = JSONResponse({"ok": True})
             response.delete_cookie(auth.GoogleOAuth.COOKIE_NAME, path="/")
             return response
@@ -533,14 +569,10 @@ class _Routes:
             return response
 
         def _set_session_cookie(response: JSONResponse | RedirectResponse, user: SessionUser) -> None:
-            cookie = auth.session_cookie(user)
             response.set_cookie(
                 auth.GoogleOAuth.COOKIE_NAME,
-                cookie,
-                max_age=int(auth.SESSION_MAX_AGE.total_seconds()),
-                httponly=True,
-                samesite="lax",
-                path="/",
+                auth.session_cookie(user),
+                **auth.cookie_options().to_dict(),
             )
 
     def _register_capture_routes(self) -> None:
@@ -863,7 +895,7 @@ class _Routes:
 
     def _register_middleware(self) -> None:
         """The app shell and data middleware: logging, no-cache, origin guard, the family gate."""
-        app = self.app
+        app, live = self.app, self.live
 
         @app.middleware("http")
         async def log_shell_request(request: Request, call_next: Any) -> Any:
@@ -921,11 +953,19 @@ class _Routes:
                     # the API routes each answer their own 401 with their own words
                     if path.startswith("/data/"):
                         return JSONResponse({"ok": False, "error": "sign in to read the archive"}, status_code=401)
-                elif not auth.is_family(session):
-                    # two-tier: the phone gets the fact, the log gets the account —
-                    # a mistyped allowlist entry is otherwise a 403 with no trace
-                    logger.info("gate: refused %s — not on the family list", session.email)
-                    return _refusal(403, "this account is not on the archive's family list")
+                else:
+                    if live is not None:
+                        account = live.accounts.for_email(session.email)
+                        allowed = account is not None and account.disabled_at is None
+                        reason = "not an invited account" if account is None else "account is disabled"
+                    else:
+                        allowed = auth.is_family(session)
+                        reason = "not on the family list"
+                    if not allowed:
+                        # two-tier: the phone gets the fact, the log gets the account —
+                        # a mistyped allowlist entry is otherwise a 403 with no trace
+                        logger.info("gate: refused %s — %s", session.email, reason)
+                        return _refusal(403, "this account is not on the archive's family list")
             return await call_next(request)
 
     def _register_sync_batches_route(self) -> None:
@@ -1661,21 +1701,22 @@ def build_app(
         reprocess=_reprocess,
         read_db=read_db,
     )
-    if not family_members():
-        logger.warning(
-            "family: THE_LOFT_FAMILY_MEMBERS is empty — nobody can read the archive "
-            "until it names the family's Google accounts"
-        )
-    else:
-        malformed = malformed_members()
-        if malformed:
+    if live is None:
+        if not family_members():
             logger.warning(
-                "family: %d entr%s in THE_LOFT_FAMILY_MEMBERS cannot be an email address (%s) — "
-                "those accounts are refused until the list is corrected",
-                len(malformed),
-                "y" if len(malformed) == 1 else "ies",
-                ", ".join(malformed),
+                "family: THE_LOFT_FAMILY_MEMBERS is empty — nobody can read the archive "
+                "until it names the family's Google accounts"
             )
+        else:
+            malformed = malformed_members()
+            if malformed:
+                logger.warning(
+                    "family: %d entr%s in THE_LOFT_FAMILY_MEMBERS cannot be an email address (%s) — "
+                    "those accounts are refused until the list is corrected",
+                    len(malformed),
+                    "y" if len(malformed) == 1 else "ies",
+                    ", ".join(malformed),
+                )
     # the surface's registration order is the order the routes are added
     for register in (
         routes._register_public_routes,

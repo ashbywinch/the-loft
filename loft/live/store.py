@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import ClassVar, Self
 
 from loft.live import item_row, person_row
+from loft.live.accounts import Accounts
 from loft.live.aliases import Aliases
 from loft.live.batch_row import BatchPayload, BatchProjection
 from loft.live.batches import Batches
@@ -108,6 +109,7 @@ class LiveStore:
         self.app_version: str = app_version
         self.lock: threading.RLock = threading.RLock()
         content = ContentStore(database.connection)
+        self.accounts: Accounts = Accounts(database.connection, lock=self.lock)
         self.people: People = People(database.connection)
         self.items: Items = Items(database.connection, content)
         self.reviews: Reviews = Reviews(database.connection, content)

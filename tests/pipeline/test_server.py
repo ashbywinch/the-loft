@@ -203,6 +203,12 @@ def server(tmp_path: Path) -> Iterator[ServerFixture]:
     fixture.close()
 
 
+def _invite_test_accounts(live: LiveStore) -> None:
+    """The fixture's two family logins in the accounts mirror."""
+    live.accounts.invite("alex@example.com", "p-alex", account_id="acct-alex", role="owner")
+    live.accounts.invite("other@example.com", "p-other", account_id="acct-other", role="curator")
+
+
 @pytest.fixture
 def live_server(tmp_path: Path) -> Iterator[ServerFixture]:
     """B1's flipped host: the identity surface writes through the live store,
@@ -210,6 +216,7 @@ def live_server(tmp_path: Path) -> Iterator[ServerFixture]:
     live = LiveStore.in_memory(app_version="test")
     fixture = ServerFixture(make_app_data(tmp_path), MemoryStore(), live=live)
     sync_from_archive(live, fixture.archive)
+    _invite_test_accounts(live)
     yield fixture
     fixture.close()
     live.close()
@@ -585,6 +592,67 @@ def test_me_names_the_family_state(server: ServerFixture) -> None:
     status, raw = server.get("/api/auth/me", cookie=server.cookie)
     assert status == 200
     assert json.loads(raw)["is_family"] is True
+
+
+def test_a_live_account_must_be_invited_and_resolves_to_its_person(
+    live_server: ServerFixture, caplog: pytest.LogCaptureFixture
+) -> None:
+    """C6a: with the live store bound the accounts mirror is the allowlist —
+    an invited account resolves to its person, an uninvited or disabled one
+    is refused with a log line."""
+    import json as _json
+    import logging
+
+    from tools.records import Person
+
+    live = live_server.live
+    assert live is not None
+    status, raw = live_server.get("/api/auth/me", cookie=live_server.cookie)
+    assert status == 200
+    me = _json.loads(raw.decode("utf-8"))
+    assert me["person"] == "p-alex" and me["is_family"] is True
+
+    with live.change(actor="p-alex") as change:
+        change.people.save(Person.from_dict({"id": "p-cousin", "name": "Cousin", "status": "proposed"}))
+    live.accounts.invite("cousin@example.com", "p-cousin", account_id="acct-cousin", role="viewer")
+    cousin = f"{auth.GoogleOAuth.COOKIE_NAME}={auth.session_cookie(SessionUser('cousin@example.com', 'Cousin', ''))}"
+    status, raw = live_server.get("/api/auth/me", cookie=cousin)
+    me = _json.loads(raw.decode("utf-8"))
+    assert status == 200 and me["person"] == "p-cousin" and me["is_family"] is True
+    status, _ = live_server.get("/api/sync/batches", cookie=cousin)
+    assert status == 200
+
+    stranger = _stranger_cookie()
+    with caplog.at_level(logging.INFO):
+        status, body = live_server.get("/api/sync/batches", cookie=stranger)
+    assert status == 403
+    assert b"not on the archive's family list" in body
+    assert "not an invited account" in caplog.text
+    status, raw = live_server.get("/api/auth/me", cookie=stranger)
+    assert _json.loads(raw.decode("utf-8"))["is_family"] is False
+
+    live.accounts.disable("acct-other")
+    status, body = live_server.get("/api/sync/batches", cookie=_other_cookie())
+    assert status == 403
+    status, raw = live_server.get("/api/auth/me", cookie=_other_cookie())
+    me = _json.loads(raw.decode("utf-8"))
+    assert me["is_family"] is False and me["person"] is None
+
+
+def test_logout_revokes_the_session_at_once(live_server: ServerFixture) -> None:
+    """C6b: sign-out moves the server-side session to revoked, so the old
+    cookie fails on the very next request."""
+    import json as _json
+
+    status, _ = live_server.get("/api/bootstrap", cookie=live_server.cookie)
+    assert status == 200
+    status, body = live_server.post("/api/auth/logout", {}, cookie=live_server.cookie)
+    assert status == 200, body
+    status, _ = live_server.get("/api/bootstrap", cookie=live_server.cookie)
+    assert status == 401
+    status, raw = live_server.get("/api/auth/me", cookie=live_server.cookie)
+    assert status == 200
+    assert _json.loads(raw.decode("utf-8"))["authenticated"] is False
 
 
 def test_data_files_require_a_session(server: ServerFixture) -> None:
@@ -1054,6 +1122,7 @@ def test_a_live_capture_assesses_and_saves_the_confirmed_story(tmp_path: Path) -
     capture = ServerFixture(make_app_data(tmp_path), MemoryStore(), client=CaptureChat(), live=live)
     try:
         sync_from_archive(live, capture.archive)
+        _invite_test_accounts(live)
         anchor = {"kind": "place", "id": "pl-marlock", "name": "Marlock"}
         account = "We went to Marlock in May 1963."
         status, assessment = capture.post("/api/assess", {"anchor": anchor, "account": account})

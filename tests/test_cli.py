@@ -125,6 +125,59 @@ def test_db_init_and_verify_are_wired(tmp_path: Path) -> None:
     assert gates.fn.__name__ == "cmd_verify" and gates.gates is True
 
 
+def test_account_commands_are_wired() -> None:
+    args = build_parser().parse_args(["account", "invite", "aria@example.com", "--person", "p-aria"])
+    assert args.fn.__name__ == "cmd_account" and args.email == "aria@example.com" and args.person == "p-aria"
+    assert build_parser().parse_args(["account", "disable", "acct-1"]).fn.__name__ == "cmd_account"
+    assert build_parser().parse_args(["account", "list"]).fn.__name__ == "cmd_account"
+
+
+def test_an_account_can_be_invited_disabled_and_listed_from_the_cli(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from tools.records import Person
+
+    path = tmp_path / "loft.db"
+    assert main(["db", "init", "--path", str(path)]) == 0
+    store = LiveStore.open(path, app_version="test")
+    try:
+        with store.change(actor="import") as change:
+            change.people.save(Person.from_dict({"id": "p-aria", "name": "Aria Barlow", "status": "confirmed"}))
+    finally:
+        store.close()
+    assert (
+        main(
+            [
+                "account",
+                "invite",
+                "Aria@Example.com",
+                "--person",
+                "p-aria",
+                "--account-id",
+                "acct-aria",
+                "--role",
+                "owner",
+                "--path",
+                str(path),
+            ]
+        )
+        == 0
+    )
+    assert "invited aria@example.com" in capsys.readouterr().out
+    assert main(["account", "disable", "acct-aria", "--path", str(path)]) == 0
+    assert "disabled aria@example.com" in capsys.readouterr().out
+    store = LiveStore.open(path, app_version="test")
+    try:
+        account = store.accounts.require("acct-aria")
+        assert account.email == "aria@example.com" and account.person_id == "p-aria"
+        assert not account.is_active
+    finally:
+        store.close()
+    assert main(["account", "list", "--path", str(path)]) == 0
+    output = capsys.readouterr().out
+    assert "acct-aria" in output and "aria@example.com" in output and "disabled" in output
+
+
 def test_the_gates_pass_on_a_fresh_database(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     path = tmp_path / "loft.db"
     assert main(["db", "init", "--path", str(path)]) == 0

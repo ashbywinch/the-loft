@@ -31,6 +31,7 @@ import urllib.parse
 import urllib.request
 from collections.abc import Callable, Mapping
 from datetime import timedelta
+from typing import Any
 from urllib.parse import quote
 
 from google.auth.transport import requests as google_requests
@@ -51,12 +52,14 @@ from pipeline.api.me_answer import MeAnswer
 from pipeline.api.minted_session import MintedSession
 from pipeline.api.oauth_client import OAuthClient
 from pipeline.api.oauth_request import OAuthRequest
+from pipeline.api.session_cookie_options import SessionCookieOptions
+from pipeline.api.session_store import SessionStore
 from pipeline.api.session_user import SessionUser
 from tools.archive import Archive
 
 logger = logging.getLogger(__name__)
 
-SESSION_MAX_AGE = timedelta(days=30)
+SESSION_MAX_AGE = timedelta(hours=12)
 
 
 class GoogleOAuth:
@@ -88,13 +91,16 @@ class AuthState:
         self.oauth_states: dict[str, OAuthRequest] = {}
         self.device_grants: dict[str, DeviceGrant] = {}
         self.recent_sessions: dict[str, MintedSession] = {}
+        self.sessions: SessionStore = SessionStore(ttl_seconds=SESSION_MAX_AGE.total_seconds())
 
     def sweep_stale_states(self) -> None:
-        """Drop the web OAuth states older than the max age."""
+        """Drop the web OAuth states older than the max age, and expired
+        sessions."""
         now = time.time()
         stale = [k for k, v in self.oauth_states.items() if v.is_stale(now)]
         for k in stale:
             self.oauth_states.pop(k, None)
+        self.sessions.prune()
 
 
 # The process's one in-flight login store — the auth functions read and
@@ -137,17 +143,9 @@ def _client_config() -> OAuthClient | None:
     )
 
 
-def session_cookie(user: SessionUser) -> str:
-    """The signed session cookie carrying the verified identity — the one way a
-    session is minted (the OAuth callback, the device flow, the tests)."""
-    return _serializer().dumps(user.to_dict())
-
-
-def session_user_from_cookie(cookie: str | None) -> SessionUser | None:
-    """The verified session identity from the ``session`` cookie, or None.
-
-    Accepts the raw Cookie header (``session=<payload>; …``) or the bare
-    payload — the serializer must never see the name= prefix."""
+def _cookie_payload(cookie: str | None) -> str | None:
+    """The cookie's signed payload from the raw Cookie header or bare value —
+    the serializer must never see the name= prefix."""
     if not cookie:
         return None
     if f"{GoogleOAuth.COOKIE_NAME}=" in cookie:
@@ -157,10 +155,44 @@ def session_user_from_cookie(cookie: str | None) -> SessionUser | None:
                 cookie = value
                 break
     try:
-        payload = _serializer().loads(cookie, max_age=int(SESSION_MAX_AGE.total_seconds()))
+        return str(_serializer().loads(cookie, max_age=int(SESSION_MAX_AGE.total_seconds())))
     except (BadSignature, SignatureExpired):
         return None
-    return SessionUser.from_dict(payload)
+
+
+def session_cookie(user: SessionUser) -> str:
+    """Mint a server-side session and return its signed cookie value — the
+    one way a session is created (the OAuth callback, the device flow, the
+    tests). The cookie carries only the session id; the server is the
+    authority."""
+    session_id = _auth_state.sessions.start(user)
+    return _serializer().dumps(session_id)
+
+
+def session_user_from_cookie(cookie: str | None) -> SessionUser | None:
+    """The verified session identity from the ``session`` cookie, or None
+    when the session is absent, expired, revoked or tampered with.
+
+    Accepts the raw Cookie header (``session=<payload>; …``) or the bare
+    payload."""
+    session_id = _cookie_payload(cookie)
+    if session_id is None:
+        return None
+    return _auth_state.sessions.user(session_id)
+
+
+def revoke_cookie(cookie: str | None) -> bool:
+    """Revoke the session a cookie names; returns whether it was live."""
+    session_id = _cookie_payload(cookie)
+    if session_id is None:
+        return False
+    return _auth_state.sessions.revoke(session_id)
+
+
+def cookie_options() -> SessionCookieOptions:
+    """The session cookie's attributes: HttpOnly, Secure, SameSite=Strict,
+    short-lived and scoped to the whole app."""
+    return SessionCookieOptions(max_age=int(SESSION_MAX_AGE.total_seconds()))
 
 
 def login_url() -> LoginAnswer:
@@ -234,11 +266,24 @@ def person_for_email(archive: Archive, email: str | None) -> str | None:
     return None
 
 
-def me_payload(archive: Archive, session: SessionUser | None) -> MeAnswer:
-    """The /api/auth/me answer — the authenticated identity + the archive
-    person the email maps to (null when the account isn't in the archive)."""
+def me_payload(
+    archive: Archive,
+    session: SessionUser | None,
+    *,
+    resolve_via_accounts: bool = False,
+    account: Any = None,
+) -> MeAnswer:
+    """The /api/auth/me answer — the authenticated identity + the person the
+    account resolves to (null when the account is not invited or disabled).
+
+    With `resolve_via_accounts` the live store's accounts mirror is the
+    authority; without it the file-archive fallback resolves from the
+    people's email and the configured family list."""
     if session is None:
         return MeAnswer.anonymous()
+    if resolve_via_accounts:
+        active = account is not None and account.disabled_at is None
+        return MeAnswer.signed_in(session, account.person_id if active else None, active)
     return MeAnswer.signed_in(session, person_for_email(archive, session.email), is_family(session))
 
 

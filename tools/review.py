@@ -440,7 +440,11 @@ def _review_user(*, who: str, claim: str, facts: ReviewContext, conversation: st
             "who cannot be the person it happened to. A missing record is not a "
             "contradiction, and a detail worth keeping goes in a finding. A hedge "
             "about their own memory ('I thought it was Nora') does not soften the "
-            "flag; it decides the confidence.",
+            "flag: the hedge qualifies the reviewer's certainty, not the "
+            "proposition their words place ('Nora died in the war'). Measure that "
+            "proposition against the records, then set the confidence from the "
+            "hedge. A belief about the event carries the event's content; it is "
+            "not exempt from the records.",
             "Your question asks for what only the reviewer can supply: one thing, "
             "about what you still need. Once they have said they cannot recall, "
             "nothing they can supply remains — state what you will do with the "

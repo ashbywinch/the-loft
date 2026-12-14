@@ -76,6 +76,13 @@ from pipeline.api.me_answer import MeAnswer
 from pipeline.api.narrator import Narrator
 from pipeline.api.ok_answer import OkAnswer
 from pipeline.api.page_processing_answer import PageProcessingAnswer
+from pipeline.api.page_review_state import (
+    DocumentReviewState,
+    LinksRequest,
+    PageReviewStateAnswer,
+    ReviewTarget,
+    TicksRequest,
+)
 from pipeline.api.received_request import ReceivedRequest
 from pipeline.api.review_decide_answer import ReviewDecideAnswer
 from pipeline.api.review_decide_request import ReviewDecideRequest
@@ -317,6 +324,30 @@ def _refusal(status_code: int, refusal: Exception | str) -> JSONResponse:
     so the shape (`ok` false + the reason the family sees) has one home; a
     raised error refuses with its own message."""
     return JSONResponse(ErrorAnswer(str(refusal)).to_dict(), status_code=status_code)
+
+
+def _document_review_state(
+    batch_id: str,
+    pages: list[str],
+    live: BatchStore | None,
+    reviewer: str | None,
+) -> DocumentReviewState | None:
+    """The signed-in reviewer's ticks and the page's insertion links for the
+    draft payload (C5e-v-ii): a device switch restores them. A file-only
+    server has no live page records to read."""
+    if live is None:
+        return None
+    ticks: dict[str, dict[str, str]] = {}
+    links: dict[str, list[dict[str, Any]]] = {}
+    for page_name in pages:
+        page_id = page_id_of(batch_id, page_name)
+        ticks[page_name] = {
+            str(check.ordinal): check.state
+            for check in live.pages.checks(page_id)
+            if check.reviewer_person_id == reviewer
+        }
+        links[page_name] = [link.to_dict() for link in live.pages.links(page_id)]
+    return DocumentReviewState(ticks=ticks, links=links)
 
 
 @dataclass
@@ -958,11 +989,13 @@ class _Routes:
 
     def _register_sync_drafts_route(self) -> None:
         """The sync agent’s drafts."""
-        app, session_user, work_dir, registry_dir = (
+        app, session_user, work_dir, registry_dir, live, narrator = (
             self.app,
             self.session_user,
             self.work_dir,
             self.registry_dir,
+            self.live,
+            self.narrator,
         )
 
         @app.get("/api/sync/batch/{batch_id}/drafts")
@@ -976,6 +1009,8 @@ class _Routes:
             opened: the document's maps are cut to that page. The row screen
             needs one page, not every document and page in the batch."""
             _require_signed_in(session_user, request, message="sign in to read the drafts")
+            mine = narrator(request)
+            reviewer = mine.person if mine is not None else None
             try:
                 record = load_batch(batch_id, registry_dir)
                 # the REGISTRY's boundary is the review's record: its status,
@@ -1011,6 +1046,7 @@ class _Routes:
                         if readings.page_status(p) in (PageStatus.ROWS_ADJUSTED, PageStatus.TRANSCRIPTS_PROPOSED)
                     ]
                     boundary = by_pages.get(tuple(document.get("pages", [])))
+                    review_state = _document_review_state(batch_id, text_pages, live, reviewer)
                     documents.append(
                         {
                             **document,
@@ -1021,6 +1057,7 @@ class _Routes:
                             "status": (boundary.status if boundary is not None else None) or Document.DRAFT,
                             "pages_ready": pages_ready,
                             "ready": bool(text_pages) and len(pages_ready) == len(text_pages),
+                            **(review_state.to_dict() if review_state is not None else {}),
                         }
                     )
                 raw_doc = request.query_params.get("doc")
@@ -1041,7 +1078,16 @@ class _Routes:
                         return JSONResponse({"error": "no such page"}, status_code=400)
                     page_name = document_pages[page_number]
                     checked_pages = sorted((chosen.get("adjusted_rows") or {}).keys())
-                    for key in ("texts", "layouts", "orientations", "row_adjustments", "adjusted_rows", "tints"):
+                    for key in (
+                        "texts",
+                        "layouts",
+                        "orientations",
+                        "row_adjustments",
+                        "adjusted_rows",
+                        "tints",
+                        "ticks",
+                        "links",
+                    ):
                         value = chosen.get(key)
                         if isinstance(value, dict):
                             chosen[key] = {page_name: value[page_name]} if page_name in value else {}
@@ -1245,6 +1291,59 @@ class _Routes:
                 violations=correction.violations,
                 tints=correction.tints,
             ).to_dict()
+
+    def _register_page_review_state_routes(self) -> None:
+        """The reviewer's ticks and insertion links, written through the page
+        service — one change per request, one request per change."""
+        app, archive, narrator = self.app, self.archive, self.narrator
+
+        def _reviewer(request: Request, batch_id: str, page: str, message: str) -> ReviewTarget | JSONResponse:
+            mine = _require_signed_in(narrator, request, message=message)
+            if not BATCH_ID.match(batch_id) or not safe_page_name(page):
+                return JSONResponse({"error": "invalid batch or page name"}, status_code=400)
+            if not mine.person:
+                return JSONResponse({"error": "the signed-in account is not a person in the archive"}, status_code=409)
+            return ReviewTarget(page_id=page_id_of(batch_id, page), reviewer=mine.person)
+
+        @app.post("/api/sync/batch/{batch_id}/page/{page:path}/ticks")
+        def sync_page_ticks(batch_id: str, page: str, request: Request, body: Mapping[str, Any] | None = None) -> Any:
+            """The reviewer's ticks on one page — one change, replacing only
+            this reviewer's ticks; another reviewer's stay."""
+            target = _reviewer(request, batch_id, page, "sign in to check rows")
+            if isinstance(target, JSONResponse):
+                return target
+            try:
+                parsed = TicksRequest.from_dict(body or {})
+                archive.set_page_checks(
+                    target.page_id,
+                    parsed.ticks,
+                    reviewer_person_id=target.reviewer,
+                    actor=target.reviewer,
+                )
+            except (ArchiveError, LiveError) as exc:
+                return JSONResponse({"error": str(exc)}, status_code=409)
+            except ValueError as exc:
+                return JSONResponse({"error": str(exc)}, status_code=400)
+            return PageReviewStateAnswer(batch_id=batch_id, page=page).to_dict()
+
+        @app.post("/api/sync/batch/{batch_id}/page/{page:path}/links")
+        def sync_page_links(batch_id: str, page: str, request: Request, body: Mapping[str, Any] | None = None) -> Any:
+            """The page's insertion links — one change for the placement."""
+            target = _reviewer(request, batch_id, page, "sign in to place phrases")
+            if isinstance(target, JSONResponse):
+                return target
+            try:
+                parsed = LinksRequest.from_dict(body or {})
+                archive.set_page_links(
+                    target.page_id,
+                    tuple(link.to_row(target.page_id) for link in parsed.links),
+                    actor=target.reviewer,
+                )
+            except (ArchiveError, LiveError) as exc:
+                return JSONResponse({"error": str(exc)}, status_code=409)
+            except ValueError as exc:
+                return JSONResponse({"error": str(exc)}, status_code=400)
+            return PageReviewStateAnswer(batch_id=batch_id, page=page).to_dict()
 
     def _register_sync_decision_routes(self) -> None:
         """The sync agent’s approvals and confirmations."""
@@ -1590,6 +1689,7 @@ def build_app(
         routes._register_sync_drafts_route,
         routes._register_sync_page_routes,
         routes._register_row_adjustment_route,
+        routes._register_page_review_state_routes,
         routes._register_sync_decision_routes,
         routes._register_identify_routes,
         routes._register_identify_decide_route,

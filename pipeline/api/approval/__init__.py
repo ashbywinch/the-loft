@@ -11,11 +11,11 @@ the archive keeps its supersede history and never gets a second item."""
 
 from __future__ import annotations
 
+from document.document_facts import DocumentFacts
 from pipeline.api.approval.agreement_for import agreement_for
 from pipeline.api.approval.approval import Approval
 from pipeline.api.approval.approval_context import ApprovalContext
 from pipeline.api.approval.approve_page import approve_page
-from pipeline.api.approval.document_facts import DocumentFacts
 from pipeline.api.approval.page_agreement import PageAgreement
 
 __all__ = ["agreement_for", "Approval", "ApprovalContext", "approve_page", "DocumentFacts", "PageAgreement"]

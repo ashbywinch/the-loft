@@ -113,6 +113,11 @@ makes it from the previous:
   closes it at a sign-off) proposes the pages; the review confirms the
   grouping; confirmation creates the record. Pages arrive ordered and
   not interleaved.
+- **`DocumentFacts`** — the document's title, date and precision: the facts an
+  item cannot exist without, and only the reviewer knows them
+  (`document/document_facts.py`). One record and one wire shape (`title`,
+  `date`, `date_precision`) — the page approval, the document confirmation, the
+  boundary record and the drafts payload all read it, so a fact is stated once.
 - **Page references are stable and verified**: a document references its
   pages by each scan's id and sha256. Loading a document verifies the
   image's current sha against the recorded one — a moved, renamed, or
@@ -133,13 +138,12 @@ image where the front end needs it. The review's case-sheet draws stay
 where they are for the moment (parked).
 
 **The transcription and its report.** `Vlm(VlmOptions)` performs the
-page's vision readings — text, orientation, the row-kind metadata —
-with the self-report: token usage plus the
-guessed-word flags (the model's own "I am guessing at this word" notes)
-— the review surface can mark guessy words without trusting machine
-confidence beyond a flag. The per-page **reading blob** is the read
-record and the cache: input-sha skip (a page whose image is unchanged is
-never re-read), token usage per page, alongside the page itself.
+page's vision readings — text, orientation, the row-kind metadata — and
+records token usage. The per-page **reading blob** is the read record and
+the cache: input-sha skip (a page whose image is unchanged is never
+re-read), token usage per page, alongside the page itself. The model's
+model does not self-report per-word doubt: the reading carries text and
+kinds, not word-level flags.
 `VlmOptions` is the constructor config: model, base URL, prompt,
 timeouts, cache toggles.
 
@@ -339,7 +343,7 @@ classDiagram
         class Rows { from_words(words, page); adjust(lines); text + stage per row }
         class Rectangle
         class Verdict
-        class Vlm { transcribe, orientation, kinds, selfreport }
+        class Vlm { transcribe, orientation, kinds }
         class VlmOptions
     }
     namespace "loft/pipeline" {

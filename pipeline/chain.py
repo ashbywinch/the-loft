@@ -701,7 +701,7 @@ class BatchRun(Batch):
         and the drawn-lines sha, and the reading carries that sha too, so the
         next pass does not read the page again."""
         readings = BatchReadings(self.work_dir, self.batch_id)
-        words = self._correction_words(page, existing, readings)
+        words = self._correction_words(page, existing, readings, image_path)
         image = Image.open(image_path)
         width, height = (existing.width, existing.height) if existing else (image.width, image.height)
         rotation = existing.rotation if existing else 0
@@ -735,19 +735,33 @@ class BatchRun(Batch):
         )
         print(f"read: {page} re-read against {len(correction.adjustments.lines)} drawn line(s) -> {len(filled)} rows")
 
-    def _correction_words(self, page: str, existing: RowsReading | None, readings: BatchReadings) -> list[Word]:
+    def _correction_words(
+        self,
+        page: str,
+        existing: RowsReading | None,
+        readings: BatchReadings,
+        image_path: Path,
+    ) -> list[Word]:
         """The words a corrected re-read groups: the reading blob's bound, the
-        words file's unbound. A page with none fails loudly — the correction
-        would silently drop every word."""
+        words file's unbound.
+
+        A page with no words is read NOW and its drawn lines group that read:
+        the correction is the authority on where the rows are, and refusing to
+        re-read the page for want of a words file left exactly those pages
+        unreadable (a page corrected before its first read, or one whose words
+        artefact was never written)."""
         if self.stages is not None:
             words = list(existing.words) if existing is not None else []
-            if not words:
-                raise PipelineError(f"{page}: no words to re-read against — the read stage must write them first")
+        else:
+            words_path = readings.words_path(page)
+            words = (
+                list(Words.from_dict(json.loads(words_path.read_text(encoding="utf-8"))))
+                if words_path.is_file()
+                else []
+            )
+        if words:
             return words
-        words_path = readings.words_path(page)
-        if not words_path.is_file():
-            raise PipelineError(f"{page}: no words to re-read against — the read stage must write them first")
-        return list(Words.from_dict(json.loads(words_path.read_text(encoding="utf-8"))))
+        return list(reading_for_page(Image.open(image_path)).words)
 
     def process(
         self,

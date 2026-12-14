@@ -68,6 +68,12 @@ class EventsTable(Table):
         rows = self.connection.execute("SELECT DISTINCT entity_kind FROM events").fetchall()
         return {str(row["entity_kind"]) for row in rows}
 
+    def actors(self) -> list[sqlite3.Row]:
+        """Every distinct actor the log names — the attribution gate's read."""
+        return self.connection.execute(
+            "SELECT DISTINCT actor_kind, actor_id FROM events ORDER BY actor_kind, actor_id"
+        ).fetchall()
+
     def for_change(self, change_id: str) -> list[sqlite3.Row]:
         """One change's events, in sequence order — the withdrawal's target."""
         return self.connection.execute(

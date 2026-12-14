@@ -59,6 +59,10 @@ def test_an_invite_refuses_an_unknown_person_and_a_duplicate_email(store: Any) -
     _seed_people(store)
     with pytest.raises(NotFound, match="p-missing"):
         store.accounts.invite("alex@example.com", "p-missing")
-    store.accounts.invite("alex@example.com", "p-alex")
+    store.accounts.invite("alex@example.com", "p-alex", account_id="acct-alex")
     with pytest.raises(Conflict, match="already exists"):
         store.accounts.invite("ALEX@example.com", "p-other")
+    with pytest.raises(Conflict, match="acct-alex"):
+        store.accounts.invite("other@example.com", "p-other", account_id="acct-alex")
+    with pytest.raises(NotFound, match="p-missing"):
+        store.accounts.link_person("acct-alex", "p-missing")

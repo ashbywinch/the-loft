@@ -61,13 +61,16 @@ class Accounts:
         created_at: str | None = None,
     ) -> Account:
         """Mirror an invited account: its email and the person it resolves to."""
-        if PeopleTable(self.connection).select(person_id) is None:
-            raise NotFound(f"no person {person_id}")
         with self._guard():
+            if PeopleTable(self.connection).select(person_id) is None:
+                raise NotFound(f"no person {person_id}")
             if self.for_email(email) is not None:
                 raise Conflict(f"an account already exists for {email}")
+            account_id = account_id or f"acct-{uuid.uuid4().hex}"
+            if self.get(account_id) is not None:
+                raise Conflict(f"account {account_id} already exists")
             account = Account(
-                account_id=account_id or f"acct-{uuid.uuid4().hex}",
+                account_id=account_id,
                 person_id=person_id,
                 email=email,
                 role=role,
@@ -78,9 +81,9 @@ class Accounts:
 
     def link_person(self, account_id: str, person_id: str) -> Account:
         """Point an account at a person; a missing person is refused."""
-        if PeopleTable(self.connection).select(person_id) is None:
-            raise NotFound(f"no person {person_id}")
         with self._guard():
+            if PeopleTable(self.connection).select(person_id) is None:
+                raise NotFound(f"no person {person_id}")
             current = self.require(account_id)
             updated = replace(current, person_id=person_id)
             self._write(updated)

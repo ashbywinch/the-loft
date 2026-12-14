@@ -23,6 +23,7 @@
  */
 
 import { el } from "../ui.js";
+import { csrfFetch } from "../csrf.js";
 import { dateFromParts, dateLabel, dateParts, precisionFor, validDateValue } from "../date.js";
 import { navigate } from "../router.js";
 import { gateScreen } from "../gate.js";
@@ -364,7 +365,7 @@ export function linksRequest(points) {
  *  an unhandled rejection. */
 async function postPageState(session, page, kind, body) {
   try {
-    const res = await fetch(
+    const res = await csrfFetch(
       `/api/sync/batch/${encodeURIComponent(session.batch.batchId)}/page/${encodeURIComponent(page)}/${kind}`,
       {
         method: "POST",
@@ -722,7 +723,7 @@ export function outboxDrop(payload) {
 }
 
 async function postConfirmation(payload) {
-  const res = await fetch("/api/sync/confirmations", {
+  const res = await csrfFetch("/api/sync/confirmations", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),
@@ -731,7 +732,7 @@ async function postConfirmation(payload) {
 }
 
 async function postApproval(payload) {
-  const res = await fetch("/api/sync/approvals", {
+  const res = await csrfFetch("/api/sync/approvals", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),
@@ -2674,9 +2675,12 @@ function nextAvailableAfter(doc, batch, from) {
 async function rereadPage(session) {
   const { batchId, page } = currentPage(session);
   try {
-    const res = await fetch(`/api/sync/batch/${encodeURIComponent(batchId)}/page/${encodeURIComponent(page)}/reread`, {
-      method: "POST",
-    });
+    const res = await csrfFetch(
+      `/api/sync/batch/${encodeURIComponent(batchId)}/page/${encodeURIComponent(page)}/reread`,
+      {
+        method: "POST",
+      },
+    );
     if (!res.ok) return;
     const data = await (
       await fetch(`/api/sync/batch/${encodeURIComponent(batchId)}/drafts`, { headers: { Accept: "application/json" } })

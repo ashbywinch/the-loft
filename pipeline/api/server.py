@@ -24,7 +24,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, ClassVar
 
 import uvicorn
 from fastapi import FastAPI, Request
@@ -83,6 +83,7 @@ from pipeline.api.page_review_state import (
     ReviewTarget,
     TicksRequest,
 )
+from pipeline.api.rate_limiter import RateLimiter
 from pipeline.api.received_request import ReceivedRequest
 from pipeline.api.review_decide_answer import ReviewDecideAnswer
 from pipeline.api.review_decide_request import ReviewDecideRequest
@@ -96,6 +97,7 @@ from pipeline.api.rotate_page_request import RotatePageRequest
 from pipeline.api.row_adjustments_answer import RowAdjustmentsAnswer
 from pipeline.api.save_answer import SaveAnswer
 from pipeline.api.save_request import SaveRequest
+from pipeline.api.service_token import ServiceToken
 from pipeline.api.session_user import SessionUser
 from pipeline.api.sync import (
     BATCH_ID,
@@ -356,6 +358,8 @@ class _Routes:
     and the directories — with the shared read helpers and one registration
     method per surface group."""
 
+    REQUEST_BODY_CAP: ClassVar[int] = 4 * 1024 * 1024
+
     app: FastAPI
     archive: Archive
     live: BatchStore | None
@@ -366,6 +370,7 @@ class _Routes:
     outbox: Outbox
     reprocess: Callable[[str, str], None] | None
     read_db: bool
+    service_token: ServiceToken
 
     @staticmethod
     def session_user(
@@ -470,7 +475,7 @@ class _Routes:
             _ = write_continuity(self.data_dir, connection, now=datetime.now(UTC))
 
     def _register_public_routes(self) -> None:
-        """The public surface and the auth flows."""
+        """The public surface: health, the one boot read, and the internal probe."""
         app, client, data_dir, session_user, _projection_document, me_answer = (
             self.app,
             self.client,
@@ -483,16 +488,6 @@ class _Routes:
         @app.get("/api/health")
         def health() -> HealthAnswer:
             return HealthAnswer(ai=client is not None)
-
-        @app.get("/api/auth/login", response_model=None)
-        def login() -> LoginAnswer | JSONResponse:
-            return AnswerResponse(auth.login_url())
-
-        @app.get("/api/auth/me", response_model=None)
-        def me(request: Request) -> MeAnswer | JSONResponse:
-            session = session_user(request)
-            logger.info("auth: /me saw %s", "a session" if session else "no session")
-            return AnswerResponse(me_answer(session))
 
         @app.get("/api/bootstrap")
         def bootstrap(request: Request) -> Any:
@@ -523,17 +518,65 @@ class _Routes:
                 continuity=self.continuity(),
             )
 
+        @app.get("/internal/health")
+        def internal_health() -> OkAnswer:
+            """The daemon's liveness check on the service's internal surface."""
+            return OkAnswer()
+
+    def _register_auth_routes(self) -> None:
+        """The sign-in flow, the session cookie and its CSRF cookie."""
+        app, session_user, me_answer = self.app, self.session_user, self.me_answer
+        limiter = RateLimiter()
+
+        def _limited(request: Request) -> JSONResponse | None:
+            key = request.client.host if request.client else "unknown"
+            if limiter.allow(key):
+                return None
+            return JSONResponse({"ok": False, "error": "too many sign-in attempts — wait a minute"}, status_code=429)
+
+        def _set_session_cookie(response: JSONResponse | RedirectResponse, user: SessionUser) -> None:
+            cookie = auth.session_cookie(user)
+            response.set_cookie(
+                auth.GoogleOAuth.COOKIE_NAME,
+                cookie,
+                **auth.cookie_options().to_dict(),
+            )
+            response.set_cookie(
+                auth.GoogleOAuth.CSRF_COOKIE_NAME,
+                auth.csrf_token_from_cookie(cookie) or "",
+                **auth.csrf_cookie_options().to_dict(),
+            )
+
+        @app.get("/api/auth/login", response_model=None)
+        def login(request: Request) -> LoginAnswer | JSONResponse:
+            limited = _limited(request)
+            if limited is not None:
+                return limited
+            return AnswerResponse(auth.login_url())
+
+        @app.get("/api/auth/me", response_model=None)
+        def me(request: Request) -> MeAnswer | JSONResponse:
+            session = session_user(request)
+            logger.info("auth: /me saw %s", "a session" if session else "no session")
+            return AnswerResponse(me_answer(session))
+
         @app.post("/api/auth/logout")
         def logout(request: Request) -> JSONResponse:
             auth.revoke_cookie(request.cookies.get(auth.GoogleOAuth.COOKIE_NAME))
             response = JSONResponse({"ok": True})
             response.delete_cookie(auth.GoogleOAuth.COOKIE_NAME, path="/")
+            response.delete_cookie(auth.GoogleOAuth.CSRF_COOKIE_NAME, path="/")
             return response
 
-        @app.get("/api/auth/callback")
-        def callback(code: str = "", state: str = "", error: str = "") -> RedirectResponse:
+        @app.get("/api/auth/callback", response_model=None)
+        def callback(
+            request: Request, code: str = "", state: str = "", error: str = ""
+        ) -> RedirectResponse | JSONResponse:
             """Google's OAuth callback — FastAPI decodes the percent-encoded
             query."""
+            limited = _limited(request)
+            if limited is not None:
+                return limited
             if error:
                 return RedirectResponse(auth.callback_error_url(f"google:{error}"))
             user = auth.exchange_code(code, state) if code and state else None
@@ -544,14 +587,20 @@ class _Routes:
             return response
 
         @app.get("/api/auth/device/start", response_model=None)
-        def device_start() -> DeviceStartAnswer | JSONResponse:
+        def device_start(request: Request) -> DeviceStartAnswer | JSONResponse:
+            limited = _limited(request)
+            if limited is not None:
+                return limited
             return AnswerResponse(auth.start_device_grant())
 
         @app.post("/api/auth/device/poll", response_model=None)
-        def device_poll(body: Mapping[str, Any]) -> DevicePollReply | JSONResponse:
+        def device_poll(request: Request, body: Mapping[str, Any]) -> DevicePollReply | JSONResponse:
             """The device grant's poll (headless tools; the browser uses the web
             flow). The cookie rides the complete NAVIGATION, never this response
             — the phone's network rejects fetch-carried cookies."""
+            limited = _limited(request)
+            if limited is not None:
+                return limited
             answer = auth.poll_device_grant(DevicePollRequest.from_dict(body).state)
             if answer.status == "ok":
                 return AnswerResponse(DevicePollReply.completed())
@@ -567,13 +616,6 @@ class _Routes:
             _set_session_cookie(response, minted)
             logger.info("auth: device complete — session cookie issued for %s", minted.email)
             return response
-
-        def _set_session_cookie(response: JSONResponse | RedirectResponse, user: SessionUser) -> None:
-            response.set_cookie(
-                auth.GoogleOAuth.COOKIE_NAME,
-                auth.session_cookie(user),
-                **auth.cookie_options().to_dict(),
-            )
 
     def _register_capture_routes(self) -> None:
         """The memory-capture surface: assess, save and delete."""
@@ -922,12 +964,30 @@ class _Routes:
             return response
 
         @app.middleware("http")
+        async def service_guard(request: Request, call_next: Any) -> Any:
+            # The daemon's internal surface takes the bearer service token; an
+            # unconfigured or wrong token is refused before any route runs.
+            if request.url.path.startswith("/internal/"):
+                if not self.service_token.configured:
+                    return JSONResponse({"ok": False, "error": "the service token is not configured"}, status_code=503)
+                if not self.service_token.authorizes(request.headers.get("authorization")):
+                    return JSONResponse({"ok": False, "error": "a valid service token is required"}, status_code=401)
+            return await call_next(request)
+
+        @app.middleware("http")
         async def origin_guard(request: Request, call_next: Any) -> Any:
-            # CSRF guard for the write APIs: a page on another origin must not
+            # Origin guard for the write APIs: a page on another origin must not
             # POST to the household server. The app's own fetches carry the
             # server's origin (or none, for curl); the auth endpoints are
-            # exempt (the flow redirects cross-origin).
-            if request.method == "POST" and not request.url.path.startswith("/api/auth/"):
+            # exempt (the flow redirects cross-origin). A body over the cap is
+            # refused before any route reads it.
+            if request.method in ("POST", "PUT", "PATCH", "DELETE"):
+                raw_length = request.headers.get("content-length")
+                if raw_length is not None:
+                    length = int(raw_length) if raw_length.isdigit() else 0
+                    if length > self.REQUEST_BODY_CAP:
+                        return JSONResponse({"ok": False, "error": "request body too large"}, status_code=413)
+            if request.method in ("POST", "PUT", "PATCH", "DELETE") and not request.url.path.startswith("/api/auth/"):
                 origin = request.headers.get("origin")
                 if origin:
                     host = request.headers.get("host", "")
@@ -943,10 +1003,23 @@ class _Routes:
             # family. The app shell stays
             # public so the gate can load, and so does sign-in itself.
             path = request.url.path
+            cookie = request.cookies.get(auth.GoogleOAuth.COOKIE_NAME)
+            write = request.method in ("POST", "PUT", "PATCH", "DELETE")
+            # logout is a write on the auth surface: require the CSRF token
+            # when a live session is signing out. The other auth routes are
+            # the sign-in flow itself and need no session.
+            if (
+                path == "/api/auth/logout"
+                and write
+                and auth.session_from_cookie(cookie) is not None
+                and not auth.csrf_matches(cookie, request.headers.get("x-csrf-token"))
+            ):
+                return JSONResponse({"ok": False, "error": "missing or invalid CSRF token"}, status_code=403)
             # first match is public: the sign-in flow and the health probe. Every
             # other /api path and every /data path is the archive.
             if path.startswith(("/data/", "/api/")) and not path.startswith(("/api/auth/", "/api/health")):
-                session = auth.session_user_from_cookie(request.cookies.get(auth.GoogleOAuth.COOKIE_NAME))
+                session_record = auth.session_from_cookie(cookie)
+                session = None if session_record is None else session_record.user
                 if session is None:
                     # the projection files have no route of their own to answer a
                     # 401 (a static mount serves them), so the guard answers here;
@@ -966,6 +1039,8 @@ class _Routes:
                         # a mistyped allowlist entry is otherwise a 403 with no trace
                         logger.info("gate: refused %s — %s", session.email, reason)
                         return _refusal(403, "this account is not on the archive's family list")
+                    if write and not auth.csrf_matches(cookie, request.headers.get("x-csrf-token")):
+                        return JSONResponse({"ok": False, "error": "missing or invalid CSRF token"}, status_code=403)
             return await call_next(request)
 
     def _register_sync_batches_route(self) -> None:
@@ -1700,6 +1775,7 @@ def build_app(
         outbox=outbox,
         reprocess=_reprocess,
         read_db=read_db,
+        service_token=ServiceToken.from_env(_env),
     )
     if live is None:
         if not family_members():
@@ -1720,6 +1796,7 @@ def build_app(
     # the surface's registration order is the order the routes are added
     for register in (
         routes._register_public_routes,
+        routes._register_auth_routes,
         routes._register_capture_routes,
         routes._register_review_routes,
         routes._register_review_decide_route,

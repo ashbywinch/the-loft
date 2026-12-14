@@ -22,6 +22,7 @@ a class in its own module next to this one; each owns its wire shape.
 
 from __future__ import annotations
 
+import hmac
 import logging
 import os
 import secrets
@@ -52,6 +53,7 @@ from pipeline.api.me_answer import MeAnswer
 from pipeline.api.minted_session import MintedSession
 from pipeline.api.oauth_client import OAuthClient
 from pipeline.api.oauth_request import OAuthRequest
+from pipeline.api.server_session import ServerSession
 from pipeline.api.session_cookie_options import SessionCookieOptions
 from pipeline.api.session_store import SessionStore
 from pipeline.api.session_user import SessionUser
@@ -77,6 +79,7 @@ class GoogleOAuth:
     _DEVICE_CODE_URL = "https://oauth2.googleapis.com/device/code"
     _DEVICE_TOKEN_URL = "https://oauth2.googleapis.com/token"
     COOKIE_NAME = "session"
+    CSRF_COOKIE_NAME = "csrf"
 
 
 class AuthState:
@@ -169,16 +172,37 @@ def session_cookie(user: SessionUser) -> str:
     return _serializer().dumps(session_id)
 
 
+def session_from_cookie(cookie: str | None) -> ServerSession | None:
+    """The active server-side session a cookie names, or None when it is
+    absent, expired, revoked or tampered with."""
+    session_id = _cookie_payload(cookie)
+    if session_id is None:
+        return None
+    return _auth_state.sessions.session(session_id)
+
+
 def session_user_from_cookie(cookie: str | None) -> SessionUser | None:
     """The verified session identity from the ``session`` cookie, or None
     when the session is absent, expired, revoked or tampered with.
 
     Accepts the raw Cookie header (``session=<payload>; …``) or the bare
     payload."""
-    session_id = _cookie_payload(cookie)
-    if session_id is None:
-        return None
-    return _auth_state.sessions.user(session_id)
+    session = session_from_cookie(cookie)
+    return None if session is None else session.user
+
+
+def csrf_token_from_cookie(cookie: str | None) -> str | None:
+    """The CSRF token bound to the active session a cookie names."""
+    session = session_from_cookie(cookie)
+    return None if session is None else session.csrf_token
+
+
+def csrf_matches(cookie: str | None, token: str | None) -> bool:
+    """Whether a write's CSRF header matches the session's bound token."""
+    expected = csrf_token_from_cookie(cookie)
+    if expected is None or not token:
+        return False
+    return hmac.compare_digest(expected, token)
 
 
 def revoke_cookie(cookie: str | None) -> bool:
@@ -193,6 +217,12 @@ def cookie_options() -> SessionCookieOptions:
     """The session cookie's attributes: HttpOnly, Secure, SameSite=Strict,
     short-lived and scoped to the whole app."""
     return SessionCookieOptions(max_age=int(SESSION_MAX_AGE.total_seconds()))
+
+
+def csrf_cookie_options() -> SessionCookieOptions:
+    """The CSRF cookie is readable by the app's own scripts (so they can echo
+    it in the header), and otherwise carries the session cookie's guards."""
+    return SessionCookieOptions(max_age=int(SESSION_MAX_AGE.total_seconds()), httponly=False)
 
 
 def login_url() -> LoginAnswer:

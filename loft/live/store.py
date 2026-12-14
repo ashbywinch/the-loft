@@ -12,7 +12,7 @@ import sqlite3
 import threading
 from dataclasses import replace
 from pathlib import Path
-from typing import Self
+from typing import ClassVar, Self
 
 from loft.live import item_row, person_row
 from loft.live.aliases import Aliases
@@ -69,6 +69,7 @@ from loft.live.tables import (
     ScansTable,
     ThemeItemsTable,
     ThemesTable,
+    WithdrawalsTable,
 )
 from loft.live.withdrawal import Withdrawal, Withdrawals
 from tools.records import Person
@@ -79,6 +80,24 @@ class LiveStore:
     """The SQLite live store: one connection, one writer, one change at a time."""
 
     IDENTITY_KINDS: tuple[Kind, ...] = (PLACE, ORG, THEME, RELATIONSHIP)
+
+    # every event kind the rebuild projects; a kind absent here has no
+    # projector and fails the rebuild by name (TECHSPEC/05 §18.12.17)
+    PROJECTED_KINDS: ClassVar[tuple[str, ...]] = (
+        "person",
+        "place",
+        "org",
+        "theme",
+        "relationship",
+        "item",
+        "document",
+        "page",
+        "batch",
+        "review_session",
+        "claim",
+        "job",
+        "withdrawal",
+    )
 
     def __init__(self, database: LiveDatabase, app_version: str) -> None:
         self.database: LiveDatabase = database
@@ -392,6 +411,22 @@ class LiveStore:
                 ),
             )
 
+    def rebuild_withdrawals(self) -> None:
+        """Drop the withdrawal markers and replay their events — the marker is
+        a projection of the `withdrawn` events (TECHSPEC/05 §18.7)."""
+        table = WithdrawalsTable(self.connection)
+        table.clear()
+        for row in EventsTable(self.connection).for_kind("withdrawal"):
+            event = dict(row)
+            table.insert(Withdrawal.from_payload(str(event["payload"]), event_seq=int(event["seq"])).row())
+
+    def _require_projectors(self) -> None:
+        """A kind with no projector fails the rebuild — never silently skipped."""
+        missing = EventsTable(self.connection).kinds() - set(self.PROJECTED_KINDS)
+        if missing:
+            names = ", ".join(repr(kind) for kind in sorted(missing))
+            raise RuntimeError(f"no projector for event kind(s) {names} — the rebuild cannot skip it")
+
     def rebuild_all(self) -> None:
         """Replay every projection from the event log — the rebuild gate.
 
@@ -401,12 +436,14 @@ class LiveStore:
         with self.lock:
             self.connection.execute("BEGIN IMMEDIATE")
             try:
+                self._require_projectors()
                 self.rebuild_identities()
                 self.rebuild_people()
                 self.rebuild_items()
                 self.rebuild_reviews()
                 self.rebuild_pipeline()
                 self.rebuild_claims()
+                self.rebuild_withdrawals()
                 self.rebuild_jobs()
                 self.search.rebuild()
                 self.connection.execute("COMMIT")

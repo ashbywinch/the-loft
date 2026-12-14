@@ -1096,7 +1096,10 @@ def migrate_job_states(work_dir: Path) -> None:
         try:
             raw = json.loads(jobs_path.read_text(encoding="utf-8"))
             written = jobs_path.stat().st_mtime
-        except (ValueError, OSError):
+        except (ValueError, OSError) as error:
+            # the migration cannot convert what it cannot read; the reader
+            # quarantines it, and the operator must see why it was skipped
+            logger.warning("job-state migration: %s is unreadable (%s) — left for the reader", jobs_path, error)
             continue
         if not isinstance(raw, dict) or not any(isinstance(entry, str) for entry in raw.values()):
             continue

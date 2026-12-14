@@ -308,7 +308,9 @@ export async function render(main, ctx, state) {
           body: JSON.stringify({ quarters }),
         },
       );
-      const answer = await res.json().catch(() => ({}));
+      // a body that is not the route's JSON is a failed turn: let the parse
+      // error reach the catch below, which logs it and tells the reviewer
+      const answer = await res.json();
       if (!res.ok) throw new Error(answer?.error || `the page did not turn (${res.status})`);
       // only a SUCCESSFUL turn moves the strokes: a failed request leaves the
       // image where it was, so the lines must stay in the frame they were drawn

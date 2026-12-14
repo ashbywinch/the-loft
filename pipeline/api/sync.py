@@ -940,7 +940,7 @@ def rotate_page(batch_id: str, page: str, quarters: int, work_dir: Path, *, arch
             # surface and the worker read
             if words is not None:
                 reading.words = tuple(words)
-            archive.rotate_page(page_id_of(batch_id, page), reading.rotation, reading, actor="review")
+            archive.rotate_page(page_id_of(batch_id, page), reading.rotation, reading, actor="pipeline")
         else:
             atomic_write(rows_path, json.dumps(reading.to_dict(), ensure_ascii=False, indent=1) + "\n")
             if words is not None:

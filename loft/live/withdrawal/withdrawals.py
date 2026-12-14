@@ -9,12 +9,11 @@ change the build made in its affected set.
 
 from __future__ import annotations
 
-import json
 import sqlite3
 import uuid
 from dataclasses import replace
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from loft.live.errors import Conflict, NotFound
 from loft.live.errors.withdrawal_refused import WithdrawalRefused
@@ -108,23 +107,8 @@ class Withdrawals:
             payload=withdrawal.payload_json(),
         )
         saved = replace(withdrawal, event_seq=int(event["seq"]))
-        self.table.insert(self._values(saved))
+        self.table.insert(saved.row())
         return saved
-
-    def _values(self, withdrawal: Withdrawal) -> tuple[Any, ...]:
-        # lucidlint: ignore record-shape the withdrawal row wire; the keys are the table's columns
-        row = {
-            "withdrawal_id": withdrawal.withdrawal_id,
-            "target_kind": withdrawal.target_kind,
-            "target_ref": withdrawal.target_ref,
-            "affected_change_ids": json.dumps(list(withdrawal.affected_change_ids)),
-            "compensation_change_id": withdrawal.compensation_change_id,
-            "needs_attention": json.dumps(list(withdrawal.needs_attention)) if withdrawal.needs_attention else None,
-            "reason": withdrawal.reason,
-            "at": withdrawal.at,
-            "event_seq": withdrawal.event_seq,
-        }
-        return tuple(row[column] for column in WithdrawalsTable.COLUMNS)
 
     def _change(self) -> Change:
         change = self.change

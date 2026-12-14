@@ -510,7 +510,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--cols", type=int, default=2)
     parser.add_argument("--rows", type=int, default=3)
     parser.add_argument("--work-dir", type=Path, default=LoftPaths.WORK_DIR)
-    parser.add_argument("--model", default=ModelConfig.VISION_MODEL, help="the model to trial")
+    parser.add_argument("--model", default=ModelConfig.CHAT_MODEL, help="the model to trial")
     parser.add_argument("--base-url", default=None, help="the API base (default: the gateway)")
     parser.add_argument(
         "--api-key",

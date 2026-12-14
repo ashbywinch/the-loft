@@ -76,7 +76,7 @@ def _options(urlopen: Any) -> VlmOptions:
 def test_the_default_options_are_the_vision_models_gateway_read() -> None:
     """The module's default names the VALUE — the vision model's options at the
     client's gateway endpoint and key — not the crop pipeline step using it."""
-    assert DEFAULT_VISION_OPTIONS.model == ModelConfig.VISION_MODEL
+    assert DEFAULT_VISION_OPTIONS.model == ModelConfig.CHAT_MODEL
     assert DEFAULT_VISION_OPTIONS.endpoint == AIClient.DEFAULT_BASE_URL
 
 

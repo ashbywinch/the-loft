@@ -983,12 +983,11 @@ class _Routes:
             # refused before any route reads it.
             if request.method in ("POST", "PUT", "PATCH", "DELETE"):
                 raw_length = request.headers.get("content-length")
-                if raw_length is not None and raw_length.isdigit():
-                    if int(raw_length) > self.REQUEST_BODY_CAP:
-                        return JSONResponse({"ok": False, "error": "request body too large"}, status_code=413)
-                elif raw_length is not None or "transfer-encoding" in request.headers:
-                    # a chunked or unmeasured body is read with a hard ceiling;
-                    # a cached body is handed downstream on the same receive
+                chunked = "transfer-encoding" in request.headers
+                if chunked or (raw_length is not None and not raw_length.isdigit()):
+                    # a chunked or unmeasured body wins over Content-Length and
+                    # is read with a hard ceiling; a cached body is handed
+                    # downstream on the same receive
                     chunks: list[bytes] = []
                     total = 0
                     async for chunk in request.stream():
@@ -997,6 +996,8 @@ class _Routes:
                             return JSONResponse({"ok": False, "error": "request body too large"}, status_code=413)
                         chunks.append(chunk)
                     request._body = b"".join(chunks)  # noqa: SLF001 — Starlette's body cache
+                elif raw_length is not None and int(raw_length) > self.REQUEST_BODY_CAP:
+                    return JSONResponse({"ok": False, "error": "request body too large"}, status_code=413)
             if request.method in ("POST", "PUT", "PATCH", "DELETE") and not request.url.path.startswith("/api/auth/"):
                 origin = request.headers.get("origin")
                 if origin:

@@ -4,6 +4,7 @@ real HTTP stack on an ephemeral port — no network, no AI."""
 
 from __future__ import annotations
 
+import http.client
 import io
 import json
 import os
@@ -719,8 +720,6 @@ def test_a_write_over_the_body_cap_is_refused(server: ServerFixture) -> None:
 def test_a_chunked_write_is_capped_and_a_small_one_is_handled(server: ServerFixture) -> None:
     """`Transfer-Encoding: chunked` has no Content-Length; the middleware
     enforces the cap on the streamed bytes and hands a small body downstream."""
-    import http.client
-
     from pipeline.api.server import _Routes
 
     token = auth.csrf_token_from_cookie(server.cookie)
@@ -744,6 +743,24 @@ def test_a_chunked_write_is_capped_and_a_small_one_is_handled(server: ServerFixt
         response = conn.getresponse()
         body = json.loads(response.read().decode("utf-8"))
         assert response.status == 413 and "too large" in body["error"]
+    finally:
+        conn.close()
+
+    # Transfer-Encoding wins over a small Content-Length: the chunked body is
+    # still capped, never trusted through the claimed length
+    conn = http.client.HTTPConnection("127.0.0.1", server.port, timeout=10)
+    try:
+        conn.putrequest("POST", "/api/save")
+        for name, value in common.items():
+            conn.putheader(name, value)
+        conn.putheader("Content-Length", "2")
+        conn.endheaders()
+        chunk = b"x" * 65536
+        for _ in range((_Routes.REQUEST_BODY_CAP // len(chunk)) + 2):
+            conn.send(f"{len(chunk):x}\r\n".encode() + chunk + b"\r\n")
+        conn.send(b"0\r\n\r\n")
+        response = conn.getresponse()
+        assert response.status in (400, 413)
     finally:
         conn.close()
 

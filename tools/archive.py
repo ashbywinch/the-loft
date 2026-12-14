@@ -59,6 +59,7 @@ if TYPE_CHECKING:
     from loft.live.document_writes import DocumentDecision, DocumentWrites
     from loft.live.identities import Identities
     from loft.live.item_writes import ItemWrites
+    from loft.live.page_row import RowLink, RowTick
     from loft.live.page_writes import PageWrites
     from loft.live.review_writes import ReviewWrites
 
@@ -336,7 +337,7 @@ class Archive:
     def set_page_checks(
         self,
         page_id: str,
-        ticks: tuple[Any, ...],
+        ticks: tuple[RowTick, ...],
         *,
         reviewer_person_id: str,
         actor: str,
@@ -348,7 +349,7 @@ class Archive:
             raise ArchiveError("no page service bound")
         writes.set_checks(page_id, ticks, reviewer_person_id=reviewer_person_id, actor=actor)
 
-    def set_page_links(self, page_id: str, links: tuple[Any, ...], *, actor: str) -> None:
+    def set_page_links(self, page_id: str, links: tuple[RowLink, ...], *, actor: str) -> None:
         """Record the page's insertion links — one change."""
         writes = self.page_writes
         if writes is None:

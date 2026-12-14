@@ -128,3 +128,15 @@ def test_an_applied_marker_alone_is_not_a_command(store: Any) -> None:
     store.rebuild_all()
 
     assert store.commands.all() == ()
+
+
+def test_a_rejected_event_without_an_outcome_fails_loudly(store: Any) -> None:
+    """A rejection must say whether the command is parked or rejected; a
+    missing outcome is a wire error, not a silent `rejected`."""
+    with store.change(actor="pipeline") as change:
+        _receive(change, "cmd-1")
+    with store.change(actor="pipeline") as change:
+        _resolve(change, "cmd-1", "rejected", reason="why")
+
+    with pytest.raises(ValueError, match="needs its outcome"):
+        store.rebuild_all()

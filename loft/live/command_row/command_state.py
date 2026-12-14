@@ -64,7 +64,9 @@ class CommandState:
         if event_type == "applied":
             return replace(self, outcome="applied", reason="", event_seq=int(event["seq"]))
         note = json.loads(str(event["payload"]))
-        outcome = str(note.get("outcome") or "rejected")
+        if "outcome" not in note:
+            raise ValueError(f"a rejected command {self.command_id} needs its outcome (parked|rejected)")
+        outcome = str(note["outcome"])
         if outcome not in CommandState.REJECTION_OUTCOMES:
             raise ValueError(f"unknown command rejection outcome: {outcome!r}")
         return replace(self, outcome=outcome, reason=str(note.get("reason") or ""), event_seq=int(event["seq"]))

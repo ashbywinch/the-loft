@@ -26,7 +26,6 @@ import {
   outboxAdd,
   outboxDrop,
   outboxPending,
-  onStorageFailure,
   panViewToBox,
   pageRegions,
   pieceOf,
@@ -43,6 +42,7 @@ import {
   pagesAwaitingReRead,
   render,
   saveEdits,
+  STORAGE_FAILURE_EVENT,
   saveKinds,
   clearKinds,
   verifiedProgress,
@@ -626,12 +626,13 @@ describe("the review's storage failures are observable", () => {
   it("a failed classification write is logged and reported to the surface", () => {
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
     const reported = [];
-    onStorageFailure((message) => reported.push(message));
+    const listener = (event) => reported.push(event.detail.message);
+    window.addEventListener(STORAGE_FAILURE_EVENT, listener);
     failingStorage();
     try {
       saveKinds("b1", 0, { "p1.jpg": { 0: { kind: "note", original: "a line" } } });
     } finally {
-      onStorageFailure(null);
+      window.removeEventListener(STORAGE_FAILURE_EVENT, listener);
     }
     expect(error).toHaveBeenCalled();
     expect(reported).toEqual([
@@ -642,12 +643,13 @@ describe("the review's storage failures are observable", () => {
   it("a failed clear is logged and reported to the surface", () => {
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
     const reported = [];
-    onStorageFailure((message) => reported.push(message));
+    const listener = (event) => reported.push(event.detail.message);
+    window.addEventListener(STORAGE_FAILURE_EVENT, listener);
     failingStorage();
     try {
       clearKinds("b1", 0);
     } finally {
-      onStorageFailure(null);
+      window.removeEventListener(STORAGE_FAILURE_EVENT, listener);
     }
     expect(error).toHaveBeenCalled();
     expect(reported).toEqual(["The saved reclassifications could not be cleared."]);
@@ -675,11 +677,12 @@ describe("the review's storage failures are observable", () => {
     localStorage.setItem("loft-review-kinds", "{not json");
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
     const reported = [];
-    onStorageFailure((message) => reported.push(message));
+    const listener = (event) => reported.push(event.detail.message);
+    window.addEventListener(STORAGE_FAILURE_EVENT, listener);
     try {
       expect(loadKinds("b1", 0)).toEqual({});
     } finally {
-      onStorageFailure(null);
+      window.removeEventListener(STORAGE_FAILURE_EVENT, listener);
     }
     expect(error).toHaveBeenCalled();
     expect(reported).toEqual(["The saved reclassifications could not be read — this session starts without them."]);

@@ -28,7 +28,7 @@ import { navigate } from "../router.js";
 import { gateScreen } from "../gate.js";
 import { documentsToIdentify, drafts as draftItems, isMine, me, pendingImports, proposedPeople } from "../data.js";
 import { paintTints, tintPath } from "./rows.js";
-import { ensurePage, forgetPages, hasWorkingCopy, pageState, setPageField } from "./review_page_state.js";
+import { PageRecords } from "./review_page_state.js";
 
 const OUTBOX_KEY = "loft-review-outbox";
 const EDITS_KEY = "loft-review-edits";
@@ -47,18 +47,13 @@ export const ROWS_ORIGIN_KEY = "loft-rows-origin";
 // -- a device store that cannot save is shown, never swallowed --------------
 // The session keeps the reviewer's work; the device copy is what survives a
 // reload. A full or unavailable store is the one failure the reviewer must
-// see while they can still act, so every storage catch reports it to the
-// surface and logs the cause.
-let storageFailureHandler = null;
-
-/** Register the surface's failure notice (a test registers its own). */
-export function onStorageFailure(handler) {
-  storageFailureHandler = handler;
-}
+// see while they can still act, so every storage catch logs the cause and
+// raises the surface's failure event; the open session listens for it.
+export const STORAGE_FAILURE_EVENT = "loft:review-storage-failure";
 
 function storageFailed(message, error) {
   console.error(`review: ${message}`, error);
-  storageFailureHandler?.(message);
+  window.dispatchEvent(new CustomEvent(STORAGE_FAILURE_EVENT, { detail: { message } }));
 }
 
 /** One banner per session — the first failure the reviewer can still act on. */
@@ -964,7 +959,7 @@ async function renderBatch(main, batchId, state, initial = null) {
     }
     if (Number.isInteger(doc) && doc >= 0 && doc < documents.length) {
       const session = makeSession({ batchId, label: data.label, documents, processing: data.processing || {} }, doc);
-      onStorageFailure((message) => showNotice(session, message));
+      listenForStorageFailures(session);
       session.pageIndex = Math.min(Math.max(page, 0), documents[doc].pages.length - 1);
       renderSurface(root, session);
       return;
@@ -1050,7 +1045,7 @@ function syncSurfaceUrl(session) {
 }
 
 function makeSession(batch, docIndex) {
-  return {
+  const session = {
     layoutRevisions: collectLayoutRevisions(batch.documents), // page -> revision, the staleness baseline
     processingWas: false, // the re-read poll's previous processing state
     visHandler: null, // the visibility-change refresh handler
@@ -1087,11 +1082,19 @@ function makeSession(batch, docIndex) {
     syncLock: false, // the dual-pane link's feedback lock
     processingTimer: null, // the poll while the backend re-reads the page
   };
+  session.pages = new PageRecords(session);
+  return session;
+}
+
+/** Show the session's storage failures as they happen (removed by cleanup). */
+function listenForStorageFailures(session) {
+  session.storageListener = (event) => showNotice(session, event.detail.message);
+  window.addEventListener(STORAGE_FAILURE_EVENT, session.storageListener);
 }
 
 function openReview(main, batch, docIndex) {
   const session = makeSession(batch, docIndex);
-  onStorageFailure((message) => showNotice(session, message));
+  listenForStorageFailures(session);
   renderSurface(main, session);
 }
 
@@ -1258,16 +1261,16 @@ function prepareSessionPage(session) {
   const doc = batch.documents[docIndex];
   if (!doc) return;
   if (doc.status === "confirmed" && typeof doc.text === "string") {
-    if (hasWorkingCopy(session)) {
+    if (session.pages.hasWork()) {
       clearPageStorage(batch.batchId, docIndex);
-      forgetPages(session);
+      session.pages.forgetAll();
     }
     return;
   }
   const page = doc.pages[session.pageIndex];
   if (page === undefined) return;
   const layout = doc.layouts?.[page] || null;
-  const state = ensurePage(session, page);
+  const state = session.pages.ensure(page);
   const edits = reconcileEdits(state.edits, layout);
   if (edits !== state.edits) {
     state.edits = edits;
@@ -2602,7 +2605,7 @@ function applyEdit(session, lineIndex, text) {
   // empty original; their edits are never reconciled.
   const line = pageLines(doc, page).find((l) => l.index === lineIndex);
   const original = line?.text ?? "";
-  ensurePage(session, page).edits[lineIndex] = { text, original };
+  session.pages.ensure(page).edits[lineIndex] = { text, original };
   saveEdits(batch.batchId, docIndex, session.edits);
   session.editing = null;
   session.selLine = lineIndex;
@@ -2651,13 +2654,13 @@ function applyMarkedFine(session, lineIndex, group = [lineIndex]) {
   const doc = batch.documents[docIndex];
   const page = doc.pages[pageIndex];
   const lines = pageLines(doc, page);
-  const state = pageState(session, page);
+  const state = session.pages.of(page);
   const next = { ...state.verified };
   for (const index of group) {
     const line = lines.find((one) => one.index === index);
     if (line) next[index] = editedText(line, state.edits);
   }
-  setPageField(session, page, "verified", next);
+  session.pages.set(page, "verified", next);
   saveVerified(batch.batchId, docIndex, session.verified);
   renderTx(session);
   renderRowPanel(session);
@@ -3069,7 +3072,7 @@ function inlineInterjection(session, row) {
   const { batch, docIndex, pageIndex } = session;
   const doc = batch.documents[docIndex];
   const page = doc.pages[pageIndex];
-  const state = pageState(session, page);
+  const state = session.pages.of(page);
   const verified = isVerified(state.verified, row.line, state.edits);
   const wrap = el("span", {
     class:
@@ -3105,7 +3108,7 @@ function verifiedControl(session, lineIndex, kind, group = [lineIndex]) {
   const doc = batch.documents[docIndex];
   const page = doc.pages[pageIndex];
   const lines = pageLines(doc, page);
-  const state = pageState(session, page);
+  const state = session.pages.of(page);
   const edits = state.edits;
   const line = lines.find((one) => one.index === lineIndex);
   const verifiedMap = state.verified;
@@ -3148,7 +3151,7 @@ function verifiedControl(session, lineIndex, kind, group = [lineIndex]) {
           // correction to the row stays
           const next = { ...verifiedMap };
           for (const index of members) delete next[index];
-          setPageField(session, page, "verified", next);
+          session.pages.set(page, "verified", next);
           saveVerified(batch.batchId, docIndex, session.verified);
           renderTx(session);
           renderRowPanel(session);
@@ -3228,7 +3231,7 @@ function phraseLabel(text, limit = 34) {
  *  the act it does — no note telling the reviewer to place a line. */
 function placeButton(session, entry) {
   const { pageIndex } = session;
-  const text = editedText(entry.line, pageState(session, entry.page).edits);
+  const text = editedText(entry.line, session.pages.of(entry.page).edits);
   const elsewhere = entry.pageIndex !== pageIndex;
   const button = el(
     "button",
@@ -3283,7 +3286,7 @@ function focusLine(session, lineIndex) {
   // a selected interjection's own ink can sit anywhere; the PAGE place that
   // matters is its point — focus the target row, so the caret is in view and
   // the reviewer sees the line the phrase goes into
-  const state = pageState(session, page);
+  const state = session.pages.of(page);
   const point = line && effectiveKind(line, state.kinds) === "interjection" ? effectivePoint(line, state.points) : null;
   const target = placedPoint(point) ? lines.find((l) => l.index === point.target_row - 1) : null;
   const focus = target || line;
@@ -3356,7 +3359,7 @@ function toggleSelect(session, lineIndex) {
  *  holds the given line. */
 function pieceGroups(session, page, lineIndex) {
   const doc = session.batch.documents[session.docIndex];
-  const state = pageState(session, page);
+  const state = session.pages.of(page);
   const { rows } = readingRows(doc, page, state.edits, state.kinds, state.points);
   const { groups } = pageRegions(
     state.regions,
@@ -3368,7 +3371,7 @@ function pieceGroups(session, page, lineIndex) {
 /** Store a new grouping for the page and redraw the surface it changed. */
 function setPieces(session, page, regions) {
   const { batch, docIndex } = session;
-  setPageField(session, page, "regions", regions);
+  session.pages.set(page, "regions", regions);
   saveRegions(batch.batchId, docIndex, session.regions);
   renderTx(session);
   renderRowPanel(session);
@@ -3405,7 +3408,7 @@ function setLineKind(session, lineIndex, kind) {
   const line = lines.find((one) => one.index === lineIndex);
   if (!line) return;
   const { group } = pieceGroups(session, page, lineIndex);
-  const state = ensurePage(session, page);
+  const state = session.pages.ensure(page);
   for (const index of group) {
     const member = lines.find((one) => one.index === index);
     if (!member) continue;
@@ -3461,7 +3464,7 @@ function renderRowPanel(session) {
   if (!doc || !page || session.selLine === null) return;
   const line = pageLines(doc, page).find((one) => one.index === session.selLine);
   if (!line) return;
-  const state = pageState(session, page);
+  const state = session.pages.of(page);
   const kind = effectiveKind(line, state.kinds);
   const text = editedText(line, state.edits);
   const excerpt = text.length > EXCERPT_CHARS ? `${text.slice(0, EXCERPT_CHARS)}…` : text;
@@ -3586,7 +3589,7 @@ function renderMove(session) {
   const doc = batch?.documents?.[docIndex];
   const page = doc?.pages?.[pageIndex];
   const line = pageLines(doc, page).find((one) => one.index === session.moving);
-  const text = line ? editedText(line, pageState(session, page).edits) : "";
+  const text = line ? editedText(line, session.pages.of(page).edits) : "";
   const cancel = el("button", { class: "btn rv-move__cancel", type: "button" }, "Cancel");
   cancel.addEventListener("click", (event) => {
     event.stopPropagation();
@@ -3618,7 +3621,7 @@ function renderProgress(session) {
   const doc = batch?.documents?.[docIndex];
   const page = doc?.pages?.[pageIndex];
   if (!doc || !page) return;
-  const state = pageState(session, page);
+  const state = session.pages.of(page);
   const { done, total } = verifiedProgress(doc, page, state.verified, state.edits, state.kinds, state.points);
   if (!total) return;
   const markAll = el(
@@ -3643,7 +3646,7 @@ function markAllVerified(session) {
   const { batch, docIndex, pageIndex } = session;
   const doc = batch.documents[docIndex];
   const page = doc.pages[pageIndex];
-  const state = pageState(session, page);
+  const state = session.pages.of(page);
   const pageVerified = { ...state.verified };
   for (const line of pageLines(doc, page)) {
     const text = editedText(line, state.edits);
@@ -3653,7 +3656,7 @@ function markAllVerified(session) {
     if (kind === "interjection" && !placedPoint(effectivePoint(line, state.points))) continue;
     pageVerified[line.index] = text;
   }
-  setPageField(session, page, "verified", pageVerified);
+  session.pages.set(page, "verified", pageVerified);
   saveVerified(batch.batchId, docIndex, session.verified);
   renderTx(session);
   renderRowPanel(session);
@@ -3667,7 +3670,7 @@ function moveTargets(session) {
   const { batch, docIndex, pageIndex } = session;
   const doc = batch.documents[docIndex];
   const page = doc.pages[pageIndex];
-  const state = pageState(session, page);
+  const state = session.pages.of(page);
   return pageLines(doc, page)
     .filter((line) => rowHasWords(editedText(line, state.edits)) && effectiveKind(line, state.kinds) !== "interjection")
     .map((line) => ({ line, text: editedText(line, state.edits) }));
@@ -3679,7 +3682,7 @@ function startMove(session, lineIndex) {
   const { batch, docIndex, pageIndex } = session;
   const page = batch.documents[docIndex].pages[pageIndex];
   const phrase = pageLines(batch.documents[docIndex], page).find((one) => one.index === lineIndex);
-  const point = phrase ? effectivePoint(phrase, pageState(session, page).points) : null;
+  const point = phrase ? effectivePoint(phrase, session.pages.of(page).points) : null;
   const targets = moveTargets(session);
   const target = placedPoint(point) ? targets.find((one) => one.line.index === point.target_row - 1) : targets[0];
   session.moving = lineIndex;
@@ -3745,7 +3748,7 @@ function placeAtPointer(session, line, event, textEl) {
   const page = batch.documents[docIndex].pages[pageIndex];
   const offset = caretOffsetIn(textEl, event.clientX, event.clientY);
   if (offset === null) return;
-  moveInterjectionTo(session, line, gapAtOffset(editedText(line, pageState(session, page).edits), offset));
+  moveInterjectionTo(session, line, gapAtOffset(editedText(line, session.pages.of(page).edits), offset));
 }
 
 /** Keyboard caret movement in move mode: Word's move-text model — arrows
@@ -3805,7 +3808,7 @@ function moveInterjectionTo(session, line, after) {
   const page = batch.documents[docIndex].pages[pageIndex];
   const interjection = session.moving;
   if (interjection === null) return;
-  const state = ensurePage(session, page);
+  const state = session.pages.ensure(page);
   const text = editedText(line, state.edits);
   const phrase = pageLines(batch.documents[docIndex], page).find((one) => one.index === interjection);
   state.points[interjection] = {
@@ -3846,7 +3849,7 @@ function renderTx(session) {
   }
   const doc = batch.documents[docIndex];
   const page = doc.pages[pageIndex];
-  const state = pageState(session, page);
+  const state = session.pages.of(page);
   const txb = session.txBody;
   const savedScroll = txb?.scrollTop ?? 0;
 
@@ -4181,6 +4184,8 @@ export function cleanup() {
   // replaceChildren
   clearInterval(currentSession?.processingTimer);
   currentSession?.resizer?.disconnect();
+  if (currentSession?.storageListener) {
+    window.removeEventListener(STORAGE_FAILURE_EVENT, currentSession.storageListener);
+  }
   currentSession = null;
-  onStorageFailure(null);
 }

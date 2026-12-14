@@ -1,12 +1,12 @@
 /**
- * The review session's per-page working state — one named record.
+ * The review session's per-page working state.
  *
  * Each page carries five maps the reviewer edits, all keyed by the line index:
  * the corrections, the reclassifications, the placements, the ticks and the
- * pieces. They live on the session, one map per page; this module names the
- * shapes, defaults them, and hands back the whole page's record, so a caller
- * never indexes a map that may not be there and the record's keys are spelled
- * once.
+ * pieces. They live on the session, one map per page; this class names the
+ * shapes, defaults them, and owns every read and write of the record, so a
+ * caller never indexes a map that may not be there and the record's keys are
+ * spelled once.
  *
  * @typedef {{text: string, original: string}} EditRecord
  *   The reviewer's correction of one line, and the line's text when it was made.
@@ -27,71 +27,79 @@
  * @property {Record<string, RegionRecord>} regions
  */
 
-/** The five per-page maps the session holds, each keyed by page. */
-export const PAGE_FIELDS = ["edits", "kinds", "points", "verified", "regions"];
+export class PageRecords {
+  /** The five per-page maps the session holds, each keyed by page. */
+  static FIELDS = ["edits", "kinds", "points", "verified", "regions"];
 
-/**
- * One page's working state, defaulted — a read never sees undefined.
- *
- * @param {object} session
- * @param {string} page
- * @returns {PageState}
- */
-export function pageState(session, page) {
-  /** @type {PageState} */
-  const state = {
-    edits: session.edits?.[page] || {},
-    kinds: session.kinds?.[page] || {},
-    points: session.points?.[page] || {},
-    verified: session.verified?.[page] || {},
-    regions: session.regions?.[page] || {},
-  };
-  return state;
-}
-
-/**
- * One page's working state, created on the session if absent — the write path.
- *
- * @param {object} session
- * @param {string} page
- * @returns {PageState}
- */
-export function ensurePage(session, page) {
-  for (const field of PAGE_FIELDS) {
-    session[field] = session[field] || {};
-    session[field][page] = session[field][page] || {};
+  /**
+   * The record of one session's pages (the session's five maps are its data).
+   *
+   * @param {object} session
+   */
+  constructor(session) {
+    this.session = session;
   }
-  return pageState(session, page);
-}
 
-/**
- * Replace one of a page's maps — the write path's named setter.
- *
- * @param {object} session
- * @param {string} page
- * @param {"edits"|"kinds"|"points"|"verified"|"regions"} field
- * @param {object} value
- */
-export function setPageField(session, page, field, value) {
-  ensurePage(session, page);
-  session[field][page] = value;
-}
-
-/** Drop one page's stored record from the session (its caller clears storage). */
-export function forgetPage(session, page) {
-  for (const field of PAGE_FIELDS) {
-    if (session[field]) delete session[field][page];
+  /**
+   * One page's working state, defaulted — a read never sees undefined.
+   *
+   * @param {string} page
+   * @returns {PageState}
+   */
+  of(page) {
+    /** @type {PageState} */
+    const state = {
+      edits: this.session.edits?.[page] || {},
+      kinds: this.session.kinds?.[page] || {},
+      points: this.session.points?.[page] || {},
+      verified: this.session.verified?.[page] || {},
+      regions: this.session.regions?.[page] || {},
+    };
+    return state;
   }
-}
 
-/** Drop every page's record from the session — a confirmed document's round trip. */
-export function forgetPages(session) {
-  for (const field of PAGE_FIELDS) session[field] = {};
-}
+  /**
+   * One page's working state, created on the session if absent — the write path.
+   *
+   * @param {string} page
+   * @returns {PageState}
+   */
+  ensure(page) {
+    for (const field of PageRecords.FIELDS) {
+      this.session[field] = this.session[field] || {};
+      this.session[field][page] = this.session[field][page] || {};
+    }
+    return this.of(page);
+  }
 
-/** Whether any page of the document holds working state. */
-export function hasWorkingCopy(session) {
-  return PAGE_FIELDS.some((field) =>
-    Object.values(session[field] || {}).some((record) => Object.keys(record || {}).length > 0),
-  );
+  /**
+   * Replace one of a page's maps — the write path's named setter.
+   *
+   * @param {string} page
+   * @param {"edits"|"kinds"|"points"|"verified"|"regions"} field
+   * @param {object} value
+   */
+  set(page, field, value) {
+    this.ensure(page);
+    this.session[field][page] = value;
+  }
+
+  /** Drop one page's record from the session (its caller clears storage). */
+  forget(page) {
+    for (const field of PageRecords.FIELDS) {
+      if (this.session[field]) delete this.session[field][page];
+    }
+  }
+
+  /** Drop every page's record — a confirmed document's round trip. */
+  forgetAll() {
+    for (const field of PageRecords.FIELDS) this.session[field] = {};
+  }
+
+  /** Whether any page of the document holds working state. */
+  hasWork() {
+    return PageRecords.FIELDS.some((field) =>
+      Object.values(this.session[field] || {}).some((record) => Object.keys(record || {}).length > 0),
+    );
+  }
 }

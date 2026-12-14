@@ -47,6 +47,12 @@ class DocumentsTable(Table):
             (item_id,),
         ).fetchall()
 
+    def confirmed(self) -> list[sqlite3.Row]:
+        """Every confirmed document's id and item — the authority gate's read."""
+        return self.connection.execute(
+            "SELECT document_id, item_id FROM documents WHERE status = 'confirmed' ORDER BY document_id"
+        ).fetchall()
+
     def batch_ids(self) -> tuple[str, ...]:
         """Every batch that has documents, in batch order."""
         rows = self.connection.execute("SELECT DISTINCT batch_id FROM documents ORDER BY batch_id").fetchall()

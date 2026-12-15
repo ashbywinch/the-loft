@@ -27,17 +27,21 @@ It is a **Worker**, not a server: it holds the model key, accepts commands
 into D1, runs the chat, identify and remote re-read calls over the published
 facts, and serves the laptop's outbox pull. It does not write the archive; the laptop
 is still the only writer of domain state. The static app is separate and
-has no server code.
+has no server code. It is the piece that makes chat and remote writes work
+while the laptop is off: the laptop applies the queued commands and
+republishes the read model when it returns.
 
-The Worker is the piece that makes chat and remote writes work while the
-laptop is off. The laptop applies the queued commands and republishes the
-read model when it returns.
+The Worker's code is `worker/`; `worker/wrangler.toml` carries the `DB` binding,
+the `loft.blueumbrella.net` routes and the deploy steps, and `schema/d1.sql`
+is its DDL. Its secrets are `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`,
+`SESSION_SECRET` and `WORKER_SERVICE_TOKEN`; the laptop's side is
+`THE_LOFT_REMOTE_URL` and `THE_LOFT_WORKER_SERVICE_TOKEN`.
 
 ## The read model
 
 The remote app's data is published to **R2**, served through **one origin**:
 
-- The app is at `archive.<domain>` (Cloudflare Pages). The Worker answers
+- The app is at `loft.blueumbrella.net` (Cloudflare Pages). The Worker answers
   `/api/*` (commands, chat, identify, re-read) and `/img/<sha>` on the same
   hostname. **The Worker's Google session gates the hostname**; the session
   cookie is first-party, so the app's fetches and its `<img>` requests are
@@ -121,9 +125,13 @@ limits. The home service is reachable on the LAN; a private VPN is the
 owner's choice, not part of this architecture. The LAN is not trusted.
 
 **Logins:** D1 is the login authority. SQLite mirrors the accounts for LAN
-auth, attribution and backup. The owner invites an account by email; the first
-remote sign-in binds its Google subject; the laptop links the account to a
-person (or creates a proposed one) and writes the link back.
+auth, attribution and backup. The owner invites an account by email
+(`loft account invite` writes D1 too when the remote is configured); the
+first remote sign-in binds its Google subject; the laptop links the account
+to a person (or creates a proposed one) and writes the link back.
+`loft account sync` pulls D1's accounts, links each active account to its
+matching person (or a proposed one), writes the link back, and mirrors the
+linked and disabled rows into SQLite for the LAN gate.
 
 **The LAN's mirror and sessions.** `loft account invite <email> --person <id>`
 writes the mirror row (with `link`, `disable`, `enable` and `list` beside it);

@@ -12,6 +12,7 @@ import threading
 import urllib.error
 import urllib.request
 from collections.abc import Iterator
+from dataclasses import replace
 from pathlib import Path
 from typing import Any, override
 
@@ -22,13 +23,16 @@ from loft.live.claim_row import ClaimOpening
 from loft.live.import_identity import sync_from_archive
 from loft.live.store import LiveStore
 from pipeline.api import auth
+from pipeline.api.account_mirror import AccountMirror
+from pipeline.api.remote_account import RemoteAccount
+from pipeline.api.remote_accounts import RemoteAccounts
 from pipeline.api.server import ServerConfig, create_server
 from pipeline.api.session_user import SessionUser
 from pipeline.api.sync import Outbox
 from pipeline.registry import load_batch
 from tools.archive import Archive
 from tools.memory import ElicitationError
-from tools.records import Item, validate_identity
+from tools.records import Item, Person, validate_identity
 from tools.store import ImmutableStoreError, MemoryStore
 
 
@@ -646,6 +650,68 @@ def test_a_live_account_must_be_invited_and_resolves_to_its_person(
     status, raw = live_server.get("/api/auth/me", cookie=_other_cookie())
     me = _json.loads(raw.decode("utf-8"))
     assert me["is_family"] is False and me["person"] is None
+
+
+def test_a_remote_synced_account_uses_the_lan_mirror(tmp_path: Path) -> None:
+    """D1: an account linked back to the Worker mirrors into SQLite and the
+    LAN gate resolves its person like any other invited account."""
+
+    class _Remote(RemoteAccounts):
+        def __init__(self) -> None:
+            super().__init__("https://loft.example", "token")
+            self.row = RemoteAccount(
+                account_id="acct-cousin",
+                email="remote-cousin@example.com",
+                subject="google-sub",
+                person_id=None,
+                role="viewer",
+                status="active",
+                invited_at="2026-12-14T12:00:00+00:00",
+                activated_at="2026-12-14T12:01:00+00:00",
+                last_seen_at="2026-12-14T12:02:00+00:00",
+                updated_at="2026-12-15T12:00:00+00:00",
+            )
+
+        @override
+        def accounts(self, *, since: str | None = None) -> tuple[RemoteAccount, ...]:
+            return (self.row,)
+
+        @override
+        def link_person(self, account_id: str, person_id: str) -> RemoteAccount:
+            self.row = replace(self.row, person_id=person_id)
+            return self.row
+
+    live = LiveStore.in_memory(app_version="test")
+    try:
+        fixture = ServerFixture(make_app_data(tmp_path), MemoryStore(), live=live)
+        try:
+            with live.change(actor="import") as change:
+                change.people.save(
+                    Person.from_dict(
+                        {
+                            "id": "p-remote-cousin",
+                            "name": "Remote Cousin",
+                            "email": "remote-cousin@example.com",
+                        }
+                    )
+                )
+            remote = _Remote()
+            synced = AccountMirror(live, remote).sync()
+            assert [account.account_id for account in synced] == ["acct-cousin"]
+            assert remote.row.person_id == "p-remote-cousin"
+            cookie = (
+                f"{auth.GoogleOAuth.COOKIE_NAME}="
+                f"{auth.session_cookie(SessionUser('remote-cousin@example.com', 'Remote Cousin', ''))}"
+            )
+            status, raw = fixture.get("/api/auth/me", cookie=cookie)
+            me = json.loads(raw.decode("utf-8"))
+            assert status == 200 and me["person"] == "p-remote-cousin" and me["is_family"] is True
+            status, _ = fixture.get("/api/sync/batches", cookie=cookie)
+            assert status == 200
+        finally:
+            fixture.close()
+    finally:
+        live.close()
 
 
 def test_logout_revokes_the_session_at_once(live_server: ServerFixture) -> None:

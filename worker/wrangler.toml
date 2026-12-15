@@ -1,0 +1,28 @@
+# The remote backend Worker (TECHSPEC/00-deployments.md §The remote backend app).
+# Secrets are set with `wrangler secret put` — never checked in:
+# GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, SESSION_SECRET, WORKER_SERVICE_TOKEN.
+# To rebuild the D1 binding from scratch:
+#   wrangler d1 create the-loft-remote
+#   (replace database_id below with the new id)
+#   wrangler d1 execute the-loft-remote --file schema/d1.sql --remote
+#   wrangler deploy
+name = "the-loft-remote"
+main = "src/index.ts"
+compatibility_date = "2026-12-15"
+
+routes = [
+  { pattern = "loft.blueumbrella.net/", zone_name = "blueumbrella.net" },
+  { pattern = "loft.blueumbrella.net/auth/*", zone_name = "blueumbrella.net" },
+  { pattern = "loft.blueumbrella.net/internal/*", zone_name = "blueumbrella.net" },
+  { pattern = "loft.blueumbrella.net/api/*", zone_name = "blueumbrella.net" },
+  { pattern = "loft.blueumbrella.net/img/*", zone_name = "blueumbrella.net" },
+  { pattern = "loft.blueumbrella.net/health", zone_name = "blueumbrella.net" },
+]
+
+[vars]
+PUBLIC_URL = "https://loft.blueumbrella.net"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "the-loft-remote"
+database_id = "aecd433f-5749-4a70-8563-05660022fb2f"

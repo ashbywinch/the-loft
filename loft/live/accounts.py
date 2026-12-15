@@ -89,6 +89,22 @@ class Accounts:
             self._write(updated)
             return updated
 
+    def mirror(self, account: Account) -> Account:
+        """Write the local mirror row for a D1 account — the sync's copy of
+        the allowlist; the person must exist and the email may not belong to
+        another account."""
+        with self._guard():
+            if PeopleTable(self.connection).select(account.person_id) is None:
+                raise NotFound(f"no person {account.person_id}")
+            current = self.get(account.account_id)
+            if current is not None and current.email != account.email:
+                raise Conflict(f"account {account.account_id} already holds {current.email}, not {account.email}")
+            existing = self.for_email(account.email)
+            if existing is not None and existing.account_id != account.account_id:
+                raise Conflict(f"an account already exists for {account.email}")
+            self._write(account)
+            return account
+
     def disable(self, account_id: str, *, at: str | None = None) -> Account:
         """Refuse an account from now on; an already-disabled account is a
         no-op."""

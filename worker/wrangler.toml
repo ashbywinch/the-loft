@@ -26,3 +26,7 @@ PUBLIC_URL = "https://loft.blueumbrella.net"
 binding = "DB"
 database_name = "the-loft-remote"
 database_id = "aecd433f-5749-4a70-8563-05660022fb2f"
+
+[[r2_buckets]]
+binding = "ARCHIVE"
+bucket_name = "the-loft-archive"

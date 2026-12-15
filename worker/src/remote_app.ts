@@ -8,6 +8,7 @@ import { isoAt, randomToken } from "./encoding";
 import { escapeHtml, jsonResponse, parseJsonBody, problemResponse } from "./http";
 import { GoogleOAuth, OAuthError } from "./oauth";
 import { OAuthRequest, OAuthStateCodec } from "./oauth_state";
+import { PublishedRelease, ReleaseStore } from "./release_store";
 import { SESSION_TTL_SECONDS, SessionStore } from "./session_store";
 
 export interface Logger {
@@ -56,6 +57,7 @@ function bearerAuthorizes(header: string | null, expected: string): boolean {
 export class RemoteApp {
   private readonly accounts: AccountStore;
   private readonly sessions: SessionStore;
+  private readonly releases: ReleaseStore;
   private readonly oauth: GoogleOAuth;
   private readonly stateCodec: OAuthStateCodec;
   private readonly fetchImpl: typeof fetch;
@@ -71,6 +73,7 @@ export class RemoteApp {
     this.logger = deps.logger ?? console;
     this.accounts = new AccountStore(config.db);
     this.sessions = new SessionStore(config.db);
+    this.releases = new ReleaseStore(config.archive);
     this.oauth = new GoogleOAuth({
       clientId: config.googleClientId,
       clientSecret: config.googleClientSecret,
@@ -297,7 +300,74 @@ export class RemoteApp {
       }
       return problemResponse(403, "Forbidden", "this account is disabled");
     }
+    if (method === "GET" && pathname === "/api/release") {
+      return this.releaseMetadata();
+    }
+    if (method === "GET" && pathname.startsWith("/api/release/")) {
+      return this.releaseFile(pathname.slice("/api/release/".length));
+    }
     return problemResponse(404, "Not Found", `no route for ${method} ${pathname}`);
+  }
+
+  private async releaseMetadata(): Promise<Response> {
+    let release: PublishedRelease | null;
+    try {
+      release = await this.releases.current();
+    } catch (error) {
+      this.logger.error(`read model: ${String(error)}`);
+      return problemResponse(502, "Bad Gateway", "the read-model release could not be read");
+    }
+    if (!release) {
+      return problemResponse(404, "Not Found", "no read-model release has been published");
+    }
+    const headers = new Headers();
+    headers.set("Cache-Control", "private, no-cache");
+    return jsonResponse(
+      {
+        release: release.manifest.release,
+        seq: release.manifest.seq,
+        published_at: release.manifest.published_at,
+        manifest_url: "/api/release/manifest.json",
+      },
+      200,
+      headers,
+    );
+  }
+
+  private async releaseFile(encodedPath: string): Promise<Response> {
+    let path: string;
+    try {
+      path = decodeURIComponent(encodedPath);
+    } catch {
+      return problemResponse(400, "Bad Request", "invalid release path");
+    }
+    if (
+      !path ||
+      path.startsWith("/") ||
+      path.includes("\\") ||
+      path.split("/").some((segment) => !segment || segment === "." || segment === "..")
+    ) {
+      return problemResponse(400, "Bad Request", "invalid release path");
+    }
+    let release: PublishedRelease | null;
+    try {
+      release = await this.releases.current();
+    } catch (error) {
+      this.logger.error(`read model: ${String(error)}`);
+      return problemResponse(502, "Bad Gateway", "the read-model release could not be read");
+    }
+    if (!release) {
+      return problemResponse(404, "Not Found", "no read-model release has been published");
+    }
+    const body = await release.read(path);
+    if (body === null) {
+      return problemResponse(404, "Not Found", "no such release file");
+    }
+    const headers = new Headers();
+    headers.set("Content-Type", "application/json; charset=utf-8");
+    headers.set("Cache-Control", "private, no-cache");
+    headers.set("X-Published-At", release.manifest.published_at);
+    return new Response(body, { status: 200, headers });
   }
 
   private async internal(request: Request, url: URL, method: string): Promise<Response> {

@@ -125,6 +125,11 @@ def test_db_init_and_verify_are_wired(tmp_path: Path) -> None:
     assert gates.fn.__name__ == "cmd_verify" and gates.gates is True
 
 
+def test_publish_read_model_command_is_wired() -> None:
+    args = build_parser().parse_args(["publish-read-model", "--path", "loft.db", "--release", "r1"])
+    assert args.fn.__name__ == "cmd_publish_read_model" and args.release == "r1"
+
+
 def test_account_commands_are_wired() -> None:
     args = build_parser().parse_args(["account", "invite", "aria@example.com", "--person", "p-aria"])
     assert args.fn.__name__ == "cmd_account" and args.email == "aria@example.com" and args.person == "p-aria"

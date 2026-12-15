@@ -28,12 +28,12 @@ class ProjectionIndex:
     items: tuple[Item, ...]
 
     @classmethod
-    def build(cls, items: list[Item]) -> ProjectionIndex:
-        """The index of *items*, generated today: sorted by date then id —
-        deterministic, so the same archive always publishes the same
-        projection."""
+    def build(cls, items: list[Item], *, today: date | None = None) -> ProjectionIndex:
+        """The index of *items* for *today* (the given day, or the wall
+        clock): sorted by date then id — deterministic, so the same archive
+        always publishes the same projection."""
         return cls(
-            generated=date.today().isoformat(),
+            generated=(today or date.today()).isoformat(),
             items=tuple(sorted(items, key=lambda item: (item.date, item.id))),
         )
 

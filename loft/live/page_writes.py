@@ -21,7 +21,7 @@ from datetime import UTC, datetime
 
 from loft.live.job_row import JobClaim, JobState
 from loft.live.page_row import PageState, RowCheck, RowLink, RowTick
-from loft.live.protocols import PageStore
+from loft.live.protocols import BatchStore
 from pipeline.rows_reading import RowsReading
 
 
@@ -29,8 +29,8 @@ class PageWrites:
     """The page's write surface: the review's row correction and rotation, and
     the pipeline's classify and orient — one change each."""
 
-    def __init__(self, store: PageStore) -> None:
-        self.store: PageStore = store
+    def __init__(self, store: BatchStore) -> None:
+        self.store: BatchStore = store
 
     def correct_rows(self, page_id: str, adjustments: bytes, *, actor: str) -> PageState:
         """Record the reviewer's drawn lines as the page's current correction."""

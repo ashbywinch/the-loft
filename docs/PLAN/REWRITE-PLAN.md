@@ -233,7 +233,7 @@ capability it changes first.
 | C6c | CSRF and request hardening: a CSRF token on writes, body caps and auth rate limits | a cross-site write without the token is refused; oversized bodies are capped | 17.12.9; spike 26 | done (#266) |
 | C6d | The daemon's service token: a bearer token gates the service-to-daemon internal routes | an internal request without the token is refused | 17.12.9; spike 26 | done (#266) |
 | C7 | The app reads the date/status model: `date_json` and `date_text` on the timeline and filters; the `estimated` display; the GEDCOM adapter round-trips | every `DateValue` form renders and filters; GEDCOM in and out; the timeline is unchanged for exact dates | spike 33 | done (#267) |
-| C8 | The pipeline-in-DB proofs: no work files in the served path; the 50k-page size, write time and backup size; lock-hold; the measurements are recorded in `pipeline-db-measurements.md` | the 50k measurement is recorded; no work file is read on the served path; the lock is never held across a model call or a file write | spike 31; 18.12.10 | in review (#268) |
+| C8 | The pipeline-in-DB proofs: no work files in the served path; the 50k-page size, write time and backup size; lock-hold; the measurements are recorded in `pipeline-db-measurements.md` | the 50k measurement is recorded; no work file is read on the served path; the lock is never held across a model call or a file write | spike 31; 18.12.10 | done (#268) |
 
 ### D — the remote
 

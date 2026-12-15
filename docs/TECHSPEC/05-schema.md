@@ -527,7 +527,9 @@ and no `subject`; the owner creates it from the laptop through
 `POST /internal/accounts`. The first Google sign-in binds `subject`, sets
 `active`, and the laptop links `person_id` (or creates a proposed person and
 writes it back). An email with no row, or a `disabled` one, gets `403` and a
-log line.
+log line. `updated_at` moves on every account change and is the
+`GET /internal/accounts?since=` cursor; disabling revokes the account's
+sessions.
 
 **The session is revocable.** The cookie carries only the `session_id`;
 `auth_sessions` is the authority, so a sign-out or a disable revokes at once.

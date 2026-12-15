@@ -5,7 +5,7 @@ import { AccountStore } from "./account_store";
 import { WorkerConfig } from "./config";
 import { deleteCookieHeader, readCookie, serializeCookie } from "./cookies";
 import { isoAt, randomToken } from "./encoding";
-import { jsonResponse, parseJsonBody, problemResponse } from "./http";
+import { escapeHtml, jsonResponse, parseJsonBody, problemResponse } from "./http";
 import { GoogleOAuth, OAuthError } from "./oauth";
 import { OAuthRequest, OAuthStateCodec } from "./oauth_state";
 import { SESSION_TTL_SECONDS, SessionStore } from "./session_store";
@@ -84,6 +84,9 @@ export class RemoteApp {
   async handle(request: Request): Promise<Response> {
     const url = new URL(request.url);
     const method = request.method.toUpperCase();
+    if (url.pathname === "/" && method === "GET") {
+      return this.landing(request);
+    }
     if (url.pathname === "/health" && method === "GET") {
       return jsonResponse({ ok: true });
     }
@@ -103,6 +106,48 @@ export class RemoteApp {
       return this.gated(request, method, url.pathname);
     }
     return problemResponse(404, "Not Found", `no route for ${method} ${url.pathname}`);
+  }
+
+  private async landing(request: Request): Promise<Response> {
+    const cookie = request.headers.get("Cookie");
+    const sessionId = readCookie(cookie, SESSION_COOKIE);
+    let signedInEmail: string | null = null;
+    if (sessionId) {
+      const session = await this.sessions.active(sessionId, this.nowMs());
+      if (session) {
+        const account = await this.accounts.byId(session.account_id);
+        if (account && account.status === "active") {
+          signedInEmail = account.email;
+        }
+      }
+    }
+    const body = signedInEmail
+      ? `<p class="signed-in">Signed in as ${escapeHtml(signedInEmail)}.</p>
+         <p>The remote app is not published yet.</p>
+         <form method="post" action="/auth/logout"><button type="submit">Sign out</button></form>`
+      : `<p>The remote app is not published yet.</p>
+         <p><a href="/auth/google">Sign in with Google</a></p>`;
+    const html = `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" href="data:,">
+  <title>The Loft</title>
+  <style>
+    body { font: 16px/1.5 system-ui, sans-serif; max-width: 32rem; margin: 4rem auto; padding: 0 1rem; color: #222; }
+    a, button { font: inherit; }
+  </style>
+</head>
+<body>
+  <h1>The Loft</h1>
+  ${body}
+</body>
+</html>`;
+    const headers = new Headers();
+    headers.set("Content-Type", "text/html; charset=utf-8");
+    headers.set("Cache-Control", "no-store");
+    return new Response(html, { status: 200, headers });
   }
 
   private async login(): Promise<Response> {

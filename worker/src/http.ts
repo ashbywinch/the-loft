@@ -6,6 +6,15 @@ export function jsonResponse(body: unknown, status = 200, headers?: Headers): Re
   return new Response(JSON.stringify(body), { status, headers: merged });
 }
 
+export function escapeHtml(text: string): string {
+  return text
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#39;");
+}
+
 export function problemResponse(status: number, title: string, detail: string, headers?: Headers): Response {
   const merged = headers ?? new Headers();
   merged.set("Content-Type", "application/problem+json; charset=utf-8");

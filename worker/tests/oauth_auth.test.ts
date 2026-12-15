@@ -255,6 +255,29 @@ describe("the Worker's Google OAuth flow", () => {
     expect(badSignature.status).toBe(401);
   });
 
+  it("serves a sign-in landing page at the root and shows the signed-in account", async () => {
+    const test = setup();
+    const anonymous = await call(test.app, "/");
+    expect(anonymous.status).toBe(200);
+    expect(anonymous.headers.get("content-type")).toContain("text/html");
+    const anonymousHtml = await anonymous.text();
+    expect(anonymousHtml).toContain('href="/auth/google"');
+    expect(anonymousHtml).not.toContain("Signed in as");
+
+    const callback = await signIn(test, "aria@example.com", "google-sub-1");
+    const session = cookieHeader("session", cookieValue(setCookies(callback), "session")!);
+    const signedIn = await call(test.app, "/", { cookie: session });
+    expect(signedIn.status).toBe(200);
+    const html = await signedIn.text();
+    expect(html).toContain("Signed in as aria@example.com.");
+    expect(html).toContain('action="/auth/logout"');
+
+    const revoked = await call(test.app, "/auth/logout", { method: "POST", cookie: session });
+    expect(revoked.status).toBe(200);
+    const afterLogout = await call(test.app, "/", { cookie: session });
+    expect(await afterLogout.text()).toContain('href="/auth/google"');
+  });
+
   it("expires a session server-side after twelve hours", async () => {
     const test = setup();
     const callback = await signIn(test, "aria@example.com", "google-sub-1");

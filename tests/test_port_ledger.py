@@ -28,7 +28,11 @@ def _rows() -> list[list[str]]:
 
 
 def _suite_files() -> list[str]:
-    found = [*REPO.glob("tests/**/test_*.py"), *REPO.glob("app/tests/**/*.test.js")]
+    found = [
+        *REPO.glob("tests/**/test_*.py"),
+        *REPO.glob("app/tests/**/*.test.js"),
+        *REPO.glob("worker/tests/**/*.test.ts"),
+    ]
     return sorted(str(path.relative_to(REPO)) for path in found)
 
 

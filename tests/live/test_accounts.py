@@ -8,6 +8,7 @@ from typing import Any
 
 import pytest
 
+from loft.live.account_row import Account
 from loft.live.errors import Conflict, NotFound
 from loft.live.store import LiveStore
 from tools.records import Person
@@ -66,3 +67,31 @@ def test_an_invite_refuses_an_unknown_person_and_a_duplicate_email(store: Any) -
         store.accounts.invite("other@example.com", "p-other", account_id="acct-alex")
     with pytest.raises(NotFound, match="p-missing"):
         store.accounts.link_person("acct-alex", "p-missing")
+
+
+def test_the_mirror_reflects_a_remote_account_and_holds_the_person_and_email_uniques(store: Any) -> None:
+    _seed_people(store)
+    account = Account(
+        account_id="acct-alex",
+        person_id="p-alex",
+        email="alex@example.com",
+        role="viewer",
+        created_at="2026-12-15T12:00:00+00:00",
+        disabled_at="2026-12-15T12:01:00+00:00",
+    )
+    assert store.accounts.mirror(account) == account
+    assert store.accounts.require("acct-alex") == account
+    updated = Account(
+        account_id="acct-alex",
+        person_id="p-other",
+        email="alex@example.com",
+        role="owner",
+        created_at=account.created_at,
+        disabled_at=None,
+    )
+    assert store.accounts.mirror(updated) == updated
+    assert store.accounts.require("acct-alex").role == "owner"
+    with pytest.raises(NotFound, match="p-missing"):
+        store.accounts.mirror(Account(**{**updated.to_dict(), "person_id": "p-missing"}))
+    with pytest.raises(Conflict, match="already exists"):
+        store.accounts.mirror(Account(**{**updated.to_dict(), "account_id": "acct-other"}))

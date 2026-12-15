@@ -8,10 +8,9 @@ token, set in the shell — see `scripts/model-env.sh` and
 `skill://cloudflare-ai-gateway`).
 
 The aliases are the gateway's own routing names, not provider-specific ids:
-`dynamic/fallback2` is the gateway's route for both the chat default and the
-vision reads (it resolves to a model that accepts images), and
-`deepseek/deepseek-v4-flash` is the provider-qualified id the boundary call
-asks for (the gateway requires `<provider>/<model>`).
+`dynamic/fallback2` is the normal model — text and images alike — and
+`deepseek/deepseek-v4-flash` the provider-qualified id the boundary call asks
+for (the gateway requires `<provider>/<model>`).
 """
 
 from __future__ import annotations
@@ -29,9 +28,5 @@ class ModelConfig:
     GATEWAY_BASE_URL: str = os.environ.get(GATEWAY_VAR, "")
 
     # the model aliases — the ONE place they are written
-    # classify, orient, printed and structured reads: the same gateway route as
-    # the chat default, which is the one that serves images without a separate
-    # provider limit
-    VISION_MODEL = "dynamic/fallback2"
-    CHAT_MODEL = "dynamic/fallback2"  # the general chat default
+    CHAT_MODEL = "dynamic/fallback2"  # text and images
     BOUNDARY_MODEL = "deepseek/deepseek-v4-flash"  # the document-boundary judgment

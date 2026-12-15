@@ -20,7 +20,7 @@ from dataclasses import replace
 from datetime import UTC, datetime
 
 from loft.live.job_row import JobClaim, JobState
-from loft.live.page_row import PageState
+from loft.live.page_row import PageState, RowCheck, RowLink, RowTick
 from loft.live.protocols import PageStore
 from pipeline.rows_reading import RowsReading
 
@@ -36,6 +36,39 @@ class PageWrites:
         """Record the reviewer's drawn lines as the page's current correction."""
         with self.store.change(actor=actor, note=f"correct rows {page_id}") as change:
             return change.pages.correct(page_id, adjustments, adjustment_at=datetime.now(UTC).isoformat())
+
+    def set_checks(
+        self,
+        page_id: str,
+        ticks: tuple[RowTick, ...],
+        *,
+        reviewer_person_id: str,
+        actor: str,
+    ) -> PageState:
+        """Record one reviewer's ticks on the page — one change; every other
+        reviewer's ticks on the page stay."""
+        at = datetime.now(UTC).isoformat()
+        mine = tuple(
+            RowCheck(
+                page_id=page_id,
+                ordinal=tick.ordinal,
+                reviewer_person_id=reviewer_person_id,
+                state=tick.state,
+                at=at,
+            )
+            for tick in ticks
+        )
+        with self.store.change(actor=actor, note=f"check rows {page_id}") as change:
+            others = tuple(
+                check for check in change.pages.checks(page_id) if check.reviewer_person_id != reviewer_person_id
+            )
+            return change.pages.set_checks(page_id, others + mine)
+
+    def set_links(self, page_id: str, links: tuple[RowLink, ...], *, actor: str) -> PageState:
+        """Record the page's insertion links — one change; the reading, rows
+        and ticks are untouched."""
+        with self.store.change(actor=actor, note=f"place points {page_id}") as change:
+            return change.pages.set_links(page_id, links)
 
     def rotate(self, page_id: str, rotation: int, reading: RowsReading, *, actor: str) -> PageState:
         """Apply the reviewer's rotation: the page's applied orientation and

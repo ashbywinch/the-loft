@@ -23,6 +23,7 @@
  */
 
 import { el } from "../ui.js";
+import { csrfFetch } from "../csrf.js";
 import { dateFromParts, dateLabel, dateParts, precisionFor, validDateValue } from "../date.js";
 import { navigate } from "../router.js";
 import { gateScreen } from "../gate.js";
@@ -206,15 +207,74 @@ export function clearEdits(batchId, docIndex) {
   }
 }
 
-/** One document's five per-page maps, as stored on the device. */
-function loadPageState(batchId, docIndex) {
-  return {
+/** One document's five per-page maps, as stored on the device, with the
+ *  page's ticks and links from the service filled in for a page the device
+ *  has none for (a device switch). */
+function loadPageState(batchId, docIndex, doc = null) {
+  const state = {
     edits: loadEdits(batchId, docIndex),
     kinds: loadKinds(batchId, docIndex),
     points: loadPoints(batchId, docIndex),
     verified: loadVerified(batchId, docIndex),
     regions: loadRegions(batchId, docIndex),
   };
+  if (doc) hydrateServerState(doc, state);
+  return state;
+}
+
+/** The reviewer's ticks the draft payload carries for one page, as the
+ *  verified map the surface renders. Only checked rows are ticks; the row's
+ *  ordinal is 1-based, the surface's line index 0-based. */
+export function ticksFromServer(ticks, lines, edits = {}) {
+  const verified = {};
+  for (const [ordinal, tickState] of Object.entries(ticks || {})) {
+    if (tickState !== "checked") continue;
+    const index = Number(ordinal) - 1;
+    const line = (lines || []).find((one) => one.index === index);
+    if (line) verified[index] = editedText(line, edits);
+  }
+  return verified;
+}
+
+/** The page's insertion links the draft payload carries, as the surface's
+ *  placement map — rebuilt against the layout's own line texts so the
+ *  exact-text reconciliation still holds. */
+export function pointsFromServer(links, lines, edits = {}) {
+  const points = {};
+  for (const link of links || []) {
+    const index = Number(link.insertion_row) - 1;
+    const phrase = (lines || []).find((one) => one.index === index);
+    if (!phrase) continue;
+    const target =
+      link.target_row == null ? null : (lines || []).find((one) => one.index === Number(link.target_row) - 1);
+    points[index] = {
+      point: {
+        target_row: link.target_row ?? null,
+        char_offset: link.char_offset ?? null,
+        state: link.state || "proposed",
+      },
+      original: phrase.text ?? "",
+      target_original: target ? editedText(target, edits) : "",
+    };
+  }
+  return points;
+}
+
+/** Fill a page's ticks and links from the draft payload when the device has
+ *  none — a fresh browser sees what another device recorded. */
+function hydrateServerState(doc, state) {
+  for (const page of doc.pages || []) {
+    const lines = pageLines(doc, page);
+    const edits = state.edits?.[page] || {};
+    const hasTicks = doc.ticks && Object.prototype.hasOwnProperty.call(doc.ticks, page);
+    if (hasTicks && !Object.keys(state.verified?.[page] || {}).length) {
+      state.verified[page] = ticksFromServer(doc.ticks[page], lines, edits);
+    }
+    const hasLinks = doc.links && Object.prototype.hasOwnProperty.call(doc.links, page);
+    if (hasLinks && !Object.keys(state.points?.[page] || {}).length) {
+      state.points[page] = pointsFromServer(doc.links[page], lines, edits);
+    }
+  }
 }
 
 /** Forget one document's working copy on the device (the round trip landed). */
@@ -270,6 +330,85 @@ export function loadVerified(batchId, docIndex) {
 
 export function saveVerified(batchId, docIndex, verified) {
   saveReviewMap(VERIFIED_KEY, batchId, docIndex, verified, "ticks");
+}
+
+/** The ticks request body for one page's verified map: one checked row per
+ *  tick, in the page's own 1-based row ordinals. */
+export function ticksRequest(verified) {
+  return {
+    ticks: Object.keys(verified || {}).map((index) => ({
+      ordinal: Number(index) + 1,
+      checked: true,
+    })),
+  };
+}
+
+/** The links request body for one page's placement map: the row the phrase
+ *  sits in, its target and character offset, and the state. */
+export function linksRequest(points) {
+  return {
+    links: Object.entries(points || {}).map(([index, entry]) => {
+      const point = entry?.point || {};
+      const placed = point.target_row != null && point.state !== "unset";
+      return {
+        insertion_row: Number(index) + 1,
+        target_row: point.target_row ?? null,
+        char_offset: point.char_offset ?? null,
+        state: point.state || (placed ? "proposed" : "unset"),
+      };
+    }),
+  };
+}
+
+/** Save one page's ticks/link through the service — one request per change.
+ *  The device copy stays the local record; a failed request is logged, not
+ *  an unhandled rejection. */
+async function postPageState(session, page, kind, body) {
+  try {
+    const res = await csrfFetch(
+      `/api/sync/batch/${encodeURIComponent(session.batch.batchId)}/page/${encodeURIComponent(page)}/${kind}`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Accept: "application/json" },
+        body: JSON.stringify(body),
+      },
+    );
+    if (!res.ok) console.error(`review: the page's ${kind} could not be saved (${res.status})`);
+  } catch (error) {
+    console.error(`review: the page's ${kind} could not be saved`, error);
+  }
+}
+
+/** Send this page's ticks as one change and keep the in-memory payload in
+ *  step, so navigating within the document does not replace them. */
+function syncTicks(session, page) {
+  const state = session.pages.of(page);
+  const doc = session.batch.documents?.[session.docIndex];
+  if (doc) {
+    const checked = Object.fromEntries(
+      Object.keys(state.verified || {}).map((index) => [String(Number(index) + 1), "checked"]),
+    );
+    session.batch.documents[session.docIndex] = {
+      ...doc,
+      ticks: { ...(doc.ticks || {}), [page]: checked },
+    };
+  }
+  void postPageState(session, page, "ticks", ticksRequest(state.verified));
+}
+
+/** Send this page's insertion links as one change and keep the in-memory
+ *  payload in step. */
+function syncLinks(session, page) {
+  const state = session.pages.of(page);
+  const body = linksRequest(state.points);
+  const doc = session.batch.documents?.[session.docIndex];
+  if (doc) {
+    session.batch.documents[session.docIndex] = {
+      ...doc,
+      links: { ...(doc.links || {}), [page]: body.links.map((link) => ({ ...link })) },
+    };
+  }
+  void postPageState(session, page, "links", body);
 }
 
 export function clearVerified(batchId, docIndex) {
@@ -584,7 +723,7 @@ export function outboxDrop(payload) {
 }
 
 async function postConfirmation(payload) {
-  const res = await fetch("/api/sync/confirmations", {
+  const res = await csrfFetch("/api/sync/confirmations", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),
@@ -593,7 +732,7 @@ async function postConfirmation(payload) {
 }
 
 async function postApproval(payload) {
-  const res = await fetch("/api/sync/approvals", {
+  const res = await csrfFetch("/api/sync/approvals", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),
@@ -1118,7 +1257,7 @@ function makeSession(batch, docIndex) {
   // a load failure is a device-store failure too: listen before loading, so
   // the session can show what it could not read
   surface.bind(session);
-  Object.assign(session, loadPageState(batch.batchId, docIndex));
+  Object.assign(session, loadPageState(batch.batchId, docIndex, batch.documents[docIndex]));
   return session;
 }
 
@@ -1269,7 +1408,7 @@ function goToPosition(session, targetDoc, targetPage) {
   saveCurrentResumePosition(session);
   session.docIndex = targetDoc;
   session.pageIndex = Math.max(0, Math.min(targetPage, batch.documents[targetDoc].pages.length - 1));
-  Object.assign(session, loadPageState(batch.batchId, targetDoc));
+  Object.assign(session, loadPageState(batch.batchId, targetDoc, batch.documents[targetDoc]));
   session.selLine = null;
   session.editing = null;
   session.moving = null;
@@ -2536,9 +2675,12 @@ function nextAvailableAfter(doc, batch, from) {
 async function rereadPage(session) {
   const { batchId, page } = currentPage(session);
   try {
-    const res = await fetch(`/api/sync/batch/${encodeURIComponent(batchId)}/page/${encodeURIComponent(page)}/reread`, {
-      method: "POST",
-    });
+    const res = await csrfFetch(
+      `/api/sync/batch/${encodeURIComponent(batchId)}/page/${encodeURIComponent(page)}/reread`,
+      {
+        method: "POST",
+      },
+    );
     if (!res.ok) return;
     const data = await (
       await fetch(`/api/sync/batch/${encodeURIComponent(batchId)}/drafts`, { headers: { Accept: "application/json" } })
@@ -2689,6 +2831,7 @@ function applyMarkedFine(session, lineIndex, group = [lineIndex]) {
   }
   session.pages.set(page, "verified", next);
   saveVerified(batch.batchId, docIndex, session.verified);
+  syncTicks(session, page);
   renderTx(session);
   renderRowPanel(session);
   renderProgress(session);
@@ -3180,6 +3323,7 @@ function verifiedControl(session, lineIndex, kind, group = [lineIndex]) {
           for (const index of members) delete next[index];
           session.pages.set(page, "verified", next);
           saveVerified(batch.batchId, docIndex, session.verified);
+          syncTicks(session, page);
           renderTx(session);
           renderRowPanel(session);
           renderProgress(session);
@@ -3685,6 +3829,7 @@ function markAllVerified(session) {
   }
   session.pages.set(page, "verified", pageVerified);
   saveVerified(batch.batchId, docIndex, session.verified);
+  syncTicks(session, page);
   renderTx(session);
   renderRowPanel(session);
   renderProgress(session);
@@ -3849,6 +3994,7 @@ function moveInterjectionTo(session, line, after) {
     target_original: text,
   };
   savePoints(batch.batchId, docIndex, session.points);
+  syncLinks(session, page);
   session.moving = null;
   syncSelection(session, interjection);
   renderTx(session);

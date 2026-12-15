@@ -19,9 +19,11 @@ import statistics
 from dataclasses import dataclass, replace
 from typing import Any
 
+from document.interjection_point import InterjectionPoint
 from document.transcript import Transcript
 from pipeline.model.token_usage import TokenUsage
 from pipeline.transcribe.page_measures import PageMeasures
+from pipeline.transcribe.row_texts import RowTexts
 
 
 @dataclass(frozen=True)
@@ -46,24 +48,32 @@ class TranscriptionReport:
     refused: str | None = None
     band_notes: list[str] | None = None
     measures: PageMeasures | None = None
+    row_kinds: dict[str, str] | None = None
+    interjections: dict[str, InterjectionPoint] | None = None
 
     def measured(self, transcript: Transcript) -> TranscriptionReport:
-        """This report with the page's measures added: the kinds and where they
-        point, no row without words, a plausible words-per-row band, and
-        transcripts that differ from one another."""
+        """This report with the page's measures and per-row kinds added: the
+        kinds and where they point, no row without words, a plausible
+        words-per-row band, and transcripts that differ from one another."""
+        reads = RowTexts.from_transcript(transcript)
         kinds: dict[str, int] = {}
         words_per_row: list[int] = []
         for one in transcript.row_transcripts:
             kinds[one.kind] = kinds.get(one.kind, 0) + 1
             words_per_row.append(len(re.findall(r"[\w'’~-]+", one.text)))
+        points = {str(row): read.interjection for row, read in reads.rows.items() if read.interjection is not None}
         return replace(
             self,
+            row_kinds={str(row): read.kind for row, read in reads.rows.items()},
+            interjections=points or None,
             measures=PageMeasures(
                 row_transcripts=len(transcript.row_transcripts),
                 kinds=kinds,
-                injections_point_at_a_row=all(
-                    one.kind != "injection" or one.injection_after is not None for one in transcript.row_transcripts
+                interjections_point_at_a_row=all(
+                    one.kind != "interjection" or one.interjection_after is not None
+                    for one in transcript.row_transcripts
                 ),
+                interjections_at_a_word=sum(1 for point in points.values() if point.char_offset is not None),
                 words_per_row_median=statistics.median(words_per_row),
                 words_per_row_min=min(words_per_row),
                 distinct_transcripts=len({one.text.strip().lower() for one in transcript.row_transcripts}),
@@ -89,6 +99,16 @@ class TranscriptionReport:
             renders=raw.get("renders"),
             refused=raw.get("refused"),
             band_notes=raw.get("band_notes"),
+            row_kinds=(
+                None
+                if raw.get("row_kinds") is None
+                else {str(number): str(kind) for number, kind in raw["row_kinds"].items()}
+            ),
+            interjections=(
+                None
+                if raw.get("interjections") is None
+                else {str(number): InterjectionPoint.from_dict(point) for number, point in raw["interjections"].items()}
+            ),
             measures=PageMeasures.from_dict(raw) if "row_transcripts" in raw else None,
         )
 
@@ -108,6 +128,13 @@ class TranscriptionReport:
             ("transcripts", self.transcripts),
             ("refused", self.refused),
             ("band_notes", self.band_notes),
+            ("row_kinds", self.row_kinds),
+            (
+                "interjections",
+                None
+                if self.interjections is None
+                else {row: point.to_dict() for row, point in self.interjections.items()},
+            ),
         ):
             if value is not None:
                 out[key] = value

@@ -24,7 +24,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, ClassVar
 
 import uvicorn
 from fastapi import FastAPI, Request
@@ -76,6 +76,14 @@ from pipeline.api.me_answer import MeAnswer
 from pipeline.api.narrator import Narrator
 from pipeline.api.ok_answer import OkAnswer
 from pipeline.api.page_processing_answer import PageProcessingAnswer
+from pipeline.api.page_review_state import (
+    DocumentReviewState,
+    LinksRequest,
+    PageReviewStateAnswer,
+    ReviewTarget,
+    TicksRequest,
+)
+from pipeline.api.rate_limiter import RateLimiter
 from pipeline.api.received_request import ReceivedRequest
 from pipeline.api.review_decide_answer import ReviewDecideAnswer
 from pipeline.api.review_decide_request import ReviewDecideRequest
@@ -89,6 +97,7 @@ from pipeline.api.rotate_page_request import RotatePageRequest
 from pipeline.api.row_adjustments_answer import RowAdjustmentsAnswer
 from pipeline.api.save_answer import SaveAnswer
 from pipeline.api.save_request import SaveRequest
+from pipeline.api.service_token import ServiceToken
 from pipeline.api.session_user import SessionUser
 from pipeline.api.sync import (
     BATCH_ID,
@@ -319,11 +328,37 @@ def _refusal(status_code: int, refusal: Exception | str) -> JSONResponse:
     return JSONResponse(ErrorAnswer(str(refusal)).to_dict(), status_code=status_code)
 
 
+def _document_review_state(
+    batch_id: str,
+    pages: list[str],
+    live: BatchStore | None,
+    reviewer: str | None,
+) -> DocumentReviewState | None:
+    """The signed-in reviewer's ticks and the page's insertion links for the
+    draft payload (C5e-v-ii): a device switch restores them. A file-only
+    server has no live page records to read."""
+    if live is None:
+        return None
+    ticks: dict[str, dict[str, str]] = {}
+    links: dict[str, list[dict[str, Any]]] = {}
+    for page_name in pages:
+        page_id = page_id_of(batch_id, page_name)
+        ticks[page_name] = {
+            str(check.ordinal): check.state
+            for check in live.pages.checks(page_id)
+            if check.reviewer_person_id == reviewer
+        }
+        links[page_name] = [link.to_dict() for link in live.pages.links(page_id)]
+    return DocumentReviewState(ticks=ticks, links=links)
+
+
 @dataclass
 class _Routes:
     """The app plus the build's bound collaborators — the store, the client
     and the directories — with the shared read helpers and one registration
     method per surface group."""
+
+    REQUEST_BODY_CAP: ClassVar[int] = 4 * 1024 * 1024
 
     app: FastAPI
     archive: Archive
@@ -335,6 +370,7 @@ class _Routes:
     outbox: Outbox
     reprocess: Callable[[str, str], None] | None
     read_db: bool
+    service_token: ServiceToken
 
     @staticmethod
     def session_user(
@@ -342,13 +378,48 @@ class _Routes:
     ) -> SessionUser | None:
         return auth.session_user_from_cookie(request.cookies.get(auth.GoogleOAuth.COOKIE_NAME))
 
+    def account_for(self, session: SessionUser) -> Any:
+        """The mirror account behind the session, when the live store is bound."""
+        if self.live is None:
+            return None
+        return self.live.accounts.for_email(session.email)
+
+    def person_for(self, session: SessionUser) -> str | None:
+        """The person the signed-in account resolves to. With the live store
+        the accounts mirror is the authority; without it the file-archive
+        fallback matches the person's email."""
+        if self.live is not None:
+            account = self.account_for(session)
+            return account.person_id if account is not None and account.disabled_at is None else None
+        return auth.person_for_email(self.archive, session.email)
+
+    def is_family_member(self, session: SessionUser) -> bool:
+        """Whether the account may read the archive: the live mirror's active
+        invitations, or the configured family list in file-archive mode."""
+        if self.live is not None:
+            account = self.account_for(session)
+            return account is not None and account.disabled_at is None
+        return auth.is_family(session)
+
+    def me_answer(self, session: SessionUser | None) -> MeAnswer:
+        """The identity answer, resolved through the live accounts mirror when
+        one is bound."""
+        if self.live is not None:
+            return auth.me_payload(
+                self.archive,
+                session,
+                resolve_via_accounts=True,
+                account=self.account_for(session) if session is not None else None,
+            )
+        return auth.me_payload(self.archive, session)
+
     def narrator(self, request: Request) -> Narrator | None:
         """The signed-in narrator — the verified session's person. The
         capture API never trusts a client-claimed name."""
         session = self.session_user(request)
         if not session:
             return None
-        person_id = auth.person_for_email(self.archive, session.email)
+        person_id = self.person_for(session)
         people = self.archive.get_identity("people") if person_id else None
         person = next((p for p in people.people if p.id == person_id), None) if people else None
         name = person.name if person else session.name
@@ -404,29 +475,19 @@ class _Routes:
             _ = write_continuity(self.data_dir, connection, now=datetime.now(UTC))
 
     def _register_public_routes(self) -> None:
-        """The public surface and the auth flows."""
-        app, archive, client, data_dir, session_user, _projection_document = (
+        """The public surface: health, the one boot read, and the internal probe."""
+        app, client, data_dir, session_user, _projection_document, me_answer = (
             self.app,
-            self.archive,
             self.client,
             self.data_dir,
             self.session_user,
             self.projection_document,
+            self.me_answer,
         )
 
         @app.get("/api/health")
         def health() -> HealthAnswer:
             return HealthAnswer(ai=client is not None)
-
-        @app.get("/api/auth/login", response_model=None)
-        def login() -> LoginAnswer | JSONResponse:
-            return AnswerResponse(auth.login_url())
-
-        @app.get("/api/auth/me", response_model=None)
-        def me(request: Request) -> MeAnswer | JSONResponse:
-            session = session_user(request)
-            logger.info("auth: /me saw %s", "a session" if session else "no session")
-            return AnswerResponse(auth.me_payload(archive, session))
 
         @app.get("/api/bootstrap")
         def bootstrap(request: Request) -> Any:
@@ -448,7 +509,7 @@ class _Routes:
                     status_code=503,
                 )
             return BootstrapAnswer(
-                me=auth.me_payload(archive, session).to_dict(),
+                me=me_answer(session).to_dict(),
                 index=_projection_document(ProjectionFiles.INDEX),
                 people=_projection_document("people.json"),
                 places=_projection_document("places.json"),
@@ -457,16 +518,65 @@ class _Routes:
                 continuity=self.continuity(),
             )
 
+        @app.get("/internal/health")
+        def internal_health() -> OkAnswer:
+            """The daemon's liveness check on the service's internal surface."""
+            return OkAnswer()
+
+    def _register_auth_routes(self) -> None:
+        """The sign-in flow, the session cookie and its CSRF cookie."""
+        app, session_user, me_answer = self.app, self.session_user, self.me_answer
+        limiter = RateLimiter()
+
+        def _limited(request: Request) -> JSONResponse | None:
+            key = request.client.host if request.client else "unknown"
+            if limiter.allow(key):
+                return None
+            return JSONResponse({"ok": False, "error": "too many sign-in attempts — wait a minute"}, status_code=429)
+
+        def _set_session_cookie(response: JSONResponse | RedirectResponse, user: SessionUser) -> None:
+            cookie = auth.session_cookie(user)
+            response.set_cookie(
+                auth.GoogleOAuth.COOKIE_NAME,
+                cookie,
+                **auth.cookie_options().to_dict(),
+            )
+            response.set_cookie(
+                auth.GoogleOAuth.CSRF_COOKIE_NAME,
+                auth.csrf_token_from_cookie(cookie) or "",
+                **auth.csrf_cookie_options().to_dict(),
+            )
+
+        @app.get("/api/auth/login", response_model=None)
+        def login(request: Request) -> LoginAnswer | JSONResponse:
+            limited = _limited(request)
+            if limited is not None:
+                return limited
+            return AnswerResponse(auth.login_url())
+
+        @app.get("/api/auth/me", response_model=None)
+        def me(request: Request) -> MeAnswer | JSONResponse:
+            session = session_user(request)
+            logger.info("auth: /me saw %s", "a session" if session else "no session")
+            return AnswerResponse(me_answer(session))
+
         @app.post("/api/auth/logout")
-        def logout() -> JSONResponse:
+        def logout(request: Request) -> JSONResponse:
+            auth.revoke_cookie(request.cookies.get(auth.GoogleOAuth.COOKIE_NAME))
             response = JSONResponse({"ok": True})
             response.delete_cookie(auth.GoogleOAuth.COOKIE_NAME, path="/")
+            response.delete_cookie(auth.GoogleOAuth.CSRF_COOKIE_NAME, path="/")
             return response
 
-        @app.get("/api/auth/callback")
-        def callback(code: str = "", state: str = "", error: str = "") -> RedirectResponse:
+        @app.get("/api/auth/callback", response_model=None)
+        def callback(
+            request: Request, code: str = "", state: str = "", error: str = ""
+        ) -> RedirectResponse | JSONResponse:
             """Google's OAuth callback — FastAPI decodes the percent-encoded
             query."""
+            limited = _limited(request)
+            if limited is not None:
+                return limited
             if error:
                 return RedirectResponse(auth.callback_error_url(f"google:{error}"))
             user = auth.exchange_code(code, state) if code and state else None
@@ -477,14 +587,20 @@ class _Routes:
             return response
 
         @app.get("/api/auth/device/start", response_model=None)
-        def device_start() -> DeviceStartAnswer | JSONResponse:
+        def device_start(request: Request) -> DeviceStartAnswer | JSONResponse:
+            limited = _limited(request)
+            if limited is not None:
+                return limited
             return AnswerResponse(auth.start_device_grant())
 
         @app.post("/api/auth/device/poll", response_model=None)
-        def device_poll(body: Mapping[str, Any]) -> DevicePollReply | JSONResponse:
+        def device_poll(request: Request, body: Mapping[str, Any]) -> DevicePollReply | JSONResponse:
             """The device grant's poll (headless tools; the browser uses the web
             flow). The cookie rides the complete NAVIGATION, never this response
             — the phone's network rejects fetch-carried cookies."""
+            limited = _limited(request)
+            if limited is not None:
+                return limited
             answer = auth.poll_device_grant(DevicePollRequest.from_dict(body).state)
             if answer.status == "ok":
                 return AnswerResponse(DevicePollReply.completed())
@@ -500,17 +616,6 @@ class _Routes:
             _set_session_cookie(response, minted)
             logger.info("auth: device complete — session cookie issued for %s", minted.email)
             return response
-
-        def _set_session_cookie(response: JSONResponse | RedirectResponse, user: SessionUser) -> None:
-            cookie = auth.session_cookie(user)
-            response.set_cookie(
-                auth.GoogleOAuth.COOKIE_NAME,
-                cookie,
-                max_age=int(auth.SESSION_MAX_AGE.total_seconds()),
-                httponly=True,
-                samesite="lax",
-                path="/",
-            )
 
     def _register_capture_routes(self) -> None:
         """The memory-capture surface: assess, save and delete."""
@@ -832,7 +937,7 @@ class _Routes:
 
     def _register_middleware(self) -> None:
         """The app shell and data middleware: logging, no-cache, origin guard, the family gate."""
-        app = self.app
+        app, live = self.app, self.live
 
         @app.middleware("http")
         async def log_shell_request(request: Request, call_next: Any) -> Any:
@@ -859,12 +964,41 @@ class _Routes:
             return response
 
         @app.middleware("http")
+        async def service_guard(request: Request, call_next: Any) -> Any:
+            # The daemon's internal surface takes the bearer service token; an
+            # unconfigured or wrong token is refused before any route runs.
+            if request.url.path.startswith("/internal/"):
+                if not self.service_token.configured:
+                    return JSONResponse({"ok": False, "error": "the service token is not configured"}, status_code=503)
+                if not self.service_token.authorizes(request.headers.get("authorization")):
+                    return JSONResponse({"ok": False, "error": "a valid service token is required"}, status_code=401)
+            return await call_next(request)
+
+        @app.middleware("http")
         async def origin_guard(request: Request, call_next: Any) -> Any:
-            # CSRF guard for the write APIs: a page on another origin must not
+            # Origin guard for the write APIs: a page on another origin must not
             # POST to the household server. The app's own fetches carry the
             # server's origin (or none, for curl); the auth endpoints are
-            # exempt (the flow redirects cross-origin).
-            if request.method == "POST" and not request.url.path.startswith("/api/auth/"):
+            # exempt (the flow redirects cross-origin). A body over the cap is
+            # refused before any route reads it.
+            if request.method in ("POST", "PUT", "PATCH", "DELETE"):
+                raw_length = request.headers.get("content-length")
+                chunked = "transfer-encoding" in request.headers
+                if chunked or (raw_length is not None and not raw_length.isdigit()):
+                    # a chunked or unmeasured body wins over Content-Length and
+                    # is read with a hard ceiling; a cached body is handed
+                    # downstream on the same receive
+                    chunks: list[bytes] = []
+                    total = 0
+                    async for chunk in request.stream():
+                        total += len(chunk)
+                        if total > self.REQUEST_BODY_CAP:
+                            return JSONResponse({"ok": False, "error": "request body too large"}, status_code=413)
+                        chunks.append(chunk)
+                    request._body = b"".join(chunks)  # noqa: SLF001 — Starlette's body cache
+                elif raw_length is not None and int(raw_length) > self.REQUEST_BODY_CAP:
+                    return JSONResponse({"ok": False, "error": "request body too large"}, status_code=413)
+            if request.method in ("POST", "PUT", "PATCH", "DELETE") and not request.url.path.startswith("/api/auth/"):
                 origin = request.headers.get("origin")
                 if origin:
                     host = request.headers.get("host", "")
@@ -880,21 +1014,44 @@ class _Routes:
             # family. The app shell stays
             # public so the gate can load, and so does sign-in itself.
             path = request.url.path
+            cookie = request.cookies.get(auth.GoogleOAuth.COOKIE_NAME)
+            write = request.method in ("POST", "PUT", "PATCH", "DELETE")
+            # logout is a write on the auth surface: require the CSRF token
+            # when a live session is signing out. The other auth routes are
+            # the sign-in flow itself and need no session.
+            if (
+                path == "/api/auth/logout"
+                and write
+                and auth.session_from_cookie(cookie) is not None
+                and not auth.csrf_matches(cookie, request.headers.get("x-csrf-token"))
+            ):
+                return JSONResponse({"ok": False, "error": "missing or invalid CSRF token"}, status_code=403)
             # first match is public: the sign-in flow and the health probe. Every
             # other /api path and every /data path is the archive.
             if path.startswith(("/data/", "/api/")) and not path.startswith(("/api/auth/", "/api/health")):
-                session = auth.session_user_from_cookie(request.cookies.get(auth.GoogleOAuth.COOKIE_NAME))
+                session_record = auth.session_from_cookie(cookie)
+                session = None if session_record is None else session_record.user
                 if session is None:
                     # the projection files have no route of their own to answer a
                     # 401 (a static mount serves them), so the guard answers here;
                     # the API routes each answer their own 401 with their own words
                     if path.startswith("/data/"):
                         return JSONResponse({"ok": False, "error": "sign in to read the archive"}, status_code=401)
-                elif not auth.is_family(session):
-                    # two-tier: the phone gets the fact, the log gets the account —
-                    # a mistyped allowlist entry is otherwise a 403 with no trace
-                    logger.info("gate: refused %s — not on the family list", session.email)
-                    return _refusal(403, "this account is not on the archive's family list")
+                else:
+                    if live is not None:
+                        account = live.accounts.for_email(session.email)
+                        allowed = account is not None and account.disabled_at is None
+                        reason = "not an invited account" if account is None else "account is disabled"
+                    else:
+                        allowed = auth.is_family(session)
+                        reason = "not on the family list"
+                    if not allowed:
+                        # two-tier: the phone gets the fact, the log gets the account —
+                        # a mistyped allowlist entry is otherwise a 403 with no trace
+                        logger.info("gate: refused %s — %s", session.email, reason)
+                        return _refusal(403, "this account is not on the archive's family list")
+                    if write and not auth.csrf_matches(cookie, request.headers.get("x-csrf-token")):
+                        return JSONResponse({"ok": False, "error": "missing or invalid CSRF token"}, status_code=403)
             return await call_next(request)
 
     def _register_sync_batches_route(self) -> None:
@@ -958,11 +1115,13 @@ class _Routes:
 
     def _register_sync_drafts_route(self) -> None:
         """The sync agent’s drafts."""
-        app, session_user, work_dir, registry_dir = (
+        app, session_user, work_dir, registry_dir, live, narrator = (
             self.app,
             self.session_user,
             self.work_dir,
             self.registry_dir,
+            self.live,
+            self.narrator,
         )
 
         @app.get("/api/sync/batch/{batch_id}/drafts")
@@ -976,6 +1135,8 @@ class _Routes:
             opened: the document's maps are cut to that page. The row screen
             needs one page, not every document and page in the batch."""
             _require_signed_in(session_user, request, message="sign in to read the drafts")
+            mine = narrator(request)
+            reviewer = mine.person if mine is not None else None
             try:
                 record = load_batch(batch_id, registry_dir)
                 # the REGISTRY's boundary is the review's record: its status,
@@ -1011,6 +1172,7 @@ class _Routes:
                         if readings.page_status(p) in (PageStatus.ROWS_ADJUSTED, PageStatus.TRANSCRIPTS_PROPOSED)
                     ]
                     boundary = by_pages.get(tuple(document.get("pages", [])))
+                    review_state = _document_review_state(batch_id, text_pages, live, reviewer)
                     documents.append(
                         {
                             **document,
@@ -1021,6 +1183,7 @@ class _Routes:
                             "status": (boundary.status if boundary is not None else None) or Document.DRAFT,
                             "pages_ready": pages_ready,
                             "ready": bool(text_pages) and len(pages_ready) == len(text_pages),
+                            **(review_state.to_dict() if review_state is not None else {}),
                         }
                     )
                 raw_doc = request.query_params.get("doc")
@@ -1041,7 +1204,16 @@ class _Routes:
                         return JSONResponse({"error": "no such page"}, status_code=400)
                     page_name = document_pages[page_number]
                     checked_pages = sorted((chosen.get("adjusted_rows") or {}).keys())
-                    for key in ("texts", "layouts", "orientations", "row_adjustments", "adjusted_rows", "tints"):
+                    for key in (
+                        "texts",
+                        "layouts",
+                        "orientations",
+                        "row_adjustments",
+                        "adjusted_rows",
+                        "tints",
+                        "ticks",
+                        "links",
+                    ):
                         value = chosen.get(key)
                         if isinstance(value, dict):
                             chosen[key] = {page_name: value[page_name]} if page_name in value else {}
@@ -1245,6 +1417,59 @@ class _Routes:
                 violations=correction.violations,
                 tints=correction.tints,
             ).to_dict()
+
+    def _register_page_review_state_routes(self) -> None:
+        """The reviewer's ticks and insertion links, written through the page
+        service — one change per request, one request per change."""
+        app, archive, narrator = self.app, self.archive, self.narrator
+
+        def _reviewer(request: Request, batch_id: str, page: str, message: str) -> ReviewTarget | JSONResponse:
+            mine = _require_signed_in(narrator, request, message=message)
+            if not BATCH_ID.match(batch_id) or not safe_page_name(page):
+                return JSONResponse({"error": "invalid batch or page name"}, status_code=400)
+            if not mine.person:
+                return JSONResponse({"error": "the signed-in account is not a person in the archive"}, status_code=409)
+            return ReviewTarget(page_id=page_id_of(batch_id, page), reviewer=mine.person)
+
+        @app.post("/api/sync/batch/{batch_id}/page/{page:path}/ticks")
+        def sync_page_ticks(batch_id: str, page: str, request: Request, body: Mapping[str, Any] | None = None) -> Any:
+            """The reviewer's ticks on one page — one change, replacing only
+            this reviewer's ticks; another reviewer's stay."""
+            target = _reviewer(request, batch_id, page, "sign in to check rows")
+            if isinstance(target, JSONResponse):
+                return target
+            try:
+                parsed = TicksRequest.from_dict(body or {})
+                archive.set_page_checks(
+                    target.page_id,
+                    parsed.ticks,
+                    reviewer_person_id=target.reviewer,
+                    actor=target.reviewer,
+                )
+            except (ArchiveError, LiveError) as exc:
+                return JSONResponse({"error": str(exc)}, status_code=409)
+            except ValueError as exc:
+                return JSONResponse({"error": str(exc)}, status_code=400)
+            return PageReviewStateAnswer(batch_id=batch_id, page=page).to_dict()
+
+        @app.post("/api/sync/batch/{batch_id}/page/{page:path}/links")
+        def sync_page_links(batch_id: str, page: str, request: Request, body: Mapping[str, Any] | None = None) -> Any:
+            """The page's insertion links — one change for the placement."""
+            target = _reviewer(request, batch_id, page, "sign in to place phrases")
+            if isinstance(target, JSONResponse):
+                return target
+            try:
+                parsed = LinksRequest.from_dict(body or {})
+                archive.set_page_links(
+                    target.page_id,
+                    tuple(link.to_row(target.page_id) for link in parsed.links),
+                    actor=target.reviewer,
+                )
+            except (ArchiveError, LiveError) as exc:
+                return JSONResponse({"error": str(exc)}, status_code=409)
+            except ValueError as exc:
+                return JSONResponse({"error": str(exc)}, status_code=400)
+            return PageReviewStateAnswer(batch_id=batch_id, page=page).to_dict()
 
     def _register_sync_decision_routes(self) -> None:
         """The sync agent’s approvals and confirmations."""
@@ -1561,25 +1786,28 @@ def build_app(
         outbox=outbox,
         reprocess=_reprocess,
         read_db=read_db,
+        service_token=ServiceToken.from_env(_env),
     )
-    if not family_members():
-        logger.warning(
-            "family: THE_LOFT_FAMILY_MEMBERS is empty — nobody can read the archive "
-            "until it names the family's Google accounts"
-        )
-    else:
-        malformed = malformed_members()
-        if malformed:
+    if live is None:
+        if not family_members():
             logger.warning(
-                "family: %d entr%s in THE_LOFT_FAMILY_MEMBERS cannot be an email address (%s) — "
-                "those accounts are refused until the list is corrected",
-                len(malformed),
-                "y" if len(malformed) == 1 else "ies",
-                ", ".join(malformed),
+                "family: THE_LOFT_FAMILY_MEMBERS is empty — nobody can read the archive "
+                "until it names the family's Google accounts"
             )
+        else:
+            malformed = malformed_members()
+            if malformed:
+                logger.warning(
+                    "family: %d entr%s in THE_LOFT_FAMILY_MEMBERS cannot be an email address (%s) — "
+                    "those accounts are refused until the list is corrected",
+                    len(malformed),
+                    "y" if len(malformed) == 1 else "ies",
+                    ", ".join(malformed),
+                )
     # the surface's registration order is the order the routes are added
     for register in (
         routes._register_public_routes,
+        routes._register_auth_routes,
         routes._register_capture_routes,
         routes._register_review_routes,
         routes._register_review_decide_route,
@@ -1590,6 +1818,7 @@ def build_app(
         routes._register_sync_drafts_route,
         routes._register_sync_page_routes,
         routes._register_row_adjustment_route,
+        routes._register_page_review_state_routes,
         routes._register_sync_decision_routes,
         routes._register_identify_routes,
         routes._register_identify_decide_route,

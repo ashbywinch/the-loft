@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import ClassVar, Self
 
 from loft.live import item_row, person_row
+from loft.live.accounts import Accounts
 from loft.live.aliases import Aliases
 from loft.live.batch_row import BatchPayload, BatchProjection
 from loft.live.batches import Batches
@@ -56,6 +57,7 @@ from loft.live.tables import (
     ItemsTable,
     JobsTable,
     OrgsTable,
+    PageRowLinksTable,
     PageRowsTable,
     PagesTable,
     PeopleTable,
@@ -67,6 +69,7 @@ from loft.live.tables import (
     ReviewMessagesTable,
     ReviewSessionsTable,
     RowAdjustmentsTable,
+    RowChecksTable,
     ScansTable,
     ThemeItemsTable,
     ThemesTable,
@@ -106,6 +109,7 @@ class LiveStore:
         self.app_version: str = app_version
         self.lock: threading.RLock = threading.RLock()
         content = ContentStore(database.connection)
+        self.accounts: Accounts = Accounts(database.connection, lock=self.lock)
         self.people: People = People(database.connection)
         self.items: Items = Items(database.connection, content)
         self.reviews: Reviews = Reviews(database.connection, content)
@@ -295,6 +299,8 @@ class LiveStore:
             DocumentPagesTable(self.connection),
             DocumentsTable(self.connection),
             RowAdjustmentsTable(self.connection),
+            RowChecksTable(self.connection),
+            PageRowLinksTable(self.connection),
             PageRowsTable(self.connection),
             ReadingsTable(self.connection),
             PagesTable(self.connection),

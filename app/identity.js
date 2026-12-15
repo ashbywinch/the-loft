@@ -7,6 +7,7 @@
  */
 
 import { me } from "./data.js";
+import { csrfFetch } from "./csrf.js";
 
 function button(label, onclick) {
   const b = document.createElement("button");
@@ -40,7 +41,7 @@ function accountSheet(state, signedIn) {
   email.textContent = signedIn.email;
   const out = button("Sign out", async () => {
     try {
-      await fetch("/api/auth/logout", { method: "POST" });
+      await csrfFetch("/api/auth/logout", { method: "POST" });
     } finally {
       location.reload();
     }

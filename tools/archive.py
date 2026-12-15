@@ -59,6 +59,7 @@ if TYPE_CHECKING:
     from loft.live.document_writes import DocumentDecision, DocumentWrites
     from loft.live.identities import Identities
     from loft.live.item_writes import ItemWrites
+    from loft.live.page_row import RowLink, RowTick
     from loft.live.page_writes import PageWrites
     from loft.live.review_writes import ReviewWrites
 
@@ -332,6 +333,28 @@ class Archive:
         writes.correct_rows(page_id, adjustments, actor=actor)
         if self._after_page_write is not None:
             self._after_page_write(page_id)
+
+    def set_page_checks(
+        self,
+        page_id: str,
+        ticks: tuple[RowTick, ...],
+        *,
+        reviewer_person_id: str,
+        actor: str,
+    ) -> None:
+        """Record one reviewer's ticks on the page — one change; other
+        reviewers' ticks stay."""
+        writes = self.page_writes
+        if writes is None:
+            raise ArchiveError("no page service bound")
+        writes.set_checks(page_id, ticks, reviewer_person_id=reviewer_person_id, actor=actor)
+
+    def set_page_links(self, page_id: str, links: tuple[RowLink, ...], *, actor: str) -> None:
+        """Record the page's insertion links — one change."""
+        writes = self.page_writes
+        if writes is None:
+            raise ArchiveError("no page service bound")
+        writes.set_links(page_id, links, actor=actor)
 
     def rotate_page(self, page_id: str, rotation: int, reading: Any, *, actor: str) -> Any:
         """The reviewer's rotation — the page's applied orientation and the

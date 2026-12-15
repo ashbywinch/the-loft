@@ -319,7 +319,7 @@ class TestVlmOptions:
 
     def test_bare_options_are_the_crop_reads_defaults(self) -> None:
         options = VlmOptions()
-        assert options.model == ModelConfig.VISION_MODEL
+        assert options.model == ModelConfig.CHAT_MODEL
         assert options.endpoint == AIClient.DEFAULT_BASE_URL
         assert options.api_key is None
 
@@ -480,7 +480,7 @@ class TestUnreadableBody:
         with pytest.raises(vlm.VlmError, match="no JSON"):
             vlm.transcribe_image_vlm(
                 TestThinkingDisabled._png(tmp_path),
-                model="dynamic/image",
+                model="dynamic/fallback2",
                 base_url="http://x/v1",
                 api_key="k",
                 urlopen=fake_urlopen,
@@ -515,11 +515,32 @@ class TestThinkingDisabled:
             return _BytesResponse(body)
 
         vlm.transcribe_image_vlm(
-            self._png(tmp_path), model="dynamic/image", base_url="http://x/v1", api_key="k", urlopen=fake_urlopen
+            self._png(tmp_path), model="dynamic/fallback2", base_url="http://x/v1", api_key="k", urlopen=fake_urlopen
         )
         # the wire field the gateway honours is the normalized reasoning
         # object; the Anthropic-style thinking object is silently ignored
         assert captured["payload"]["reasoning"] == {"enabled": False}
+
+    def test_a_read_can_ask_for_the_trace(self, tmp_path: Path) -> None:
+        """A read that must decide WHERE something goes can ask the model to
+        think first; the trace rides the usage record so a wrong decision is
+        diagnosable. The default stays off — extraction is not a judgment."""
+        captured: dict = {}
+        body = json.dumps(TestThinkingDisabled._ok_body()).encode()
+
+        def fake_urlopen(request, timeout=None):  # noqa: ARG002 — the client's own call shape
+            captured["payload"] = json.loads(request.data.decode("utf-8"))
+            return _BytesResponse(body)
+
+        options = vlm.VlmOptions(
+            model="dynamic/fallback2",
+            base_url="http://x/v1",
+            api_key="k",
+            reasoning=True,
+            urlopen=fake_urlopen,
+        )
+        vlm.transcribe_images_vlm([self._png(tmp_path)], options=options)
+        assert captured["payload"]["reasoning"] == {"enabled": True}
 
     def test_model_rejecting_the_param_gets_one_retry_without(self, tmp_path: Path) -> None:
         calls: list[dict] = []
@@ -537,7 +558,7 @@ class TestThinkingDisabled:
             return _BytesResponse(body)
 
         answer = vlm.transcribe_image_vlm(
-            self._png(tmp_path), model="dynamic/image", base_url="http://x/v1", api_key="k", urlopen=fake_urlopen
+            self._png(tmp_path), model="dynamic/fallback2", base_url="http://x/v1", api_key="k", urlopen=fake_urlopen
         )
         assert answer.answer == "transcribed line"
         assert "reasoning" in calls[0]
@@ -556,7 +577,7 @@ class TestThinkingDisabled:
 
         answer = vlm.transcribe_image_vlm(
             self._png(tmp_path),
-            model="dynamic/image",
+            model="dynamic/fallback2",
             base_url="http://x/v1",
             api_key="k",
             urlopen=fake_urlopen,

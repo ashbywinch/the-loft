@@ -616,6 +616,18 @@ def test_a_page_is_one_event_its_reading_rows_and_adjustment(store: Any) -> None
     assert store.verify_chain() == ()
 
 
+def test_a_readings_kind_reaches_the_queryable_row(store: Any) -> None:
+    """Not every row is body: the reading's kind is the row's kind, and the
+    query view must serve it — the review asks what a line is, not only what it
+    says."""
+    reading = _reading()
+    reading.lines[0]["kind"] = "marginalia"
+    with store.change(actor="import") as change:
+        change.pages.save(_page(), reading=reading)
+    rows = store.pages.rows("batch-1/page-01.jpg")
+    assert [row.kind for row in rows] == ["marginalia", "body"]
+
+
 def test_a_corrected_page_records_human_rows_and_the_corrected_sha(store: Any) -> None:
     corrected = _reading("Corrected")
     corrected.corrected = "abc123"

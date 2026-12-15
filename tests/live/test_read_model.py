@@ -205,6 +205,39 @@ def test_snapshot_builds_the_browse_and_open_claim_halves_from_the_database() ->
         store.close()
 
 
+def test_snapshot_reads_a_versioned_content_file_through_its_asset_kind() -> None:
+    store = LiveStore.in_memory(app_version="test")
+    try:
+        with store.change(actor="import") as change:
+            change.people.save(Person.from_dict({"id": "p-aria", "name": "Aria Barlow"}))
+            change.places.save(Place.from_dict({"id": "pl-mallowfield", "name": "Mallowfield"}))
+            change.themes.save(Theme.from_dict({"id": "t-letters", "title": "The letters home", "items": []}))
+            change.items.save(
+                Item.from_dict(
+                    {
+                        "id": "letter-versioned",
+                        "type": "letter",
+                        "title": "A versioned letter",
+                        "date": "1960",
+                        "date_precision": "year",
+                        "status": "catalogued",
+                        "people": [],
+                        "places": [],
+                        "themes": [],
+                        "assets": [
+                            {"kind": "transcription", "file": "transcription-11.txt", "caption": "The transcription"}
+                        ],
+                    }
+                ),
+                content=(ContentInput(kind="transcription", data=b"A versioned transcription.\n", trust="confirmed"),),
+                files={"transcription-11.txt": b"A versioned transcription.\n"},
+            )
+        files = {file.path: file.body for file in Snapshot.capture(store, now=NOW).files}
+        assert json.loads(files["transcripts.json"]) == {"letter-versioned": "A versioned transcription.\n"}
+    finally:
+        store.close()
+
+
 def test_publish_uploads_files_then_manifest_and_trims_the_old_release() -> None:
     store = LiveStore.in_memory(app_version="test")
     try:

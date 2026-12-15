@@ -9,8 +9,9 @@ from __future__ import annotations
 
 import json
 import sqlite3
+import threading
 from pathlib import Path
-from typing import Any, override
+from typing import override
 
 from loft.live.adopt_writes import AdoptWrites
 from loft.live.operational import OperationalBackup
@@ -22,10 +23,24 @@ from pipeline.page_classification import PageClassification
 from tools.records import Person
 
 
-def _lock_held(lock: Any) -> bool:
-    """Whether this thread holds the RLock — `_is_owned()` is the CPython
-    probe for the same-thread ownership Change acquires."""
-    return bool(lock._is_owned())
+def _lock_held(lock: threading.RLock) -> bool:
+    """Probe the lock via its public `acquire`: another thread's non-blocking
+    attempt fails only while the current thread holds the lock."""
+    done = threading.Event()
+    outcome: list[bool] = []
+
+    def attempt() -> None:
+        acquired = lock.acquire(blocking=False)
+        if acquired:
+            lock.release()
+        outcome.append(not acquired)
+        done.set()
+
+    thread = threading.Thread(target=attempt)
+    thread.start()
+    done.wait()
+    thread.join()
+    return outcome[0]
 
 
 def test_the_change_lock_is_released_when_a_model_call_runs(tmp_path: Path) -> None:

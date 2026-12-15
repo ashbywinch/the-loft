@@ -12,6 +12,7 @@ import argparse
 import hashlib
 import json
 import tempfile
+import threading
 import time
 from pathlib import Path
 from typing import Any, override
@@ -27,6 +28,26 @@ from pipeline.batch_record import BatchRecord
 from pipeline.rows_reading import RowsReading
 
 
+def _lock_held(lock: threading.RLock) -> bool:
+    """Probe the lock via its public `acquire`: another thread's non-blocking
+    attempt fails only while the current thread holds the lock."""
+    done = threading.Event()
+    outcome: list[bool] = []
+
+    def attempt() -> None:
+        acquired = lock.acquire(blocking=False)
+        if acquired:
+            lock.release()
+        outcome.append(not acquired)
+        done.set()
+
+    thread = threading.Thread(target=attempt)
+    thread.start()
+    done.wait()
+    thread.join()
+    return outcome[0]
+
+
 class _ProbingBackup(OperationalBackup):
     """The backup with a lock-hold probe around its dump file write."""
 
@@ -37,8 +58,7 @@ class _ProbingBackup(OperationalBackup):
 
     @override
     def _write_dump(self, connection: Any) -> None:
-        lock: Any = self.store.lock
-        self.lock_held = bool(lock._is_owned())  # CPython's same-thread ownership probe
+        self.lock_held = _lock_held(self.store.lock)
         self.in_transaction = bool(self.store.connection.in_transaction)
         super()._write_dump(connection)
 

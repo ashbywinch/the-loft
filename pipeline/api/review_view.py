@@ -17,6 +17,7 @@ from document.document import Document, DocumentStatus
 from document.page_size import PageSize
 from document.stages import PageStatus
 from loft.live.compat_pages.adjusted_rows import adjusted_rows
+from loft.live.errors import NotFound
 from loft.live.protocols import BatchStore
 from pipeline.api.sync import safe_page_name
 from pipeline.boundary import Boundary
@@ -157,7 +158,10 @@ class ReviewView:
                 corrected_rows = None
                 adjustment = self.store.pages.adjustment(page_id)
                 if adjustment is not None:
-                    drawn_text = self.store.content.get(adjustment.sha256).decode("utf-8")
+                    blob = self.store.content.get(adjustment.sha256)
+                    if blob is None:
+                        raise NotFound(f"no correction blob {adjustment.sha256} for page {page}")
+                    drawn_text = blob.decode("utf-8")
                     row_adjustments[page] = json.loads(drawn_text)
                     if reading.words:
                         corrected_rows = adjusted_rows(reading, drawn_text)

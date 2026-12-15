@@ -15,8 +15,8 @@ import {
   sortedCounts,
   windowFromQuery,
 } from "../connections.js";
-import { yearOf } from "../date.js";
-import { catalogued, published } from "../data.js";
+import { dateSortKey, yearOf } from "../date.js";
+import { catalogued, estimationNote, isEstimated, published } from "../data.js";
 
 const WINDOW = 2; // ± years around the slider
 const UK_VIEW = { lat: 53.0, lng: -1.2, zoom: 5 };
@@ -487,6 +487,7 @@ export function placePage(main, ctx, state) {
   const personName = personFilter ? (state.people.find((p) => p.id === personFilter)?.name ?? personFilter) : null;
   main.append(header(place.name, state, canGoBackInApp() ? true : "Places"));
   main.append(el("p", { class: "story lede" }, place.note));
+  if (isEstimated(place)) main.append(el("p", { class: "card-meta" }, estimationNote(place)));
 
   const agg = aggregate(allItems);
   // The People row is who is attested AT this place — the union of the
@@ -530,7 +531,10 @@ export function placePage(main, ctx, state) {
   // Placement is by the place's involvement date when the ref attests one
   // (a long-lived document's entry about this place), else the item's own
   // date.
-  const artifacts = artifactsOf(items).map((it) => ({ ...it, date: refDateFor(it, "places", place) }));
+  const artifacts = artifactsOf(items).map((it) => {
+    const date = refDateFor(it, "places", place);
+    return date === dateSortKey(it) ? it : { ...it, date, date_json: undefined, date_text: undefined };
+  });
   main.append(
     el("section", {}, [
       el(

@@ -475,3 +475,25 @@ describe("place evidence", () => {
     expect(block.textContent).toContain("The Lark Inn blue plaque");
   });
 });
+
+describe("the estimated display on a place", () => {
+  it("names the place's basis in the family's own words", () => {
+    const state = {
+      items: [],
+      people: [],
+      places: [
+        {
+          id: "pl-est",
+          name: "Stonewick",
+          note: "A town.",
+          estimated: true,
+          basis: { text: "Mum remembers it", by: "Mum", when: "2026" },
+        },
+      ],
+      themes: [],
+    };
+    const main = document.createElement("main");
+    placePage(main, { arg: "pl-est", query: new URLSearchParams() }, state);
+    expect(main.textContent).toContain('Estimated — from Mum\'s recollection, 2026: "Mum remembers it".');
+  });
+});

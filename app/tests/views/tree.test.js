@@ -232,3 +232,22 @@ describe("proposed people are not family until confirmed (user)", () => {
     expect(main.textContent).not.toContain("Proposed Person");
   });
 });
+
+describe("estimated records and edges read differently at rest", () => {
+  it("marks an estimated relationship edge and an estimated person", () => {
+    const state = {
+      people: [
+        { id: "p-a", name: "A" },
+        { id: "p-b", name: "B", estimated: true, basis: { text: "Mum said so", by: "Mum", when: "2026" } },
+      ],
+      relationships: [
+        { a: "p-a", b: "p-b", kind: "spouse", label_a: "spouse", label_b: "spouse", status: "estimated" },
+      ],
+    };
+    const main = document.createElement("main");
+    render(main, { query: new URLSearchParams("person=p-a") }, state);
+    const cards = [...main.querySelectorAll(".tree-card")];
+    expect(cards.some((c) => c.classList.contains("tree-card--estimated"))).toBe(true);
+    expect(main.querySelector(".tree-estimated")?.textContent).toBe("estimated");
+  });
+});

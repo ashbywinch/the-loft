@@ -1113,3 +1113,66 @@ def test_latest_sidecar_picks_the_highest_version(tmp_path: Path) -> None:
     latest = _latest_sidecar(folder)
     assert latest is not None and latest.name == "item-10.json"
     assert _latest_sidecar(tmp_path / "empty") is None
+
+
+def test_the_projection_carries_the_date_model_beside_the_old_wire(tmp_path: Path) -> None:
+    """C7: the app's projection carries date_json + date_text on items,
+    dob_json/dob_text on people and date_json/date_text on relationships —
+    the derived old columns stay for the rollback."""
+    archive = sample_identity(tmp_path)
+    archive.save_identity(
+        "people",
+        validate_identity(
+            "people",
+            {
+                "people": [
+                    {
+                        "id": "p-mum",
+                        "name": "Mum",
+                        "hue": "amber",
+                        "dob": {"date": "1947-05-11", "precision": "exact"},
+                        "dod": {"date": "2010", "precision": "after"},
+                    },
+                    {"id": "p-dad", "name": "Dad", "hue": "rose"},
+                ],
+                "relationships": [
+                    {
+                        "a": "p-mum",
+                        "b": "p-dad",
+                        "kind": "spouse",
+                        "label_a": "spouse",
+                        "label_b": "spouse",
+                        "date": {"date": "1966-06", "precision": "month"},
+                    }
+                ],
+            },
+        ),
+    )
+    archive.save_item(
+        Item.from_dict(
+            {
+                "id": "letter-a",
+                "type": "letter",
+                "title": "A",
+                "date": "1972",
+                "date_precision": "approx",
+                "status": "catalogued",
+                "assets": [],
+            }
+        )
+    )
+    files = projection_json(archive)
+    item = json.loads(files["index.json"])["items"][0]
+    assert item["date"] == "1972" and item["date_precision"] == "approx"
+    assert item["date_json"]["qualifier"] == "about"
+    assert item["date_json"]["from"] == {"year": 1972}
+    assert item["date_text"] == "about 1972"
+    people = json.loads(files["people.json"])
+    mum = people["people"][0]
+    assert mum["dob_json"]["from"] == {"year": 1947, "month": 5, "day": 11}
+    assert mum["dob_text"] == "11 May 1947"
+    assert mum["dod_json"]["range"] == "after"
+    assert mum["dod_text"] == "after 2010"
+    relationship = people["relationships"][0]
+    assert relationship["date_json"]["from"] == {"year": 1966, "month": 6}
+    assert relationship["date_text"] == "June 1966"

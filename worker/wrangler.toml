@@ -11,7 +11,6 @@ main = "src/index.ts"
 compatibility_date = "2026-12-15"
 
 routes = [
-  { pattern = "loft.blueumbrella.net/", zone_name = "blueumbrella.net" },
   { pattern = "loft.blueumbrella.net/auth/*", zone_name = "blueumbrella.net" },
   { pattern = "loft.blueumbrella.net/internal/*", zone_name = "blueumbrella.net" },
   { pattern = "loft.blueumbrella.net/api/*", zone_name = "blueumbrella.net" },

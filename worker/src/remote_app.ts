@@ -102,6 +102,15 @@ export class RemoteApp {
     if (url.pathname === "/auth/logout" && method === "POST") {
       return this.logout(request);
     }
+    if (url.pathname === "/api/auth/login" && method === "GET") {
+      return jsonResponse({ auth_url: `${this.config.publicUrl}/auth/google` });
+    }
+    if (url.pathname === "/api/auth/me" && method === "GET") {
+      return this.me(request);
+    }
+    if (url.pathname === "/api/auth/logout" && method === "POST") {
+      return this.logout(request);
+    }
     if (url.pathname.startsWith("/internal/")) {
       return this.internal(request, url, method);
     }
@@ -283,6 +292,35 @@ export class RemoteApp {
     return jsonResponse({ ok: true }, 200, headers);
   }
 
+  private async me(request: Request): Promise<Response> {
+    const headers = new Headers();
+    headers.set("Cache-Control", "no-store");
+    const sessionId = readCookie(request.headers.get("Cookie"), SESSION_COOKIE);
+    if (!sessionId) {
+      return jsonResponse({ authenticated: false }, 200, headers);
+    }
+    const session = await this.sessions.active(sessionId, this.nowMs());
+    if (!session) {
+      return jsonResponse({ authenticated: false }, 200, headers);
+    }
+    const account = await this.accounts.byId(session.account_id);
+    if (!account || account.status !== "active") {
+      return jsonResponse({ authenticated: false }, 200, headers);
+    }
+    return jsonResponse(this.identityWire(account), 200, headers);
+  }
+
+  private identityWire(account: Account): Record<string, unknown> {
+    return {
+      authenticated: true,
+      email: account.email,
+      name: account.email.split("@", 1)[0],
+      picture: "",
+      person: account.person_id,
+      is_family: true,
+    };
+  }
+
   private async gated(request: Request, method: string, pathname: string): Promise<Response> {
     const cookie = request.headers.get("Cookie");
     const sessionId = readCookie(cookie, SESSION_COOKIE);
@@ -309,7 +347,7 @@ export class RemoteApp {
     return problemResponse(404, "Not Found", `no route for ${method} ${pathname}`);
   }
 
-  private async releaseMetadata(): Promise<Response> {
+  private async currentRelease(missingStatus: number, missingDetail: string): Promise<PublishedRelease | Response> {
     let release: PublishedRelease | null;
     try {
       release = await this.releases.current();
@@ -318,7 +356,16 @@ export class RemoteApp {
       return problemResponse(502, "Bad Gateway", "the read-model release could not be read");
     }
     if (!release) {
-      return problemResponse(404, "Not Found", "no read-model release has been published");
+      const title = missingStatus === 503 ? "Service Unavailable" : "Not Found";
+      return problemResponse(missingStatus, title, missingDetail);
+    }
+    return release;
+  }
+
+  private async releaseMetadata(): Promise<Response> {
+    const release = await this.currentRelease(404, "no read-model release has been published");
+    if (release instanceof Response) {
+      return release;
     }
     const headers = new Headers();
     headers.set("Cache-Control", "private, no-cache");
@@ -349,15 +396,9 @@ export class RemoteApp {
     ) {
       return problemResponse(400, "Bad Request", "invalid release path");
     }
-    let release: PublishedRelease | null;
-    try {
-      release = await this.releases.current();
-    } catch (error) {
-      this.logger.error(`read model: ${String(error)}`);
-      return problemResponse(502, "Bad Gateway", "the read-model release could not be read");
-    }
-    if (!release) {
-      return problemResponse(404, "Not Found", "no read-model release has been published");
+    const release = await this.currentRelease(404, "no read-model release has been published");
+    if (release instanceof Response) {
+      return release;
     }
     const body = await release.read(path);
     if (body === null) {

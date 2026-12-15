@@ -33,7 +33,10 @@ republishes the read model when it returns.
 
 The Worker's code is `worker/`; `worker/wrangler.toml` carries the `DB` binding,
 the `ARCHIVE` R2 bucket binding, the `loft.blueumbrella.net` routes and the
-deploy steps, and `schema/d1.sql` is its DDL. Its secrets are
+deploy steps, and `schema/d1.sql` is its DDL. The static app deploys to the
+Cloudflare Pages project `the-loft` with `scripts/deploy-app.sh`; the Worker
+routes cover `/api/*`, `/auth/*`, `/internal/*`, `/img/*` and `/health`, and
+Pages serves the app shell for the other paths on the hostname. Its secrets are
 `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `SESSION_SECRET` and
 `WORKER_SERVICE_TOKEN`; the laptop's side is `THE_LOFT_REMOTE_URL`,
 `THE_LOFT_WORKER_SERVICE_TOKEN`, and the R2 uploader's `THE_LOFT_R2_*` keys.

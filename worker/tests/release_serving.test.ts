@@ -107,6 +107,30 @@ describe("the read-model release served by the Worker", () => {
     expect(await served.text()).toBe(newIndex);
   });
 
+  it("exposes the LAN auth aliases for the static app and logs out through /api/auth/logout", async () => {
+    const test = setup();
+    const login = await call(test.app, "/api/auth/login");
+    expect(await login.json()).toEqual({ auth_url: "https://loft.example/auth/google" });
+    const anonymousMe = await call(test.app, "/api/auth/me");
+    expect(await anonymousMe.json()).toEqual({ authenticated: false });
+
+    const session = await signedInSession(test);
+    const me = await call(test.app, "/api/auth/me", { cookie: session });
+    expect(await me.json()).toMatchObject({
+      authenticated: true,
+      email: "aria@example.com",
+      person: null,
+      is_family: true,
+    });
+
+    const logout = await call(test.app, "/api/auth/logout", { method: "POST", cookie: session });
+    expect(logout.status).toBe(200);
+    expect((await call(test.app, "/api/release", { cookie: session })).status).toBe(401);
+    expect(await (await call(test.app, "/api/auth/me", { cookie: session })).json()).toEqual({
+      authenticated: false,
+    });
+  });
+
   it("refuses path traversal and reports a corrupt manifest loudly", async () => {
     const test = setup();
     const session = await signedInSession(test);

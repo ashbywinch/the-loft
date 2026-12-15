@@ -10,9 +10,10 @@
   "scripts": {
     "build": "esbuild app/entry.js --bundle --format=esm --splitting --minify --outdir=app/dist --entry-names=boot --chunk-names='chunk-[hash]'",
     "lint": "eslint app",
+    "typecheck": "tsc -p worker/tsconfig.json",
     "test": "vitest run",
     "coverage": "vitest run --coverage",
-    "format": "prettier --write app"
+    "format": "prettier --write app worker"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",
@@ -23,6 +24,7 @@
     "globals": "17.14.0",
     "happy-dom": "21.0.4",
     "prettier": "3.10.1",
+    "typescript": "^7.0.2",
     "vitest": "5.1.0"
   }
 }

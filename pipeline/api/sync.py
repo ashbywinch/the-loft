@@ -37,7 +37,9 @@ from document.stages import PageStatus
 from document.traces import Traces
 from document.words import Words
 from loft.live.batch_row import page_id_of
+from loft.live.compat_documents import BoundariesCompatibility
 from loft.live.document_writes import DocumentDecision
+from loft.live.errors import NotFound
 from pipeline.api.row_correction import RowCorrection
 from pipeline.artefacts import BatchArtefacts
 from pipeline.batch_record import BatchRecord
@@ -54,7 +56,7 @@ from pipeline.model.orientation_report import OrientationReport
 from pipeline.model.unsure_word import UnsureWord
 from pipeline.model.vlm import orientation_report, selfreport_words
 from pipeline.page_classification import PageClassification
-from pipeline.registry import load_batch, record_path, set_status
+from pipeline.registry import RegistryError, load_batch, record_path, set_status
 from pipeline.rows.render import row_tints
 from pipeline.rows.rows import Rows
 from pipeline.rows_reading import RowsReading
@@ -383,6 +385,44 @@ class Outbox:
             (self.directory / f"{item_id}.json").unlink(missing_ok=True)
 
 
+def _document_page_names(store: Any, document: Any) -> list[str]:
+    """A live document's page names in reading order."""
+    return [
+        str(link.page_id).split("/", 1)[1] if "/" in str(link.page_id) else str(link.page_id)
+        for link in store.documents.pages(document.document_id)
+    ]
+
+
+def _load_confirmation_record(
+    archive: Archive,
+    batch_id: str,
+    document: Boundary,
+    registry_dir: Path,
+) -> Any:
+    """The file record (None when the live document service is bound); sets
+    the item this page set already became — the live rows or the registry
+    boundary, never the work tree when the service is bound."""
+    document_writes = archive.document_writes
+    if document_writes is None:
+        record = load_batch(batch_id, registry_dir)
+        previous = next((boundary for boundary in record.boundaries or [] if boundary.pages == document.pages), None)
+        document.item_id = previous.item_id if previous is not None else ""
+        return record
+    store = document_writes.store
+    if store.batches.get(batch_id) is None:
+        raise RegistryError(f"no registry record for batch {batch_id!r} — adopt it first")
+    matched = next(
+        (
+            candidate
+            for candidate in store.documents.for_batch(batch_id)
+            if _document_page_names(store, candidate) == document.pages
+        ),
+        None,
+    )
+    document.item_id = str(matched.item_id or "") if matched is not None else ""
+    return None
+
+
 # The sync write seam's identity + optional dirs — a single call site,
 def record_confirmation(
     batch_id: str,
@@ -417,14 +457,10 @@ def record_confirmation(
         DocumentFacts(title=title, date=date, date_precision=date_precision).validate()
     # load (and so validate the batch was adopted) BEFORE any write — an
     # unknown batch must fabricate nothing and raise RegistryError -> 4xx,
-    # not leave a stray archive item behind.
-    record = load_batch(batch_id, registry_dir)
-    # The registry is the ONLY source of the item id: a re-agreement
-    # supersedes the item its page set already became, and a client-supplied
-    # id is never trusted (it would let a request adopt someone else's item,
-    # and an id is a path segment).
-    previous = next((b for b in record.boundaries or [] if b.pages == document.pages), None)
-    document.item_id = previous.item_id if previous is not None else ""
+    # not leave a stray archive item behind. Bound to the live store, the
+    # batch and the previous document are the rows, not the work tree.
+    document_writes = archive.document_writes
+    record = _load_confirmation_record(archive, batch_id, document, registry_dir)
     item_id = ""
     item = None
     if text is not None:
@@ -441,7 +477,7 @@ def record_confirmation(
         document.reviewed(Document.AGREED)
     else:
         document.reviewed(Document.REJECTED)
-    if archive.document_writes is not None:
+    if document_writes is not None:
         archive.confirm_document(
             batch_id,
             DocumentDecision(
@@ -543,19 +579,32 @@ def apply_row_adjustments(
     """
     if not BATCH_ID.match(batch_id) or not safe_page_name(page):
         raise ValueError("invalid batch or page name")
-    readings = BatchReadings(work_dir, batch_id)
-    rows_path = readings.rows_path(page)
-    words_path = readings.words_path(page)
-    if not rows_path.is_file():
-        raise ValueError(f"no reading for {page} — the read stage must run first")
-    if not words_path.is_file():
-        raise ValueError(f"no words for {page} — re-read the page, then draw its rows")
-    raw_words = json.loads(words_path.read_text(encoding="utf-8"))
-    words = Words.from_dict(raw_words)
-    raw_reading = json.loads(rows_path.read_text(encoding="utf-8"))
-    reading = RowsReading.from_dict(raw_reading)
+    page_id = page_id_of(batch_id, page)
+    page_writes = archive.page_writes if archive is not None else None
+    if page_writes is not None:
+        pages = page_writes.store.pages
+        if pages.get(page_id) is None:
+            raise NotFound(f"no page {page_id}")
+        reading = pages.reading_blob(page_id)
+        if reading is None:
+            raise ValueError(f"no reading for {page} — the read stage must run first")
+        words = tuple(reading.words)
+        if not words:
+            raise ValueError(f"no words for {page} — re-read the page, then draw its rows")
+    else:
+        readings = BatchReadings(work_dir, batch_id)
+        rows_path = readings.rows_path(page)
+        words_path = readings.words_path(page)
+        if not rows_path.is_file():
+            raise ValueError(f"no reading for {page} — the read stage must run first")
+        if not words_path.is_file():
+            raise ValueError(f"no words for {page} — re-read the page, then draw its rows")
+        raw_words = json.loads(words_path.read_text(encoding="utf-8"))
+        words = tuple(Words.from_dict(raw_words))
+        raw_reading = json.loads(rows_path.read_text(encoding="utf-8"))
+        reading = RowsReading.from_dict(raw_reading)
     traces = Traces(
-        words=tuple(words),
+        words=words,
         adjustments=adjustments,
         page_size=PageSize(reading.width, reading.height),
     )
@@ -564,14 +613,20 @@ def apply_row_adjustments(
     violations = tuple(builder.validate(traces))
     adjustments_json = json.dumps(adjustments.to_dict(), ensure_ascii=False, indent=1)
     if archive is not None and archive.page_writes is not None:
-        archive.correct_page_rows(page_id_of(batch_id, page), (adjustments_json + "\n").encode("utf-8"), actor=actor)
+        archive.correct_page_rows(page_id, (adjustments_json + "\n").encode("utf-8"), actor=actor)
     else:
+        readings = BatchReadings(work_dir, batch_id)
         atomic_write(readings.adjustments_path(page), adjustments_json + "\n")
         atomic_write(
             readings.adjusted_rows_path(page), json.dumps(Rows.to_dict(rows), ensure_ascii=False, indent=1) + "\n"
         )
     if adjustments.lines:
-        _ = set_status(batch_id, BatchRecord.STATUS_PENDING, registry_dir)
+        if page_writes is not None:
+            BoundariesCompatibility(page_writes.store, work_dir, registry_dir).write_status(
+                batch_id, BatchRecord.STATUS_PENDING
+            )
+        else:
+            _ = set_status(batch_id, BatchRecord.STATUS_PENDING, registry_dir)
     return RowCorrection(rows=rows, violations=violations, tints=row_tints(rows))
 
 
@@ -839,6 +894,8 @@ def _rotate_rows_reading(
     words_path: Path,
     steps: int,
     image: Image.Image,
+    *,
+    stored_words: Words | None = None,
 ) -> Words | None:
     """Rotate the rows reading one quarter-turn per step in the reading's
     recorded frame: the line boxes — and the words' coordinates, when the
@@ -847,7 +904,10 @@ def _rotate_rows_reading(
     keeping the reading-order rule (rows.adjust's rule B) in the new
     frame. Returns the rotated words for the caller's atomic write."""
     width, height = reading.width, reading.height
-    words = Words.from_dict(json.loads(words_path.read_text(encoding="utf-8"))) if words_path.is_file() else None
+    if stored_words is not None:
+        words = Words(list(stored_words))
+    else:
+        words = Words.from_dict(json.loads(words_path.read_text(encoding="utf-8"))) if words_path.is_file() else None
     for _ in range(steps):
         lines: list[dict[str, Any]] = []
         for line in reading.lines:
@@ -885,6 +945,39 @@ class RotationNote:
         return {"from": self.from_, "rotation": self.rotation, "swapped": self.swapped}
 
 
+def _rotate_reading(
+    work_dir: Path,
+    batch_id: str,
+    page: str,
+    journal_path: Path,
+    page_writes: Any | None,
+) -> RowsReading | Layout:
+    """The page's current reading for a rotate: the live blob when the store
+    is bound (no journal recovery on the bound path), else the work tree."""
+    readings = BatchReadings(work_dir, batch_id)
+    if page_writes is not None and not journal_path.exists():
+        page_id = page_id_of(batch_id, page)
+        live_page = page_writes.store.pages.get(page_id)
+        live_reading = page_writes.store.pages.reading_blob(page_id) if live_page is not None else None
+        if live_reading is None:
+            raise ValueError(f"no reading for {page} — the read stage must run before a rotate")
+        return live_reading
+    rows_path = readings.rows_path(page)
+    layout_path = readings.artefacts.sidecar(page, ".layout.json")
+    if not rows_path.is_file() and not layout_path.is_file():
+        raise ValueError(f"no reading for {page} — the read stage must run before a rotate")
+    return readings.load_reading(page, journal_path, readings.artefacts.oriented(page))
+
+
+def _stored_rotation_words(reading: RowsReading | Layout, page_writes: Any | None) -> Words | None:
+    """The bounded path's words live in the reading blob; the work-tree path
+    reads them from its words file."""
+    if page_writes is not None and isinstance(reading, RowsReading):
+        return Words(list(reading.words))
+    return None
+
+
+# lucidlint: ignore latent-class the rotate helpers take the bound store as one argument; PageRef is its own PR
 def rotate_page(batch_id: str, page: str, quarters: int, work_dir: Path, *, archive: Archive | None = None) -> bool:
     if not BATCH_ID.match(batch_id) or not safe_page_name(page):
         raise ValueError("invalid batch or page name")
@@ -895,10 +988,10 @@ def rotate_page(batch_id: str, page: str, quarters: int, work_dir: Path, *, arch
     layout_path = readings.artefacts.sidecar(page, ".layout.json")
     if not image_path.is_file():
         raise ValueError(f"no such page: {page}")
-    if not rows_path.is_file() and not layout_path.is_file():
-        raise ValueError(f"no reading for {page} — the read stage must run before a rotate")
     journal_path = readings.artefacts.oriented_dir / f"{Path(page).stem}.rotate.json"
-    reading = readings.load_reading(page, journal_path, image_path)
+    page_writes = archive.page_writes if archive is not None else None
+    reading = _rotate_reading(work_dir, batch_id, page, journal_path, page_writes)
+    stored_words = _stored_rotation_words(reading, page_writes)
     current = _rotation_of(reading) % Rotation.FULL_DEGREES
     words: Words | None = None
     delta = (quarters * Rotation.QUARTER_DEGREES - current) % Rotation.FULL_DEGREES
@@ -911,7 +1004,7 @@ def rotate_page(batch_id: str, page: str, quarters: int, work_dir: Path, *, arch
     rotated.info.pop("exif", None)
     words_path = readings.words_path(page)
     if isinstance(reading, RowsReading):
-        words = _rotate_rows_reading(reading, words_path, steps, image)
+        words = _rotate_rows_reading(reading, words_path, steps, image, stored_words=stored_words)
         reading.width, reading.height = rotated.width, rotated.height
         reading.rotation = (current + delta) % Rotation.FULL_DEGREES
     else:

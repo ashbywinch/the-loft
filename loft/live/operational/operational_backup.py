@@ -83,36 +83,36 @@ class OperationalBackup:
     def write(self) -> BackupReport:
         """Write the operational backup to the scratch path.
 
-        The reads share one transaction under the writer's lock: the dump, the
-        content, the events and the manifest's `exported_through` are one
-        consistent snapshot — a write landing mid-backup must not tear it."""
+        The database is copied to an in-memory snapshot under the writer's
+        lock, then the files are written from that snapshot with the lock
+        released — the dump, the content, the events and the manifest are one
+        consistent snapshot, and a file write never holds the write lock."""
         self._check_out()
         self.out.mkdir(parents=True, exist_ok=True)
         # the index is regenerable and not part of the dump, but refreshing it
         # keeps the source snapshot's search projection current for the
         # restored comparison (and costs one short transaction)
         self.store.search.refresh()
-        with self.store.lock:
-            self.store.connection.execute("BEGIN")
-            try:
-                report = self._write_snapshot()
-                self.store.connection.execute("COMMIT")
-            except BaseException:
-                self.store.connection.execute("ROLLBACK")
-                raise
-        return report
+        snapshot = sqlite3.connect(":memory:")
+        snapshot.row_factory = sqlite3.Row
+        try:
+            with self.store.lock:
+                self.store.connection.backup(snapshot)
+            return self._write_snapshot(snapshot)
+        finally:
+            snapshot.close()
 
-    def _write_snapshot(self) -> BackupReport:
-        self._write_dump()
-        self._write_content()
-        self._write_events()
-        self._write_catalogs()
-        self._write_schema()
+    def _write_snapshot(self, connection: sqlite3.Connection) -> BackupReport:
+        self._write_dump(connection)
+        self._write_content(connection)
+        self._write_events(connection)
+        self._write_catalogs(connection)
+        self._write_schema(connection)
         self._write_vocabulary()
         self._write_readme()
-        counts = {table: self.row_count(table) for table in self.CONTRACT_TABLES}
-        identity = ContentIdentity.of(self.store.connection)
-        self._write_manifest(counts, identity)
+        counts = {table: _row_count(connection, table) for table in self.CONTRACT_TABLES}
+        identity = ContentIdentity.of(connection)
+        self._write_manifest(connection, counts, identity)
         return BackupReport(
             out=self.out,
             counts=counts,
@@ -187,20 +187,20 @@ class OperationalBackup:
         if out.exists() and any(out.iterdir()):
             raise BackupError(f"{out} is not an empty scratch directory")
 
-    def _write_dump(self) -> None:
-        dump = "\n".join(self.store.connection.iterdump())
+    def _write_dump(self, connection: sqlite3.Connection) -> None:
+        dump = "\n".join(connection.iterdump())
         (self.out / "db.sql").write_text(_without_search(dump) + "\n", encoding="utf-8")
 
-    def _write_content(self) -> None:
-        for row in ContentTable(self.store.connection).all_by_sha():
+    def _write_content(self, connection: sqlite3.Connection) -> None:
+        for row in ContentTable(connection).all_by_sha():
             data = bytes(row["bytes"]) if row["bytes"] is not None else Path(row["path"]).read_bytes()
             directory = self.out / "content" / row["sha256"][:2]
             directory.mkdir(parents=True, exist_ok=True)
             (directory / row["sha256"]).write_bytes(data)
 
-    def _write_events(self) -> None:
+    def _write_events(self, connection: sqlite3.Connection) -> None:
         by_year: dict[str, list[dict[str, Any]]] = {}
-        for row in EventsTable(self.store.connection).all_by_seq():
+        for row in EventsTable(connection).all_by_seq():
             event = dict(row)
             by_year.setdefault(str(event["recorded_at"])[:4], []).append(event)
         directory = self.out / "events"
@@ -209,22 +209,22 @@ class OperationalBackup:
             lines = [json.dumps(event, sort_keys=True, default=str) for event in events]
             (directory / f"events-{year}.jsonl").write_text("\n".join(lines) + "\n", encoding="utf-8")
 
-    def _write_catalogs(self) -> None:
+    def _write_catalogs(self, connection: sqlite3.Connection) -> None:
         content = [
             {key: row[key] for key in ("sha256", "mime", "size", "created_at")}
-            for row in ContentTable(self.store.connection).all_by_sha()
+            for row in ContentTable(connection).all_by_sha()
         ]
         self._write_json("content.json", content)
-        assets = [dict(row) for row in AssetsTable(self.store.connection).all_by_id()]
+        assets = [dict(row) for row in AssetsTable(connection).all_by_id()]
         self._write_json("assets.json", assets)
 
-    def _write_schema(self) -> None:
+    def _write_schema(self, connection: sqlite3.Connection) -> None:
         (self.out / "schema").mkdir(parents=True, exist_ok=True)
         truth = Schema.TRUTH.read_text(encoding="utf-8")
         projections = Schema.PROJECTIONS.read_text(encoding="utf-8")
         (self.out / "schema" / "truth.sql").write_text(truth, encoding="utf-8")
         (self.out / "schema" / "projections.sql").write_text(projections, encoding="utf-8")
-        migrations = [dict(row) for row in SchemaMigrationsTable(self.store.connection).all_by_version()]
+        migrations = [dict(row) for row in SchemaMigrationsTable(connection).all_by_version()]
         self._write_json("migrations.json", migrations)
         (self.out / "migrations").mkdir(parents=True, exist_ok=True)
         (self.out / self.SCHEMA_FILE).write_text(truth + "\n" + projections, encoding="utf-8")
@@ -277,10 +277,11 @@ class OperationalBackup:
             encoding="utf-8",
         )
 
-    def _write_manifest(self, counts: dict[str, int], identity: ContentIdentity) -> None:
+    def _write_manifest(
+        self, connection: sqlite3.Connection, counts: dict[str, int], identity: ContentIdentity
+    ) -> None:
         heads: dict[str, str] = {
-            f"{row['entity_kind']}/{row['entity_id']}": row["hash"]
-            for row in EventsTable(self.store.connection).hash_rows()
+            f"{row['entity_kind']}/{row['entity_id']}": row["hash"] for row in EventsTable(connection).hash_rows()
         }
         files = {
             path.relative_to(self.out).as_posix(): _file_sha(path)

@@ -286,6 +286,13 @@ def test_sync_repairs_a_stale_person_link_and_refuses_a_conflicting_email(store:
     person = store.people.get(repaired.person_id)
     assert person is not None and person.status == "proposed" and person.email == "x@example.com"
 
+    stale_disabled = _RemoteFake(
+        [_remote_account("acct-old", "old@example.com", status="disabled", person_id="p-missing")]
+    )
+    assert AccountMirror(store, stale_disabled).sync() == ()
+    assert store.accounts.get("acct-old") is None
+    assert stale_disabled.links == []
+
     store.accounts.invite("aria@example.com", "p-aria", account_id="acct-local")
     conflict = _RemoteFake([_remote_account("acct-remote", "aria@example.com", person_id="p-aria")])
     with pytest.raises(Conflict, match="acct-local"):

@@ -2,8 +2,8 @@
 
 The contract's whole point is that a half-read page is refused rather than
 presented as read, so the cases below are the refusals as much as the
-assembly: a missing row, a row claimed twice, an injection without a target,
-a target on writing that injects nowhere, a kind that is not writing.
+assembly: a missing row, a row claimed twice, an interjection without a target,
+a target on writing that goes nowhere, a kind that is not writing.
 """
 
 from __future__ import annotations
@@ -35,17 +35,41 @@ def test_the_rows_are_read_one_by_one() -> None:
     assert [one.rows for one in transcript.row_transcripts] == [(1,), (2,), (3,)]
 
 
-def test_an_injection_names_the_row_it_follows() -> None:
-    """A row squeezed in above another is an injection: it must say which row
-    it injects after, and a body row must not carry a point at all."""
+def test_an_interjection_names_the_row_and_the_words_it_follows() -> None:
+    """A row meant to be read inside another is an interjection: it must say
+    which row it goes into and quote the words immediately before the point,
+    and a body row must not carry a point at all."""
     transcript = Transcript.from_answer(
         _answer(
             {"rows": [1], "type": "body", "transcript": "I went to the"},
-            {"rows": [2], "type": "injection", "transcript": "very cold", "injection_after": 1},
+            {
+                "rows": [2],
+                "type": "interjection",
+                "transcript": "very cold",
+                "interjection_after": 1,
+                "interjection_after_text": "went to the",
+            },
         ),
         rows=2,
     )
-    assert transcript.row_transcripts[1].injection_after == 1
+    one = transcript.row_transcripts[1]
+    assert (one.kind, one.interjection_after, one.interjection_after_text) == ("interjection", 1, "went to the")
+
+
+def test_a_point_can_be_unset_and_a_note_is_writing() -> None:
+    """The row is known even when the model cannot place the point: the quote
+    is optional, not a reason to refuse the page. A note is writing set apart
+    from the running text — one of the four kinds."""
+    transcript = Transcript.from_answer(
+        _answer(
+            {"rows": [1], "type": "body", "transcript": "I went to the"},
+            {"rows": [2], "type": "interjection", "transcript": "very cold", "interjection_after": 1},
+            {"rows": [3], "type": "note", "transcript": "17 Mallowfield Road"},
+        ),
+        rows=3,
+    )
+    assert transcript.row_transcripts[1].interjection_after_text is None
+    assert transcript.kind_of(3) == "note"
 
 
 def test_a_page_read_in_part_is_refused() -> None:
@@ -73,12 +97,17 @@ def test_a_row_claimed_twice_is_refused() -> None:
         )
 
 
-def test_an_injection_needs_its_target_and_writing_does_not_want_one() -> None:
-    with pytest.raises(TranscriptError, match="injection without a row to inject after"):
-        Transcript.from_answer(_answer({"rows": [1], "type": "injection", "transcript": "aside"}), rows=1)
-    with pytest.raises(TranscriptError, match="must carry no injection point"):
+def test_an_interjection_needs_its_target_and_writing_does_not_want_one() -> None:
+    with pytest.raises(TranscriptError, match="interjection without a row to go into"):
+        Transcript.from_answer(_answer({"rows": [1], "type": "interjection", "transcript": "aside"}), rows=1)
+    with pytest.raises(TranscriptError, match="must carry no interjection point"):
         Transcript.from_answer(
-            _answer({"rows": [1], "type": "body", "transcript": "one", "injection_after": 1}), rows=1
+            _answer({"rows": [1], "type": "body", "transcript": "one", "interjection_after": 1}), rows=1
+        )
+    with pytest.raises(TranscriptError, match="must carry no interjection point"):
+        Transcript.from_answer(
+            _answer({"rows": [1], "type": "note", "transcript": "one", "interjection_after_text": "one"}),
+            rows=1,
         )
 
 

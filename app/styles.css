@@ -2559,3 +2559,18 @@ summary:focus-visible {
     animation: none;
   }
 }
+
+/* estimated records and estimated relationship edges read differently at rest */
+.tree-card--estimated {
+  border-style: dashed;
+}
+.tree-estimated {
+  display: inline-block;
+  margin-top: 2px;
+  font-size: 0.72rem;
+  letter-spacing: 0.02em;
+  color: #7a5c2e;
+}
+.tree-rel--estimated {
+  border-style: dashed;
+}

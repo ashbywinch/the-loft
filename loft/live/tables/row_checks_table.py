@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import sqlite3
+
 from loft.live.tables.table import Table
 
 
@@ -20,3 +22,14 @@ class RowChecksTable(Table):
         "at",
         "event_seq",
     )
+
+    def for_page(self, page_id: str) -> list[sqlite3.Row]:
+        """The page's ticks, by reviewer and row."""
+        return self.connection.execute(
+            f"SELECT {', '.join(self.COLUMNS)} FROM row_checks WHERE page_id = ? ORDER BY ordinal, reviewer_person_id",
+            (page_id,),
+        ).fetchall()
+
+    def clear_for_page(self, page_id: str) -> None:
+        """Remove the page's ticks before its replacement writes."""
+        self._clear("page_id", page_id)

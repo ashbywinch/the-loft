@@ -195,6 +195,22 @@ export function documentsToIdentify(state) {
  *  has no API, so me is null and the archive stays browsable). The narrator
  *  IS this identity — the localStorage name claim is gone (user: implement
  *  google auth, get rid of the hackery). */
+/** Whether a record is shown as estimated: the old estimated status or the
+ *  new confirmed-with-recollection rendering (`estimated: true`). */
+export function isEstimated(record) {
+  return Boolean(record && (record.estimated === true || record.status === "estimated"));
+}
+
+/** The estimated display — the record's basis in the family's own words. */
+export function estimationNote(record) {
+  const basis = record?.basis;
+  if (!basis) return "Estimated.";
+  const by = basis.by || "the reviewer";
+  const when = basis.when ? `, ${basis.when}` : "";
+  const text = basis.text ? `: "${basis.text}"` : "";
+  return `Estimated — from ${by}'s recollection${when}${text}.`;
+}
+
 export function me(state) {
   return state.me ?? null;
 }

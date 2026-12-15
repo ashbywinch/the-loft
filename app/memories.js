@@ -11,6 +11,7 @@
  */
 
 import { el } from "./ui.js";
+import { csrfFetch } from "./csrf.js";
 import { dateLabel } from "./date.js";
 import { autocomplete, chatBox } from "./chat.js";
 import { me } from "./data.js";
@@ -187,7 +188,7 @@ function openSheet(state, anchor, resume = null) {
         if (session.draftId) {
           // the delete is awaited too — a chain this view starts must be
           // settled before it closes, like the save promise above.
-          session.deletePromise = fetch("/api/delete", {
+          session.deletePromise = csrfFetch("/api/delete", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ id: session.draftId, reason: "abandoned by the narrator" }),
@@ -354,7 +355,7 @@ function openSheet(state, anchor, resume = null) {
     chat.setBusy(true, "Reading your story…");
     let assessment = null;
     try {
-      const res = await fetch("/api/assess", {
+      const res = await csrfFetch("/api/assess", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ anchor, who: session.who, account: assemble(session.entries) }),
@@ -700,7 +701,7 @@ const chatPayload = (session) => ({
 async function save(session, state, payload, onDone) {
   session.finalizing = true; // a tab close mid-save must not fire a draft save
   try {
-    const res = await fetch("/api/save", {
+    const res = await csrfFetch("/api/save", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
@@ -746,7 +747,7 @@ async function saveDraft(session, state) {
   // still gets deleted, never orphaned
   const run = (async () => {
     try {
-      const res = await fetch("/api/save", {
+      const res = await csrfFetch("/api/save", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({

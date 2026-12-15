@@ -26,7 +26,7 @@ from document.page_size import PageSize
 from document.words import Words
 from pipeline.rows.render import render_rows
 from pipeline.rows.rows import Rows
-from pipeline.transcribe.row_texts import RowTexts
+from pipeline.transcribe.row_texts import RowRead, RowTexts
 from pipeline.transcribe.transcripts import drawn_lines, words_from
 
 SCAN = Path("/run/media/ashby/One Touch/Loft/work/adopt-20260813-201004/oriented/page-01.jpg")
@@ -72,13 +72,11 @@ def _readings(answer: str) -> RowTexts:
     """The reading per row number, and its kind. A refused answer is still
     worth seeing, so an answer that fails the contract is read as it parses."""
     segments = json.loads(answer)["segments"]
-    texts: dict[int, str] = {}
-    kinds: dict[int, str] = {}
+    rows: dict[int, RowRead] = {}
     for segment in segments:
         for number in segment.get("rows", []):
-            texts[number] = segment.get("transcript", "")
-            kinds[number] = segment.get("type", "body")
-    return RowTexts(texts=texts, kinds=kinds)
+            rows[number] = RowRead(text=segment.get("transcript", ""), kind=segment.get("type", "body"))
+    return RowTexts(rows=rows)
 
 
 def main() -> None:
@@ -100,7 +98,7 @@ def main() -> None:
     height = Config.TEXT_SIZE + 8
     entries: list[list[str]] = []
     for row in rows:
-        text = readings.texts.get(row.number) or "(no reading)"
+        text = readings.text(row.number) or "(no reading)"
         prefix = f"{row.number}   "
         wrapped = textwrap.wrap(
             text, max(1, (Config.COLUMN - 2 * Config.MARGIN - _width(text_font, prefix)) // (Config.TEXT_SIZE // 2))

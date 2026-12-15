@@ -21,6 +21,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any, ClassVar, Literal
 
+from document.interjection_point import InterjectionPoint
 from document.word import Word
 
 DocumentStatus = Literal["review", "confirmed", "rejected", "deleted"]
@@ -29,14 +30,16 @@ DocumentStatus = Literal["review", "confirmed", "rejected", "deleted"]
 @dataclass(frozen=True)
 class DocumentLine:
     """One line of a Document's writing, in reading order: what it says, where
-    it sits on its page, and what it is — body writing, an injection (naming
-    the line it follows), or marginalia.
+    it sits on its page, and what it is — body writing, an interjection (with
+    the point it goes into), marginalia or a note.
 
     `box` is the line's box on its page, page pixels ([x0, y0, x1, y1]), or
     None when no geometry anchors it; `box_source` says how the box was found
     ("reader" for a reading's own line). `words` are the line's word boxes,
     inline like a row's (a line never references another file's word ids).
     `conf` is the anchor's confidence where a reading scored one.
+    `interjection` is the point the line goes into, `{target_row, char_offset,
+    state}`, and is absent on every other kind.
     """
 
     index: int
@@ -48,12 +51,12 @@ class DocumentLine:
     words: list[Word]
     kind: str
     conf: float | None = None
-    injection_after: int | None = None
+    interjection: InterjectionPoint | None = None
 
     @classmethod
     def from_dict(cls, raw: dict[str, Any]) -> DocumentLine:
         """The line a document record describes: its words read inline, its
-        optional confidence and injection target left unset when absent."""
+        optional confidence and point left unset when absent."""
         return cls(
             index=int(raw["index"]),
             page=str(raw["page"]),
@@ -64,7 +67,7 @@ class DocumentLine:
             words=[Word.from_dict(record) for record in raw.get("words", [])],
             kind=str(raw.get("kind", "body")),
             conf=raw.get("conf"),
-            injection_after=raw.get("injection_after"),
+            interjection=None if raw.get("interjection") is None else InterjectionPoint.from_dict(raw["interjection"]),
         )
 
     def to_dict(self) -> dict[str, Any]:
@@ -82,8 +85,8 @@ class DocumentLine:
         }
         if self.conf is not None:
             out["conf"] = self.conf
-        if self.injection_after is not None:
-            out["injection_after"] = self.injection_after
+        if self.interjection is not None:
+            out["interjection"] = self.interjection.to_dict()
         return out
 
 

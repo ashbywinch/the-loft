@@ -74,6 +74,7 @@ DOMAIN_MODULES = (
     "tools/gone_place.py",
     "tools/item_search.py",
     "tools/loft_paths.py",
+    "tools/record_statuses.py",
     "tools/records.py",
     "tools/ref.py",
     "tools/search_documents.py",

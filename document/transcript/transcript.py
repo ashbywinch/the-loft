@@ -100,7 +100,8 @@ class Transcript:
         return " ".join(one.text for one in self.row_transcripts if row in one.rows)
 
     def kind_of(self, row: int) -> str:
-        """What row `row` is: body writing, an injection, or marginalia."""
+        """What row `row` is: body writing, an interjection, marginalia or a
+        note."""
         for one in self.row_transcripts:
             if row in one.rows:
                 return one.kind

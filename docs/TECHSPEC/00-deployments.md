@@ -32,10 +32,14 @@ while the laptop is off: the laptop applies the queued commands and
 republishes the read model when it returns.
 
 The Worker's code is `worker/`; `worker/wrangler.toml` carries the `DB` binding,
-the `loft.blueumbrella.net` routes and the deploy steps, and `schema/d1.sql`
-is its DDL. Its secrets are `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`,
-`SESSION_SECRET` and `WORKER_SERVICE_TOKEN`; the laptop's side is
-`THE_LOFT_REMOTE_URL` and `THE_LOFT_WORKER_SERVICE_TOKEN`.
+the `ARCHIVE` R2 bucket binding, the `loft.blueumbrella.net` routes and the
+deploy steps, and `schema/d1.sql` is its DDL. Its secrets are
+`GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `SESSION_SECRET` and
+`WORKER_SERVICE_TOKEN`; the laptop's side is `THE_LOFT_REMOTE_URL`,
+`THE_LOFT_WORKER_SERVICE_TOKEN`, and the R2 uploader's `THE_LOFT_R2_*` keys.
+`loft publish-read-model` publishes the dated release; the Worker resolves the
+newest complete folder by its manifest and serves `/api/release` and its
+manifest-listed files.
 
 ## The read model
 

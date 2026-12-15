@@ -12,7 +12,6 @@ import argparse
 import hashlib
 import json
 import tempfile
-import threading
 import time
 from pathlib import Path
 from typing import Any, override
@@ -20,32 +19,13 @@ from typing import Any, override
 from document.reading_line import ReadingLine
 from document.word import Word
 from loft.live.adopt_writes import AdoptWrites
+from loft.live.lock_probe import lock_held
 from loft.live.operational import OperationalBackup
 from loft.live.page_writes import PageWrites
 from loft.live.store import LiveStore
 from loft.live.tables import ContentTable, EventsTable, PageRowsTable, Tables
 from pipeline.batch_record import BatchRecord
 from pipeline.rows_reading import RowsReading
-
-
-def _lock_held(lock: threading.RLock) -> bool:
-    """Probe the lock via its public `acquire`: another thread's non-blocking
-    attempt fails only while the current thread holds the lock."""
-    done = threading.Event()
-    outcome: list[bool] = []
-
-    def attempt() -> None:
-        acquired = lock.acquire(blocking=False)
-        if acquired:
-            lock.release()
-        outcome.append(not acquired)
-        done.set()
-
-    thread = threading.Thread(target=attempt)
-    thread.start()
-    done.wait()
-    thread.join()
-    return outcome[0]
 
 
 class _ProbingBackup(OperationalBackup):
@@ -58,7 +38,7 @@ class _ProbingBackup(OperationalBackup):
 
     @override
     def _write_dump(self, connection: Any) -> None:
-        self.lock_held = _lock_held(self.store.lock)
+        self.lock_held = lock_held(self.store.lock)
         self.in_transaction = bool(self.store.connection.in_transaction)
         super()._write_dump(connection)
 

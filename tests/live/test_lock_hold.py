@@ -9,11 +9,11 @@ from __future__ import annotations
 
 import json
 import sqlite3
-import threading
 from pathlib import Path
 from typing import override
 
 from loft.live.adopt_writes import AdoptWrites
+from loft.live.lock_probe import lock_held
 from loft.live.operational import OperationalBackup
 from loft.live.stage_writes import StageWrites
 from loft.live.store import LiveStore
@@ -21,26 +21,6 @@ from pipeline.batch_record import BatchRecord
 from pipeline.chain import BatchRun
 from pipeline.page_classification import PageClassification
 from tools.records import Person
-
-
-def _lock_held(lock: threading.RLock) -> bool:
-    """Probe the lock via its public `acquire`: another thread's non-blocking
-    attempt fails only while the current thread holds the lock."""
-    done = threading.Event()
-    outcome: list[bool] = []
-
-    def attempt() -> None:
-        acquired = lock.acquire(blocking=False)
-        if acquired:
-            lock.release()
-        outcome.append(not acquired)
-        done.set()
-
-    thread = threading.Thread(target=attempt)
-    thread.start()
-    done.wait()
-    thread.join()
-    return outcome[0]
 
 
 def test_the_change_lock_is_released_when_a_model_call_runs(tmp_path: Path) -> None:
@@ -68,7 +48,7 @@ def test_the_change_lock_is_released_when_a_model_call_runs(tmp_path: Path) -> N
         seen: list[tuple[bool, bool]] = []
 
         def classifier(_page: Path) -> PageClassification:
-            seen.append((_lock_held(live.lock), live.connection.in_transaction))
+            seen.append((lock_held(live.lock), live.connection.in_transaction))
             return PageClassification("handwriting")
 
         run = BatchRun(
@@ -79,13 +59,13 @@ def test_the_change_lock_is_released_when_a_model_call_runs(tmp_path: Path) -> N
             classifier=classifier,
         )
         with live.change(actor="test"):
-            assert _lock_held(live.lock), "a Change holds the writer's lock"
-        assert not _lock_held(live.lock)
+            assert lock_held(live.lock), "a Change holds the writer's lock"
+        assert not lock_held(live.lock)
 
         _ = run.classify_pages([folder / "p1.jpg", folder / "p2.jpg"])
 
         assert seen == [(False, False), (False, False)]
-        assert not _lock_held(live.lock)
+        assert not lock_held(live.lock)
         staged = live.pages.get("adopt-0001/p1.jpg")
         assert staged is not None and staged.category == "handwriting"
     finally:
@@ -104,7 +84,7 @@ def test_the_write_lock_is_not_held_across_a_backup_file_write(tmp_path: Path) -
         class _ProbingBackup(OperationalBackup):
             @override
             def _write_dump(self, connection: sqlite3.Connection) -> None:
-                observed.append((_lock_held(self.store.lock), self.store.connection.in_transaction))
+                observed.append((lock_held(self.store.lock), self.store.connection.in_transaction))
                 super()._write_dump(connection)
 
         out = tmp_path / "backup"

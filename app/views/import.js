@@ -22,6 +22,7 @@
  *  store), resumable from the last undecided link. */
 
 import { el, header } from "../ui.js";
+import { csrfFetch } from "../csrf.js";
 import { proposedPeople } from "../data.js";
 import { chatBox } from "../chat.js";
 import { itemInvolves } from "../connections.js";
@@ -410,7 +411,7 @@ function reviewSession(state, session, countEl) {
   // the opening or a claim. Every app-rendered line
   // waits for this before recording, so the check is never raced
   let seenLines = new Set();
-  const started = fetch("/api/review/start", {
+  const started = csrfFetch("/api/review/start", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ session_id: session.id }),
@@ -464,7 +465,7 @@ function reviewSession(state, session, countEl) {
  *  dropped for a delete). */
 async function decide(state, sessionId, person, decision, basis = null) {
   try {
-    const res = await fetch("/api/review/decide", {
+    const res = await csrfFetch("/api/review/decide", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ session_id: sessionId, person_id: person.id, decision, basis }),
@@ -505,7 +506,7 @@ async function decide(state, sessionId, person, decision, basis = null) {
  *  silently swallowed: a transcript silently diverging from what the
  *  family saw breaks R7 (the fail-fast rule). */
 function recordMessage(sessionId, role, text) {
-  return fetch("/api/review/message", {
+  return csrfFetch("/api/review/message", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ session_id: sessionId, role, text }),
@@ -519,7 +520,7 @@ function recordMessage(sessionId, role, text) {
  *  when the server couldn't be reached. */
 async function checkText(state, sessionId, person, text) {
   try {
-    const res = await fetch("/api/review/text", {
+    const res = await csrfFetch("/api/review/text", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ session_id: sessionId, person_id: person.id, text }),

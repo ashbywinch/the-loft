@@ -71,6 +71,16 @@ def test_a_cookie_names_a_session_the_service_can_revoke() -> None:
     assert auth.session_user_from_cookie(cookie) is None
 
 
+def test_a_session_binds_a_csrf_token_the_cookie_echoes() -> None:
+    cookie = auth.session_cookie(SessionUser("csrf@example.com", "Csrf", ""))
+    token = auth.csrf_token_from_cookie(cookie)
+    assert token is not None and len(token) > 20
+    assert auth.csrf_matches(cookie, token) is True
+    assert auth.csrf_matches(cookie, "wrong") is False
+    assert auth.csrf_matches(cookie, None) is False
+    assert auth.csrf_cookie_options().httponly is False
+
+
 def test_the_session_cookie_is_httponly_secure_and_strict() -> None:
     options = auth.cookie_options()
     assert options.httponly is True

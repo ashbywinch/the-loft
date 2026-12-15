@@ -4,6 +4,7 @@ real HTTP stack on an ephemeral port — no network, no AI."""
 
 from __future__ import annotations
 
+import http.client
 import io
 import json
 import os
@@ -162,7 +163,9 @@ class ServerFixture:
         user = SessionUser("alex@example.com", "Alex Hale", "")
         self.cookie = f"{auth.GoogleOAuth.COOKIE_NAME}={auth.session_cookie(user)}"
 
-    def post(self, path: str, body: dict[str, Any], cookie: str | None = None) -> tuple[int, dict[str, Any]]:
+    def post(
+        self, path: str, body: dict[str, Any], cookie: str | None = None, *, csrf: bool = True
+    ) -> tuple[int, dict[str, Any]]:
         headers = {"Content-Type": "application/json"}
         if cookie is not None:
             headers["Cookie"] = cookie
@@ -170,6 +173,10 @@ class ServerFixture:
             pass  # the auth endpoints need no session
         else:
             headers["Cookie"] = self.cookie  # the capture API requires the session
+        if csrf and "Cookie" in headers:
+            token = auth.csrf_token_from_cookie(headers["Cookie"])
+            if token:
+                headers["X-CSRF-Token"] = token
         req = urllib.request.Request(
             f"http://127.0.0.1:{self.port}{path}",
             data=json.dumps(body).encode("utf-8"),
@@ -182,9 +189,11 @@ class ServerFixture:
         except urllib.error.HTTPError as e:
             return e.code, json.loads(e.read().decode("utf-8"))
 
-    def get(self, path: str, cookie: str | None = None) -> tuple[int, bytes]:
-        headers = {"Cookie": cookie} if cookie else {}
-        req = urllib.request.Request(f"http://127.0.0.1:{self.port}{path}", headers=headers)
+    def get(self, path: str, cookie: str | None = None, headers: dict[str, str] | None = None) -> tuple[int, bytes]:
+        request_headers = dict(headers or {})
+        if cookie:
+            request_headers["Cookie"] = cookie
+        req = urllib.request.Request(f"http://127.0.0.1:{self.port}{path}", headers=request_headers)
         try:
             with urllib.request.urlopen(req, timeout=5) as resp:
                 return resp.status, resp.read()
@@ -653,6 +662,181 @@ def test_logout_revokes_the_session_at_once(live_server: ServerFixture) -> None:
     status, raw = live_server.get("/api/auth/me", cookie=live_server.cookie)
     assert status == 200
     assert _json.loads(raw.decode("utf-8"))["authenticated"] is False
+
+
+def test_a_write_without_the_csrf_token_is_refused(server: ServerFixture) -> None:
+    """C6c: a state-changing request must echo the session's CSRF token."""
+    status, body = server.post("/api/save", {}, csrf=False)
+    assert status == 403 and "CSRF" in body["error"]
+    status, body = server.post("/api/auth/logout", {}, cookie=server.cookie, csrf=False)
+    assert status == 403 and "CSRF" in body["error"]
+    status, _ = server.get("/api/bootstrap", cookie=server.cookie)
+    assert status == 200  # the refused logout revoked nothing
+    status, _ = server.post("/api/auth/logout", {}, cookie=server.cookie)
+    assert status == 200
+    status, _ = server.get("/api/bootstrap", cookie=server.cookie)
+    assert status == 401
+
+
+def test_a_cross_site_write_without_the_token_is_refused(server: ServerFixture) -> None:
+    """A valid session plus an attacker origin cannot write without the token,
+    and an evil Origin is refused even when a token is sent."""
+    token = auth.csrf_token_from_cookie(server.cookie)
+    assert token is not None
+    req = urllib.request.Request(
+        f"http://127.0.0.1:{server.port}/api/save",
+        data=json.dumps(
+            {
+                "anchor": {"kind": "theme", "id": "t-the-boats", "name": "The boats"},
+                "who": "Alex",
+                "title": "T",
+                "account": "x",
+                "extractions": [],
+                "facts": [],
+                "status": "draft",
+            }
+        ).encode("utf-8"),
+        headers={
+            "Content-Type": "application/json",
+            "Cookie": server.cookie,
+            "Origin": "https://evil.example",
+            "X-CSRF-Token": token,
+        },
+        method="POST",
+    )
+    with pytest.raises(Exception) as exc:
+        urllib.request.urlopen(req, timeout=5)
+    assert getattr(exc.value, "code", None) == 403
+
+
+def test_a_write_over_the_body_cap_is_refused(server: ServerFixture) -> None:
+    """The cap answers from the declared length before any body bytes are
+    read or buffered."""
+    from pipeline.api.server import _Routes
+
+    token = auth.csrf_token_from_cookie(server.cookie)
+    assert token is not None
+    conn = http.client.HTTPConnection("127.0.0.1", server.port, timeout=10)
+    try:
+        conn.putrequest("POST", "/api/save")
+        conn.putheader("Content-Type", "application/json")
+        conn.putheader("Cookie", server.cookie)
+        conn.putheader("X-CSRF-Token", token)
+        conn.putheader("Content-Length", str(_Routes.REQUEST_BODY_CAP + 1))
+        conn.endheaders()
+        response = conn.getresponse()
+        body = json.loads(response.read().decode("utf-8"))
+        assert response.status == 413 and "too large" in body["error"]
+    finally:
+        conn.close()
+
+
+def test_a_chunked_write_is_capped_and_a_small_one_is_handled(server: ServerFixture) -> None:
+    """`Transfer-Encoding: chunked` has no Content-Length; the middleware
+    enforces the cap on the streamed bytes and hands a small body downstream."""
+    from pipeline.api.server import _Routes
+
+    token = auth.csrf_token_from_cookie(server.cookie)
+    assert token is not None
+    common = {
+        "Content-Type": "application/json",
+        "Cookie": server.cookie,
+        "X-CSRF-Token": token,
+        "Transfer-Encoding": "chunked",
+    }
+    conn = http.client.HTTPConnection("127.0.0.1", server.port, timeout=10)
+    try:
+        conn.putrequest("POST", "/api/save")
+        for name, value in common.items():
+            conn.putheader(name, value)
+        conn.endheaders()
+        chunk = b"x" * 65536
+        for _ in range((_Routes.REQUEST_BODY_CAP // len(chunk)) + 2):
+            conn.send(f"{len(chunk):x}\r\n".encode() + chunk + b"\r\n")
+        conn.send(b"0\r\n\r\n")
+        response = conn.getresponse()
+        body = json.loads(response.read().decode("utf-8"))
+        assert response.status == 413 and "too large" in body["error"]
+    finally:
+        conn.close()
+
+    # Transfer-Encoding wins over a small Content-Length: the chunked body is
+    # still capped, never trusted through the claimed length
+    conn = http.client.HTTPConnection("127.0.0.1", server.port, timeout=10)
+    try:
+        conn.putrequest("POST", "/api/save")
+        for name, value in common.items():
+            conn.putheader(name, value)
+        conn.putheader("Content-Length", "2")
+        conn.endheaders()
+        chunk = b"x" * 65536
+        for _ in range((_Routes.REQUEST_BODY_CAP // len(chunk)) + 2):
+            conn.send(f"{len(chunk):x}\r\n".encode() + chunk + b"\r\n")
+        conn.send(b"0\r\n\r\n")
+        response = conn.getresponse()
+        assert response.status in (400, 413)
+    finally:
+        conn.close()
+
+    payload = json.dumps(
+        {
+            "anchor": {"kind": "theme", "id": "t-the-boats", "name": "The boats"},
+            "who": "Alex",
+            "title": "T",
+            "account": "x",
+            "extractions": [],
+            "facts": [{"kind": "event_date", "text": "in 1963", "value": "1963", "precision": "year"}],
+            "status": "draft",
+        }
+    ).encode("utf-8")
+    conn = http.client.HTTPConnection("127.0.0.1", server.port, timeout=10)
+    try:
+        conn.putrequest("POST", "/api/save")
+        for name, value in common.items():
+            conn.putheader(name, value)
+        conn.endheaders()
+        conn.send(f"{len(payload):x}\r\n".encode() + payload + b"\r\n0\r\n\r\n")
+        response = conn.getresponse()
+        body = json.loads(response.read().decode("utf-8"))
+        assert response.status == 200, body
+    finally:
+        conn.close()
+
+
+def test_the_sign_in_endpoint_is_rate_limited(server: ServerFixture) -> None:
+    from pipeline.api.rate_limiter import RateLimiter
+
+    for _ in range(RateLimiter.MAX_REQUESTS):
+        status, _ = server.get("/api/auth/login")
+        assert status == 200
+    status, raw = server.get("/api/auth/login")
+    assert status == 429
+    assert b"too many sign-in attempts" in raw
+
+
+def test_internal_routes_require_the_service_token(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """C6d: /internal/* is closed until a matching bearer service token is
+    configured; a missing or wrong token is refused."""
+    monkeypatch.delenv("THE_LOFT_SERVICE_TOKEN", raising=False)
+    data_dir = make_app_data(tmp_path)
+    unconfigured = ServerFixture(data_dir, MemoryStore())
+    try:
+        status, body = unconfigured.get("/internal/health")
+        assert status == 503 and b"not configured" in body
+    finally:
+        unconfigured.close()
+
+    monkeypatch.setenv("THE_LOFT_SERVICE_TOKEN", "service-secret")
+    configured = ServerFixture(data_dir, MemoryStore())
+    try:
+        status, _ = configured.get("/internal/health")
+        assert status == 401
+        status, _ = configured.get("/internal/health", headers={"Authorization": "Bearer wrong"})
+        assert status == 401
+        status, raw = configured.get("/internal/health", headers={"Authorization": "Bearer service-secret"})
+        assert status == 200 and json.loads(raw.decode("utf-8"))["ok"] is True
+    finally:
+        configured.close()
 
 
 def test_data_files_require_a_session(server: ServerFixture) -> None:

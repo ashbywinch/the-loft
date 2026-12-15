@@ -15,6 +15,7 @@ class ServerSession:
     user: SessionUser
     created_at: float
     expires_at: float
+    csrf_token: str
 
     def is_active(self, now: float) -> bool:
         """Whether the session may still be used at `now`."""

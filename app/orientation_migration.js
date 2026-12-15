@@ -10,6 +10,8 @@
  * fails keeps its entry for the next boot.
  */
 
+import { withCsrf } from "./csrf.js";
+
 const ORIENT_KEY = "loft-review-orientations";
 const OBSOLETE_KEYS = ["loft-review-rotates"];
 
@@ -58,11 +60,11 @@ export async function migrateOwedRotations(fetchImpl = (...args) => fetch(...arg
     try {
       const res = await fetchImpl(
         `/api/sync/batch/${encodeURIComponent(batchId)}/page/${encodeURIComponent(page)}/rotate`,
-        {
+        withCsrf({
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ quarters: intent.desired }),
-        },
+        }),
       );
       if (!res.ok) throw new Error(`rotate rejected (${res.status})`);
       delete intents[key];

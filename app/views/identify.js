@@ -13,6 +13,7 @@
  */
 
 import { el, header } from "../ui.js";
+import { csrfFetch } from "../csrf.js";
 import { canGoBackInApp } from "../router.js";
 import { chatBox } from "../chat.js";
 
@@ -69,7 +70,7 @@ function mergeRecords(state, key, records) {
 
 async function identify(itemId) {
   try {
-    const res = await fetch(`/api/identify/document/${encodeURIComponent(itemId)}`, {
+    const res = await csrfFetch(`/api/identify/document/${encodeURIComponent(itemId)}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: "{}",
@@ -84,7 +85,7 @@ async function identify(itemId) {
 
 async function decide(itemId, kind, entityId, decision, basis) {
   try {
-    const res = await fetch("/api/identify/decide", {
+    const res = await csrfFetch("/api/identify/decide", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ item_id: itemId, kind, entity_id: entityId, decision, basis }),

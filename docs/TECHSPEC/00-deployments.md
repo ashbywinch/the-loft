@@ -135,6 +135,16 @@ session's identity and expiry (12 hours) server-side; signing out revokes it
 at once, so a copied or old cookie fails on the next request. A restart
 invalidates in-flight sessions.
 
+**CSRF, caps and the service token.** Each session binds a CSRF token; the
+readable `csrf` cookie carries it and every state-changing request echoes it
+in `X-CSRF-Token`, while an absent or mismatched token is refused with `403`
+(sign-in flow routes and the health probe excepted). Request bodies are capped
+at 4 MiB, and the sign-in endpoints are rate-limited per client. The daemon's
+internal surface (`/internal/*`) takes `Authorization: Bearer <token>` with
+`THE_LOFT_SERVICE_TOKEN`; an unconfigured, absent or wrong token is refused
+before any internal route runs, and `GET /internal/health` is the daemon's
+liveness probe.
+
 ## The local web service and the local daemon are separate processes
 
 They share one laptop and one database, and **only the service holds it**:

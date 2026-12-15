@@ -31,6 +31,7 @@ class SessionStore:
         """Mint a new session for the verified identity; returns its id."""
         now = self.clock()
         session_id = secrets.token_urlsafe(SessionStore.TOKEN_BYTES)
+        csrf_token = secrets.token_urlsafe(SessionStore.TOKEN_BYTES)
         with self._lock:
             self._prune(now)
             self._sessions[session_id] = ServerSession(
@@ -38,12 +39,13 @@ class SessionStore:
                 user=user,
                 created_at=now,
                 expires_at=now + self.ttl_seconds,
+                csrf_token=csrf_token,
             )
             return session_id
 
-    def user(self, session_id: str) -> SessionUser | None:
-        """The identity behind an active session, or None when it is unknown,
-        expired or revoked."""
+    def session(self, session_id: str) -> ServerSession | None:
+        """The active session with this id, or None when unknown, expired or
+        revoked."""
         now = self.clock()
         with self._lock:
             session = self._sessions.get(session_id)
@@ -52,7 +54,13 @@ class SessionStore:
             if not session.is_active(now):
                 self._sessions.pop(session_id, None)
                 return None
-            return session.user
+            return session
+
+    def user(self, session_id: str) -> SessionUser | None:
+        """The identity behind an active session, or None when it is unknown,
+        expired or revoked."""
+        session = self.session(session_id)
+        return None if session is None else session.user
 
     def revoke(self, session_id: str) -> bool:
         """Drop a session at once; returns whether it was live."""

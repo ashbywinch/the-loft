@@ -18,6 +18,7 @@
  */
 
 import { el, header } from "../ui.js";
+import { csrfFetch } from "../csrf.js";
 import { navigate } from "../router.js";
 import { ROWS_ORIGIN_KEY, rowAdjustmentBody, strokeAt, strokesFromAdjustments, widthFitRect } from "./review.js";
 
@@ -110,7 +111,7 @@ async function loadDrafts(batchId, docIndex, pageIndex) {
 
 async function postRows(batchId, page, body) {
   try {
-    const res = await fetch(
+    const res = await csrfFetch(
       `/api/sync/batch/${encodeURIComponent(batchId)}/page/${encodeURIComponent(page)}/row-adjustments`,
       {
         method: "POST",
@@ -300,7 +301,7 @@ export async function render(main, ctx, state) {
     const originalStrokes = session.strokes;
     const turnedStrokes = turnStrokes(originalStrokes, size, direction);
     try {
-      const res = await fetch(
+      const res = await csrfFetch(
         `/api/sync/batch/${encodeURIComponent(batchId)}/page/${encodeURIComponent(page)}/rotate`,
         {
           method: "POST",

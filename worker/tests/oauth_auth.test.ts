@@ -160,6 +160,23 @@ describe("the Worker's Google OAuth flow", () => {
     );
   });
 
+  it("refuses a Google identity already bound to another account with 409", async () => {
+    const test = setup();
+    await invite(test, "aria@example.com", { account_id: "acct-aria" });
+    await invite(test, "other@example.com", { account_id: "acct-other" });
+    const first = await completeLogin(test, await startLogin(test), { email: "aria@example.com", sub: "shared-sub" });
+    expect(first.status).toBe(302);
+    const second = await completeLogin(test, await startLogin(test), {
+      email: "other@example.com",
+      sub: "shared-sub",
+    });
+    expect(second.status).toBe(409);
+    expect(cookieValue(setCookies(second), "session")).toBeNull();
+    expect(test.logger.warnings).toContain(
+      "remote auth: refused sign-in for other@example.com — Google identity is already bound to another account",
+    );
+  });
+
   it("refuses a Google identity that differs from the bound subject", async () => {
     const test = setup();
     expect((await signIn(test, "aria@example.com", "google-sub-1")).status).toBe(302);

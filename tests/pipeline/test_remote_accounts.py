@@ -276,10 +276,15 @@ def test_sync_links_active_accounts_proposes_new_people_and_mirrors_state(store:
     assert len(remote.links) == links_before
 
 
-def test_sync_refuses_a_missing_person_and_a_conflicting_email(store: LiveStore) -> None:
-    missing_person = _RemoteFake([_remote_account("acct-x", "x@example.com", person_id="p-missing")])
-    with pytest.raises(NotFound, match="p-missing"):
-        AccountMirror(store, missing_person).sync()
+def test_sync_repairs_a_stale_person_link_and_refuses_a_conflicting_email(store: LiveStore) -> None:
+    stale = _RemoteFake([_remote_account("acct-x", "x@example.com", person_id="p-missing")])
+    synced = AccountMirror(store, stale).sync()
+    assert [account.account_id for account in synced] == ["acct-x"]
+    repaired = store.accounts.require("acct-x")
+    assert repaired.person_id is not None and repaired.person_id.startswith("p-x")
+    assert stale.rows["acct-x"].person_id == repaired.person_id
+    person = store.people.get(repaired.person_id)
+    assert person is not None and person.status == "proposed" and person.email == "x@example.com"
 
     store.accounts.invite("aria@example.com", "p-aria", account_id="acct-local")
     conflict = _RemoteFake([_remote_account("acct-remote", "aria@example.com", person_id="p-aria")])

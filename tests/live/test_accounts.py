@@ -93,5 +93,7 @@ def test_the_mirror_reflects_a_remote_account_and_holds_the_person_and_email_uni
     assert store.accounts.require("acct-alex").role == "owner"
     with pytest.raises(NotFound, match="p-missing"):
         store.accounts.mirror(Account(**{**updated.to_dict(), "person_id": "p-missing"}))
+    with pytest.raises(Conflict, match="already holds"):
+        store.accounts.mirror(Account(**{**updated.to_dict(), "email": "renamed@example.com"}))
     with pytest.raises(Conflict, match="already exists"):
         store.accounts.mirror(Account(**{**updated.to_dict(), "account_id": "acct-other"}))

@@ -96,6 +96,9 @@ class Accounts:
         with self._guard():
             if PeopleTable(self.connection).select(account.person_id) is None:
                 raise NotFound(f"no person {account.person_id}")
+            current = self.get(account.account_id)
+            if current is not None and current.email != account.email:
+                raise Conflict(f"account {account.account_id} already holds {current.email}, not {account.email}")
             existing = self.for_email(account.email)
             if existing is not None and existing.account_id != account.account_id:
                 raise Conflict(f"an account already exists for {account.email}")

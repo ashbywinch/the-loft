@@ -76,7 +76,8 @@ class AccountMirror:
         """Mirror every linked D1 account; link active accounts that still await a person.
 
         The server's accounts list is authoritative for state. An active
-        account without a person is linked to the archive person with its
+        account without a person, or any account whose linked person no
+        longer exists locally, is linked to the archive person with its
         email, or a proposed person when the cast does not hold them yet,
         and the link is written back to D1 before it is mirrored locally.
         """
@@ -87,8 +88,9 @@ class AccountMirror:
         mirrored: list[Account] = []
         for remote_account in self.remote.accounts():
             account = remote_account
-            if account.person_id is None:
-                if account.status != "active":
+            stale_person = account.person_id is not None and self.store.people.get(account.person_id) is None
+            if account.person_id is None or stale_person:
+                if account.person_id is None and account.status != "active":
                     continue
                 person = self._person_for_email(account.email)
                 person_id = person.id if person is not None else self._propose_person(account.email, account.account_id)

@@ -25,6 +25,14 @@ export class AccountStore {
     return row ? Account.fromRow(row) : null;
   }
 
+  async bySubject(subject: string): Promise<Account | null> {
+    const row = await this.db
+      .prepare(`SELECT ${COLUMNS} FROM accounts WHERE subject = ?`)
+      .bind(subject)
+      .first<AccountRow>();
+    return row ? Account.fromRow(row) : null;
+  }
+
   async listSince(since: string | null): Promise<Account[]> {
     const statement = since
       ? this.db

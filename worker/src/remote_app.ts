@@ -25,7 +25,7 @@ export interface RemoteAppDeps {
 const OAUTH_STATE_COOKIE = "loft_oauth";
 const SESSION_COOKIE = "session";
 const OAUTH_STATE_TTL_SECONDS = 10 * 60;
-const ACCOUNT_ID_RE = /^[a-z0-9][a-z0-9-]{1,63}$/;
+const ACCOUNT_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{1,63}$/;
 const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 const PERSON_ID_RE = /^[a-z][a-z0-9-]*$/;
 
@@ -182,9 +182,28 @@ export class RemoteApp {
       );
       return failure(403, "Forbidden", "this account is bound to a different Google identity");
     }
+    const bound = await this.accounts.bySubject(identity.subject);
+    if (bound && bound.account_id !== existing.account_id) {
+      this.logger.warn(
+        `remote auth: refused sign-in for ${identity.email} — Google identity is already bound to another account`,
+      );
+      return failure(409, "Conflict", "this Google identity is already bound to another account");
+    }
 
     const nowMs = this.nowMs();
-    const account = await this.accounts.recordSignIn(existing.account_id, identity.subject, isoAt(nowMs));
+    let account: Account | null;
+    try {
+      account = await this.accounts.recordSignIn(existing.account_id, identity.subject, isoAt(nowMs));
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : String(error);
+      if (detail.includes("UNIQUE")) {
+        this.logger.warn(
+          `remote auth: refused sign-in for ${identity.email} — Google identity is already bound to another account`,
+        );
+        return failure(409, "Conflict", "this Google identity is already bound to another account");
+      }
+      throw error;
+    }
     if (!account) {
       this.logger.error(`remote auth: account ${existing.account_id} vanished during sign-in`);
       return failure(500, "Internal Server Error", "the account could not be activated");
@@ -283,7 +302,11 @@ export class RemoteApp {
     let accountId: string;
     if (parsed.value.account_id !== undefined) {
       if (typeof parsed.value.account_id !== "string" || !ACCOUNT_ID_RE.test(parsed.value.account_id)) {
-        return problemResponse(400, "Bad Request", "account_id must be a stable lowercase id");
+        return problemResponse(
+          400,
+          "Bad Request",
+          "account_id must be a stable id of letters, digits, hyphens or underscores",
+        );
       }
       accountId = parsed.value.account_id;
       if (await this.accounts.byId(accountId)) {

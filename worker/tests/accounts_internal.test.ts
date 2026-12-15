@@ -106,6 +106,13 @@ describe("the internal accounts API", () => {
     expect(body.accounts[0]).toMatchObject({ account_id: "acct-aria", person_id: "p-aria" });
   });
 
+  it("accepts stable account ids with underscores", async () => {
+    const test = setup();
+    const created = await invite(test, "under@example.com", { account_id: "acct_under_1" });
+    expect(created.status).toBe(201);
+    expect(await created.json()).toMatchObject({ account_id: "acct_under_1" });
+  });
+
   it("filters the account list by the updated_at cursor", async () => {
     const test = setup();
     const first = (await (await invite(test, "first@example.com", { account_id: "acct-first" })).json()) as Record<

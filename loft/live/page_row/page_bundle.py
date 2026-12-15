@@ -8,6 +8,8 @@ from loft.live.page_row.adjustment_state import AdjustmentState
 from loft.live.page_row.page_row import PageRow
 from loft.live.page_row.page_state import PageState
 from loft.live.page_row.reading_state import ReadingState
+from loft.live.page_row.row_check import RowCheck
+from loft.live.page_row.row_link import RowLink
 
 
 @dataclass(frozen=True)
@@ -22,4 +24,6 @@ class PageBundle:
     reading: ReadingState | None
     rows: tuple[PageRow, ...]
     adjustment: AdjustmentState | None
+    checks: tuple[RowCheck, ...] = ()
+    links: tuple[RowLink, ...] = ()
     restart: bool = False

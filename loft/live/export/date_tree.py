@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
-from document.date_value import DateValue
+from document.date_text import date_text
 from tools.records import Item
+
+__all__ = ["DateTree", "date_text"]
 
 
 class DateTree:
@@ -52,52 +54,3 @@ class DateTree:
     def _assign(self, prefix: str, items: list[Item]) -> None:
         for item in items:
             self.leaves[item.id] = prefix
-
-
-def date_text(value: DateValue | None) -> str:
-    """The display form of a DateValue — a person reads '14 May 1963'."""
-    if value is None:
-        return ""
-    if value.phrase:
-        return value.phrase
-    qualifier = value.qualifier
-    range_kind = value.range_
-    if range_kind == "before":
-        return f"before {_parts_text(value.to)}"
-    if range_kind == "after":
-        return f"after {_parts_text(value.from_)}"
-    if range_kind == "between":
-        return f"between {_parts_text(value.from_)} and {_parts_text(value.to)}"
-    text = _parts_text(value.from_)
-    if qualifier == "about":
-        return f"about {text}"
-    if qualifier in ("estimated", "calculated"):
-        return f"{text} ({qualifier})"
-    return text
-
-
-def _parts_text(parts: dict[str, int] | None) -> str:
-    if not parts:
-        return ""
-    year = parts.get("year", "")
-    month = parts.get("month")
-    day = parts.get("day")
-    months = (
-        "January",
-        "February",
-        "March",
-        "April",
-        "May",
-        "June",
-        "July",
-        "August",
-        "September",
-        "October",
-        "November",
-        "December",
-    )
-    if day and month:
-        return f"{day} {months[month - 1]} {year}"
-    if month:
-        return f"{months[month - 1]} {year}"
-    return str(year)

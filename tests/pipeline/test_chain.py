@@ -14,8 +14,10 @@ from typing import override
 import pytest
 from PIL import Image
 
+from document.interjection_point import InterjectionPoint
 from document.word import Word
 from document.words import Words
+from pipeline.artefacts import BatchArtefacts
 from pipeline.batch_record import BatchRecord
 from pipeline.chain import (
     BatchRun,
@@ -25,6 +27,7 @@ from pipeline.chain import (
 )
 from pipeline.detect.reader import Reading
 from pipeline.store import PipelineStore
+from pipeline.transcribe.row_texts import RowRead, RowTexts
 from tools.loft_paths import LoftPaths
 
 
@@ -47,6 +50,11 @@ def _reading() -> Reading:
     )
 
 
+def _read(number: int, text: str, *, kind: str = "body") -> RowTexts:
+    """One row as the read stage returns it (the tests' seam into the reader)."""
+    return RowTexts(rows={number: RowRead(text=text, kind=kind)})
+
+
 def _page(tmp_path: Path) -> tuple[Path, Path]:
     batch = tmp_path / "adopt-0003"
     guess, oriented = batch / "ocr-guess", batch / "oriented"
@@ -60,7 +68,7 @@ def test_read_pages_writes_the_page_text_from_its_rows(tmp_path: Path) -> None:
     """The page's text is its rows' reading — the file the review surface's
     drafts read. (The guess stage, which used to write it, is gone.)"""
     guess, oriented = _page(tmp_path)
-    row_texts = {1: "the draft row"}
+    row_texts = RowTexts(rows={1: RowRead(text="the draft row")})
 
     _read_pages(
         ["p1.jpg"],
@@ -93,12 +101,36 @@ def test_read_pages_writes_the_rows_the_model_read_and_the_words(tmp_path: Path)
         tmp_path,
         "adopt-0003",
         _reading=lambda _image: reading,
-        _rows_text=lambda _image, _out: {1: "the model read this row"},
+        _rows_text=lambda _image, _out: _read(1, "the model read this row"),
     )
 
     rows = json.loads((guess / "p1.rows.json").read_text(encoding="utf-8"))
     assert rows["lines"][0]["text"] == "the model read this row"
     assert json.loads((guess / "p1.words.json").read_text(encoding="utf-8")) == Words(reading.words).to_dict()
+
+
+def test_the_reading_carries_the_kind_and_the_interjections_point(tmp_path: Path) -> None:
+    """The read rules what the row IS and where an interjection goes. Both are
+    the reading's own facts: a rollback to the work tree serves the same answer
+    as the live store, so they travel on the line, not only in the report."""
+    guess, oriented = _page(tmp_path)
+    point = InterjectionPoint(target_row=1, char_offset=None, state="unset")
+
+    _read_pages(
+        ["p1.jpg"],
+        guess,
+        oriented,
+        tmp_path,
+        "adopt-0003",
+        _reading=lambda _image: _reading(),
+        _rows_text=lambda _image, _out: RowTexts(
+            rows={1: RowRead(text="the model read this row", kind="interjection", interjection=point)}
+        ),
+    )
+
+    line = json.loads((guess / "p1.rows.json").read_text(encoding="utf-8"))["lines"][0]
+    assert line["kind"] == "interjection"
+    assert line["interjection"] == point.to_dict()
 
 
 def test_a_page_the_reading_returns_nothing_for_is_left_unwritten(tmp_path: Path) -> None:
@@ -114,7 +146,7 @@ def test_a_page_the_reading_returns_nothing_for_is_left_unwritten(tmp_path: Path
         tmp_path,
         "adopt-0003",
         _reading=lambda _image: _reading(),
-        _rows_text=lambda _image, _out: {},
+        _rows_text=lambda _image, _out: RowTexts(rows={}),
     )
 
     assert not (guess / "p1.rows.json").exists(), "an empty reading was recorded as done"
@@ -134,7 +166,7 @@ def test_a_corrected_page_is_re_read_into_the_reading(tmp_path: Path) -> None:
         tmp_path,
         "adopt-0003",
         _reading=lambda _image: reading,
-        _rows_text=lambda _image, _out: {1: "the draft row"},
+        _rows_text=lambda _image, _out: _read(1, "the draft row"),
     )
     (guess / "p1.row-adjustments.json").write_text(
         json.dumps({"lines": [[[0.0, 0.125], [1.0, 0.125]]]}), encoding="utf-8"
@@ -143,7 +175,16 @@ def test_a_corrected_page_is_re_read_into_the_reading(tmp_path: Path) -> None:
 
     def corrected(_image, rows, _out):
         calls.append(len(rows))
-        return {row.number: f"corrected {row.number}" for row in rows}
+        return RowTexts(
+            rows={
+                row.number: RowRead(
+                    text=f"corrected {row.number}",
+                    kind="interjection",
+                    interjection=InterjectionPoint(target_row=1, char_offset=None, state="unset"),
+                )
+                for row in rows
+            }
+        )
 
     _read_pages(
         ["p1.jpg"],
@@ -152,18 +193,21 @@ def test_a_corrected_page_is_re_read_into_the_reading(tmp_path: Path) -> None:
         tmp_path,
         "adopt-0003",
         _reading=lambda _image: reading,
-        _rows_text=lambda _image, _out: {1: "the draft row"},
+        _rows_text=lambda _image, _out: _read(1, "the draft row"),
         _corrected_text=corrected,
     )
 
     assert calls == [1]  # the page was re-read once, against the drawn line
     stored = json.loads(PipelineStore(tmp_path).read_latest("adopt-0003/ocr-guess/p1.rows.json"))
     assert stored["lines"][0]["text"] == "corrected 1"
+    assert stored["lines"][0]["kind"] == "interjection"
+    assert stored["lines"][0]["interjection"] == {"target_row": 1, "char_offset": None, "state": "unset"}
     assert stored["lines"][0]["box_source"] == "rows-adjusted"
     assert stored["revision"] == 2  # the draft reading's next version
     assert stored["corrected"]  # the drawn lines this reading was built from
     corrected_rows = json.loads((guess / "p1.rows-adjusted.json").read_text(encoding="utf-8"))
     assert corrected_rows["rows"][0]["text"] == "corrected 1"
+    assert corrected_rows["rows"][0]["kind"] == "interjection"
     assert corrected_rows["rows"][0]["stage"] == "raw"
 
     # the reading now carries these lines: the same correction is not re-read
@@ -174,10 +218,56 @@ def test_a_corrected_page_is_re_read_into_the_reading(tmp_path: Path) -> None:
         tmp_path,
         "adopt-0003",
         _reading=lambda _image: reading,
-        _rows_text=lambda _image, _out: {1: "the draft row"},
+        _rows_text=lambda _image, _out: _read(1, "the draft row"),
         _corrected_text=corrected,
     )
     assert calls == [1]
+
+
+def test_dropping_the_read_receipts_leaves_the_words_a_correction_needs(tmp_path: Path) -> None:
+    """A re-read deletes the text and the read markers — never the words.
+
+    The words are the reader's parse of the page, and a corrected re-read
+    rebuilds the rows from them: dropping them with the reading leaves the
+    reviewer's drawn lines with nothing to apply to, and the page fails
+    instead of re-reading."""
+    guess, oriented = _page(tmp_path)
+    reading = _reading()
+    _read_pages(
+        ["p1.jpg"],
+        guess,
+        oriented,
+        tmp_path,
+        "adopt-0003",
+        _reading=lambda _image: reading,
+        _rows_text=lambda _image, _out: _read(1, "the draft row"),
+    )
+    (guess / "p1.row-adjustments.json").write_text(
+        json.dumps({"lines": [[[0.0, 0.125], [1.0, 0.125]]]}), encoding="utf-8"
+    )
+    receipts = BatchArtefacts(tmp_path, "adopt-0003").read_receipts("p1.jpg")
+    for receipt in receipts:
+        receipt.unlink(missing_ok=True)
+    assert (guess / "p1.words.json").is_file(), "the words were deleted with the read's receipts"
+
+    calls: list[int] = []
+
+    def corrected(_image, rows, _out):
+        calls.append(len(rows))
+        return RowTexts(rows={row.number: RowRead(text=f"corrected {row.number}") for row in rows})
+
+    _read_pages(
+        ["p1.jpg"],
+        guess,
+        oriented,
+        tmp_path,
+        "adopt-0003",
+        _reading=lambda _image: reading,
+        _rows_text=lambda _image, _out: _read(1, "the draft row"),
+        _corrected_text=corrected,
+    )
+
+    assert calls == [1], "the correction was not re-applied after the receipts were dropped"
 
 
 def _flag(page: str, starts: bool = False, ends: bool = False, **extra: object) -> dict[str, object]:

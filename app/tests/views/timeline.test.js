@@ -516,3 +516,216 @@ describe("photos empty state", () => {
     expect(main.textContent).toContain("No photos yet — the collection is still growing");
   });
 });
+
+describe("the timeline reads date_json and date_text", () => {
+  const forms = [
+    [
+      "exact",
+      {
+        calendar: "gregorian",
+        type: "date",
+        qualifier: null,
+        range: null,
+        from: { year: 1963, month: 5, day: 14 },
+        to: null,
+        phrase: null,
+      },
+      "14 May 1963",
+    ],
+    [
+      "year",
+      {
+        calendar: "gregorian",
+        type: "date",
+        qualifier: null,
+        range: null,
+        from: { year: 1964 },
+        to: null,
+        phrase: null,
+      },
+      "1964",
+    ],
+    [
+      "month",
+      {
+        calendar: "gregorian",
+        type: "date",
+        qualifier: null,
+        range: null,
+        from: { year: 1965, month: 5 },
+        to: null,
+        phrase: null,
+      },
+      "May 1965",
+    ],
+    [
+      "about",
+      {
+        calendar: "gregorian",
+        type: "date",
+        qualifier: "about",
+        range: null,
+        from: { year: 1966 },
+        to: null,
+        phrase: null,
+      },
+      "about 1966",
+    ],
+    [
+      "estimated",
+      {
+        calendar: "gregorian",
+        type: "date",
+        qualifier: "estimated",
+        range: null,
+        from: { year: 1967 },
+        to: null,
+        phrase: null,
+      },
+      "1967 (estimated)",
+    ],
+    [
+      "calculated",
+      {
+        calendar: "gregorian",
+        type: "date",
+        qualifier: "calculated",
+        range: null,
+        from: { year: 1968 },
+        to: null,
+        phrase: null,
+      },
+      "1968 (calculated)",
+    ],
+    [
+      "before",
+      {
+        calendar: "gregorian",
+        type: "range",
+        qualifier: null,
+        range: "before",
+        from: null,
+        to: { year: 1969 },
+        phrase: null,
+      },
+      "before 1969",
+    ],
+    [
+      "after",
+      {
+        calendar: "gregorian",
+        type: "range",
+        qualifier: null,
+        range: "after",
+        from: { year: 1970 },
+        to: null,
+        phrase: null,
+      },
+      "after 1970",
+    ],
+    [
+      "between",
+      {
+        calendar: "gregorian",
+        type: "range",
+        qualifier: null,
+        range: "between",
+        from: { year: 1971 },
+        to: { year: 1972 },
+        phrase: null,
+      },
+      "between 1971 and 1972",
+    ],
+    [
+      "period",
+      {
+        calendar: "gregorian",
+        type: "period",
+        qualifier: null,
+        range: null,
+        from: { year: 1973 },
+        to: { year: 1974 },
+        phrase: null,
+      },
+      "from 1973 to 1974",
+    ],
+    [
+      "phrase",
+      {
+        calendar: "gregorian",
+        type: "date",
+        qualifier: null,
+        range: null,
+        from: { year: 1975 },
+        to: null,
+        phrase: "the summer of 1975",
+      },
+      "the summer of 1975",
+    ],
+    [
+      "calendar",
+      { calendar: "julian", type: "date", qualifier: null, range: null, from: { year: 1976 }, to: null, phrase: null },
+      "1976 (julian)",
+    ],
+  ];
+  const state = {
+    items: forms.map(([name, date_json, date_text]) => ({
+      id: `item-${name}`,
+      title: `Item ${name}`,
+      type: name === "exact" ? "letter" : "document",
+      date_json,
+      date_text,
+      people: name === "exact" ? [{ id: "p-a" }] : [],
+      places: [],
+      themes: [],
+      status: "catalogued",
+    })),
+    people: [],
+    places: [],
+    themes: [],
+  };
+
+  it("renders every DateValue form and filters by type and person", () => {
+    const main = document.createElement("main");
+    render(main, { arg: null, query: new URLSearchParams() }, state);
+    for (const [, , text] of forms) expect(main.textContent).toContain(text);
+
+    const letters = document.createElement("main");
+    render(letters, { arg: null, query: new URLSearchParams("type=letter") }, state);
+    expect(letters.textContent).toContain("14 May 1963");
+    expect(letters.textContent).not.toContain("about 1966");
+
+    const byPerson = document.createElement("main");
+    render(byPerson, { arg: null, query: new URLSearchParams("person=p-a") }, state);
+    expect(byPerson.textContent).toContain("14 May 1963");
+    expect(byPerson.textContent).not.toContain("about 1966");
+  });
+
+  it("life events read structured person dates and marriage dates", () => {
+    const events = lifeEvents(
+      [
+        {
+          id: "p-a",
+          name: "A",
+          dob_json: forms[0][1],
+          dob_text: "14 May 1963",
+          dod_json: forms[7][1],
+          dod_text: "after 1970",
+        },
+        { id: "p-b", name: "B" },
+      ],
+      [
+        {
+          a: "p-a",
+          b: "p-b",
+          kind: "spouse",
+          date_json: forms[2][1],
+          date_text: "May 1965",
+        },
+      ],
+    );
+    expect(events.map((e) => e.kind)).toEqual(["birth", "marriage"]);
+    expect(events[0].date_text).toBe("14 May 1963");
+    expect(events[1].date_text).toBe("May 1965");
+  });
+});

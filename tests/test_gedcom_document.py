@@ -781,3 +781,74 @@ def test_an_impossible_date_states_no_parts() -> None:
     assert DateValue.parts("1938-13") == {}
     assert DateValue.parts("1938-02-30") == {}
     assert DateValue.parts("20 JUN 1888") == {}  # a payload form: from_payload converts it first
+
+
+def test_every_date_value_form_round_trips_through_the_gedcom_adapter() -> None:
+    """Spike 33: every DateValue form — exact, year, month, about,
+    estimated, calculated, before/after/between, period, phrase and a
+    non-Gregorian calendar — goes out as GEDCOM payload and comes back equal."""
+    from document.date_text import date_text
+
+    cases = [
+        DateValue.from_legacy("1963-05-14", "exact"),
+        DateValue.from_legacy("1963", "year"),
+        DateValue.from_legacy("1963-05", "month"),
+        DateValue.from_legacy("1963-05-14", "approx"),
+        DateValue.from_legacy("1881", "before"),
+        DateValue.from_legacy("1917", "after"),
+        DateValue.from_legacy("1880", "between", "1881"),
+        DateValue.from_legacy("1960-01-01", "period", "1970-01-01"),
+        DateValue.from_legacy("1963", "exact", phrase="the summer of 1963"),
+        DateValue(
+            calendar="julian",
+            type="date",
+            qualifier=None,
+            range_=None,
+            from_={"year": 1900, "month": 2, "day": 3},
+            to=None,
+            phrase=None,
+        ),
+        DateValue(
+            calendar="gregorian",
+            type="date",
+            qualifier="estimated",
+            range_=None,
+            from_={"year": 1900},
+            to=None,
+            phrase=None,
+        ),
+        DateValue(
+            calendar="gregorian",
+            type="date",
+            qualifier="calculated",
+            range_=None,
+            from_={"year": 1900},
+            to=None,
+            phrase=None,
+        ),
+    ]
+    for value in cases:
+        payload = GedcomDate.from_value(value).payload()
+        back = GedcomDate.from_payload(payload).to_value()
+        assert back == value, (payload, value, back)
+    assert date_text(cases[3]) == "about 14 May 1963"
+    assert date_text(cases[7]) == "from 1 January 1960 to 1 January 1970"
+    assert date_text(cases[8]) == "the summer of 1963"
+    assert date_text(cases[9]) == "3 February 1900 (julian)"
+    assert date_text(cases[10]) == "1900 (estimated)"
+    assert date_text(cases[11]) == "1900 (calculated)"
+
+
+def test_the_island_wire_carries_richer_dates_as_date_json_and_back() -> None:
+    value = DateValue(
+        calendar="gregorian",
+        type="date",
+        qualifier="estimated",
+        range_=None,
+        from_={"year": 1900},
+        to=None,
+        phrase=None,
+    )
+    wire = GedcomDate.from_value(value).to_dict()
+    assert "date_json" in wire and wire["date_text"] == "1900 (estimated)"
+    assert GedcomDate.from_dict(wire).to_value() == value

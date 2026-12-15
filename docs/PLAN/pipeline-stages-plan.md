@@ -89,23 +89,27 @@ row layer, not a noun: the plan folds them into the row object's
 validation (`Rows.validate(traces)`) and renames the file away; a "jig"
 is not domain vocabulary and appears nowhere in the model.
 
-## The interjection / marginalia decision
+## The kinds of writing and the interjection's point
 
-User ruling: the VLM decides what is an interjection and
-where it injects, at the transcription phase (stage 6). The code today
-does not record the decision: segments carry {label, text, orientation,
-box} and the draft Document's lines {index, text, box, conf, box_source, words} —
-no kind, no target. The plan:
+User ruling: the VLM decides what each line of writing is and where an
+interjection goes, at the transcription phase (stage 6). The contract is
+`docs/TECHSPEC/03-import-and-pipeline.md` §16.18; the vocabulary is
+`interjection` (never "injection"), and there are four kinds: `body`,
+`interjection`, `marginalia`, `note`.
 
-1. The segmentation prompt asks the model to mark injection lines and
-   their injection point.
-2. The Document schema carries `kind` — `document/transcript.py`'s
-   `KINDS` (`body` / `injection` / `marginalia`; the code's word for the
-   PRD's "interjection") — and `injection_after`, the line index the
-   injection follows (the same field name the model's answer and
-   `RowTranscript` use).
-3. The transcript-review surface renders the interjection at its target
-   so the same gate agrees it.
+1. **The prompt (landed).** The read prompt names the four kinds,
+   requires `interjection_after` and quotes the words immediately before
+   the point in `interjection_after_text`; `RowTranscript` owns the wire.
+2. **The reading (landed).** `_row_line` / `read_pages` write `kind` and
+   `interjection` (`{target_row, char_offset, state}`) on the reading's
+   line records; `reading_rows` serves the kind as `page_rows.kind`, so a
+   work-tree rollback and the live store agree. A row read alone from a
+   masked crop keeps the band's kind and point.
+3. **The surface (remaining).** The drafts payload does not yet carry a
+   line's kind and point to the review app, and `page_row_links` has no
+   writer: the app renders boxes and text, and the design is the tested
+   mockup (`work/transcription-review-mockup/`, the caret and arrow at the
+   point).
 
 ## The human-input surfaces
 

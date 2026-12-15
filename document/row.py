@@ -3,8 +3,8 @@ their union.
 
 The id is `seg-<number>`: stable, and carrying no type — the row's kind is
 decided at the transcription phase (the VLM rules what is a body row, an
-interjection or marginalia, and where an injection points), never by the
-geometry that found the rows. The number is the user-facing line number.
+interjection, marginalia or a note, and where an interjection goes), never by
+the geometry that found the rows. The number is the user-facing line number.
 
 The words are their bounding boxes — never integer ids, which shift as the
 word set changes. The band is the words' exact union. The text is the row's

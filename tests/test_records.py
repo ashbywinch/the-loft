@@ -677,3 +677,17 @@ def test_the_attestation_question_is_any_of_the_named_groups() -> None:
     assert names_something(wire, groups=("people", "items")) is True
     assert names_something(wire, groups=("places", "items")) is False
     assert names_something({}, groups=("people", "places", "items")) is False
+
+
+def test_a_theme_carries_its_status_and_writes_it_only_when_not_confirmed() -> None:
+    from tools.theme import Theme
+
+    proposed = Theme.from_dict({"id": "t-boats", "title": "The boats", "status": "proposed"})
+    assert proposed.status == "proposed"
+    assert proposed.to_dict()["status"] == "proposed"
+    assert Theme.from_dict({"id": "t-boats", "title": "The boats"}).to_dict() == {
+        "id": "t-boats",
+        "title": "The boats",
+    }
+    with pytest.raises(ValueError, match="bad theme status"):
+        Theme.from_dict({"id": "t-boats", "title": "The boats", "status": "nonsense"})

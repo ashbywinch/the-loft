@@ -23,6 +23,8 @@ from loft.live.page_row import (
     PageRow,
     PageState,
     ReadingState,
+    RowCheck,
+    RowLink,
     reading_rows,
 )
 from loft.live.person_row import RowPosition
@@ -36,7 +38,6 @@ if TYPE_CHECKING:
 # TECHSPEC/08 §19.6: a repository is one collection — the reads through the
 # store and the writes through the change. Splitting the page's read and write
 # paths would make every caller choose a half.
-# lucidlint: ignore latent-class TECHSPEC §19.6 one repository per entity family
 class Pages(Repository[PageState]):
     """The page collection: read through the store, write through a change."""
 
@@ -55,6 +56,14 @@ class Pages(Repository[PageState]):
     def rows(self, page_id: str) -> tuple[PageRow, ...]:
         return self.projection.rows(page_id)
 
+    def checks(self, page_id: str) -> tuple[RowCheck, ...]:
+        """The reviewers' ticks on the page's rows, by row and reviewer."""
+        return self.projection.checks(page_id)
+
+    def links(self, page_id: str) -> tuple[RowLink, ...]:
+        """The page's insertion links, by insertion row."""
+        return self.projection.links(page_id)
+
     def adjustment(self, page_id: str) -> AdjustmentState | None:
         return self.projection.adjustment(page_id)
 
@@ -66,7 +75,6 @@ class Pages(Repository[PageState]):
 
     # -- writes ------------------------------------------------------------
 
-    # lucidlint: ignore feature-envy the save is the page transaction's step (the change is its write seam)
     def save(
         self,
         page: PageState,
@@ -113,7 +121,9 @@ class Pages(Repository[PageState]):
                 sha256=change.content.put(adjustment, mime="application/json"),
                 updated_at=adjustment_at,
             )
-        payload = page_payload(replace(page, revision=version), reading_state, adjustment_state)
+        checks = self.checks(page.page_id)
+        links = self.links(page.page_id)
+        payload = PagePayload(replace(page, revision=version), reading_state, adjustment_state, checks, links).to_json()
         event = change.append(
             entity_kind="page",
             entity_id=page.page_id,
@@ -123,7 +133,14 @@ class Pages(Repository[PageState]):
         )
         saved = replace(page, revision=version, event_seq=event["seq"])
         self.projection.write(
-            PageBundle(page=saved, reading=reading_state, rows=rows, adjustment=adjustment_state),
+            PageBundle(
+                page=saved,
+                reading=reading_state,
+                rows=rows,
+                adjustment=adjustment_state,
+                checks=checks,
+                links=links,
+            ),
             RowPosition(
                 version=version,
                 event_no=event["event_no"],
@@ -170,11 +187,72 @@ class Pages(Repository[PageState]):
             entity_id=page_id,
             event_type="superseded",
             entity_version=version,
-            payload=page_payload(page, None, None, restart=True),
+            payload=PagePayload(page, None, None, restart=True).to_json(),
         )
         saved = replace(page, revision=version, event_seq=event["seq"])
         self.projection.write(
             PageBundle(page=saved, reading=None, rows=(), adjustment=None, restart=True),
+            RowPosition(
+                version=version,
+                event_no=event["event_no"],
+                event_seq=event["seq"],
+                updated_at=event["recorded_at"],
+            ),
+            base=current.revision,
+        )
+        return saved
+
+    def set_checks(self, page_id: str, checks: tuple[RowCheck, ...]) -> PageState:
+        """Record the page's ticks — one change; the reading, rows and
+        insertion links are untouched."""
+        return self._review_state(page_id, checks=checks)
+
+    def set_links(self, page_id: str, links: tuple[RowLink, ...]) -> PageState:
+        """Record the page's insertion links — one change; the ticks and the
+        reading are untouched."""
+        return self._review_state(page_id, links=links)
+
+    def _review_state(
+        self,
+        page_id: str,
+        *,
+        checks: tuple[RowCheck, ...] | None = None,
+        links: tuple[RowLink, ...] | None = None,
+    ) -> PageState:
+        """Supersede the page with its own review state; the reading and rows
+        stay (the projection is handed no reading), so a tick never re-derives
+        a row set."""
+        change = self.change
+        if change is None:
+            raise Conflict("pages.set_checks needs a change")
+        current = self.require(page_id)
+        version = current.revision + 1
+        saved_checks = self.checks(page_id) if checks is None else checks
+        saved_links = self.links(page_id) if links is None else links
+        payload = PagePayload(
+            replace(current, revision=version),
+            self.reading(page_id),
+            self.adjustment(page_id),
+            saved_checks,
+            saved_links,
+        ).to_json()
+        event = change.append(
+            entity_kind="page",
+            entity_id=page_id,
+            event_type="superseded",
+            entity_version=version,
+            payload=payload,
+        )
+        saved = replace(current, revision=version, event_seq=event["seq"])
+        self.projection.write(
+            PageBundle(
+                page=saved,
+                reading=None,
+                rows=(),
+                adjustment=self.adjustment(page_id),
+                checks=saved_checks,
+                links=saved_links,
+            ),
             RowPosition(
                 version=version,
                 event_no=event["event_no"],
@@ -200,7 +278,13 @@ class Pages(Repository[PageState]):
             updated_at=adjustment_at,
         )
         version = current.revision + 1
-        payload = page_payload(replace(current, revision=version), self.reading(page_id), adjustment)
+        payload = PagePayload(
+            replace(current, revision=version),
+            self.reading(page_id),
+            adjustment,
+            self.checks(page_id),
+            self.links(page_id),
+        ).to_json()
         event = change.append(
             entity_kind="page",
             entity_id=page_id,
@@ -238,6 +322,8 @@ class PagePayload:
     page: PageState
     reading: ReadingState | None
     adjustment: AdjustmentState | None
+    checks: tuple[RowCheck, ...] = ()
+    links: tuple[RowLink, ...] = ()
     restart: bool = False
 
     @classmethod
@@ -276,6 +362,8 @@ class PagePayload:
                 if adjustment_raw
                 else None
             ),
+            checks=tuple(RowCheck.from_dict(str(page["page_id"]), check) for check in raw.get("checks") or []),
+            links=tuple(RowLink.from_dict(str(page["page_id"]), link) for link in raw.get("links") or []),
             restart=bool(raw.get("restart", False)),
         )
 
@@ -292,31 +380,33 @@ class PagePayload:
                 revision=version,
                 corrected=bool(self.reading.corrected_sha),
             )
-        return PageBundle(page=page, reading=self.reading, rows=rows, adjustment=self.adjustment, restart=self.restart)
+        return PageBundle(
+            page=page,
+            reading=self.reading,
+            rows=rows,
+            adjustment=self.adjustment,
+            checks=self.checks,
+            links=self.links,
+            restart=self.restart,
+        )
 
     def to_dict(self) -> dict[str, Any]:
         payload: dict[str, Any] = {
             "page": self.page.to_dict(),
             "reading": self.reading.to_dict() if self.reading is not None else None,
             "adjustment": self.adjustment.to_dict() if self.adjustment is not None else None,
+            "checks": [check.to_dict() for check in self.checks],
+            "links": [link.to_dict() for link in self.links],
         }
         if self.restart:
             payload["restart"] = True
         return payload
 
-
-def page_payload(
-    page: PageState,
-    reading: ReadingState | None,
-    adjustment: AdjustmentState | None,
-    *,
-    restart: bool = False,
-) -> str:
-    """The event payload: the page's state, its reading, its correction, and
-    whether the event restarts the page's stages."""
-    return json.dumps(
-        PagePayload(page, reading, adjustment, restart=restart).to_dict(),
-        sort_keys=True,
-        separators=(",", ":"),
-        ensure_ascii=False,
-    )
+    def to_json(self) -> str:
+        """The event payload's canonical JSON — the page's whole aggregate."""
+        return json.dumps(
+            self.to_dict(),
+            sort_keys=True,
+            separators=(",", ":"),
+            ensure_ascii=False,
+        )

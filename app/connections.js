@@ -3,7 +3,7 @@
  * scales: counts-first chips on entity pages, enumeration on the timeline.
  */
 
-import { yearOf } from "./date.js";
+import { dateSortKey, yearOf } from "./date.js";
 
 function bump(map, id) {
   map.set(id, (map.get(id) ?? 0) + 1);
@@ -70,8 +70,12 @@ export function evidenceFor(items, targetId) {
 export function refDateFor(item, kind, entity) {
   const ref = (item[kind] ?? []).find((r) => r.id === entity?.id);
   if (ref?.date?.date) return ref.date.date;
-  if (kind === "people" && entity?.dob?.date && entity.dob.date > item.date) return entity.dob.date;
-  return item.date;
+  if (ref?.date_json) return dateSortKey({ date_json: ref.date_json });
+  const dob = entity?.dob_json ? dateSortKey({ date_json: entity.dob_json }) : null;
+  const ownDate = item.date ?? dateSortKey(item);
+  if (kind === "people" && dob && dob > ownDate) return dob;
+  if (kind === "people" && entity?.dob?.date && entity.dob.date > ownDate) return entity.dob.date;
+  return ownDate;
 }
 
 /** The date an item is placed at for a person — see refDateFor. */

@@ -344,6 +344,49 @@ def cmd_db_init(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_account(args: argparse.Namespace) -> int:
+    """The LAN accounts mirror: invite an email for a person, link a person,
+    disable or enable an account, list the accounts."""
+    path = Path(args.path)
+    if not path.is_file():
+        print(f"account: no live database at {path} — run `loft migrate` or `loft db init` first")
+        return 1
+    try:
+        store = LiveStore.open(path, app_version=app_version())
+    except SchemaError as error:
+        print(f"account: {error}")
+        return 1
+    try:
+        action = args.account_action
+        if action == "invite":
+            account = store.accounts.invite(
+                args.email,
+                args.person,
+                role=args.role,
+                account_id=args.account_id or None,
+            )
+            print(f"account: invited {account.email} as {account.role} for {account.person_id} ({account.account_id})")
+        elif action == "link":
+            account = store.accounts.link_person(args.account_id, args.person)
+            print(f"account: linked {account.email} to {account.person_id}")
+        elif action == "disable":
+            account = store.accounts.disable(args.account_id)
+            print(f"account: disabled {account.email} ({account.account_id})")
+        elif action == "enable":
+            account = store.accounts.enable(args.account_id)
+            print(f"account: enabled {account.email} ({account.account_id})")
+        else:
+            for account in store.accounts.all():
+                state = "disabled" if account.disabled_at else "active"
+                print(f"{account.account_id}\t{account.email}\t{account.person_id}\t{account.role}\t{state}")
+    except LiveError as error:
+        print(f"account: {error}")
+        return 1
+    finally:
+        store.close()
+    return 0
+
+
 def cmd_verify(args: argparse.Namespace) -> int:
     """Verify the live database: its schema, or the store's validity gates."""
     if args.gates:
@@ -869,6 +912,30 @@ def _db_command(sub: Any) -> None:
     pi.add_argument("--path", default=str(default_database_path()))
 
 
+def _account_command(sub: Any) -> None:
+    """`loft account` — the LAN accounts mirror's invite and lifecycle."""
+    p = sub.add_parser("account", help="the LAN accounts mirror: invite, link, disable, list")
+    actions = p.add_subparsers(dest="account_action", required=True)
+    pi = _command(actions, name="invite", help_text="invite an email for a person", fn=cmd_account)
+    pi.add_argument("email", help="the Google account email")
+    pi.add_argument("--person", required=True, help="the person id the account resolves to")
+    pi.add_argument("--role", default="curator", choices=("owner", "curator", "viewer"))
+    pi.add_argument("--account-id", default="", help="the stable account id (default: generated)")
+    pi.add_argument("--path", default=str(default_database_path()))
+    pl = _command(actions, name="link", help_text="point an account at a person", fn=cmd_account)
+    pl.add_argument("account_id", help="the account id")
+    pl.add_argument("--person", required=True, help="the person id the account resolves to")
+    pl.add_argument("--path", default=str(default_database_path()))
+    pd = _command(actions, name="disable", help_text="disable an account", fn=cmd_account)
+    pd.add_argument("account_id", help="the account id")
+    pd.add_argument("--path", default=str(default_database_path()))
+    pe = _command(actions, name="enable", help_text="re-enable an account", fn=cmd_account)
+    pe.add_argument("account_id", help="the account id")
+    pe.add_argument("--path", default=str(default_database_path()))
+    plist = _command(actions, name="list", help_text="list the mirrored accounts", fn=cmd_account)
+    plist.add_argument("--path", default=str(default_database_path()))
+
+
 def _verify_command(sub: Any) -> None:
     """`loft verify` — the live database's schema and pragmas, or its gates."""
     p = _command(sub, name="verify", help_text="verify the live database", fn=cmd_verify)
@@ -1022,6 +1089,7 @@ def build_parser() -> argparse.ArgumentParser:
     _capture_memory_command(sub)
     _work_command(sub)
     _db_command(sub)
+    _account_command(sub)
     _verify_command(sub)
     _migrate_command(sub)
     _rebuild_command(sub)

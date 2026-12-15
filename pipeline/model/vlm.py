@@ -265,7 +265,7 @@ class VlmOptions:
         ".tiff": "image/tiff",
     }
 
-    model: str = ModelConfig.VISION_MODEL
+    model: str = ModelConfig.CHAT_MODEL
     system: str = SYSTEM
     user_text: str | None = None
     # the endpoint the caller states; None is the gateway default (resolved
@@ -275,6 +275,10 @@ class VlmOptions:
     api_key: str | None = None
     timeout: float = 900.0
     max_tokens: int = 64000
+    # ask the model to think before it answers: the trace is captured in the
+    # usage record, so a wrong judgment is diagnosable (a read that must decide
+    # WHERE a point goes is the case this exists for)
+    reasoning: bool = False
     urlopen: Callable[..., Any] | None = None
 
     def __post_init__(self) -> None:
@@ -321,8 +325,8 @@ def transcribe_images_vlm(images: list[Path], *, options: VlmOptions | None = No
     """ONE multimodal call carrying several images — a page read in strips,
     sent together so the model sees the whole page in one answer. The images
     ride the user message in order, so a prompt can name them by position;
-    the payload, the seam and the thinking-disabled flag are the single-image
-    call's own."""
+    the payload and the seam are the single-image call's own, and the thinking
+    flag is the options' (off unless the caller asks for a trace)."""
     if not images:
         raise VlmError("transcribe_images_vlm needs at least one image")
     opts = options or VlmOptions()
@@ -345,7 +349,7 @@ def transcribe_images_vlm(images: list[Path], *, options: VlmOptions | None = No
                 ],
                 temperature=0,
                 max_tokens=opts.max_tokens,
-                reasoning=Reasoning(enabled=False),
+                reasoning=Reasoning(enabled=opts.reasoning),
             ),
             timeout=opts.timeout,
             urlopen=opts.urlopen,
@@ -357,7 +361,7 @@ def transcribe_images_vlm(images: list[Path], *, options: VlmOptions | None = No
 def transcribe_image_vlm(
     image: Path,
     *,
-    model: str = ModelConfig.VISION_MODEL,
+    model: str = ModelConfig.CHAT_MODEL,
     system: str = VlmOptions.SYSTEM,
     user_text: str | None = None,
     base_url: str = AIClient.DEFAULT_BASE_URL,

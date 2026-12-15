@@ -9,7 +9,8 @@
  */
 
 import { el, header } from "../ui.js";
-import { me } from "../data.js";
+import { legacyFact, fieldDateValue } from "../date.js";
+import { isEstimated, me } from "../data.js";
 
 const FAMILY_KINDS = new Set(["spouse", "parent", "sibling", "inlaw"]);
 
@@ -20,8 +21,8 @@ const FAMILY_KINDS = new Set(["spouse", "parent", "sibling", "inlaw"]);
  *  lines and stretches the row (user). The person page keeps
  *  the full dates. */
 function lifeLine(person) {
-  const dob = person.dob;
-  const dod = person.dod;
+  const dob = legacyFact(fieldDateValue(person, "dob") ?? person.dob);
+  const dod = legacyFact(fieldDateValue(person, "dod") ?? person.dod);
   const POINT = new Set(["exact", "month", "year", "approx"]);
   const label = (d) => (d.precision === "approx" ? `circa ${Number(d.date.slice(0, 4))}` : d.date.slice(0, 4));
   if (dob && dod && POINT.has(dob.precision) && POINT.has(dod.precision)) return `${label(dob)}–${label(dod)}`;
@@ -35,6 +36,11 @@ function lifeLine(person) {
  *  confirms them (user: proposed people are a pending import). */
 function proposedIds(state) {
   return new Set((state.people ?? []).filter((p) => p.status === "proposed").map((p) => p.id));
+}
+
+/** Whether any relationship edge between two people is estimated. */
+function estimatedEdge(rels, a, b) {
+  return rels.some((r) => ((r.a === a && r.b === b) || (r.a === b && r.b === a)) && isEstimated(r));
 }
 
 export function familyIds(state) {
@@ -158,11 +164,12 @@ export function buildTree(state, focusId, opts = {}) {
   // the first hop toward the narrator — the "leads back to you" marker
   const backStep = (opts.path && opts.path.length > 1 ? opts.path[1] : null) ?? null;
 
-  const card = (id) => {
+  const card = (id, estimated = false) => {
     const p = people.get(id);
     if (!p) return null;
     const unseen = [...(family.get(id) ?? [])].filter((n) => !visibleIds.has(n)).length;
     const markers = [];
+    if (estimated || isEstimated(p)) markers.push(el("span", { class: "tree-estimated" }, "estimated"));
     if (unseen > 0) markers.push(el("span", { class: "tree-more" }, `+${unseen} more`));
     if (id === backStep) markers.push(el("span", { class: "tree-back" }, "leads back to you"));
     return el(
@@ -171,7 +178,7 @@ export function buildTree(state, focusId, opts = {}) {
         // every card moves the tree — one action per card, never a link
         // inside a link: the open action lives in
         // the button the focus card grows
-        class: "tree-card",
+        class: `tree-card${estimated || isEstimated(p) ? " tree-card--estimated" : ""}`,
         href: `#/tree?person=${id}`,
       },
       [
@@ -187,7 +194,7 @@ export function buildTree(state, focusId, opts = {}) {
     const p = people.get(id);
     if (!p) return null;
     return el("div", { class: "tree-focus" }, [
-      card(id),
+      card(id, isEstimated(p)),
       // the affordance-on-selection (the map-pin / MyHeritage pattern): the
       // centred card grows its open action, so no target hides a second
       // meaning
@@ -196,7 +203,7 @@ export function buildTree(state, focusId, opts = {}) {
   };
 
   const band = (title, ids) => {
-    const cards = ids.map((id) => card(id)).filter(Boolean);
+    const cards = ids.map((id) => card(id, estimatedEdge(rels, focusId, id))).filter(Boolean);
     if (!cards.length) return null;
     return el("div", { class: "tree-band" }, [
       el("div", { class: "tree-role" }, title),
@@ -206,14 +213,19 @@ export function buildTree(state, focusId, opts = {}) {
 
   const centre = el("div", { class: "tree-centre" }, [
     focusCard(focusId),
-    ...partners.map((id) => card(id)).filter(Boolean),
+    ...partners.map((id) => card(id, estimatedEdge(rels, focusId, id))).filter(Boolean),
   ]);
 
   const widerChips = wider.map((r) => {
     const otherId = r.a === focusId ? r.b : r.a;
     const label = (r.a === focusId ? r.label_a : r.label_b) ?? r.kind; // never "Name — undefined"
     const p = people.get(otherId);
-    return el("a", { class: "tree-rel", href: `#/person/${otherId}` }, `${p?.name ?? otherId} — ${label}`);
+    const estimated = isEstimated(r) || isEstimated(p);
+    return el(
+      "a",
+      { class: `tree-rel${estimated ? " tree-rel--estimated" : ""}`, href: `#/person/${otherId}` },
+      `${p?.name ?? otherId} — ${label}${estimated ? " · estimated" : ""}`,
+    );
   });
 
   const node = el(

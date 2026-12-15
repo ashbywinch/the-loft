@@ -245,7 +245,7 @@ oracle.
 
 | ID | Increment | Acceptance | Gate | State |
 |---|---|---|---|---|
-| D1 | Cloudflare D1 accounts, the Worker's Google OAuth flow, the SQLite mirror, the invite flow | an invited account signs in; an uninvited one gets `403` and a log line; the laptop links the person; the LAN uses the mirror | 17.12.9; spike 32 | todo |
+| D1 | Cloudflare D1 accounts, the Worker's Google OAuth flow, the SQLite mirror, the invite flow | an invited account signs in; an uninvited one gets `403` and a log line; the laptop links the person; the LAN uses the mirror | 17.12.9; spike 32 | in review (#269) |
 | D2 | **Milestone E — the read model.** `Snapshot` from the DB; the dated R2 release (browse + open claims); manifest last; the Worker serves the app from the newest complete release | a partial upload never goes live; a rollback republishes; the app walks the release; the publish is off the request path | 17.12.1, 17.12.10; spike 27 | todo |
 | D3 | The Worker read API and the app's move to it: resources, `published_at`, ETags, cursor pagination, the caller's pending overlay | the app boots from the API; a `304` works; a pending edit is visible to its author; no bulk endpoint | 17.12.1 | todo |
 | D4 | View images: one per page, `media/<sha>` upload, `/img/<sha>` on one origin, the immutable cache; the legibility gate | the view image passes the row check on the phone; a second view costs no Worker request; the 10 GB budget is measured | 17.12.4; spikes 28, 29 | todo |

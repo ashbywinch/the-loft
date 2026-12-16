@@ -40,6 +40,17 @@ def test_a_missing_prompt_field_fails_loudly(tmp_path: Path) -> None:
         PromptTexts.load(review_file=review_path, identify_file=identify_path)
 
 
+@pytest.mark.parametrize("bad_value", ["", 7, None])
+def test_a_prompt_field_must_be_a_nonempty_string(tmp_path: Path, bad_value: object) -> None:
+    review_path, identify_path = _write_prompts(
+        tmp_path,
+        {"system": "review system", "verdict": "review verdict", "tools": bad_value},
+        {"system": "identifier system"},
+    )
+    with pytest.raises(ValueError, match="tools"):
+        PromptTexts.load(review_file=review_path, identify_file=identify_path)
+
+
 def test_a_non_object_prompt_file_fails_loudly(tmp_path: Path) -> None:
     review_path, identify_path = _write_prompts(tmp_path, [], {"system": "identifier system"})
     with pytest.raises(ValueError, match="JSON object"):

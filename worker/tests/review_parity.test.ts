@@ -85,8 +85,7 @@ interface PromptSnapshot {
   max_people: number;
   max_places: number;
   who: string;
-  claim: string;
-  conversation: string;
+  text: string;
   facts: {
     people: Array<Record<string, unknown>>;
     items: Array<Record<string, unknown>>;
@@ -102,7 +101,20 @@ function pythonPromptSnapshot(): PromptSnapshot {
 import json
 from pipeline.identify.identifier import Identifier
 from tools.records import Person, ReviewContext
-from tools.review import Investigation, _review_user, review_prompt
+from tools.review import Investigation, investigate, review_prompt
+
+class CaptureClient:
+    last_reasoning = "read"
+
+    def chat(self, system, user, *, reasoning=False):
+        return json.dumps({
+            "relevant": "true",
+            "contradiction": {"found": "false", "detail": ""},
+            "confidence": "think_so",
+            "note": "",
+            "findings": [],
+            "question": "",
+        })
 
 prompt = review_prompt()
 people = [
@@ -132,8 +144,15 @@ facts = ReviewContext(
     items=tuple(items),
     relationships=(),
 )
-claim = "whether Walter Whitlock was related to the family — the record under review says: sibling of Nora Whitlock"
-conversation = "[family] Grandma said so."
+who = "Alex"
+text = "Grandma said so."
+verdict = investigate(
+    CaptureClient(),
+    text=text,
+    person=Person.from_dict(people[0]),
+    who=who,
+    facts=facts,
+)
 print(json.dumps({
     "system": prompt.system,
     "verdict": prompt.verdict,
@@ -143,11 +162,10 @@ print(json.dumps({
     "max_tool_calls": Investigation.MAX_TOOL_CALLS,
     "max_people": Identifier.max_people,
     "max_places": Identifier.max_places,
-    "who": "Alex",
-    "claim": claim,
-    "conversation": conversation,
+    "who": who,
+    "text": text,
     "facts": {"people": people, "items": items, "relationships": []},
-    "user_prompt": _review_user(who="Alex", claim=claim, facts=facts, conversation=conversation),
+    "user_prompt": verdict.prompt,
 }))
 `;
   const output = execFileSync(python, ["-c", script], {
@@ -181,11 +199,12 @@ describe("the review port", () => {
     expect(Investigation.MAX_TOOL_CALLS).toBe(expected.max_tool_calls);
     expect(Identifier.MAX_PEOPLE).toBe(expected.max_people);
     expect(Identifier.MAX_PLACES).toBe(expected.max_places);
+    const person = ReviewPerson.fromRaw(expected.facts.people[0]);
     const user = reviewUser({
       who: expected.who,
-      claim: expected.claim,
+      claim: claimFor(person),
       facts: ReviewContext.fromRaw(expected.facts),
-      conversation: expected.conversation,
+      conversation: renderHistory([{ role: "user", text: expected.text, when: "" }]),
     });
     expect(user).toBe(expected.user_prompt);
   });

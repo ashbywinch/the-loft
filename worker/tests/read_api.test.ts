@@ -399,6 +399,33 @@ describe("the Worker read API", () => {
     expect((await call(test.app, "/api/operations/cmd-story", { cookie: other })).status).toBe(404);
   });
 
+  it("fails the read loudly when a pending command payload is corrupt", async () => {
+    const test = setup();
+    const session = await signedIn(test, "aria@example.com", "acct-aria");
+    seedRelease(test);
+    await test.db
+      .prepare(
+        "INSERT INTO commands (command_id, actor_account_id, kind, target_kind, target_id, payload_json, " +
+          "idempotency_key, outcome, received_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?)",
+      )
+      .bind(
+        "cmd-corrupt",
+        "acct-aria",
+        "item.story",
+        "item",
+        "letter-1",
+        "{not json",
+        "key-cmd-corrupt",
+        "2026-12-16T12:00:00.000Z",
+      )
+      .run();
+
+    const response = await call(test.app, "/api/items/letter-1", { cookie: session });
+    expect(response.status).toBe(502);
+    expect(response.headers.get("content-type")).toContain("application/problem+json");
+    expect(test.logger.errors.some((line) => line.includes("cmd-corrupt"))).toBe(true);
+  });
+
   it("reads D1 review sessions and their messages", async () => {
     const test = setup();
     const session = await signedIn(test, "aria@example.com", "acct-aria");

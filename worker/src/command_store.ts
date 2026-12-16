@@ -1,7 +1,6 @@
 /** The D1 command outbox read side: pending commands and operation status. */
 
 import { D1Database } from "./d1";
-import { Logger } from "./logger";
 
 export interface PendingCommand {
   command_id: string;
@@ -36,24 +35,19 @@ interface OperationRow {
 }
 
 export class CommandStore {
-  constructor(
-    private readonly db: D1Database,
-    private readonly logger: Logger,
-  ) {}
+  constructor(private readonly db: D1Database) {}
 
   private parsePayload(commandId: string, raw: string): Record<string, unknown> {
+    let parsed: unknown;
     try {
-      const parsed: unknown = JSON.parse(raw);
-      if (parsed !== null && typeof parsed === "object" && !Array.isArray(parsed)) {
-        return parsed as Record<string, unknown>;
-      }
-      this.logger.error(`command ${commandId} has a non-object payload; ignoring it for the overlay`);
+      parsed = JSON.parse(raw);
     } catch (error) {
-      this.logger.error(
-        `command ${commandId} has invalid JSON payload (${String(error)}); ignoring it for the overlay`,
-      );
+      throw new Error(`command ${commandId} has invalid JSON payload: ${String(error)}`);
     }
-    return {};
+    if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
+      throw new Error(`command ${commandId} payload must be a JSON object`);
+    }
+    return parsed as Record<string, unknown>;
   }
 
   async pendingForAccount(accountId: string): Promise<PendingCommand[]> {

@@ -74,7 +74,7 @@ export class RemoteApp {
     this.accounts = new AccountStore(config.db);
     this.sessions = new SessionStore(config.db);
     this.releases = new ReleaseStore(config.archive);
-    this.reads = new ReadApi(config, this.releases, new CommandStore(config.db, this.logger), this.logger);
+    this.reads = new ReadApi(config, this.releases, new CommandStore(config.db), this.logger);
     this.oauth = new GoogleOAuth({
       clientId: config.googleClientId,
       clientSecret: config.googleClientSecret,

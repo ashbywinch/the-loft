@@ -120,6 +120,14 @@ export class WriteApi {
     return existing ? this.operationResponse(account, existing.command_id) : null;
   }
 
+  private async replayExisting(account: Account, request: Request): Promise<Response | null> {
+    const key = (request.headers.get("Idempotency-Key") ?? "").trim();
+    if (!key || key.length > 200) {
+      return null;
+    }
+    return this.retry(account, key);
+  }
+
   private async commandBody(request: Request, account: Account, target: WriteTarget): Promise<Response> {
     const key = (request.headers.get("Idempotency-Key") ?? "").trim();
     if (!key || key.length > 200) {
@@ -206,6 +214,10 @@ export class WriteApi {
     const pageId = decodeSegment(encodedId);
     if (!pageId) {
       return problemResponse(400, "Bad Request", "invalid page id");
+    }
+    const replay = await this.replayExisting(account, request);
+    if (replay) {
+      return replay;
     }
     const parsed = await parseJsonBody(request);
     if (!parsed.ok) {
@@ -311,6 +323,10 @@ export class WriteApi {
     if (!documentId) {
       return problemResponse(400, "Bad Request", "invalid document id");
     }
+    const replay = await this.replayExisting(account, request);
+    if (replay) {
+      return replay;
+    }
     let payload: JsonObject = {};
     if (!reopen) {
       const parsed = await parseJsonBody(request);
@@ -358,6 +374,10 @@ export class WriteApi {
     const refId = decodeSegment(encodedRefId);
     if (!itemId || !refId) {
       return problemResponse(400, "Bad Request", "invalid item or ref id");
+    }
+    const replay = await this.replayExisting(account, request);
+    if (replay) {
+      return replay;
     }
     const parsed = await parseJsonBody(request);
     if (!parsed.ok) {
@@ -411,6 +431,10 @@ export class WriteApi {
     const itemId = decodeSegment(encodedId);
     if (!itemId) {
       return problemResponse(400, "Bad Request", "invalid item id");
+    }
+    const replay = await this.replayExisting(account, request);
+    if (replay) {
+      return replay;
     }
     const parsed = await parseJsonBody(request);
     if (!parsed.ok) {

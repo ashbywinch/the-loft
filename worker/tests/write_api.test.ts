@@ -206,6 +206,12 @@ describe("the remote write API and outbox", () => {
     expect(retry.status).toBe(202);
     expect(retry.headers.get("location")).toBe(`/api/operations/${body.operation}`);
     expect(((await retry.json()) as { operation: string }).operation).toBe(body.operation);
+    const retryWithBadBody = await write(test, session, `${PAGE_PATH}/ticks`, {
+      key: "idem-ticks-1",
+      json: {},
+    });
+    expect(retryWithBadBody.status).toBe(202);
+    expect(retryWithBadBody.headers.get("location")).toBe(`/api/operations/${body.operation}`);
     expect(await commandCount(test)).toBe(1);
   });
 

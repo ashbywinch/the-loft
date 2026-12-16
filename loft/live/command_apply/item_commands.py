@@ -1,0 +1,158 @@
+"""The item commands: story save and the identity decision on a mention."""
+
+from __future__ import annotations
+
+from typing import Any, ClassVar
+
+from loft.live.command_apply.command_request import CommandRequest
+from loft.live.errors import NotFound, StaleVersion
+from loft.live.identity_map import basis_after
+from loft.live.items import ContentInput, default_trust
+from tools.records import Item
+
+BASIS_KINDS = frozenset({"document", "knowledge", "recollection", "inference"})
+CONFIDENCES = frozenset({"certain", "probable", "possible"})
+
+
+class ItemCommands:
+    """Apply one item command inside its change."""
+
+    REF_KEYS: ClassVar[tuple[tuple[str, str], ...]] = (
+        ("people", "person"),
+        ("places", "place"),
+        ("orgs", "org"),
+        ("themes", "theme"),
+        ("items", "item"),
+    )
+
+    def __init__(self, change: Any, request: CommandRequest) -> None:
+        self.change: Any = change
+        self.request: CommandRequest = request
+
+    def run(self) -> None:
+        if self.request.kind == "item.story":
+            self.story()
+        elif self.request.kind == "identity.decide":
+            self.identity_decide()
+        else:
+            raise ValueError(f"unknown item command kind: {self.request.kind!r}")
+
+    def story(self) -> None:
+        text = self.request.payload.get("text")
+        if not isinstance(text, str):
+            raise ValueError("item.story needs a text string")
+        current = self.change.items.require(self.request.target_id)
+        base = current.version if self.request.base_version is None else self.request.base_version
+        if current.version != base:
+            raise StaleVersion(current=current, base=base)
+        raw = dict(current.to_dict())
+        raw.pop("story", None)
+        assets = [dict(asset) for asset in raw.get("assets") or [] if isinstance(asset, dict)]
+        version = base + 1
+        filename = "story.txt" if version == 1 else f"story-{version}.txt"
+        existing = next((asset for asset in assets if asset.get("kind") == "story"), None)
+        if existing is not None:
+            existing["file"] = filename
+        else:
+            # lucidlint: ignore record-shape the item asset wire is the sidecar's asset record
+            assets.append({"kind": "story", "file": filename, "caption": Item.CONTENT_CAPTIONS["story"]})
+        raw["assets"] = assets
+        sidecar = Item.from_dict(raw)
+        data = text.encode("utf-8")
+        self.change.items.edit(
+            sidecar,
+            base=base,
+            content=(ContentInput(kind="story", data=data, trust=default_trust(sidecar, "story")),),
+            new_asset_files={filename: data},
+        )
+
+    def identity_decide(self) -> None:
+        ref_id = self.request.payload.get("ref_id")
+        if not isinstance(ref_id, str) or not ref_id.strip():
+            raise ValueError("identity.decide needs a ref_id")
+        decision = self.request.payload.get("decision")
+        if decision not in ("attested", "pending", "delete"):
+            raise ValueError(f"unknown identity decision: {decision!r}")
+        basis = self._optional_vocab("basis", BASIS_KINDS)
+        confidence = self._optional_vocab("confidence", CONFIDENCES)
+        current = self.change.items.require(self.request.target_id)
+        raw = dict(current.to_dict())
+        ref_key = next(
+            (
+                key
+                for key, _kind in self.REF_KEYS
+                if any(str(entry.get("id", "")) == ref_id for entry in raw.get(key) or [] if isinstance(entry, dict))
+            ),
+            None,
+        )
+        if ref_key is None:
+            raise NotFound(f"item {current.id} has no ref {ref_id}")
+        if decision == "pending":
+            return
+        refs = [dict(entry) for entry in raw.get(ref_key) or [] if isinstance(entry, dict)]
+        if decision == "delete":
+            raw[ref_key] = [entry for entry in refs if str(entry.get("id", "")) != ref_id]
+        else:
+            for entry in refs:
+                if str(entry.get("id", "")) == ref_id:
+                    entry["status"] = "confirmed"
+            raw[ref_key] = refs
+        sidecar = Item.from_dict(raw)
+        self.change.items.edit(sidecar, base=current.version)
+        ref_kind = next(kind for key, kind in self.REF_KEYS if key == ref_key)
+        self._decide_record(ref_kind, ref_id, decision, basis, confidence)
+
+    def _optional_vocab(self, field: str, allowed: frozenset[str]) -> str | None:
+        value = self.request.payload.get(field)
+        if value is None:
+            return None
+        if not isinstance(value, str) or value not in allowed:
+            raise ValueError(f"unknown {field}: {value!r}")
+        return value
+
+    def _decide_record(
+        self,
+        kind: str,
+        ref_id: str,
+        decision: str,
+        basis: str | None,
+        confidence: str | None,
+    ) -> None:
+        collection = self._collection(kind)
+        if collection is None:
+            return
+        record = collection.get(ref_id)
+        if record is None:
+            raise NotFound(f"no {kind} {ref_id}")
+        if decision == "delete":
+            if record.status == "proposed" and not self._referenced_elsewhere(ref_id, kind):
+                collection.reject(ref_id)
+            return
+        raw = dict(record.to_dict())
+        raw["status"] = "confirmed"
+        if kind in ("person", "place"):
+            existing = raw.get("basis") if isinstance(raw.get("basis"), dict) else None
+            if basis is not None or confidence is not None or existing is not None or record.status == "proposed":
+                # lucidlint: ignore record-shape the basis record is the D48 basis/confidence pair
+                pair = {
+                    "basis": basis or "knowledge",
+                    "confidence": confidence or "certain",
+                }
+                raw["basis"] = basis_after(existing, pair)
+        updated = type(record).from_dict(raw)
+        if updated.to_dict() != record.to_dict():
+            collection.save(updated, base=record.version)
+
+    def _collection(self, kind: str) -> Any | None:
+        if kind == "person":
+            return self.change.people
+        if kind == "place":
+            return self.change.places
+        if kind == "org":
+            return self.change.orgs
+        if kind == "theme":
+            return self.change.themes
+        return None
+
+    def _referenced_elsewhere(self, ref_id: str, kind: str) -> bool:
+        return any(item.status == "catalogued" and item.references(ref_id, kind) for item in self.change.items.all())

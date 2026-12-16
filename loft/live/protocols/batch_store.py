@@ -16,3 +16,9 @@ class BatchStore(PageStore, Protocol):
     documents: Any
     claims: Any
     accounts: Any
+
+    def apply_command(self, request: Any) -> Any: ...
+
+    def applied_through(self) -> int: ...
+
+    def advance_applied_through(self, seq: int) -> int: ...

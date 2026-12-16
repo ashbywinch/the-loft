@@ -22,6 +22,7 @@ from loft.live.batches import Batches
 from loft.live.change import Change, ChangeContext
 from loft.live.claim_row import ClaimPayload, ClaimProjection
 from loft.live.claims import Claims
+from loft.live.command_apply import CommandApplier, CommandOutcome, CommandRequest
 from loft.live.command_row import CommandProjection
 from loft.live.commands import Commands
 from loft.live.content import ContentStore
@@ -42,6 +43,7 @@ from loft.live.person_row import RowPosition
 from loft.live.review_row import ReviewProjection, ReviewRow, SessionPayload
 from loft.live.reviews import Reviews
 from loft.live.search import SearchIndex
+from loft.live.sync_cursor import SyncCursor
 from loft.live.tables import (
     AliasesTable,
     AssetsTable,
@@ -128,6 +130,8 @@ class LiveStore:
         self.content: ContentStore = content
         self.search: SearchIndex = SearchIndex(self)
         self.withdrawals: Withdrawals = Withdrawals(database.connection)
+        self.sync_cursor: SyncCursor = SyncCursor(database.connection)
+        self.command_applier: CommandApplier = CommandApplier(self)
 
     @classmethod
     def create(cls, path: Path, *, app_version: str) -> Self:
@@ -176,6 +180,27 @@ class LiveStore:
             withdrawal = change.withdrawals.of_release(app_version, reason=reason, force=force)
         self.rebuild_all()
         return withdrawal
+
+    def apply_command(self, request: CommandRequest) -> CommandOutcome:
+        """Apply one remote command through the write seam (idempotent)."""
+        return self.command_applier.apply(request)
+
+    def applied_through(self) -> int:
+        """The highest outbox cursor this laptop has applied."""
+        with self.lock:
+            return self.sync_cursor.read()
+
+    def advance_applied_through(self, seq: int) -> int:
+        """Advance the outbox cursor monotonically after a command's result."""
+        with self.lock:
+            self.connection.execute("BEGIN IMMEDIATE")
+            try:
+                cursor = self.sync_cursor.advance(seq)
+            except BaseException:
+                self.connection.execute("ROLLBACK")
+                raise
+            self.connection.execute("COMMIT")
+            return cursor
 
     # lucidlint: ignore record-shape the event row wire; the events table is the contract
     def events_for(self, entity_id: str, *, entity_kind: str = "person") -> list[dict]:

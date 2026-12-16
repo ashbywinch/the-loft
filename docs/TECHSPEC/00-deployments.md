@@ -75,9 +75,10 @@ The remote app's data is published to **R2**, served through **one origin**:
 
 - **Browse:** `index.json` (the cards), `people.json`, `places.json`,
   `orgs.json`, `themes.json`, `transcripts.json`, `search.json` (the published
-  search index), `continuity.json` (the last verified export) and `batches.json`
-  (batches, documents and pages metadata, without row sets); it references
-  the global view images (`media/<sha>`). The app walks the API's collections
+  search index), `continuity.json` (the last verified export), `batches.json`
+  (batches, documents and pages metadata, without row sets) and `media.json`
+  (each page and asset to its global view-image sha); it references the
+  global view images (`media/<sha>`). The app walks the API's collections
   once to warm its cache; there is no bulk endpoint.
 - **Review:** `review/index.json` (the open claims and the batch/document
   strip) and one `review/<document_id>.json` per open document — its pages,

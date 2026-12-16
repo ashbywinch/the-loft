@@ -361,7 +361,67 @@ export class ReadApi {
     return this.noStoreJson({ session_id: session.session_id, messages, next });
   }
 
-  private itemWire(raw: JsonObject, transcripts: JsonObject, pending: PendingCommand[]): JsonObject {
+  async image(request: Request, url: URL): Promise<Response> {
+    try {
+      return await this.serveImage(request, url);
+    } catch (error) {
+      this.logger.error(`media: ${String(error)}`);
+      return problemResponse(502, "Bad Gateway", "the image could not be served");
+    }
+  }
+
+  private edgeCache(): {
+    match(request: Request): Promise<Response | undefined>;
+    put(request: Request, response: Response): Promise<void>;
+  } | null {
+    const store = (
+      globalThis as {
+        caches?: {
+          default?: {
+            match(request: Request): Promise<Response | undefined>;
+            put(request: Request, response: Response): Promise<void>;
+          };
+        };
+      }
+    ).caches;
+    return store?.default ?? null;
+  }
+
+  private async serveImage(request: Request, url: URL): Promise<Response> {
+    const match = /^\/img\/([a-f0-9]{64})$/.exec(url.pathname);
+    if (!match) {
+      return problemResponse(400, "Bad Request", "invalid image sha");
+    }
+    const sha = match[1];
+    const cache = this.edgeCache();
+    if (cache) {
+      const hit = await cache.match(request);
+      if (hit) {
+        return hit;
+      }
+    }
+    const object = await this.config.archive.get(`media/${sha}`);
+    if (!object) {
+      return problemResponse(404, "Not Found", "no such image");
+    }
+    const body = await object.arrayBuffer();
+    const headers = new Headers();
+    headers.set("Content-Type", object.httpMetadata?.contentType ?? "image/webp");
+    headers.set("Cache-Control", "public, max-age=31536000, immutable");
+    headers.set("ETag", `"${sha}"`);
+    headers.set("Content-Length", String(body.byteLength));
+    const response = new Response(body, { status: 200, headers });
+    if (cache) {
+      await cache.put(request, response.clone());
+    }
+    return response;
+  }
+
+  private async mediaMap(release: PublishedRelease): Promise<JsonObject> {
+    return asObject(await this.readJson<unknown>(release, "media.json"));
+  }
+
+  private itemWire(raw: JsonObject, transcripts: JsonObject, pending: PendingCommand[], media: JsonObject): JsonObject {
     const id = typeof raw.id === "string" ? raw.id : "";
     const transcription = typeof transcripts[id] === "string" ? (transcripts[id] as string) : "";
     let item: JsonObject = {
@@ -381,8 +441,26 @@ export class ReadApi {
         item = this.applyIdentityDecision(item, command.payload);
       }
     }
+    const mediaAssets = asObject(media.assets);
+    const assets = asArray(item.assets).map((asset) => {
+      if (!isJsonObject(asset) || typeof asset.file !== "string") {
+        return asset;
+      }
+      const mapped = asObject(mediaAssets[`${id}/${asset.file}`]);
+      const sha = typeof mapped.sha256 === "string" ? mapped.sha256 : "";
+      if (!sha) {
+        return asset;
+      }
+      return {
+        ...asset,
+        sha256: sha,
+        url: `/img/${sha}`,
+        content_type: typeof mapped.content_type === "string" ? mapped.content_type : "image/webp",
+      };
+    });
     return {
       ...item,
+      assets,
       refs: {
         people: asArray(item.people),
         places: asArray(item.places),
@@ -426,8 +504,9 @@ export class ReadApi {
     }
     const index = asObject(await this.readJson<unknown>(release, "index.json"));
     const transcripts = asObject(await this.readJson<unknown>(release, "transcripts.json"));
+    const media = await this.mediaMap(release);
     const pending = await this.commands.pendingForAccount(account.account_id);
-    const items = asObjects(index.items).map((item) => this.itemWire(item, transcripts, pending));
+    const items = asObjects(index.items).map((item) => this.itemWire(item, transcripts, pending, media));
     const paged = this.paginate(items, url);
     if (paged instanceof Response) {
       return paged;
@@ -450,8 +529,9 @@ export class ReadApi {
       return problemResponse(404, "Not Found", "no such item");
     }
     const transcripts = asObject(await this.readJson<unknown>(release, "transcripts.json"));
+    const media = await this.mediaMap(release);
     const pending = await this.commands.pendingForAccount(account.account_id);
-    const item = this.itemWire(raw, transcripts, pending);
+    const item = this.itemWire(raw, transcripts, pending, media);
     return this.cachedJson(request, release, { ...this.releaseMeta(release), ...item });
   }
 
@@ -689,7 +769,15 @@ export class ReadApi {
     const pending = await this.commands.pendingForAccount(account.account_id);
     resource = this.applyPagePending(resource, pending, account, found.pageId);
     const page = asObject(resource.page);
-    const imageUrl = typeof page.sha256 === "string" && page.sha256 ? `/img/${page.sha256}` : null;
+    const media = await this.mediaMap(release);
+    const pageMedia = asObject(asObject(media.pages)[found.pageId]);
+    const viewSha =
+      typeof pageMedia.sha256 === "string"
+        ? pageMedia.sha256
+        : typeof page.sha256 === "string" && page.sha256
+          ? page.sha256
+          : "";
+    const imageUrl = viewSha ? `/img/${viewSha}` : null;
     return this.cachedJson(request, release, {
       ...this.releaseMeta(release),
       ...resource,

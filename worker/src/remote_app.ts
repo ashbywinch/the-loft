@@ -339,6 +339,9 @@ export class RemoteApp {
       }
       return problemResponse(403, "Forbidden", "this account is disabled");
     }
+    if (method === "GET" && url.pathname.startsWith("/img/")) {
+      return this.reads.image(request, url);
+    }
     if (method === "GET" && url.pathname.startsWith("/api/")) {
       const response = await this.reads.handle(request, url, account);
       if (response) {

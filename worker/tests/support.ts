@@ -124,22 +124,29 @@ export class GoogleFixture {
 
 export class FakeR2Bucket implements R2Bucket {
   readonly objects: Map<string, Uint8Array> = new Map();
+  private readonly contentTypes: Map<string, string> = new Map();
   private readonly decoder = new TextDecoder();
 
-  private body(bytes: Uint8Array): R2ObjectBody {
+  private body(key: string, bytes: Uint8Array): R2ObjectBody {
+    const contentType = this.contentTypes.get(key);
     return {
       text: async () => this.decoder.decode(bytes),
       json: async <T>() => JSON.parse(this.decoder.decode(bytes)) as T,
       arrayBuffer: async () => new Uint8Array(bytes).buffer,
+      httpMetadata: contentType ? { contentType } : undefined,
     };
   }
 
   async get(key: string): Promise<R2ObjectBody | null> {
     const bytes = this.objects.get(key);
-    return bytes ? this.body(bytes) : null;
+    return bytes ? this.body(key, bytes) : null;
   }
 
-  async put(key: string, value: string | ArrayBuffer | Uint8Array): Promise<void> {
+  async put(
+    key: string,
+    value: string | ArrayBuffer | Uint8Array,
+    options?: { httpMetadata?: { contentType?: string } },
+  ): Promise<void> {
     if (typeof value === "string") {
       this.objects.set(key, new TextEncoder().encode(value));
     } else if (value instanceof Uint8Array) {
@@ -147,11 +154,15 @@ export class FakeR2Bucket implements R2Bucket {
     } else {
       this.objects.set(key, new Uint8Array(value));
     }
+    if (options?.httpMetadata?.contentType) {
+      this.contentTypes.set(key, options.httpMetadata.contentType);
+    }
   }
 
   async delete(keys: string | string[]): Promise<void> {
     for (const key of Array.isArray(keys) ? keys : [keys]) {
       this.objects.delete(key);
+      this.contentTypes.delete(key);
     }
   }
 
@@ -175,8 +186,18 @@ export class FakeR2Bucket implements R2Bucket {
     return { objects, truncated: false, delimitedPrefixes: [...prefixes] };
   }
 
-  seed(key: string, text: string): void {
+  seed(key: string, text: string, contentType?: string): void {
     this.objects.set(key, new TextEncoder().encode(text));
+    if (contentType) {
+      this.contentTypes.set(key, contentType);
+    }
+  }
+
+  seedBytes(key: string, bytes: Uint8Array, contentType?: string): void {
+    this.objects.set(key, new Uint8Array(bytes));
+    if (contentType) {
+      this.contentTypes.set(key, contentType);
+    }
   }
 }
 

@@ -101,7 +101,7 @@ describe("the Worker's Google OAuth flow", () => {
     expect(anonymousApi.headers.get("content-type")).toContain("application/problem+json");
     expect((await call(test.app, "/api/batches", { cookie: session })).status).toBe(404);
     expect((await call(test.app, "/img/abc", {})).status).toBe(401);
-    expect((await call(test.app, "/img/abc", { cookie: session })).status).toBe(404);
+    expect((await call(test.app, "/img/abc", { cookie: session })).status).toBe(400);
     expect((await call(test.app, "/health")).status).toBe(200);
   });
 

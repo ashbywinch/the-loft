@@ -4,6 +4,7 @@ export interface R2ObjectBody {
   text(): Promise<string>;
   json<T = unknown>(): Promise<T>;
   arrayBuffer(): Promise<ArrayBuffer>;
+  httpMetadata?: { contentType?: string };
 }
 
 export interface R2Object {

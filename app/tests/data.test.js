@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { documentsToReview, loadBootstrap, loadSearch, loadTranscripts } from "../data.js";
+import { assetUrl, documentsToReview, loadBootstrap, loadSearch, loadTranscripts } from "../data.js";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -66,7 +66,14 @@ describe("the remote release data base", () => {
       }
       const collections = {
         "/api/items?limit=500": {
-          items: [{ id: "letter-1", title: "A letter", transcription: "Hello" }],
+          items: [
+            {
+              id: "letter-1",
+              title: "A letter",
+              transcription: "Hello",
+              assets: [{ kind: "page", file: "page-1.jpg", url: `/img/${"a".repeat(64)}` }],
+            },
+          ],
           next: null,
         },
         "/api/people?limit=500": { items: [], relationships: [], next: null },
@@ -88,6 +95,7 @@ describe("the remote release data base", () => {
     expect(answer.state.continuity).toEqual({ missed_nights: 0, threshold_nights: 1 });
     expect(answer.state.imports).toEqual([]);
     expect(answer.state.items).toHaveLength(1);
+    expect(assetUrl("letter-1", "page-1.jpg")).toBe(`/img/${"a".repeat(64)}`);
     expect(await loadTranscripts()).toEqual({ "letter-1": "Hello" });
     expect(await loadSearch()).toEqual({
       documents: [{ id: "letter-1", kind: "item", title: "A letter", text: "Hello" }],

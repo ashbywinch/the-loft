@@ -35,6 +35,7 @@ from loft.live.export.archive_view import ArchiveView
 from loft.live.export.r2_store import R2Store
 from loft.live.export.r2_store_error import R2StoreError
 from loft.live.export.release_publisher import ReleasePublisher
+from loft.live.export.view_images import ViewImages
 from loft.live.import_claims import import_claims
 from loft.live.job_writes import JobWrites
 from loft.live.migrate import VerificationInputs, migrate, verify
@@ -103,7 +104,10 @@ def cmd_publish_read_model(args: argparse.Namespace) -> int:
     store: LiveStore | None = None
     try:
         store = LiveStore.open(path, app_version=app_version())
-        publisher = ReleasePublisher(R2Store.from_env())
+        publisher = ReleasePublisher(
+            R2Store.from_env(),
+            view_images=ViewImages(LoftPaths.WORK_DIR, LoftPaths.ARCHIVE_DIR),
+        )
         report = publisher.publish(store, release=args.release or None)
     except (LiveError, R2StoreError) as error:
         print(f"publish-read-model: {error}")
@@ -113,7 +117,8 @@ def cmd_publish_read_model(args: argparse.Namespace) -> int:
             store.close()
     print(
         f"read model: published release {report.release} "
-        f"({report.uploaded} uploaded, {report.reused} reused, {report.deleted} old deleted)"
+        f"({report.uploaded} uploaded, {report.reused} reused, {report.deleted} old deleted; "
+        f"media {report.media_uploaded} uploaded, {report.media_reused} reused, {report.media_bytes} bytes)"
     )
     return 0
 

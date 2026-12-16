@@ -38,10 +38,10 @@ class BatchArtefacts:
     # coordinates from the image's natural size, so the 2000px target needs a
     # coordinate change first. The derivative is cached beside the page.
     _VIEW_MAX_EDGE: ClassVar[int | None] = None
-    _VIEW_QUALITY = 70
+    _VIEW_QUALITY = 60
     # Bump when the renderer's output changes: cached derivatives from an older
     # renderer (e.g. one that ignored EXIF orientation) must not survive.
-    _VIEW_VERSION = 2
+    _VIEW_VERSION = 3
 
     # the marker suffix each route's read writes (pipeline/classify.read_route)
     # lucidlint: ignore record-shape a lookup table; the keys are the vocabulary, not fields
@@ -116,6 +116,19 @@ class BatchArtefacts:
         pixel dimensions until the box-normalisation change permits 2000px)."""
         return self.view_dir / f"{Path(page).stem}.v{BatchArtefacts._VIEW_VERSION}.webp"
 
+    @classmethod
+    def render_view_bytes(cls, source: Path) -> bytes:
+        """Encode one source page as the review view image (WebP)."""
+        if not source.is_file():
+            raise FileNotFoundError(source)
+        with Image.open(source) as opened:
+            image = ImageOps.exif_transpose(opened).convert("RGB")
+            if cls._VIEW_MAX_EDGE is not None:
+                image.thumbnail((cls._VIEW_MAX_EDGE, cls._VIEW_MAX_EDGE), Image.Resampling.LANCZOS)
+            buffer = io.BytesIO()
+            image.save(buffer, "WEBP", quality=cls._VIEW_QUALITY, method=4)
+        return buffer.getvalue()
+
     def view_image(self, page: str, source: Path | None = None) -> Path:
         """Render (or reuse) the page's view image from *source*.
 
@@ -129,15 +142,7 @@ class BatchArtefacts:
         target = self.view(page)
         if target.is_file() and target.stat().st_mtime >= source.stat().st_mtime:
             return target
-        with Image.open(source) as opened:
-            image = ImageOps.exif_transpose(opened).convert("RGB")
-            if BatchArtefacts._VIEW_MAX_EDGE is not None:
-                image.thumbnail(
-                    (BatchArtefacts._VIEW_MAX_EDGE, BatchArtefacts._VIEW_MAX_EDGE), Image.Resampling.LANCZOS
-                )
-            buffer = io.BytesIO()
-            image.save(buffer, "WEBP", quality=BatchArtefacts._VIEW_QUALITY, method=4)
-        atomic_write(target, buffer.getvalue())
+        atomic_write(target, self.render_view_bytes(source))
         return target
 
     def text(self, page: str) -> Path:

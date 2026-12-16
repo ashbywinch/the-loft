@@ -5,6 +5,10 @@
 
 let state = null;
 
+function dataUrl(name) {
+  return `${state?.dataBase ?? "data/"}${name}`;
+}
+
 async function fetchJson(url) {
   // revalidate every load — the projection regenerates, so a cached copy
   // goes stale between loads
@@ -13,6 +17,64 @@ async function fetchJson(url) {
     throw new Error(`loadData: ${url} -> ${res.status}`);
   }
   return res.json();
+}
+
+async function fetchOptionalJson(url, fallback) {
+  try {
+    return await fetchJson(url);
+  } catch (error) {
+    if (String(error.message).includes("-> 404")) return fallback;
+    throw error;
+  }
+}
+
+async function problemDetail(response, fallback) {
+  let detail = "";
+  try {
+    const body = await response.json();
+    detail = String(body.detail || body.error || "");
+  } catch {
+    // a non-JSON failure still falls back to the status line
+  }
+  return detail || fallback;
+}
+
+async function loadRemoteRelease() {
+  const meRes = await fetch("/api/auth/me", { cache: "no-cache", headers: { Accept: "application/json" } });
+  if (meRes.status === 404 || meRes.status === 410) return { noApi: true };
+  if (!meRes.ok) {
+    throw new Error(await problemDetail(meRes, `loadData: /api/auth/me -> ${meRes.status}`));
+  }
+  const me = await meRes.json();
+  if (!me.authenticated) return { signedIn: false };
+  const releaseRes = await fetch("/api/release", { cache: "no-cache", headers: { Accept: "application/json" } });
+  if (!releaseRes.ok) {
+    throw new Error(await problemDetail(releaseRes, `loadData: /api/release -> ${releaseRes.status}`));
+  }
+  const base = "/api/release/";
+  const [index, people, places, themes, imports, continuity] = await Promise.all([
+    fetchJson(`${base}index.json`),
+    fetchJson(`${base}people.json`),
+    fetchJson(`${base}places.json`),
+    fetchJson(`${base}themes.json`),
+    fetchOptionalJson(`${base}imports.json`, { imports: [] }),
+    fetchOptionalJson(`${base}continuity.json`, null),
+  ]);
+  const items = index.items ?? [];
+  state = {
+    items,
+    people: people.people ?? [],
+    places: places.places ?? [],
+    themes: themes.themes ?? [],
+    relationships: people.relationships ?? [],
+    imports: imports.imports ?? [],
+    transcripts: {},
+    continuity,
+    byId: new Map(items.map((item) => [item.id, item])),
+    me,
+    dataBase: base,
+  };
+  return { signedIn: true, state };
 }
 
 export async function loadData() {
@@ -45,7 +107,7 @@ export async function loadData() {
 /** The app's one boot read: identity + projection in one request. */
 export async function loadBootstrap() {
   const res = await fetch("/api/bootstrap", { headers: { Accept: "application/json" } });
-  if (res.status === 404 || res.status === 410) return { noApi: true };
+  if (res.status === 404 || res.status === 410) return loadRemoteRelease();
   if (res.status === 401) return { signedIn: false };
   // signed in, but not on the family list: the app says so plainly instead of
   // reporting a failed load (the private layer is the household's). Both facts
@@ -54,14 +116,7 @@ export async function loadBootstrap() {
   if (res.status === 403) return { signedIn: true, notAMember: true };
   if (!res.ok) {
     // Surface the operator's remedy, not an internal status code.
-    let detail = "";
-    try {
-      const body = await res.json();
-      detail = String(body.detail || body.error || "");
-    } catch {
-      // a non-JSON failure still falls back to the status line below
-    }
-    throw new Error(detail || `bootstrap -> ${res.status}`);
+    throw new Error(await problemDetail(res, `bootstrap -> ${res.status}`));
   }
   const payload = await res.json();
   const items = payload.index?.items ?? [];
@@ -76,6 +131,7 @@ export async function loadBootstrap() {
     continuity: payload.continuity ?? null,
     byId: new Map(items.map((item) => [item.id, item])),
     me: payload.me?.authenticated ? payload.me : null,
+    dataBase: typeof payload.data_base === "string" && payload.data_base ? payload.data_base : "data/",
   };
   return { signedIn: Boolean(payload.me?.authenticated), state };
 }
@@ -83,30 +139,20 @@ export async function loadBootstrap() {
 /** The letter texts — one copy, fetched only by the Item/Search/Identify
  *  routes. The home, timeline and cast never pay for it. */
 export async function loadTranscripts() {
-  return fetchJson("data/transcripts.json");
+  return fetchJson(dataUrl("transcripts.json"));
 }
 
 /** The published search index — the documents the app searches, derived from
  *  the database by publish. Missing means an older projection; the Search view
  *  keeps its in-memory matcher as the fallback. */
 export async function loadSearch() {
-  try {
-    return await fetchJson("data/search.json");
-  } catch (error) {
-    if (String(error.message).includes("-> 404")) return null;
-    throw error;
-  }
+  return fetchOptionalJson(dataUrl("search.json"), null);
 }
 
 /** The last verified export, for the static app. Missing means an older
  *  projection; the banner simply does not render. */
 export async function loadContinuity() {
-  try {
-    return await fetchJson("data/continuity.json");
-  } catch (error) {
-    if (String(error.message).includes("-> 404")) return null;
-    throw error;
-  }
+  return fetchOptionalJson(dataUrl("continuity.json"), null);
 }
 
 export function assetUrl(itemId, file) {

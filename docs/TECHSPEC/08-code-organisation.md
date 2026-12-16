@@ -169,7 +169,7 @@ store.item_detail(item_id)               # ItemDetail
 store.review.queue(kind="import")        # tuple[ReviewQueueEntry, ...]
 store.search("house hunt")               # Page[SearchHit]
 store.export_view()                      # ExportView — the exporter's read side
-store.snapshot()                         # Snapshot — the publisher's read side
+Snapshot.capture(store, now=...)        # Snapshot — the publisher's read side
 ```
 
 - **Cursor pagination.** `Page[T]` carries `items`, `next_cursor` and
@@ -179,9 +179,9 @@ store.snapshot()                         # Snapshot — the publisher's read sid
   browse's filters belong to the surface; the store returns what the caller
   asks for, so the human archive and the remote can apply different rules
   without two queries.
-- **`ExportView` and `Snapshot` are read-only protocols.** They expose the
-  confirmed records, the content stream and the event log; they do not expose
-  a connection.
+- **The snapshot is read-only and lock-bounded.** `Snapshot.capture` takes the
+  browse and open-claim files under the store lock and returns before any
+  object upload; it never exposes the connection.
 
 ### 19.6 The domain class and its row
 

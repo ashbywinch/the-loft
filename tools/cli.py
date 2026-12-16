@@ -32,6 +32,9 @@ from loft.live.database import LiveDatabase
 from loft.live.errors import LiveError
 from loft.live.export import ExportError, HumanArchive
 from loft.live.export.archive_view import ArchiveView
+from loft.live.export.r2_store import R2Store
+from loft.live.export.r2_store_error import R2StoreError
+from loft.live.export.release_publisher import ReleasePublisher
 from loft.live.import_claims import import_claims
 from loft.live.job_writes import JobWrites
 from loft.live.migrate import VerificationInputs, migrate, verify
@@ -88,6 +91,30 @@ def cmd_publish(args: argparse.Namespace) -> int:
             live.close()
     origin = "the live database" if using_db else "the file archive"
     print(f"published {args.archive} from {origin} -> {args.data}")
+    return 0
+
+
+def cmd_publish_read_model(args: argparse.Namespace) -> int:
+    """Publish the live database as a dated R2 read-model release."""
+    path = Path(args.path)
+    if not path.is_file():
+        print(f"publish-read-model: no live database at {path}")
+        return 1
+    store: LiveStore | None = None
+    try:
+        store = LiveStore.open(path, app_version=app_version())
+        publisher = ReleasePublisher(R2Store.from_env())
+        report = publisher.publish(store, release=args.release or None)
+    except (LiveError, R2StoreError) as error:
+        print(f"publish-read-model: {error}")
+        return 1
+    finally:
+        if store is not None:
+            store.close()
+    print(
+        f"read model: published release {report.release} "
+        f"({report.uploaded} uploaded, {report.reused} reused, {report.deleted} old deleted)"
+    )
     return 0
 
 
@@ -826,6 +853,18 @@ def _publish_command(sub: Any) -> None:
     )
 
 
+def _publish_read_model_command(sub: Any) -> None:
+    """`loft publish-read-model` — the dated R2 release from the live DB."""
+    p = _command(
+        sub,
+        name="publish-read-model",
+        help_text="publish the live database as a dated R2 read-model release",
+        fn=cmd_publish_read_model,
+    )
+    p.add_argument("--path", default=str(default_database_path()))
+    p.add_argument("--release", default="", help="an explicit release id (default: the UTC clock)")
+
+
 def _parity_command(sub: Any) -> None:
     """`loft parity` — B7's read-parity gate over the published JSON."""
     p = _command(
@@ -1092,6 +1131,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="loft", description="The Loft archive tools — one surface.")
     sub = parser.add_subparsers(dest="command", required=True)
     _publish_command(sub)
+    _publish_read_model_command(sub)
     _parity_command(sub)
     _serve_command(sub)
     _capture_memory_command(sub)

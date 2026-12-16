@@ -461,6 +461,9 @@ it. `GET /api/operations/{id}` is the uncached, live status.
 it needs; the Worker reads the release's JSON from R2 through the binding and
 paginates it. The app never fetches the release's JSON directly and never
 talks to R2; only `/img/<sha>` is content-addressed and immutable.
+`GET /api/release` names the newest complete release and its manifest URL;
+`GET /api/release/<path>` serves one manifest-listed file from that release.
+The manifest is written last, so a folder without one is never current.
 
 ### 17.7 The sync pattern, and the alternatives
 

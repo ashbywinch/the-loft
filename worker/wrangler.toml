@@ -11,7 +11,6 @@ main = "src/index.ts"
 compatibility_date = "2026-12-15"
 
 routes = [
-  { pattern = "loft.blueumbrella.net/", zone_name = "blueumbrella.net" },
   { pattern = "loft.blueumbrella.net/auth/*", zone_name = "blueumbrella.net" },
   { pattern = "loft.blueumbrella.net/internal/*", zone_name = "blueumbrella.net" },
   { pattern = "loft.blueumbrella.net/api/*", zone_name = "blueumbrella.net" },
@@ -26,3 +25,7 @@ PUBLIC_URL = "https://loft.blueumbrella.net"
 binding = "DB"
 database_name = "the-loft-remote"
 database_id = "aecd433f-5749-4a70-8563-05660022fb2f"
+
+[[r2_buckets]]
+binding = "ARCHIVE"
+bucket_name = "the-loft-archive"

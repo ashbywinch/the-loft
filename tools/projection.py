@@ -12,6 +12,7 @@ import json
 import shutil
 from collections.abc import Mapping
 from dataclasses import asdict, replace
+from datetime import date
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol
 
@@ -337,7 +338,7 @@ class ProjectionFiles:
     INDEX = "index.json"
 
 
-def projection_json(archive: ProjectionSource) -> dict[str, str]:
+def projection_json(archive: ProjectionSource, *, today: date | None = None) -> dict[str, str]:
     """Every derived JSON file for the static projection: index, people,
     places, orgs, themes, imports, transcripts — filename -> the text publish
     writes. One call, one shape — publish and the capture server refresh
@@ -368,7 +369,7 @@ def projection_json(archive: ProjectionSource) -> dict[str, str]:
     if imports.supersedes:
         imports_wire["supersedes"] = imports.supersedes
     files: dict[str, str] = {}
-    index = ProjectionIndex.build(items)
+    index = ProjectionIndex.build(items, today=today)
     files[ProjectionFiles.INDEX] = json.dumps(index.to_dict(), indent=1, ensure_ascii=False)
     people_wire = people.to_dict()
     for person in people_wire.get("people", []):

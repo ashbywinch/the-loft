@@ -7,8 +7,8 @@ from datetime import UTC, datetime
 from typing import Any
 
 from loft.live.claim_row import ClaimOpening
-from loft.live.command_apply.command_request import CommandRequest
 from loft.live.errors import Conflict
+from loft.live.outbox.command_request import CommandRequest
 
 OUTCOMES = frozenset({"confirmed", "rejected", "deferred"})
 

@@ -5,13 +5,15 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from loft.live.command_apply.command_outcome import CommandOutcome
-from loft.live.command_apply.command_request import CommandRequest
-from loft.live.command_apply.document_commands import DocumentCommands
-from loft.live.command_apply.item_commands import ItemCommands
-from loft.live.command_apply.page_commands import PageCommands
 from loft.live.command_row import CommandProjection
 from loft.live.errors import Conflict, NotFound, StaleVersion
+from loft.live.outbox.command_outcome import CommandOutcome
+from loft.live.outbox.command_received_payload import CommandReceivedPayload
+from loft.live.outbox.command_rejection_payload import CommandRejectionPayload
+from loft.live.outbox.command_request import CommandRequest
+from loft.live.outbox.document_commands import DocumentCommands
+from loft.live.outbox.item_commands import ItemCommands
+from loft.live.outbox.page_commands import PageCommands
 from loft.live.tables import EventsTable
 
 
@@ -82,13 +84,12 @@ class CommandApplier:
         actor = request.actor.strip() or "sync"
         with self.store.change(actor=actor, note=f"reject command {request.command_id}") as change:
             self._ensure_received(change, request)
-            # lucidlint: ignore record-shape the command/rejected event payload wire
             event = change.append(
                 entity_kind="command",
                 entity_id=request.command_id,
                 event_type="rejected",
                 entity_version=None,
-                payload=json.dumps({"outcome": outcome, "reason": reason}, sort_keys=True),
+                payload=CommandRejectionPayload(outcome=outcome, reason=reason).to_json(),
             )
             CommandProjection(change.connection).replay(event)
         return CommandOutcome(command_id=request.command_id, outcome=outcome, reason=reason)
@@ -96,18 +97,12 @@ class CommandApplier:
     def _ensure_received(self, change: Any, request: CommandRequest) -> None:
         if self.events.command_received(request.command_id):
             return
-        # lucidlint: ignore record-shape the command/received event payload wire
-        payload = json.dumps(
-            {
-                "kind": request.kind,
-                "target_id": request.target_id,
-                "base_version": request.base_version,
-                "payload": request.payload,
-            },
-            sort_keys=True,
-            separators=(",", ":"),
-            ensure_ascii=False,
-        )
+        payload = CommandReceivedPayload(
+            kind=request.kind,
+            target_id=request.target_id,
+            base_version=request.base_version,
+            payload=request.payload,
+        ).to_json()
         event = change.append(
             entity_kind="command",
             entity_id=request.command_id,

@@ -4,10 +4,13 @@ from __future__ import annotations
 
 from typing import Any, ClassVar
 
-from loft.live.command_apply.command_request import CommandRequest
 from loft.live.errors import NotFound, StaleVersion
 from loft.live.identity_map import basis_after
+from loft.live.item_editor import ItemEditor
 from loft.live.items import ContentInput, default_trust
+from loft.live.outbox.command_request import CommandRequest
+from loft.live.review_map import MappedBasis
+from tools.asset import Asset
 from tools.records import Item
 
 BASIS_KINDS = frozenset({"document", "knowledge", "recollection", "inference"})
@@ -54,12 +57,11 @@ class ItemCommands:
         if existing is not None:
             existing["file"] = filename
         else:
-            # lucidlint: ignore record-shape the item asset wire is the sidecar's asset record
-            assets.append({"kind": "story", "file": filename, "caption": Item.CONTENT_CAPTIONS["story"]})
+            assets.append(Asset(kind="story", file=filename, caption=Item.CONTENT_CAPTIONS["story"]).to_dict())
         raw["assets"] = assets
         sidecar = Item.from_dict(raw)
         data = text.encode("utf-8")
-        self.change.items.edit(
+        ItemEditor(self.change).edit(
             sidecar,
             base=base,
             content=(ContentInput(kind="story", data=data, trust=default_trust(sidecar, "story")),),
@@ -98,7 +100,7 @@ class ItemCommands:
                     entry["status"] = "confirmed"
             raw[ref_key] = refs
         sidecar = Item.from_dict(raw)
-        self.change.items.edit(sidecar, base=current.version)
+        ItemEditor(self.change).edit(sidecar, base=current.version)
         ref_kind = next(kind for key, kind in self.REF_KEYS if key == ref_key)
         self._decide_record(ref_kind, ref_id, decision, basis, confidence)
 
@@ -133,11 +135,7 @@ class ItemCommands:
         if kind in ("person", "place"):
             existing = raw.get("basis") if isinstance(raw.get("basis"), dict) else None
             if basis is not None or confidence is not None or existing is not None or record.status == "proposed":
-                # lucidlint: ignore record-shape the basis record is the D48 basis/confidence pair
-                pair = {
-                    "basis": basis or "knowledge",
-                    "confidence": confidence or "certain",
-                }
+                pair = MappedBasis(basis=basis or "knowledge", confidence=confidence or "certain").to_dict()
                 raw["basis"] = basis_after(existing, pair)
         updated = type(record).from_dict(raw)
         if updated.to_dict() != record.to_dict():

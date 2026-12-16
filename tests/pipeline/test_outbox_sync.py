@@ -10,7 +10,7 @@ from typing import Any, override
 
 import pytest
 
-from loft.live.command_apply import CommandOutcome, CommandRequest
+from loft.live.outbox import CommandOutcome, CommandRequest
 from loft.live.page_row import PageState
 from loft.live.store import LiveStore
 from pipeline.api.local_service import LocalService, LocalServiceError

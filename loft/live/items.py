@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING, Any
 from loft.live import item_row
 from loft.live.content import ContentStore
 from loft.live.errors import Conflict, NotFound, StaleVersion
-from loft.live.item_row import AssetRecord, ItemAsset, ItemContent, ItemProjection, ItemRef, ItemRow, ItemState
+from loft.live.item_row import AssetRecord, ItemAsset, ItemContent, ItemProjection, ItemRef, ItemState
 from loft.live.person_row import RowPosition
 from loft.live.repository import Repository
 from loft.live.tables import ItemsTable
@@ -35,7 +35,6 @@ class ContentInput:
     trust: str
 
 
-# lucidlint: ignore latent-class one item aggregate's read, save and edit halves; the repository owns the family
 class Items(Repository[Item]):
     """The item collection: read through the store, write through a change."""
 
@@ -138,80 +137,6 @@ class Items(Repository[Item]):
                 assets=item_row.ItemRow.assets(sidecar, positioned),
                 contents=contents,
                 catalog=positioned,
-            ),
-            base=base,
-        )
-        return saved
-
-    def edit(
-        self,
-        item: Item,
-        *,
-        base: int,
-        content: tuple[ContentInput, ...] = (),
-        new_asset_files: dict[str, bytes] | None = None,
-    ) -> Item:
-        """Supersede an item while preserving its unchanged content and assets.
-
-        A remote story save or identity decision changes one part of the item;
-        every other content blob and asset catalog record stays as it is. The
-        version guard is the row's own version."""
-        if self.change is None:
-            raise Conflict("items.edit needs a change")
-        current = self.get(item.id)
-        if current is None:
-            raise NotFound(f"no item {item.id}")
-        if current.version != base:
-            raise StaleVersion(current=current, base=base)
-        version = base + 1
-        sidecar = Item.from_dict(item.to_dict())
-        # the existing catalog record supplies the bytes of an unchanged asset;
-        # a changed content asset names its new file in new_asset_files
-        existing_catalog: dict[str, AssetRecord] = {}
-        for link in self.assets(sidecar.id):
-            record = self.asset(link.asset_id)
-            if record is not None:
-                existing_catalog[record.asset_id] = record
-        catalog: list[AssetRecord] = []
-        for asset in sidecar.assets:
-            asset_id = ItemRow.asset_id(sidecar.id, asset.file)
-            supplied = (new_asset_files or {}).get(asset.file)
-            if supplied is not None:
-                catalog.append(ItemRow.catalog_entry(sidecar.id, asset, supplied, 0))
-            elif asset_id in existing_catalog:
-                catalog.append(existing_catalog[asset_id])
-            else:
-                raise Conflict(f"item {sidecar.id} has no bytes for asset {asset.file}")
-        contents_map: dict[str, ItemContent] = {row.kind: row for row in self.contents(sidecar.id)}
-        for supplied_content in content:
-            sha = self.content_store.put(supplied_content.data, mime="text/plain")
-            contents_map[supplied_content.kind] = ItemContent(
-                kind=supplied_content.kind, sha256=sha, trust=supplied_content.trust
-            )
-        final_contents = tuple(contents_map.values())
-        payload = item_payload(sidecar, final_contents, tuple(catalog))
-        event = self.change.append(
-            entity_kind="item",
-            entity_id=sidecar.id,
-            event_type="superseded",
-            entity_version=version,
-            payload=payload,
-        )
-        positioned_catalog = tuple(replace(record, event_seq=event["seq"]) for record in catalog)
-        saved = replace(sidecar, version=version)
-        self.projection.write(
-            ItemState(
-                item=saved,
-                position=RowPosition(
-                    version=version,
-                    event_no=event["event_no"],
-                    event_seq=event["seq"],
-                    updated_at=event["recorded_at"],
-                ),
-                refs=item_row.ItemRow.refs(sidecar),
-                assets=item_row.ItemRow.assets(sidecar, positioned_catalog),
-                contents=final_contents,
-                catalog=positioned_catalog,
             ),
             base=base,
         )

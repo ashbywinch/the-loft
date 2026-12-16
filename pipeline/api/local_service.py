@@ -9,7 +9,8 @@ import urllib.request
 from collections.abc import Callable, Mapping
 from typing import Any, ClassVar
 
-from loft.live.command_apply import CommandOutcome
+from loft.live.outbox import CommandOutcome
+from pipeline.api.apply_command_request import ApplyCommandRequest
 from pipeline.api.outbox_command import OutboxCommand
 from pipeline.api.remote_response import RemoteResponse
 
@@ -82,22 +83,13 @@ class LocalService:
 
     def apply(self, command: OutboxCommand) -> CommandOutcome:
         """Ask the service to apply one command through its write seam."""
-        # lucidlint: ignore record-shape the /internal/commands/apply request wire
-        request = {
-            "command_id": command.command_id,
-            "actor": command.actor_person_id or "",
-            "kind": command.kind,
-            "target_id": command.target_id,
-            "payload": command.payload,
-            "base_version": command.base_version,
-        }
+        request = ApplyCommandRequest.from_command(command).to_dict()
         body = self._request("POST", "/internal/commands/apply", request)
-        parsed = CommandOutcome(
+        return CommandOutcome(
             command_id=command.command_id,
             outcome=str(body.get("outcome") or ""),
             reason=str(body.get("reason") or ""),
         )
-        return parsed
 
     def cursor(self) -> int:
         """The laptop's applied_through cursor."""
@@ -115,8 +107,9 @@ class LocalService:
 
     def _request(self, method: str, path: str, payload: Mapping[str, Any] | None = None) -> Any:
         body = None if payload is None else json.dumps(payload, sort_keys=True).encode("utf-8")
-        # lucidlint: ignore record-shape the HTTP request envelope: Authorization and Accept are transport headers
-        headers = {"Authorization": f"Bearer {self.token}", "Accept": "application/json"}
+        headers: dict[str, str] = {}
+        headers["Authorization"] = f"Bearer {self.token}"
+        headers["Accept"] = "application/json"
         if body is not None:
             headers["Content-Type"] = "application/json"
         response = self._transport(method, f"{self.base_url}{path}", headers, body)

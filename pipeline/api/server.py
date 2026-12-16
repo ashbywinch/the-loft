@@ -35,7 +35,6 @@ from document.document import Document
 from document.row_adjustments import RowAdjustments
 from document.stages import PageStatus
 from loft.live.batch_row.page_id_of import page_id_of
-from loft.live.command_apply import CommandRequest
 from loft.live.compat import CompatibilityExport, legacy_person
 from loft.live.compat_documents import BoundariesCompatibility
 from loft.live.compat_items import ItemCompatibility
@@ -50,6 +49,7 @@ from loft.live.import_reviews import sync_reviews
 from loft.live.item_writes import ItemWrites
 from loft.live.operational.continuity_file import write_continuity
 from loft.live.operational.last_verified import Continuity, ContinuityWire
+from loft.live.outbox import CommandRequest
 from loft.live.page_writes import PageWrites
 from loft.live.paths import read_database_enabled
 from loft.live.review_writes import ReviewWrites

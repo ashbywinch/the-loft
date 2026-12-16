@@ -13,8 +13,8 @@ from typing import Any
 import pytest
 
 from loft.live.claim_row import ClaimOpening
-from loft.live.command_apply import CommandRequest
 from loft.live.document_row import DocumentState
+from loft.live.outbox import CommandRequest
 from loft.live.page_row import PageState
 from loft.live.store import LiveStore
 from pipeline.rows_reading import RowsReading

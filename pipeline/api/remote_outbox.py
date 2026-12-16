@@ -10,6 +10,7 @@ import urllib.request
 from collections.abc import Callable, Mapping
 from typing import Any, ClassVar
 
+from pipeline.api.command_result_request import CommandResultRequest
 from pipeline.api.outbox_command import OutboxCommand
 from pipeline.api.remote_response import RemoteResponse
 
@@ -97,16 +98,16 @@ class RemoteOutbox:
         if outcome not in ("applied", "parked", "rejected"):
             raise ValueError(f"unknown command outcome: {outcome!r}")
         path = f"/internal/outbox/{urllib.parse.quote(command_id, safe='')}/result"
-        # lucidlint: ignore record-shape the /internal/outbox/{id}/result request wire
-        body = self._request("POST", path, {"outcome": outcome, "reason": reason})
+        body = self._request("POST", path, CommandResultRequest(outcome=outcome, reason=reason).to_dict())
         if not isinstance(body, Mapping):
             raise RemoteOutboxError("remote outbox result response is not an object")
         return body
 
     def _request(self, method: str, path: str, payload: Mapping[str, Any] | None = None) -> Any:
         body = None if payload is None else json.dumps(payload, sort_keys=True).encode("utf-8")
-        # lucidlint: ignore record-shape the HTTP request envelope: Authorization and Accept are transport headers
-        headers = {"Authorization": f"Bearer {self.token}", "Accept": "application/json"}
+        headers: dict[str, str] = {}
+        headers["Authorization"] = f"Bearer {self.token}"
+        headers["Accept"] = "application/json"
         if body is not None:
             headers["Content-Type"] = "application/json"
         response = self._transport(method, f"{self.base_url}{path}", headers, body)

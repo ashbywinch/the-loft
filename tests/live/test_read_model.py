@@ -8,16 +8,19 @@ from pathlib import Path
 from typing import override
 
 import pytest
+from PIL import Image
 
 from loft.live.batch_row import BatchState, ScanState
 from loft.live.claim_row import ClaimOpening
 from loft.live.document_row import DocumentState
+from loft.live.export.media_source import MediaSource
 from loft.live.export.r2_config import R2Config
 from loft.live.export.r2_store import R2Store
 from loft.live.export.r2_store_error import R2StoreError
 from loft.live.export.release_publisher import ReleasePublisher
 from loft.live.export.s3_response import S3Response
 from loft.live.export.snapshot import Snapshot
+from loft.live.export.view_images import ViewImages
 from loft.live.items import ContentInput
 from loft.live.lock_probe import lock_held
 from loft.live.page_row import PageState, RowCheck, RowLink
@@ -285,6 +288,103 @@ def test_publish_uploads_files_then_manifest_and_trims_the_old_release() -> None
         assert second.deleted > 0
     finally:
         store.close()
+
+
+def test_publish_renders_view_images_and_reuses_them_across_releases(tmp_path: Path) -> None:
+    scans = tmp_path / "scans"
+    scans.mkdir()
+    Image.new("RGB", (40, 60), (200, 180, 150)).save(scans / "p1.jpg", "JPEG")
+    archive = tmp_path / "archive"
+    asset_path = archive / "assets" / "letter-aria" / "page-1.jpg"
+    asset_path.parent.mkdir(parents=True)
+    Image.new("RGB", (60, 40), (40, 80, 120)).save(asset_path, "JPEG")
+    store = LiveStore.in_memory(app_version="test")
+    try:
+        with store.change(actor="import") as change:
+            change.people.save(Person.from_dict({"id": "p-aria", "name": "Aria Barlow"}))
+            change.places.save(Place.from_dict({"id": "pl-mallowfield", "name": "Mallowfield"}))
+            change.themes.save(Theme.from_dict({"id": "t-letters", "title": "The letters home", "items": []}))
+            batch = BatchState(
+                batch_id=BATCH,
+                label="A pile",
+                source="external",
+                path=str(scans),
+                status="review",
+                arrived_at="2026-12-15T10:00:00+00:00",
+                started_at="",
+                started_pid=0,
+                started_host="",
+                fingerprint=["scan-sha"],
+                content_changed=False,
+            )
+            change.batches.save(batch, (ScanState.of(batch, "p1.jpg", "scan-sha", 0),))
+            change.pages.save(
+                PageState(
+                    page_id=PAGE_ID,
+                    image_asset_id=PAGE_ID,
+                    sha256="scan-sha",
+                    revision=1,
+                    rotation=0,
+                    category="writing",
+                    status="new",
+                )
+            )
+            change.items.save(
+                Item.from_dict(
+                    {
+                        "id": "letter-aria",
+                        "type": "letter",
+                        "title": "The trip to Mallowfield",
+                        "date": "1960",
+                        "date_precision": "year",
+                        "status": "catalogued",
+                        "people": [],
+                        "places": [],
+                        "themes": [],
+                        "assets": [{"kind": "page", "file": "page-1.jpg", "caption": "Page 1"}],
+                    }
+                ),
+                files={"page-1.jpg": asset_path.read_bytes()},
+            )
+        objects = _MemoryObjects()
+        publisher = ReleasePublisher(
+            objects,
+            clock=lambda: NOW,
+            view_images=ViewImages(tmp_path / "work", archive, allowed_roots=(scans,)),
+        )
+        first = publisher.publish(store, release="20261215T130000000000Z")
+        assert first.media_uploaded == 2 and first.media_reused == 0 and first.media_bytes > 0
+        prefix = "releases/20261215T130000000000Z/"
+        media = json.loads(objects.get(prefix + "media.json") or b"{}")
+        page_sha = media["pages"][PAGE_ID]["sha256"]
+        asset_sha = media["assets"]["letter-aria/page-1.jpg"]["sha256"]
+        page_body = objects.get(f"media/{page_sha}")
+        asset_body = objects.get(f"media/{asset_sha}")
+        assert page_body is not None and page_body[:4] == b"RIFF"
+        assert asset_body is not None and asset_body[:4] == b"RIFF"
+        assert objects.objects[f"media/{page_sha}"][1] == "image/webp"
+        manifest = json.loads(objects.get(prefix + "manifest.json") or b"{}")
+        assert "media.json" in manifest["files"]
+        assert page_sha in manifest["content"] and asset_sha in manifest["content"]
+
+        second = publisher.publish(store, release="20261215T130100000000Z")
+        assert second.media_uploaded == 0 and second.media_reused == 2
+        assert second.deleted > 0
+        assert objects.get(f"media/{page_sha}") is not None
+    finally:
+        store.close()
+
+
+def test_view_images_reject_sources_outside_the_allowed_roots(tmp_path: Path) -> None:
+    outside = tmp_path / "outside.jpg"
+    Image.new("RGB", (10, 10), (0, 0, 0)).save(outside, "JPEG")
+    archive = tmp_path / "archive"
+    archive.mkdir()
+    images = ViewImages(tmp_path / "work", archive)
+    with pytest.raises(ValueError, match="outside the allowed roots"):
+        images.render((MediaSource("page", "b1/p1.jpg", str(outside), "image/jpeg"),))
+    with pytest.raises(ValueError, match="escapes"):
+        images.render((MediaSource("asset", "item/page.jpg", "../outside.jpg", "image/jpeg"),))
 
 
 def test_a_partial_upload_has_no_manifest_and_a_retry_reuses_the_objects() -> None:

@@ -14,6 +14,7 @@ from typing import Any, ClassVar
 
 from loft.live.claim_row import ClaimState
 from loft.live.export.archive_view import ArchiveView
+from loft.live.export.media_source import MediaSource
 from loft.live.export.read_model_file import ReadModelFile
 from loft.live.operational.last_verified import Continuity
 from loft.live.store import LiveStore
@@ -52,6 +53,7 @@ class Snapshot:
     published_at: str
     files: tuple[ReadModelFile, ...]
     content: tuple[str, ...]
+    media: tuple[MediaSource, ...] = ()
 
     @classmethod
     def capture(cls, store: LiveStore, *, now: datetime) -> Snapshot:
@@ -82,7 +84,27 @@ class Snapshot:
             published_at=now.isoformat(),
             files=model_files,
             content=tuple(content),
+            media=cls._media(store),
         )
+
+    @classmethod
+    def _media(cls, store: LiveStore) -> tuple[MediaSource, ...]:
+        sources: list[MediaSource] = []
+        seen_pages: set[str] = set()
+        for batch in store.batches.all():
+            for scan in store.batches.scans(batch.batch_id):
+                page_id = str(scan.page_id)
+                if page_id in seen_pages:
+                    continue
+                seen_pages.add(page_id)
+                sources.append(MediaSource("page", page_id, str(scan.path), "image/jpeg"))
+        for item in store.items.all():
+            for link in store.items.assets(item.id):
+                record = store.items.asset(link.asset_id)
+                if record is None or not record.mime.startswith("image/"):
+                    continue
+                sources.append(MediaSource("asset", f"{item.id}/{link.file}", str(record.path), record.mime))
+        return tuple(sources)
 
     @classmethod
     # lucidlint: ignore record-shape the batches.json envelope is the release wire

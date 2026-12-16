@@ -13,6 +13,7 @@ import { OAuthRequest, OAuthStateCodec } from "./oauth_state";
 import { ReadApi } from "./read_api";
 import { ReleaseStore } from "./release_store";
 import { SESSION_TTL_SECONDS, SessionStore } from "./session_store";
+import { WriteApi } from "./write_api";
 
 export type { Logger } from "./logger";
 
@@ -57,7 +58,9 @@ export class RemoteApp {
   private readonly accounts: AccountStore;
   private readonly sessions: SessionStore;
   private readonly releases: ReleaseStore;
+  private readonly commands: CommandStore;
   private readonly reads: ReadApi;
+  private readonly writes: WriteApi;
   private readonly oauth: GoogleOAuth;
   private readonly stateCodec: OAuthStateCodec;
   private readonly fetchImpl: typeof fetch;
@@ -74,7 +77,9 @@ export class RemoteApp {
     this.accounts = new AccountStore(config.db);
     this.sessions = new SessionStore(config.db);
     this.releases = new ReleaseStore(config.archive);
-    this.reads = new ReadApi(config, this.releases, new CommandStore(config.db), this.logger);
+    this.commands = new CommandStore(config.db);
+    this.reads = new ReadApi(config, this.releases, this.commands, this.logger);
+    this.writes = new WriteApi(this.releases, this.commands, () => isoAt(this.nowMs()));
     this.oauth = new GoogleOAuth({
       clientId: config.googleClientId,
       clientSecret: config.googleClientSecret,
@@ -339,10 +344,24 @@ export class RemoteApp {
       }
       return problemResponse(403, "Forbidden", "this account is disabled");
     }
+    if (method === "GET" && url.pathname.startsWith("/img/")) {
+      return this.reads.image(request, url);
+    }
     if (method === "GET" && url.pathname.startsWith("/api/")) {
       const response = await this.reads.handle(request, url, account);
       if (response) {
         return response;
+      }
+    }
+    if (method !== "GET" && url.pathname.startsWith("/api/")) {
+      try {
+        const response = await this.writes.handle(request, url, account);
+        if (response) {
+          return response;
+        }
+      } catch (error) {
+        this.logger.error(`write api: ${String(error)}`);
+        return problemResponse(502, "Bad Gateway", "the write could not be queued");
       }
     }
     return problemResponse(404, "Not Found", `no route for ${method} ${url.pathname}`);
@@ -351,6 +370,13 @@ export class RemoteApp {
   private async internal(request: Request, url: URL, method: string): Promise<Response> {
     if (!bearerAuthorizes(request.headers.get("Authorization"), this.config.workerServiceToken)) {
       return problemResponse(401, "Unauthorized", "a valid service token is required");
+    }
+    if (url.pathname === "/internal/outbox" && method === "GET") {
+      return this.outboxSince(url);
+    }
+    const resultMatch = /^\/internal\/outbox\/([^/]+)\/result$/.exec(url.pathname);
+    if (resultMatch && method === "POST") {
+      return this.commandResult(request, resultMatch[1]);
     }
     if (url.pathname === "/internal/accounts" && method === "GET") {
       const since = url.searchParams.get("since");
@@ -375,6 +401,70 @@ export class RemoteApp {
       return this.setEnabled(accountId, action === "enable");
     }
     return problemResponse(404, "Not Found", `no route for ${method} ${url.pathname}`);
+  }
+
+  private async outboxSince(url: URL): Promise<Response> {
+    const rawSince = url.searchParams.get("since");
+    let since = 0;
+    if (rawSince !== null) {
+      if (!/^\d+$/.test(rawSince)) {
+        return problemResponse(400, "Bad Request", "since must be a non-negative integer");
+      }
+      since = Number(rawSince);
+    }
+    const commands = await this.commands.outboxSince(since);
+    const next = commands.length ? commands[commands.length - 1].seq : since;
+    return jsonResponse({
+      commands: commands.map((command) => ({
+        seq: command.seq,
+        command_id: command.command_id,
+        actor_account_id: command.actor_account_id,
+        actor_person_id: command.actor_person_id,
+        kind: command.kind,
+        target_kind: command.target_kind,
+        target_id: command.target_id,
+        payload: command.payload,
+        base_version: command.base_version,
+        outcome: command.outcome,
+        reason: command.reason,
+        received_at: command.received_at,
+        applied_at: command.applied_at,
+      })),
+      next,
+    });
+  }
+
+  private async commandResult(request: Request, encodedId: string): Promise<Response> {
+    let commandId: string;
+    try {
+      commandId = decodeURIComponent(encodedId);
+    } catch {
+      return problemResponse(400, "Bad Request", "invalid command id");
+    }
+    const parsed = await parseJsonBody(request);
+    if (!parsed.ok) {
+      return problemResponse(parsed.status, parsed.status === 413 ? "Payload Too Large" : "Bad Request", parsed.detail);
+    }
+    const rawOutcome = parsed.value.outcome ?? parsed.value.status;
+    if (typeof rawOutcome !== "string" || !["applied", "parked", "rejected"].includes(rawOutcome)) {
+      return problemResponse(400, "Bad Request", "outcome must be applied, parked or rejected");
+    }
+    const reason = parsed.value.reason ?? "";
+    if (typeof reason !== "string") {
+      return problemResponse(400, "Bad Request", "reason must be a string");
+    }
+    const appliedAt = typeof parsed.value.applied_at === "string" ? parsed.value.applied_at : isoAt(this.nowMs());
+    const record = await this.commands.recordResult(commandId, rawOutcome, reason, appliedAt);
+    if (!record) {
+      return problemResponse(404, "Not Found", "no such command");
+    }
+    return jsonResponse({
+      operation: record.command_id,
+      status: record.outcome,
+      reason: record.reason,
+      received_at: record.received_at,
+      applied_at: record.applied_at,
+    });
   }
 
   private async invite(request: Request): Promise<Response> {

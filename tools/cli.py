@@ -35,6 +35,7 @@ from loft.live.export.archive_view import ArchiveView
 from loft.live.export.r2_store import R2Store
 from loft.live.export.r2_store_error import R2StoreError
 from loft.live.export.release_publisher import ReleasePublisher
+from loft.live.export.view_images import ViewImages
 from loft.live.import_claims import import_claims
 from loft.live.job_writes import JobWrites
 from loft.live.migrate import VerificationInputs, migrate, verify
@@ -52,9 +53,12 @@ from loft.live.store import LiveStore
 from loft.live.tables import EventsTable
 from loft.live.verify import Gates, Projections, tree_digest
 from pipeline.api.account_mirror import AccountMirror
+from pipeline.api.local_service import LocalService, LocalServiceError
 from pipeline.api.remote_accounts import RemoteAccounts, RemoteAccountsError
+from pipeline.api.remote_outbox import RemoteOutbox, RemoteOutboxError
 from pipeline.api.server import Server, ServerConfig, build_app, lan_addresses
 from pipeline.api.sync import reprocess_page_transcription
+from pipeline.api.sync_agent import SyncAgent
 from pipeline.model.ai_client import AIClient, AIClientError
 from pipeline.registry import RegistryError, list_batches
 from pipeline.worker import Worker
@@ -103,7 +107,14 @@ def cmd_publish_read_model(args: argparse.Namespace) -> int:
     store: LiveStore | None = None
     try:
         store = LiveStore.open(path, app_version=app_version())
-        publisher = ReleasePublisher(R2Store.from_env())
+        publisher = ReleasePublisher(
+            R2Store.from_env(),
+            view_images=ViewImages(
+                LoftPaths.WORK_DIR,
+                LoftPaths.ARCHIVE_DIR,
+                allowed_roots=(LoftPaths.USER_SCAN_AREA,),
+            ),
+        )
         report = publisher.publish(store, release=args.release or None)
     except (LiveError, R2StoreError) as error:
         print(f"publish-read-model: {error}")
@@ -113,7 +124,8 @@ def cmd_publish_read_model(args: argparse.Namespace) -> int:
             store.close()
     print(
         f"read model: published release {report.release} "
-        f"({report.uploaded} uploaded, {report.reused} reused, {report.deleted} old deleted)"
+        f"({report.uploaded} uploaded, {report.reused} reused, {report.deleted} old deleted; "
+        f"media {report.media_uploaded} uploaded, {report.media_reused} reused, {report.media_bytes} bytes)"
     )
     return 0
 
@@ -370,6 +382,27 @@ def cmd_db_init(args: argparse.Namespace) -> int:
         return 1
     database.close()
     print(f"created {path}")
+    return 0
+
+
+def cmd_sync(args: argparse.Namespace) -> int:
+    """Drain the remote outbox through the local service's write seam."""
+    try:
+        outbox = RemoteOutbox.from_env()
+        if outbox is None:
+            print(
+                "sync: the remote outbox is not configured — set THE_LOFT_REMOTE_URL and THE_LOFT_WORKER_SERVICE_TOKEN"
+            )
+            return 1
+        env = dict(os.environ)
+        if args.service_url:
+            env["THE_LOFT_SERVICE_URL"] = args.service_url
+        service = LocalService.from_env(env)
+        report = SyncAgent(outbox, service).drain()
+    except (LocalServiceError, RemoteOutboxError) as error:
+        print(f"sync: {error}")
+        return 1
+    print(f"sync: applied {report.applied}, parked {report.parked}, rejected {report.rejected} command(s)")
     return 0
 
 
@@ -983,6 +1016,12 @@ def _account_command(sub: Any) -> None:
     plist.add_argument("--path", default=str(default_database_path()))
 
 
+def _sync_command(sub: Any) -> None:
+    """`loft sync` — drain the Worker's outbox through the local service."""
+    p = _command(sub, name="sync", help_text="drain the remote outbox through the local service", fn=cmd_sync)
+    p.add_argument("--service-url", default="", help="the local service base URL (default: THE_LOFT_SERVICE_URL)")
+
+
 def _verify_command(sub: Any) -> None:
     """`loft verify` — the live database's schema and pragmas, or its gates."""
     p = _command(sub, name="verify", help_text="verify the live database", fn=cmd_verify)
@@ -1138,6 +1177,7 @@ def build_parser() -> argparse.ArgumentParser:
     _work_command(sub)
     _db_command(sub)
     _account_command(sub)
+    _sync_command(sub)
     _verify_command(sub)
     _migrate_command(sub)
     _rebuild_command(sub)

@@ -35,6 +35,7 @@ from loft.live.identity.merge import MergePayload
 from loft.live.items import ItemPayload, Items
 from loft.live.job_row import JobProjection, JobState
 from loft.live.jobs import Jobs
+from loft.live.outbox import CommandApplier, CommandOutcome, CommandRequest
 from loft.live.page_row import PageProjection
 from loft.live.pages import PagePayload, Pages
 from loft.live.people import People
@@ -42,6 +43,7 @@ from loft.live.person_row import RowPosition
 from loft.live.review_row import ReviewProjection, ReviewRow, SessionPayload
 from loft.live.reviews import Reviews
 from loft.live.search import SearchIndex
+from loft.live.sync_cursor import SyncCursor
 from loft.live.tables import (
     AliasesTable,
     AssetsTable,
@@ -128,6 +130,8 @@ class LiveStore:
         self.content: ContentStore = content
         self.search: SearchIndex = SearchIndex(self)
         self.withdrawals: Withdrawals = Withdrawals(database.connection)
+        self.sync_cursor: SyncCursor = SyncCursor(database.connection)
+        self.command_applier: CommandApplier = CommandApplier(self)
 
     @classmethod
     def create(cls, path: Path, *, app_version: str) -> Self:
@@ -465,6 +469,27 @@ class LiveStore:
             except BaseException:
                 self.connection.execute("ROLLBACK")
                 raise
+
+    def apply_command(self, request: CommandRequest) -> CommandOutcome:
+        """Apply one remote command through the write seam (idempotent)."""
+        return self.command_applier.apply(request)
+
+    def applied_through(self) -> int:
+        """The highest outbox cursor this laptop has applied."""
+        with self.lock:
+            return self.sync_cursor.read()
+
+    def advance_applied_through(self, seq: int) -> int:
+        """Advance the outbox cursor monotonically after a command's result."""
+        with self.lock:
+            self.connection.execute("BEGIN IMMEDIATE")
+            try:
+                cursor = self.sync_cursor.advance(seq)
+            except BaseException:
+                self.connection.execute("ROLLBACK")
+                raise
+            self.connection.execute("COMMIT")
+            return cursor
 
     def close(self) -> None:
         self.database.close()

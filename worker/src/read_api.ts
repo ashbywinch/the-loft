@@ -10,6 +10,8 @@ import { PublishedRelease, ReleaseStore } from "./release_store";
 
 type JsonObject = Record<string, unknown>;
 
+const DOCUMENT_REVIEW_OUTCOMES = new Set(["confirmed", "rejected", "deferred"]);
+
 interface SessionRow {
   session_id: string;
   kind: string;
@@ -83,6 +85,9 @@ export class ReadApi {
     }
     if (path.startsWith("/api/release/")) {
       return this.releaseFile(request, path.slice("/api/release/".length));
+    }
+    if (path === "/api/review") {
+      return this.reviewResource(request, account);
     }
     if (path === "/api/me") {
       return this.me(account);
@@ -361,7 +366,67 @@ export class ReadApi {
     return this.noStoreJson({ session_id: session.session_id, messages, next });
   }
 
-  private itemWire(raw: JsonObject, transcripts: JsonObject, pending: PendingCommand[]): JsonObject {
+  async image(request: Request, url: URL): Promise<Response> {
+    try {
+      return await this.serveImage(request, url);
+    } catch (error) {
+      this.logger.error(`media: ${String(error)}`);
+      return problemResponse(502, "Bad Gateway", "the image could not be served");
+    }
+  }
+
+  private edgeCache(): {
+    match(request: Request): Promise<Response | undefined>;
+    put(request: Request, response: Response): Promise<void>;
+  } | null {
+    const store = (
+      globalThis as {
+        caches?: {
+          default?: {
+            match(request: Request): Promise<Response | undefined>;
+            put(request: Request, response: Response): Promise<void>;
+          };
+        };
+      }
+    ).caches;
+    return store?.default ?? null;
+  }
+
+  private async serveImage(request: Request, url: URL): Promise<Response> {
+    const match = /^\/img\/([a-f0-9]{64})$/.exec(url.pathname);
+    if (!match) {
+      return problemResponse(400, "Bad Request", "invalid image sha");
+    }
+    const sha = match[1];
+    const cache = this.edgeCache();
+    if (cache) {
+      const hit = await cache.match(request);
+      if (hit) {
+        return hit;
+      }
+    }
+    const object = await this.config.archive.get(`media/${sha}`);
+    if (!object) {
+      return problemResponse(404, "Not Found", "no such image");
+    }
+    const body = await object.arrayBuffer();
+    const headers = new Headers();
+    headers.set("Content-Type", object.httpMetadata?.contentType ?? "image/webp");
+    headers.set("Cache-Control", "public, max-age=31536000, immutable");
+    headers.set("ETag", `"${sha}"`);
+    headers.set("Content-Length", String(body.byteLength));
+    const response = new Response(body, { status: 200, headers });
+    if (cache) {
+      await cache.put(request, response.clone());
+    }
+    return response;
+  }
+
+  private async mediaMap(release: PublishedRelease): Promise<JsonObject> {
+    return asObject(await this.readJson<unknown>(release, "media.json"));
+  }
+
+  private itemWire(raw: JsonObject, transcripts: JsonObject, pending: PendingCommand[], media: JsonObject): JsonObject {
     const id = typeof raw.id === "string" ? raw.id : "";
     const transcription = typeof transcripts[id] === "string" ? (transcripts[id] as string) : "";
     let item: JsonObject = {
@@ -381,8 +446,26 @@ export class ReadApi {
         item = this.applyIdentityDecision(item, command.payload);
       }
     }
+    const mediaAssets = asObject(media.assets);
+    const assets = asArray(item.assets).map((asset) => {
+      if (!isJsonObject(asset) || typeof asset.file !== "string") {
+        return asset;
+      }
+      const mapped = asObject(mediaAssets[`${id}/${asset.file}`]);
+      const sha = typeof mapped.sha256 === "string" ? mapped.sha256 : "";
+      if (!sha) {
+        return asset;
+      }
+      return {
+        ...asset,
+        sha256: sha,
+        url: `/img/${sha}`,
+        content_type: typeof mapped.content_type === "string" ? mapped.content_type : "image/webp",
+      };
+    });
     return {
       ...item,
+      assets,
       refs: {
         people: asArray(item.people),
         places: asArray(item.places),
@@ -426,8 +509,9 @@ export class ReadApi {
     }
     const index = asObject(await this.readJson<unknown>(release, "index.json"));
     const transcripts = asObject(await this.readJson<unknown>(release, "transcripts.json"));
+    const media = await this.mediaMap(release);
     const pending = await this.commands.pendingForAccount(account.account_id);
-    const items = asObjects(index.items).map((item) => this.itemWire(item, transcripts, pending));
+    const items = asObjects(index.items).map((item) => this.itemWire(item, transcripts, pending, media));
     const paged = this.paginate(items, url);
     if (paged instanceof Response) {
       return paged;
@@ -450,8 +534,9 @@ export class ReadApi {
       return problemResponse(404, "Not Found", "no such item");
     }
     const transcripts = asObject(await this.readJson<unknown>(release, "transcripts.json"));
+    const media = await this.mediaMap(release);
     const pending = await this.commands.pendingForAccount(account.account_id);
-    const item = this.itemWire(raw, transcripts, pending);
+    const item = this.itemWire(raw, transcripts, pending, media);
     return this.cachedJson(request, release, { ...this.releaseMeta(release), ...item });
   }
 
@@ -541,6 +626,164 @@ export class ReadApi {
     return this.cachedJson(request, release, { ...this.releaseMeta(release), ...batch });
   }
 
+  private async reviewResource(request: Request, account: Account): Promise<Response> {
+    const release = await this.currentRelease();
+    if (release instanceof Response) {
+      return release;
+    }
+    const raw = asObject(await this.readJson<unknown>(release, "review/index.json"));
+    let claims: JsonObject[] = asObjects(raw.claims);
+    let documents: JsonObject[] = asObjects(raw.documents);
+    let batches: JsonObject[] = asObjects(raw.batches).map((batch) => ({
+      ...batch,
+      documents: asArray(batch.documents).map(String),
+    }));
+    const pending = await this.commands.pendingForAccount(account.account_id);
+    const documentCommands = pending.filter(
+      (command) => command.kind === "document.review" || command.kind === "document.reopen",
+    );
+    const batchesFile =
+      documentCommands.some((command) => command.kind === "document.reopen") && documentCommands.length > 0
+        ? asObject(await this.readJson<unknown>(release, "batches.json"))
+        : {};
+    for (const command of documentCommands) {
+      const documentId = command.target_id;
+      const entry = this.pendingEntry(command);
+      const existingIndex = documents.findIndex((document) => document.document_id === documentId);
+      if (command.kind === "document.review") {
+        const outcome = this.reviewOutcome(command);
+        if (outcome === "confirmed" || outcome === "rejected") {
+          claims = claims.filter((claim) => !this.documentClaimMatches(claim, documentId));
+        }
+        if (existingIndex >= 0) {
+          documents = documents.map((document, index) =>
+            index === existingIndex
+              ? this.withPending(outcome === "deferred" ? document : { ...document, status: outcome }, {
+                  ...entry,
+                  outcome,
+                })
+              : document,
+          );
+        }
+        continue;
+      }
+      let updated: JsonObject;
+      if (existingIndex >= 0) {
+        updated = documents[existingIndex];
+      } else {
+        const summary = this.documentSummary(batchesFile, documentId);
+        if (summary) {
+          updated = summary.summary;
+          batches = summary.batchEntry(batches);
+        } else {
+          updated = {
+            document_id: documentId,
+            batch_id: documentId.split("/", 1)[0] ?? "",
+            doc_index: 0,
+            title: null,
+            status: "review",
+          };
+        }
+        documents = [...documents, updated];
+      }
+      const reopened = this.withPending({ ...updated, status: "review" }, entry);
+      documents = documents.map((document) => (document.document_id === documentId ? reopened : document));
+      if (!this.hasOpenDocumentClaim(claims, documentId)) {
+        claims = [
+          ...claims,
+          {
+            claim_id: `pending-${command.command_id}`,
+            origin_kind: "document",
+            origin_id: documentId,
+            subject_kind: "document",
+            subject_id: documentId,
+            phase: "disposition",
+            state: "open",
+            evidence_sha: "",
+            pending: true,
+          },
+        ];
+      }
+    }
+    const counts: JsonObject = { import: 0, document: 0, memory: 0, integrity: 0 };
+    for (const claim of claims) {
+      const origin = typeof claim.origin_kind === "string" ? claim.origin_kind : "";
+      if (origin) {
+        counts[origin] = Number(counts[origin] ?? 0) + 1;
+      }
+    }
+    return this.cachedJson(request, release, {
+      ...this.releaseMeta(release),
+      counts,
+      claims,
+      batches,
+      documents,
+    });
+  }
+
+  private pendingEntry(command: PendingCommand): JsonObject {
+    return { operation: command.command_id, kind: command.kind };
+  }
+
+  private reviewOutcome(command: PendingCommand): string {
+    const outcome = command.payload.outcome;
+    if (typeof outcome !== "string" || !DOCUMENT_REVIEW_OUTCOMES.has(outcome)) {
+      throw new Error(`command ${command.command_id} has an invalid document review outcome`);
+    }
+    return outcome;
+  }
+
+  private withPending(document: JsonObject, entry: JsonObject): JsonObject {
+    const existing = Array.isArray(document.pending) ? asObjects(document.pending) : [];
+    return { ...document, pending: [...existing, entry] };
+  }
+
+  private documentClaimMatches(claim: JsonObject, documentId: string): boolean {
+    return (
+      (claim.origin_kind === "document" && claim.origin_id === documentId) ||
+      (claim.subject_kind === "document" && claim.subject_id === documentId)
+    );
+  }
+
+  private hasOpenDocumentClaim(claims: JsonObject[], documentId: string): boolean {
+    return claims.some((claim) => claim.state === "open" && this.documentClaimMatches(claim, documentId));
+  }
+
+  private documentSummary(
+    batchesFile: JsonObject,
+    documentId: string,
+  ): { summary: JsonObject; batchEntry: (batches: JsonObject[]) => JsonObject[] } | null {
+    for (const batch of asObjects(batchesFile.batches)) {
+      const document = asObjects(batch.documents).find((entry) => entry.document_id === documentId);
+      if (!document) {
+        continue;
+      }
+      const batchId = typeof document.batch_id === "string" ? document.batch_id : String(batch.batch_id ?? "");
+      const label = typeof batch.label === "string" ? batch.label : batchId;
+      const summary: JsonObject = {
+        document_id: documentId,
+        batch_id: batchId,
+        doc_index: typeof document.doc_index === "number" ? document.doc_index : 0,
+        title: typeof document.title === "string" ? document.title : null,
+        status: "review",
+      };
+      return {
+        summary,
+        batchEntry: (existing) => {
+          if (!existing.some((entry) => entry.batch_id === batchId)) {
+            return [...existing, { batch_id: batchId, label, documents: [documentId] }];
+          }
+          return existing.map((entry) =>
+            entry.batch_id === batchId && !asArray(entry.documents).map(String).includes(documentId)
+              ? { ...entry, documents: [...asArray(entry.documents).map(String), documentId] }
+              : entry,
+          );
+        },
+      };
+    }
+    return null;
+  }
+
   private async findDocument(
     release: PublishedRelease,
     id: string,
@@ -552,6 +795,16 @@ export class ReadApi {
       }
     }
     return null;
+  }
+
+  private pageImageUrl(pageId: string, mediaPages: JsonObject): string | null {
+    const mapped = asObject(mediaPages[pageId]);
+    return typeof mapped.sha256 === "string" ? `/img/${mapped.sha256}` : null;
+  }
+
+  private withPageImage(entry: JsonObject, pageId: string, mediaPages: JsonObject): JsonObject {
+    const imageUrl = this.pageImageUrl(pageId, mediaPages);
+    return imageUrl ? { ...entry, image_url: imageUrl } : entry;
   }
 
   private async documentResource(request: Request, encodedId: string, account: Account): Promise<Response> {
@@ -569,27 +822,39 @@ export class ReadApi {
     }
     let document: JsonObject = { ...found.document };
     let pages: unknown[] = [];
-    let claims: unknown[] = [];
+    let claims: JsonObject[] = [];
+    const mediaPages = asObject((await this.mediaMap(release)).pages);
     const review = await this.readJson<unknown>(release, `review/${id}.json`);
     if (isJsonObject(review)) {
       document = { ...document, ...asObject(review.document) };
-      pages = asArray(review.pages);
-      claims = asArray(review.claims);
+      pages = asArray(review.pages).map((raw) => {
+        if (!isJsonObject(raw)) {
+          return raw;
+        }
+        const state = asObject(raw.page);
+        const pageId = typeof state.page_id === "string" ? state.page_id : "";
+        return pageId ? this.withPageImage(raw, pageId, mediaPages) : raw;
+      });
+      claims = asObjects(review.claims);
     } else {
       const batchPages = asObject(found.batch.pages);
       pages = asArray(found.document.pages).map((name) => {
         const pageName = String(name);
         const entry = asObject(batchPages[pageName]);
         const state = isJsonObject(entry.page) ? entry.page : isJsonObject(entry.scan) ? entry.scan : {};
-        return {
-          ...state,
-          page_id: typeof state.page_id === "string" ? state.page_id : `${String(found.batch.batch_id)}/${pageName}`,
-        };
+        const pageId =
+          typeof state.page_id === "string" ? state.page_id : `${String(found.batch.batch_id)}/${pageName}`;
+        return this.withPageImage({ ...state, page_id: pageId }, pageId, mediaPages);
       });
     }
     const pending = await this.commands.pendingForAccount(account.account_id);
-    document = this.applyDocumentPending(document, pending);
-    const openClaim = claims.find((claim) => isJsonObject(claim) && claim.state === "open") ?? claims[0] ?? null;
+    const overlay = this.applyDocumentPending(document, claims, pending, id);
+    document = overlay.document;
+    claims = overlay.claims;
+    if (overlay.pending.length) {
+      document = { ...document, pending: overlay.pending };
+    }
+    const openClaim = claims.find((claim) => claim.state === "open") ?? claims[0] ?? null;
     return this.cachedJson(request, release, {
       ...this.releaseMeta(release),
       document,
@@ -599,21 +864,50 @@ export class ReadApi {
     });
   }
 
-  private applyDocumentPending(document: JsonObject, pending: PendingCommand[]): JsonObject {
-    let next = document;
-    const id = typeof document.document_id === "string" ? document.document_id : "";
+  private applyDocumentPending(
+    document: JsonObject,
+    claims: JsonObject[],
+    pending: PendingCommand[],
+    documentId: string,
+  ): { document: JsonObject; claims: JsonObject[]; pending: JsonObject[] } {
+    let next = { ...document };
+    let nextClaims = claims.map((claim) => ({ ...claim }));
+    const pendingEntries: JsonObject[] = [];
     for (const command of pending) {
-      if (command.target_id !== id) {
+      if (command.target_kind !== "document" || command.target_id !== documentId) {
         continue;
       }
-      if (command.kind === "document.review" && typeof command.payload.outcome === "string") {
-        next = { ...next, status: command.payload.outcome };
+      if (command.kind === "document.review") {
+        const outcome = this.reviewOutcome(command);
+        if (outcome === "confirmed" || outcome === "rejected") {
+          next = { ...next, status: outcome };
+          nextClaims = nextClaims.filter((claim) => !this.documentClaimMatches(claim, documentId));
+        }
+        pendingEntries.push({ ...this.pendingEntry(command), outcome });
+        continue;
       }
       if (command.kind === "document.reopen") {
         next = { ...next, status: "review" };
+        if (!this.hasOpenDocumentClaim(nextClaims, documentId)) {
+          nextClaims = [
+            ...nextClaims,
+            {
+              claim_id: `pending-${command.command_id}`,
+              origin_kind: "document",
+              origin_id: documentId,
+              subject_kind: "document",
+              subject_id: documentId,
+              phase: "disposition",
+              state: "open",
+              evidence_sha: "",
+              pending: true,
+            },
+          ];
+        }
+        pendingEntries.push(this.pendingEntry(command));
       }
     }
-    return next;
+    return { document: next, claims: nextClaims, pending: pendingEntries };
   }
 
   private async findPage(
@@ -689,7 +983,9 @@ export class ReadApi {
     const pending = await this.commands.pendingForAccount(account.account_id);
     resource = this.applyPagePending(resource, pending, account, found.pageId);
     const page = asObject(resource.page);
-    const imageUrl = typeof page.sha256 === "string" && page.sha256 ? `/img/${page.sha256}` : null;
+    const media = await this.mediaMap(release);
+    const pageMedia = asObject(asObject(media.pages)[found.pageId]);
+    const imageUrl = typeof pageMedia.sha256 === "string" ? `/img/${pageMedia.sha256}` : null;
     return this.cachedJson(request, release, {
       ...this.releaseMeta(release),
       ...resource,

@@ -13,3 +13,6 @@ class PublishReport:
     uploaded: int
     reused: int
     deleted: int
+    media_uploaded: int = 0
+    media_reused: int = 0
+    media_bytes: int = 0

@@ -1,0 +1,225 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { cleanup, render } from "../../views/review.js";
+
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
+
+async function flushAsync() {
+  for (let count = 0; count < 10; count += 1) await Promise.resolve();
+  await vi.advanceTimersByTimeAsync(0);
+}
+
+function reviewResponse(extra = {}) {
+  return {
+    release: "20261216T120000000000Z",
+    published_at: "2026-12-16T12:00:00.000Z",
+    counts: { import: 0, document: 1, memory: 0, integrity: 0 },
+    claims: [{ claim_id: "c1", origin_kind: "document", origin_id: "b1/doc-1", state: "open" }],
+    batches: [{ batch_id: "b1", label: "First pile", documents: ["b1/doc-1"] }],
+    documents: [{ document_id: "b1/doc-1", batch_id: "b1", doc_index: 1, title: "A letter", status: "review" }],
+    ...extra,
+  };
+}
+
+function documentResponse(extra = {}) {
+  const reading = {
+    page: "p1.jpg",
+    width: 600,
+    height: 1600,
+    rotation: 0,
+    revision: 1,
+    lines: [{ index: 0, text: "line one", box: [10, 20, 200, 60], orientation: 0, kind: "body" }],
+  };
+  return {
+    document: {
+      document_id: "b1/doc-1",
+      batch_id: "b1",
+      doc_index: 1,
+      title: "A letter",
+      status: "review",
+      ...(extra.document || {}),
+    },
+    open_claim: extra.open_claim ?? { claim_id: "c1", state: "open" },
+    pages: [
+      {
+        page: { page_id: "b1/p1.jpg", revision: 1, rotation: 0 },
+        reading_state: { sha256: "reading-sha", corrected: "", rows: 1, words: 2 },
+        reading,
+        rows: [{ ordinal: 1, text: "line one", box: [10, 20, 200, 60], kind: "body", orientation: 0, revision: 1 }],
+        adjustment: null,
+        checks: [],
+        links: [],
+        image_url: `/img/${"a".repeat(64)}`,
+      },
+    ],
+    claims: [extra.open_claim ?? { claim_id: "c1", state: "open" }],
+    ...(extra.resource || {}),
+  };
+}
+
+function response(body, status = 200) {
+  return {
+    ok: status >= 200 && status < 300,
+    status,
+    json: async () => body,
+  };
+}
+
+describe("the remote review hub", () => {
+  beforeEach(() => {
+    localStorage.clear();
+    vi.useFakeTimers();
+  });
+
+  it("lists the open claims and marks the caller's pending changes", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        response(
+          reviewResponse({
+            counts: { import: 0, document: 2, memory: 0, integrity: 0 },
+            claims: [
+              { claim_id: "c1", origin_kind: "document", origin_id: "b1/doc-1", state: "open" },
+              { claim_id: "c2", origin_kind: "document", origin_id: "b1/doc-2", state: "open", pending: true },
+            ],
+            documents: [
+              { document_id: "b1/doc-1", batch_id: "b1", doc_index: 1, title: "A letter", status: "review" },
+              {
+                document_id: "b1/doc-2",
+                batch_id: "b1",
+                doc_index: 2,
+                title: "A reopened letter",
+                status: "review",
+                pending: [{ operation: "op-2", kind: "document.reopen" }],
+              },
+            ],
+          }),
+        ),
+      ),
+    );
+    const main = document.createElement("main");
+    render(main, { name: "review" }, { remote: true, me: { person: "p-aria" }, items: [], people: [] });
+    await flushAsync();
+    expect(main.textContent).toContain("A letter");
+    expect(fetch).toHaveBeenCalledWith("/api/review", expect.anything());
+    expect(main.textContent).toContain("A reopened letter");
+    expect(main.textContent).toContain("Reopen pending — the review text arrives when the laptop is on.");
+    expect(main.textContent).toContain("Review queue: 2 documents.");
+    expect(main.querySelectorAll(".rv-card--button, button.rv-card").length).toBeGreaterThan(0);
+  });
+
+  it("shows a confirmed pending document under pending changes instead of open work", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        response(
+          reviewResponse({
+            counts: { import: 0, document: 0, memory: 0, integrity: 0 },
+            claims: [],
+            documents: [
+              {
+                document_id: "b1/doc-1",
+                batch_id: "b1",
+                doc_index: 1,
+                title: "A letter",
+                status: "confirmed",
+                pending: [{ operation: "op-1", kind: "document.review", outcome: "confirmed" }],
+              },
+            ],
+          }),
+        ),
+      ),
+    );
+    const main = document.createElement("main");
+    render(main, { name: "review" }, { remote: true, me: { person: "p-aria" }, items: [], people: [] });
+    await flushAsync();
+    expect(main.textContent).toContain("Pending changes");
+    expect(main.textContent).toContain("Confirmed — waiting for the laptop to apply it.");
+    expect(main.textContent).not.toContain("Review queue:");
+  });
+
+  it("offers the sign-in gate when the remote review read is unauthorized", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => response({}, 401)),
+    );
+    const main = document.createElement("main");
+    render(main, { name: "review" }, { remote: true, me: null, items: [], people: [] });
+    await flushAsync();
+    expect(main.querySelector(".gate")).toBeTruthy();
+  });
+});
+
+describe("the remote review surface", () => {
+  beforeEach(() => {
+    localStorage.clear();
+    vi.useFakeTimers();
+  });
+
+  it("queues a confirmation with Idempotency-Key and shows the pending state", async () => {
+    const fetchMock = vi.fn(async (url, init = {}) => {
+      if (url === "/api/review") return response(reviewResponse());
+      if (url === `/api/documents/${encodeURIComponent("b1/doc-1")}` && (init.method || "GET") === "GET") {
+        return response(documentResponse());
+      }
+      if (url === `/api/documents/${encodeURIComponent("b1/doc-1")}/review` && init.method === "PUT") {
+        return response({ operation: "op-confirm", status: "pending" }, 202);
+      }
+      throw new Error(`unexpected fetch ${init.method || "GET"} ${url}`);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const main = document.createElement("main");
+    render(
+      main,
+      { name: "review", arg: "b1", rest: ["review", "b1", "0", "0"] },
+      { remote: true, me: { person: "p-aria" }, items: [], people: [] },
+    );
+    await flushAsync();
+    expect(main.querySelector(".rv-line")).not.toBeNull();
+    expect(main.querySelector(".rv-page").getAttribute("src")).toBe(`/img/${"a".repeat(64)}`);
+    const confirm = main.querySelector(".rv-foot__primary .rv-btn--primary");
+    expect(confirm.disabled).toBe(false);
+    confirm.click();
+    await flushAsync();
+    expect(main.textContent).toContain("Confirmed — pending until the laptop applies it.");
+    const [, put] = fetchMock.mock.calls.find(
+      ([url, init]) => url === `/api/documents/${encodeURIComponent("b1/doc-1")}/review` && init?.method === "PUT",
+    );
+    expect(put.headers["Idempotency-Key"]).toBeTruthy();
+    expect(put.headers["Content-Type"]).toBe("application/json");
+    expect(JSON.parse(put.body)).toEqual({ outcome: "confirmed" });
+    cleanup();
+  });
+
+  it("shows the problem detail when a remote confirmation is refused", async () => {
+    const fetchMock = vi.fn(async (url, init = {}) => {
+      if (url === "/api/review") return response(reviewResponse());
+      if (url === `/api/documents/${encodeURIComponent("b1/doc-1")}`) return response(documentResponse());
+      if (init.method === "PUT") {
+        return response({ detail: "no such document" }, 404);
+      }
+      throw new Error(`unexpected fetch ${init.method || "GET"} ${url}`);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const consoleSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const main = document.createElement("main");
+      render(
+        main,
+        { name: "review", arg: "b1", rest: ["review", "b1", "0", "0"] },
+        { remote: true, me: { person: "p-aria" }, items: [], people: [] },
+      );
+      await flushAsync();
+      expect(main.querySelector(".rv-line")).not.toBeNull();
+      main.querySelector(".rv-foot__primary .rv-btn--primary").click();
+      await flushAsync();
+      expect(main.textContent).toContain("Could not save the review — no such document.");
+      expect(consoleSpy).toHaveBeenCalled();
+    } finally {
+      consoleSpy.mockRestore();
+    }
+  });
+});

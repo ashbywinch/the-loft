@@ -109,6 +109,26 @@ class EventsTable(Table):
         ).fetchone()
         return None if row is None else str(row["payload"])
 
+    def command_received(self, command_id: str) -> bool:
+        """Whether the command's `received` event is already in the log."""
+        row = self.connection.execute(
+            """SELECT 1 FROM events
+               WHERE entity_kind = 'command' AND entity_id = ? AND event_type = 'received'
+               LIMIT 1""",
+            (command_id,),
+        ).fetchone()
+        return row is not None
+
+    def command_resolution(self, command_id: str) -> sqlite3.Row | None:
+        """The command's terminal marker (`applied` or `rejected`), if any."""
+        return self.connection.execute(
+            """SELECT event_type, payload, seq FROM events
+               WHERE entity_kind = 'command' AND entity_id = ?
+                 AND event_type IN ('applied', 'rejected')
+               ORDER BY seq LIMIT 1""",
+            (command_id,),
+        ).fetchone()
+
     def max_seq(self) -> int:
         """The log's high-water mark — the export's `exported_through`."""
         return int(self.connection.execute("SELECT COALESCE(MAX(seq), 0) FROM events").fetchone()[0])

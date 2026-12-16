@@ -8,6 +8,7 @@ content-addressed blob referenced by `thinking_sha`."""
 
 from __future__ import annotations
 
+from loft.live.review_row.mirrored_message import MirroredMessage
 from loft.live.review_row.review_decision_row import ReviewDecisionRow
 from loft.live.review_row.review_message_row import ReviewMessageRow
 from loft.live.review_row.review_projection import ReviewProjection
@@ -19,6 +20,7 @@ from loft.live.review_row.session_wire import SessionWire
 from loft.live.review_row.session_with_thinking import session_with_thinking
 
 __all__ = [
+    "MirroredMessage",
     "ReviewDecisionRow",
     "ReviewMessageRow",
     "ReviewProjection",

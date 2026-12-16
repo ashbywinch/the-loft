@@ -41,7 +41,7 @@ from loft.live.compat_items import ItemCompatibility
 from loft.live.compat_pages import PageCompatibility
 from loft.live.compat_reviews import ImportsCompatibility
 from loft.live.document_writes import DocumentWrites
-from loft.live.errors import LiveError
+from loft.live.errors import Conflict, LiveError
 from loft.live.export.archive_view import ArchiveView
 from loft.live.import_identity import sync_from_archive
 from loft.live.import_items import ImportSources, sync_items
@@ -52,6 +52,7 @@ from loft.live.operational.last_verified import Continuity, ContinuityWire
 from loft.live.outbox import CommandRequest
 from loft.live.page_writes import PageWrites
 from loft.live.paths import read_database_enabled
+from loft.live.review_row import MirroredMessage
 from loft.live.review_writes import ReviewWrites
 from pipeline.api import auth
 from pipeline.api.answer_response import AnswerResponse
@@ -74,6 +75,7 @@ from pipeline.api.identify_decide_answer import IdentifyDecideAnswer, receipt
 from pipeline.api.identify_decide_request import IdentifyDecideRequest
 from pipeline.api.login_answer import LoginAnswer
 from pipeline.api.me_answer import MeAnswer
+from pipeline.api.mirror_message_answer import MirrorMessageAnswer
 from pipeline.api.narrator import Narrator
 from pipeline.api.ok_answer import OkAnswer
 from pipeline.api.page_processing_answer import PageProcessingAnswer
@@ -1697,6 +1699,34 @@ class _Routes:
             if isinstance(seq, bool) or not isinstance(seq, int) or seq < 0:
                 return JSONResponse({"error": "applied_through must be a non-negative integer"}, status_code=400)
             return {"applied_through": live.advance_applied_through(seq)}
+
+        @app.post("/internal/messages/apply")
+        def mirror_message(body: Mapping[str, Any]) -> Any:
+            if live is None:
+                return JSONResponse({"error": "no live store is bound"}, status_code=503)
+            try:
+                message = MirroredMessage.from_dict(body)
+                session = ReviewWrites(live).mirror_message(message)
+            except ValueError as exc:
+                return JSONResponse({"error": str(exc)}, status_code=400)
+            except Conflict as exc:
+                return JSONResponse({"error": str(exc)}, status_code=409)
+            return MirrorMessageAnswer(session_id=session.id, ordinal=message.ordinal).to_dict()
+
+        @app.get("/internal/messages/cursor")
+        def messages_cursor() -> Any:
+            if live is None:
+                return JSONResponse({"error": "no live store is bound"}, status_code=503)
+            return {"messages_through": live.messages_through()}
+
+        @app.post("/internal/messages/cursor")
+        def advance_messages_cursor(body: Mapping[str, Any]) -> Any:
+            if live is None:
+                return JSONResponse({"error": "no live store is bound"}, status_code=503)
+            seq = body.get("messages_through")
+            if isinstance(seq, bool) or not isinstance(seq, int) or seq < 0:
+                return JSONResponse({"error": "messages_through must be a non-negative integer"}, status_code=400)
+            return {"messages_through": live.advance_messages_through(seq)}
 
     def _register_pending_routes(self) -> None:
         """The sync pending merge, its received marker, and the projection files (the catch-all, last)."""

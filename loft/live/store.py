@@ -131,6 +131,7 @@ class LiveStore:
         self.search: SearchIndex = SearchIndex(self)
         self.withdrawals: Withdrawals = Withdrawals(database.connection)
         self.sync_cursor: SyncCursor = SyncCursor(database.connection)
+        self.message_cursor: SyncCursor = SyncCursor(database.connection, name="messages_through")
         self.command_applier: CommandApplier = CommandApplier(self)
 
     @classmethod
@@ -485,6 +486,23 @@ class LiveStore:
             self.connection.execute("BEGIN IMMEDIATE")
             try:
                 cursor = self.sync_cursor.advance(seq)
+            except BaseException:
+                self.connection.execute("ROLLBACK")
+                raise
+            self.connection.execute("COMMIT")
+            return cursor
+
+    def messages_through(self) -> int:
+        """The highest D1 message row this laptop has mirrored."""
+        with self.lock:
+            return self.message_cursor.read()
+
+    def advance_messages_through(self, seq: int) -> int:
+        """Advance the D1 message mirror cursor monotonically."""
+        with self.lock:
+            self.connection.execute("BEGIN IMMEDIATE")
+            try:
+                cursor = self.message_cursor.advance(seq)
             except BaseException:
                 self.connection.execute("ROLLBACK")
                 raise

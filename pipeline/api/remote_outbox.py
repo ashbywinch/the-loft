@@ -12,6 +12,7 @@ from typing import Any, ClassVar
 
 from pipeline.api.command_result_request import CommandResultRequest
 from pipeline.api.outbox_command import OutboxCommand
+from pipeline.api.remote_message import RemoteMessage
 from pipeline.api.remote_response import RemoteResponse
 
 Transport = Callable[[str, str, dict[str, str], bytes | None], RemoteResponse]
@@ -92,6 +93,19 @@ class RemoteOutbox:
         if not all(isinstance(row, Mapping) for row in rows):
             raise RemoteOutboxError("remote outbox response carries a non-object command")
         return tuple(OutboxCommand.from_dict(row) for row in rows)
+
+    def messages(self, since: int = 0) -> tuple[RemoteMessage, ...]:
+        """Every D1 session message after the mirror cursor, in cursor order."""
+        body = self._request("GET", f"/internal/messages?since={int(since)}")
+        rows = body.get("messages") if isinstance(body, Mapping) else None
+        if not isinstance(rows, list):
+            raise RemoteOutboxError("remote messages response has no message list")
+        if not all(isinstance(row, Mapping) for row in rows):
+            raise RemoteOutboxError("remote messages response carries a non-object message")
+        try:
+            return tuple(RemoteMessage.from_dict(row) for row in rows)
+        except ValueError as error:
+            raise RemoteOutboxError(str(error)) from error
 
     def result(self, command_id: str, outcome: str, reason: str = "") -> Any:
         """Record the laptop's terminal outcome for one command."""

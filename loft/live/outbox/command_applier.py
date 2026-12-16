@@ -73,7 +73,7 @@ class CommandApplier:
     def _dispatch(self, change: Any, request: CommandRequest) -> None:
         if request.kind.startswith("page."):
             PageCommands(change, request).run()
-        elif request.kind in ("item.story", "identity.decide"):
+        elif request.kind in ("item.story", "identity.decide", "item.identify"):
             ItemCommands(change, request).run()
         elif request.kind in ("document.review", "document.reopen"):
             DocumentCommands(change, request).run()

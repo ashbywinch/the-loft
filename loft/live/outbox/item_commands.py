@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import Any, ClassVar
 
 from loft.live.errors import NotFound, StaleVersion
@@ -11,7 +12,8 @@ from loft.live.items import ContentInput, default_trust
 from loft.live.outbox.command_request import CommandRequest
 from loft.live.review_map import MappedBasis
 from tools.asset import Asset
-from tools.records import Item
+from tools.records import Item, Person, Place
+from tools.ref import Ref
 
 BASIS_KINDS = frozenset({"document", "knowledge", "recollection", "inference"})
 CONFIDENCES = frozenset({"certain", "probable", "possible"})
@@ -37,6 +39,8 @@ class ItemCommands:
             self.story()
         elif self.request.kind == "identity.decide":
             self.identity_decide()
+        elif self.request.kind == "item.identify":
+            self.identify()
         else:
             raise ValueError(f"unknown item command kind: {self.request.kind!r}")
 
@@ -103,6 +107,59 @@ class ItemCommands:
         ItemEditor(self.change).edit(sidecar, base=current.version)
         ref_kind = next(kind for key, kind in self.REF_KEYS if key == ref_key)
         self._decide_record(ref_kind, ref_id, decision, basis, confidence)
+
+    def identify(self) -> None:
+        people = self._identity_records("people", Person)
+        places = self._identity_records("places", Place)
+        current = self.change.items.require(self.request.target_id)
+        if current.type != "document":
+            raise ValueError(f"item {current.id} is not a document")
+        for person in people:
+            existing = self.change.people.get(person.id)
+            if existing is None:
+                if person.status != "proposed":
+                    raise NotFound(f"no person {person.id}")
+                self.change.people.save(replace(person, status="proposed"))
+        for place in places:
+            existing = self.change.places.get(place.id)
+            if existing is None:
+                if place.status != "proposed":
+                    raise NotFound(f"no place {place.id}")
+                self.change.places.save(replace(place, status="proposed"))
+        raw = dict(current.to_dict())
+        people_ids = [person.id for person in people]
+        place_ids = [place.id for place in places]
+        raw["people"] = [ref.to_dict() for ref in self._merged_refs(raw.get("people"), people_ids)]
+        raw["places"] = [ref.to_dict() for ref in self._merged_refs(raw.get("places"), place_ids)]
+        raw["identified"] = True
+        sidecar = Item.from_dict(raw)
+        if sidecar.to_dict() == current.to_dict():
+            return
+        ItemEditor(self.change).edit(sidecar, base=current.version)
+
+    def _identity_records(self, key: str, record_type: type[Any]) -> list[Any]:
+        raw = self.request.payload.get(key)
+        if raw is None:
+            return []
+        if not isinstance(raw, list):
+            raise ValueError(f"item.identify needs {key} to be a list")
+        records: list[Any] = []
+        for entry in raw:
+            if not isinstance(entry, dict):
+                raise ValueError(f"each {key[:-1]} must be an object")
+            records.append(record_type.from_dict(entry))
+        return records
+
+    @staticmethod
+    def _merged_refs(existing: Any, ids: list[str]) -> list[Ref]:
+        by_id: dict[str, Ref] = {}
+        for entry in existing or []:
+            if isinstance(entry, dict):
+                ref = Ref.from_dict(entry, "item")
+                by_id.setdefault(ref.id, ref)
+        for record_id in ids:
+            by_id.setdefault(record_id, Ref(id=record_id, status="proposed"))
+        return list(by_id.values())
 
     def _optional_vocab(self, field: str, allowed: frozenset[str]) -> str | None:
         value = self.request.payload.get(field)

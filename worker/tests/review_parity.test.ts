@@ -1,6 +1,5 @@
 // @vitest-environment node
 import { execFileSync } from "node:child_process";
-import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
@@ -96,7 +95,10 @@ interface PromptSnapshot {
 
 function pythonPromptSnapshot(): PromptSnapshot {
   const root = resolve(fileURLToPath(new URL("../..", import.meta.url)));
-  const python = existsSync(resolve(root, ".venv/bin/python")) ? resolve(root, ".venv/bin/python") : "python3";
+  // The prompt contract crosses languages: run the project's pinned Python
+  // (created by setup, which make test depends on) against the live source so
+  // the Worker test needs no duplicated snapshot fixture.
+  const python = resolve(root, ".venv/bin/python");
   const script = `
 import json
 from pipeline.identify.identifier import Identifier

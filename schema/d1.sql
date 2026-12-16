@@ -61,6 +61,7 @@ CREATE TABLE messages (
   role             TEXT NOT NULL CHECK (role IN ('user', 'assistant', 'system')),
   actor_account_id TEXT,
   text             TEXT NOT NULL,
+  thinking         TEXT,               -- assistant turns' deliberation/trace; null on user/system rows
   created_at       TEXT NOT NULL,
   PRIMARY KEY (session_id, ordinal),
   UNIQUE (actor_account_id, request_key)

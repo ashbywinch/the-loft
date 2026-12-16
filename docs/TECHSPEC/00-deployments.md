@@ -37,9 +37,11 @@ deploy steps, and `schema/d1.sql` is its DDL. The static app deploys to the
 Cloudflare Pages project `the-loft` with `scripts/deploy-app.sh`; the Worker
 routes cover `/api/*`, `/auth/*`, `/internal/*`, `/img/*` and `/health`, and
 Pages serves the app shell for the other paths on the hostname. Its secrets are
-`GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `SESSION_SECRET` and
-`WORKER_SERVICE_TOKEN`; the laptop's side is `THE_LOFT_REMOTE_URL`,
-`THE_LOFT_WORKER_SERVICE_TOKEN`, and the R2 uploader's `THE_LOFT_R2_*` keys.
+`GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `SESSION_SECRET`,
+`WORKER_SERVICE_TOKEN` and `OPENAI_API_KEY` (the AI Gateway token); the public
+`OPENAI_BASE_URL` variable names the gateway's compat endpoint. The laptop's
+side is `THE_LOFT_REMOTE_URL`, `THE_LOFT_WORKER_SERVICE_TOKEN`, and the R2
+uploader's `THE_LOFT_R2_*` keys.
 `loft publish-read-model` publishes the dated release; the Worker resolves the
 newest complete folder by its manifest and serves `/api/release` and its
 manifest-listed files.

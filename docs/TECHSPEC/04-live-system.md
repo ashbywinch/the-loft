@@ -227,7 +227,11 @@ The sync agent's service routes are service-token gated like the Worker's:
 `POST /internal/commands/apply` applies one command idempotently through the
 write seam, and `GET`/`POST /internal/sync/cursor` read and monotonically
 advance `applied_through`. `loft sync` drains the outbox and records each
-command's result (`applied`, `parked` or `rejected`) back to D1.
+command's result (`applied`, `parked` or `rejected`) back to D1. The transcript
+mirror pulls `GET /internal/messages?since=` from the Worker and applies each
+row through the service's `POST /internal/messages/apply`, advancing
+`messages_through` through `GET`/`POST /internal/messages/cursor` only after
+the row's canonical `review_messages` write committed.
 
 ```mermaid
 sequenceDiagram
@@ -324,6 +328,15 @@ envelope; the command is the internal outbox row the Worker writes.
 The app calls `/uploads/sign`, uploads the bytes to `staging/<sha256>`, then
 calls `/uploads`; the command is created only when the object exists. There
 is no `uploads` table and no staged outcome.
+
+`POST /api/review-sessions/{session_id}/messages` logs the reviewer's line in
+D1 with the `Idempotency-Key` as its request key; a retry returns the existing
+row without running the model again. When the session names a person, the
+Worker runs the import-review investigation against the published facts and
+appends the assistant row (with its trace in `thinking`). `POST
+/api/items/{item_id}/identify-requests` runs the identification pass against
+the published transcript and identity tables, then queues its proposed people
+and places as an `item.identify` command for the laptop's write seam.
 
 `page.rotation` is the applied orientation relative to the original. The
 command carries the desired absolute; if the page's rotation already equals

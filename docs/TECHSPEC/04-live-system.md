@@ -441,7 +441,12 @@ laptop. There is no second, higher-resolution review tier.
 
 **The prompts.** The Python review/memory/identify prompts and the verdict
 loop are ported to TS; the published facts and the prompt templates are the
-contract; a parity test runs the PRD's review cases against both.
+contract. The review and identification prompt text lives once in
+`worker/src/review/prompt_text.json` and
+`worker/src/identify/identifier_prompt.json`, read by both the Python
+implementations (`tools/prompt_text.py`) and the Worker modules, so the two
+languages cannot drift; a parity test runs the PRD's review cases against
+both.
 
 ### 17.6.2 The read API
 

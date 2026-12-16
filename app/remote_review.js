@@ -142,11 +142,7 @@ export function adaptRemoteDocument(resource, batchId, reviewer) {
 /** Whether a document's pending command awaits the laptop's apply. */
 export function pendingClosed(document) {
   const entries = Array.isArray(document?.pending) ? document.pending : [];
-  return entries.some(
-    (entry) =>
-      entry?.kind === "document.reopen" ||
-      (entry?.kind === "document.review" && (entry?.outcome === "confirmed" || entry?.outcome === "rejected")),
-  );
+  return entries.some((entry) => entry?.kind === "document.reopen" || entry?.kind === "document.review");
 }
 
 /** The pending state's plain-language line for a review card. */

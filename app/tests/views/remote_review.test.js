@@ -3,8 +3,14 @@ import { cleanup, render } from "../../views/review.js";
 
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
   vi.unstubAllGlobals();
 });
+
+async function flushAsync() {
+  for (let count = 0; count < 10; count += 1) await Promise.resolve();
+  await vi.advanceTimersByTimeAsync(0);
+}
 
 function reviewResponse(extra = {}) {
   return {
@@ -63,7 +69,10 @@ function response(body, status = 200) {
 }
 
 describe("the remote review hub", () => {
-  beforeEach(() => localStorage.clear());
+  beforeEach(() => {
+    localStorage.clear();
+    vi.useFakeTimers();
+  });
 
   it("lists the open claims and marks the caller's pending changes", async () => {
     vi.stubGlobal(
@@ -93,7 +102,8 @@ describe("the remote review hub", () => {
     );
     const main = document.createElement("main");
     render(main, { name: "review" }, { remote: true, me: { person: "p-aria" }, items: [], people: [] });
-    await vi.waitFor(() => expect(main.textContent).toContain("A letter"));
+    await flushAsync();
+    expect(main.textContent).toContain("A letter");
     expect(fetch).toHaveBeenCalledWith("/api/review", expect.anything());
     expect(main.textContent).toContain("A reopened letter");
     expect(main.textContent).toContain("Reopen pending — the review text arrives when the laptop is on.");
@@ -125,7 +135,8 @@ describe("the remote review hub", () => {
     );
     const main = document.createElement("main");
     render(main, { name: "review" }, { remote: true, me: { person: "p-aria" }, items: [], people: [] });
-    await vi.waitFor(() => expect(main.textContent).toContain("Pending changes"));
+    await flushAsync();
+    expect(main.textContent).toContain("Pending changes");
     expect(main.textContent).toContain("Confirmed — waiting for the laptop to apply it.");
     expect(main.textContent).not.toContain("Review queue:");
   });
@@ -137,12 +148,16 @@ describe("the remote review hub", () => {
     );
     const main = document.createElement("main");
     render(main, { name: "review" }, { remote: true, me: null, items: [], people: [] });
-    await vi.waitFor(() => expect(main.querySelector(".gate")).toBeTruthy());
+    await flushAsync();
+    expect(main.querySelector(".gate")).toBeTruthy();
   });
 });
 
 describe("the remote review surface", () => {
-  beforeEach(() => localStorage.clear());
+  beforeEach(() => {
+    localStorage.clear();
+    vi.useFakeTimers();
+  });
 
   it("queues a confirmation with Idempotency-Key and shows the pending state", async () => {
     const fetchMock = vi.fn(async (url, init = {}) => {
@@ -162,12 +177,14 @@ describe("the remote review surface", () => {
       { name: "review", arg: "b1", rest: ["review", "b1", "0", "0"] },
       { remote: true, me: { person: "p-aria" }, items: [], people: [] },
     );
-    await vi.waitFor(() => expect(main.querySelector(".rv-line")).not.toBeNull());
+    await flushAsync();
+    expect(main.querySelector(".rv-line")).not.toBeNull();
     expect(main.querySelector(".rv-page").getAttribute("src")).toBe(`/img/${"a".repeat(64)}`);
     const confirm = main.querySelector(".rv-foot__primary .rv-btn--primary");
     expect(confirm.disabled).toBe(false);
     confirm.click();
-    await vi.waitFor(() => expect(main.textContent).toContain("Confirmed — pending until the laptop applies it."));
+    await flushAsync();
+    expect(main.textContent).toContain("Confirmed — pending until the laptop applies it.");
     const [, put] = fetchMock.mock.calls.find(
       ([url, init]) => url === `/api/documents/${encodeURIComponent("b1/doc-1")}/review` && init?.method === "PUT",
     );
@@ -195,9 +212,11 @@ describe("the remote review surface", () => {
         { name: "review", arg: "b1", rest: ["review", "b1", "0", "0"] },
         { remote: true, me: { person: "p-aria" }, items: [], people: [] },
       );
-      await vi.waitFor(() => expect(main.querySelector(".rv-line")).not.toBeNull());
+      await flushAsync();
+      expect(main.querySelector(".rv-line")).not.toBeNull();
       main.querySelector(".rv-foot__primary .rv-btn--primary").click();
-      await vi.waitFor(() => expect(main.textContent).toContain("Could not save the review — no such document."));
+      await flushAsync();
+      expect(main.textContent).toContain("Could not save the review — no such document.");
       expect(consoleSpy).toHaveBeenCalled();
     } finally {
       consoleSpy.mockRestore();

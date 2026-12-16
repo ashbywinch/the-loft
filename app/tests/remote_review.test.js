@@ -114,7 +114,7 @@ describe("the remote review's wire adapter", () => {
       "Deferred — waiting for the laptop to apply it.",
     );
     expect(pendingClosed({ pending: [{ operation: "op-3", kind: "document.review", outcome: "deferred" }] })).toBe(
-      false,
+      true,
     );
   });
 

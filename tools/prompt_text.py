@@ -36,10 +36,12 @@ class PromptTexts:
     identifier_system: str
 
     @classmethod
-    def load(cls) -> PromptTexts:
+    def load(cls, *, review_file: Path | None = None, identify_file: Path | None = None) -> PromptTexts:
+        review_path = review_file or cls._REVIEW_PROMPT_FILE
+        identify_path = identify_file or cls._IDENTIFIER_PROMPT_FILE
         return cls(
-            review_system=_prompt_field(cls._REVIEW_PROMPT_FILE, "system"),
-            review_verdict=_prompt_field(cls._REVIEW_PROMPT_FILE, "verdict"),
-            review_tools=_prompt_field(cls._REVIEW_PROMPT_FILE, "tools"),
-            identifier_system=_prompt_field(cls._IDENTIFIER_PROMPT_FILE, "system"),
+            review_system=_prompt_field(review_path, "system"),
+            review_verdict=_prompt_field(review_path, "verdict"),
+            review_tools=_prompt_field(review_path, "tools"),
+            identifier_system=_prompt_field(identify_path, "system"),
         )

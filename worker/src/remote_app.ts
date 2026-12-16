@@ -2,20 +2,19 @@
 
 import { Account, AccountRole } from "./account";
 import { AccountStore } from "./account_store";
+import { CommandStore } from "./command_store";
 import { WorkerConfig } from "./config";
 import { deleteCookieHeader, readCookie, serializeCookie } from "./cookies";
 import { isoAt, randomToken } from "./encoding";
 import { escapeHtml, jsonResponse, parseJsonBody, problemResponse } from "./http";
+import { Logger } from "./logger";
 import { GoogleOAuth, OAuthError } from "./oauth";
 import { OAuthRequest, OAuthStateCodec } from "./oauth_state";
-import { PublishedRelease, ReleaseStore } from "./release_store";
+import { ReadApi } from "./read_api";
+import { ReleaseStore } from "./release_store";
 import { SESSION_TTL_SECONDS, SessionStore } from "./session_store";
 
-export interface Logger {
-  info(message: string): void;
-  warn(message: string): void;
-  error(message: string): void;
-}
+export type { Logger } from "./logger";
 
 export interface RemoteAppDeps {
   fetchImpl?: typeof fetch;
@@ -58,6 +57,7 @@ export class RemoteApp {
   private readonly accounts: AccountStore;
   private readonly sessions: SessionStore;
   private readonly releases: ReleaseStore;
+  private readonly reads: ReadApi;
   private readonly oauth: GoogleOAuth;
   private readonly stateCodec: OAuthStateCodec;
   private readonly fetchImpl: typeof fetch;
@@ -74,6 +74,7 @@ export class RemoteApp {
     this.accounts = new AccountStore(config.db);
     this.sessions = new SessionStore(config.db);
     this.releases = new ReleaseStore(config.archive);
+    this.reads = new ReadApi(config, this.releases, new CommandStore(config.db), this.logger);
     this.oauth = new GoogleOAuth({
       clientId: config.googleClientId,
       clientSecret: config.googleClientSecret,
@@ -115,7 +116,7 @@ export class RemoteApp {
       return this.internal(request, url, method);
     }
     if (url.pathname.startsWith("/api/") || url.pathname.startsWith("/img/")) {
-      return this.gated(request, method, url.pathname);
+      return this.gated(request, url, method);
     }
     return problemResponse(404, "Not Found", `no route for ${method} ${url.pathname}`);
   }
@@ -321,7 +322,7 @@ export class RemoteApp {
     };
   }
 
-  private async gated(request: Request, method: string, pathname: string): Promise<Response> {
+  private async gated(request: Request, url: URL, method: string): Promise<Response> {
     const cookie = request.headers.get("Cookie");
     const sessionId = readCookie(cookie, SESSION_COOKIE);
     if (!sessionId) {
@@ -338,77 +339,13 @@ export class RemoteApp {
       }
       return problemResponse(403, "Forbidden", "this account is disabled");
     }
-    if (method === "GET" && pathname === "/api/release") {
-      return this.releaseMetadata();
+    if (method === "GET" && url.pathname.startsWith("/api/")) {
+      const response = await this.reads.handle(request, url, account);
+      if (response) {
+        return response;
+      }
     }
-    if (method === "GET" && pathname.startsWith("/api/release/")) {
-      return this.releaseFile(pathname.slice("/api/release/".length));
-    }
-    return problemResponse(404, "Not Found", `no route for ${method} ${pathname}`);
-  }
-
-  private async currentRelease(missingStatus: number, missingDetail: string): Promise<PublishedRelease | Response> {
-    let release: PublishedRelease | null;
-    try {
-      release = await this.releases.current();
-    } catch (error) {
-      this.logger.error(`read model: ${String(error)}`);
-      return problemResponse(502, "Bad Gateway", "the read-model release could not be read");
-    }
-    if (!release) {
-      const title = missingStatus === 503 ? "Service Unavailable" : "Not Found";
-      return problemResponse(missingStatus, title, missingDetail);
-    }
-    return release;
-  }
-
-  private async releaseMetadata(): Promise<Response> {
-    const release = await this.currentRelease(404, "no read-model release has been published");
-    if (release instanceof Response) {
-      return release;
-    }
-    const headers = new Headers();
-    headers.set("Cache-Control", "private, no-cache");
-    return jsonResponse(
-      {
-        release: release.manifest.release,
-        seq: release.manifest.seq,
-        published_at: release.manifest.published_at,
-        manifest_url: "/api/release/manifest.json",
-      },
-      200,
-      headers,
-    );
-  }
-
-  private async releaseFile(encodedPath: string): Promise<Response> {
-    let path: string;
-    try {
-      path = decodeURIComponent(encodedPath);
-    } catch {
-      return problemResponse(400, "Bad Request", "invalid release path");
-    }
-    if (
-      !path ||
-      path.startsWith("/") ||
-      path.includes("\\") ||
-      path.split("/").some((segment) => !segment || segment === "." || segment === "..")
-    ) {
-      return problemResponse(400, "Bad Request", "invalid release path");
-    }
-    const release = await this.currentRelease(404, "no read-model release has been published");
-    if (release instanceof Response) {
-      return release;
-    }
-    const body = await release.read(path);
-    if (body === null) {
-      return problemResponse(404, "Not Found", "no such release file");
-    }
-    const headers = new Headers();
-    headers.set("Content-Type", "application/json; charset=utf-8");
-    headers.set("Cache-Control", "private, no-cache");
-    headers.set("X-Published-At", release.manifest.published_at);
-    return new Response(body, { status: 200, headers });
+    return problemResponse(404, "Not Found", `no route for ${method} ${url.pathname}`);
   }
 
   private async internal(request: Request, url: URL, method: string): Promise<Response> {

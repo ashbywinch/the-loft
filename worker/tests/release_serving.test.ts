@@ -85,6 +85,7 @@ describe("the read-model release served by the Worker", () => {
       seq: 7,
       published_at: "2026-12-15T11:00:00.000Z",
       manifest_url: "/api/release/manifest.json",
+      continuity: null,
     });
     const index = await call(test.app, "/api/release/index.json", { cookie: session });
     expect(index.status).toBe(200);

@@ -73,6 +73,7 @@ class Snapshot:
         files["continuity.json"] = (
             json.dumps(asdict(continuity), indent=1, sort_keys=True, ensure_ascii=False) + "\n"
         ).encode("utf-8")
+        files["batches.json"] = _json_bytes(cls._batches(store))
         files.update(cls._review(store))
         content = sorted({sha for sha in cls._content_shas(store) if sha})
         model_files = tuple(ReadModelFile(path=path, body=files[path]) for path in sorted(files))
@@ -82,6 +83,44 @@ class Snapshot:
             files=model_files,
             content=tuple(content),
         )
+
+    @classmethod
+    # lucidlint: ignore record-shape the batches.json envelope is the release wire
+    def _batches(cls, store: LiveStore) -> dict[str, Any]:
+        """Every batch with its page metadata and documents (no row sets)."""
+        batches: list[dict[str, Any]] = []
+        ordered = sorted(store.batches.all(), key=lambda item: (str(item.arrived_at), str(item.batch_id)), reverse=True)
+        for batch in ordered:
+            batch_id = str(batch.batch_id)
+            pages: dict[str, dict[str, Any]] = {}
+            page_to_document: dict[str, str] = {}
+            for document in store.documents.for_batch(batch_id):
+                for link in store.documents.pages(document.document_id):
+                    page_to_document[str(link.page_id)] = str(document.document_id)
+            for scan in store.batches.scans(batch_id):
+                page_id = str(scan.page_id)
+                name = page_id.split("/", 1)[1] if page_id.startswith(f"{batch_id}/") else page_id
+                page = store.pages.get(page_id)
+                # lucidlint: ignore record-shape one page entry in batches.json is the release wire
+                entry: dict[str, Any] = {
+                    "scan": scan.to_dict(),
+                    "page": None if page is None else page.to_dict(),
+                }
+                if page_id in page_to_document:
+                    entry["document_id"] = page_to_document[page_id]
+                pages[name] = entry
+            documents: list[dict[str, Any]] = []
+            for document in sorted(
+                store.documents.for_batch(batch_id), key=lambda item: (int(item.doc_index), str(item.document_id))
+            ):
+                names: list[str] = []
+                for link in store.documents.pages(document.document_id):
+                    page_id = str(link.page_id)
+                    names.append(page_id.split("/", 1)[1] if page_id.startswith(f"{batch_id}/") else page_id)
+                documents.append({**document.to_dict(), "pages": names})
+            batches.append({**batch.to_dict(), "pages": pages, "documents": documents})
+        # lucidlint: ignore record-shape the batches.json envelope is the release wire
+        return {"batches": batches}
 
     @classmethod
     def _open_document_ids(cls, claims: tuple[ClaimState, ...]) -> tuple[str, ...]:

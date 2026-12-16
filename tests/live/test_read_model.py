@@ -9,6 +9,7 @@ from typing import override
 
 import pytest
 
+from loft.live.batch_row import BatchState, ScanState
 from loft.live.claim_row import ClaimOpening
 from loft.live.document_row import DocumentState
 from loft.live.export.r2_config import R2Config
@@ -89,6 +90,20 @@ def _seed(store: LiveStore) -> str:
         item, content, files = _item()
         change.items.save(item, content=content, files=files)
     with store.change(actor="import") as change:
+        batch = BatchState(
+            batch_id=BATCH,
+            label="A pile",
+            source="external",
+            path="/scans/pile",
+            status="review",
+            arrived_at="2026-12-15T10:00:00+00:00",
+            started_at="",
+            started_pid=0,
+            started_host="",
+            fingerprint=["page-sha"],
+            content_changed=False,
+        )
+        change.batches.save(batch, (ScanState.of(batch, "p1.jpg", "page-sha", 0),))
         change.pages.save(
             PageState(
                 page_id=PAGE_ID,
@@ -171,6 +186,7 @@ def test_snapshot_builds_the_browse_and_open_claim_halves_from_the_database() ->
             "transcripts.json",
             "search.json",
             "continuity.json",
+            "batches.json",
             "review/index.json",
             f"review/{DOC_ID}.json",
         }
@@ -186,6 +202,12 @@ def test_snapshot_builds_the_browse_and_open_claim_halves_from_the_database() ->
         assert [claim["claim_id"] for claim in review_index["claims"]] == [claim_id]
         assert review_index["documents"][0]["document_id"] == DOC_ID
         assert review_index["batches"][0]["batch_id"] == BATCH
+        batches = json.loads(files["batches.json"])["batches"]
+        assert batches[0]["batch_id"] == BATCH
+        assert batches[0]["documents"][0]["document_id"] == DOC_ID
+        assert batches[0]["documents"][0]["pages"] == ["p1.jpg"]
+        assert batches[0]["pages"]["p1.jpg"]["document_id"] == DOC_ID
+        assert batches[0]["pages"]["p1.jpg"]["page"]["page_id"] == PAGE_ID
         review = json.loads(files[f"review/{DOC_ID}.json"])
         assert review["document"]["document_id"] == DOC_ID
         page = review["pages"][0]

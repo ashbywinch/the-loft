@@ -39,6 +39,20 @@ async function problemDetail(response, fallback) {
   return detail || fallback;
 }
 
+async function fetchCollection(path) {
+  const items = [];
+  let relationships = null;
+  let cursor = null;
+  do {
+    const query = `limit=500${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`;
+    const page = await fetchJson(`${path}?${query}`);
+    items.push(...(Array.isArray(page.items) ? page.items : []));
+    if (Array.isArray(page.relationships)) relationships = page.relationships;
+    cursor = typeof page.next === "string" && page.next ? page.next : null;
+  } while (cursor);
+  return { items, relationships };
+}
+
 async function loadRemoteRelease() {
   const meRes = await fetch("/api/auth/me", { cache: "no-cache", headers: { Accept: "application/json" } });
   if (meRes.status === 404 || meRes.status === 410) return { noApi: true };
@@ -51,28 +65,30 @@ async function loadRemoteRelease() {
   if (!releaseRes.ok) {
     throw new Error(await problemDetail(releaseRes, `loadData: /api/release -> ${releaseRes.status}`));
   }
-  const base = "/api/release/";
-  const [index, people, places, themes, imports, continuity] = await Promise.all([
-    fetchJson(`${base}index.json`),
-    fetchJson(`${base}people.json`),
-    fetchJson(`${base}places.json`),
-    fetchJson(`${base}themes.json`),
-    fetchOptionalJson(`${base}imports.json`, { imports: [] }),
-    fetchOptionalJson(`${base}continuity.json`, null),
+  const release = await releaseRes.json();
+  const [itemPage, peoplePage, placesPage, themesPage] = await Promise.all([
+    fetchCollection("/api/items"),
+    fetchCollection("/api/people"),
+    fetchCollection("/api/places"),
+    fetchCollection("/api/themes"),
   ]);
-  const items = index.items ?? [];
+  const items = itemPage.items;
+  const transcripts = {};
+  for (const item of items) {
+    if (item && typeof item.transcription === "string") transcripts[item.id] = item.transcription;
+  }
   state = {
     items,
-    people: people.people ?? [],
-    places: places.places ?? [],
-    themes: themes.themes ?? [],
-    relationships: people.relationships ?? [],
-    imports: imports.imports ?? [],
-    transcripts: {},
-    continuity,
+    people: peoplePage.items,
+    places: placesPage.items,
+    themes: themesPage.items,
+    relationships: peoplePage.relationships ?? [],
+    imports: [],
+    transcripts,
+    continuity: release.continuity ?? null,
     byId: new Map(items.map((item) => [item.id, item])),
     me,
-    dataBase: base,
+    remote: true,
   };
   return { signedIn: true, state };
 }
@@ -139,6 +155,7 @@ export async function loadBootstrap() {
 /** The letter texts — one copy, fetched only by the Item/Search/Identify
  *  routes. The home, timeline and cast never pay for it. */
 export async function loadTranscripts() {
+  if (state?.remote) return state.transcripts ?? {};
   return fetchJson(dataUrl("transcripts.json"));
 }
 
@@ -146,12 +163,17 @@ export async function loadTranscripts() {
  *  the database by publish. Missing means an older projection; the Search view
  *  keeps its in-memory matcher as the fallback. */
 export async function loadSearch() {
+  if (state?.remote) {
+    const { items } = await fetchCollection("/api/search");
+    return { documents: items };
+  }
   return fetchOptionalJson(dataUrl("search.json"), null);
 }
 
 /** The last verified export, for the static app. Missing means an older
  *  projection; the banner simply does not render. */
 export async function loadContinuity() {
+  if (state?.remote) return state.continuity ?? null;
   return fetchOptionalJson(dataUrl("continuity.json"), null);
 }
 

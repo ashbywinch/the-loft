@@ -69,6 +69,13 @@ class DocumentCommands:
 
     def reopen(self) -> None:
         document = self.change.documents.require(self.request.target_id)
+        if document.status != "review":
+            pages = tuple(link.page_id for link in self.change.documents.pages(document.document_id))
+            document = self.change.documents.save(
+                replace(document, status="review"),
+                pages,
+                base=document.version,
+            )
         existing = self.change.claims.open_for("document", document.document_id)
         if existing is None:
             self.change.claims.open_claim(

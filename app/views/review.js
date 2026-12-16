@@ -28,6 +28,14 @@ import { dateFromParts, dateLabel, dateParts, precisionFor, validDateValue } fro
 import { navigate } from "../router.js";
 import { gateScreen } from "../gate.js";
 import { documentsToIdentify, drafts as draftItems, isMine, me, pendingImports, proposedPeople } from "../data.js";
+import {
+  loadRemoteBatch,
+  loadRemoteReview,
+  newReviewKey,
+  pendingClosed,
+  pendingLabel,
+  queueDocumentReview,
+} from "../remote_review.js";
 import { paintTints, tintPath } from "./rows.js";
 import { PageRecords } from "./review_page_state.js";
 
@@ -843,7 +851,87 @@ function claimsNote(summary) {
   return el("div", { class: "rv-note" }, `Review queue: ${parts.join(", ")}.`);
 }
 
+/** The remote review's hub: open claims and their documents from the release,
+ *  with the caller's pending commands shown beside them. */
+async function renderRemoteBatchList(main, state) {
+  main.replaceChildren(reviewTopbar(), el("div", { class: "rv-note" }, "Loading the work…"));
+  let review;
+  try {
+    const loaded = await loadRemoteReview();
+    if (loaded.unauthorized) return signedOut(main);
+    review = loaded.review;
+  } catch (error) {
+    renderError(main, `Could not load the review work (${error.message}).`, "home", () =>
+      renderRemoteBatchList(main, state),
+    );
+    return;
+  }
+  const documents = Array.isArray(review?.documents) ? review.documents : [];
+  const batches = Array.isArray(review?.batches) ? review.batches : [];
+  const labels = new Map(batches.map((batch) => [batch.batch_id, batch.label || batch.batch_id]));
+  const pending = documents.filter(pendingClosed);
+  const open = documents.filter((doc) => !pendingClosed(doc));
+  main.replaceChildren(reviewTopbar());
+  const queue = claimsNote({ counts: review?.counts });
+  if (queue) main.append(queue);
+  if (!open.length && !pending.length) {
+    if (queue) main.append(el("div", { class: "rv-note" }, "No transcriptions are waiting for review."));
+    else renderError(main, "No review work waiting — everything is confirmed.");
+    return;
+  }
+  if (open.length) {
+    main.append(
+      el("h2", { class: "rv-section-title" }, "Transcriptions — check the machine's reading of scanned pages"),
+    );
+    const list = el("div", { class: "rv-list" });
+    const ordered = [...open].sort(
+      (a, b) =>
+        String(a.batch_id).localeCompare(String(b.batch_id)) || Number(a.doc_index || 0) - Number(b.doc_index || 0),
+    );
+    for (const doc of ordered) {
+      const batchId = String(doc.batch_id || "");
+      const batchDocs = open
+        .filter((entry) => String(entry.batch_id) === batchId)
+        .sort((a, b) => Number(a.doc_index || 0) - Number(b.doc_index || 0));
+      const index = Math.max(
+        0,
+        batchDocs.findIndex((entry) => entry.document_id === doc.document_id),
+      );
+      const title = doc.title || `Document ${doc.doc_index || index + 1}`;
+      const note = doc.pending?.length ? pendingLabel(doc) : "";
+      const sub = `${labels.get(batchId) || batchId}${note ? ` · ${note}` : ""}`;
+      const card = el("button", { class: "rv-card", onclick: () => navigate(`review/${batchId}/${index}/0`) }, [
+        el("div", { class: "rv-card-main" }, [
+          el("div", { class: "rv-card-title" }, title),
+          el("div", { class: "rv-card-sub" }, sub),
+        ]),
+        el("span", { class: "rv-chip" }, doc.pending?.length ? "Pending" : "Awaiting review"),
+      ]);
+      list.append(card);
+    }
+    main.append(list);
+  }
+  if (pending.length) {
+    main.append(el("h2", { class: "rv-section-title" }, "Pending changes — waiting for the laptop"));
+    const list = el("div", { class: "rv-list" });
+    for (const doc of pending) {
+      const title = doc.title || `Document ${doc.doc_index || ""}`;
+      list.append(
+        el("div", { class: "rv-card" }, [
+          el("div", { class: "rv-card-main" }, [
+            el("div", { class: "rv-card-title" }, title),
+            el("div", { class: "rv-card-sub" }, pendingLabel(doc)),
+          ]),
+          el("span", { class: "rv-chip" }, "Pending"),
+        ]),
+      );
+    }
+    main.append(list);
+  }
+}
+
 async function renderBatchList(main, state) {
+  if (state?.remote) return renderRemoteBatchList(main, state);
   // Paint the frame synchronously: the batch list reads the registry and
   // work files, and a slow/offline connection must not leave a blank page.
   main.replaceChildren(reviewTopbar(), el("div", { class: "rv-note" }, "Loading the work…"));
@@ -1072,6 +1160,19 @@ async function renderBatchList(main, state) {
 
 /** The batch's document cards — the wireframe's VIEW 1 with real data. */
 async function renderBatch(main, batchId, state, initial = null) {
+  if (state?.remote) {
+    let data;
+    try {
+      const loaded = await loadRemoteBatch(batchId, state.me?.person ?? null);
+      if (loaded.unauthorized) return signedOut(main);
+      data = loaded.batch;
+    } catch (error) {
+      renderError(main, `Could not load the drafts (${error.message}).`);
+      return;
+    }
+    showLoadedBatch(main, batchId, state, initial, data, true);
+    return;
+  }
   let data;
   try {
     const res = await fetch(`/api/sync/batch/${encodeURIComponent(batchId)}/drafts`, {
@@ -1085,6 +1186,10 @@ async function renderBatch(main, batchId, state, initial = null) {
     return;
   }
   await retryOutbox();
+  showLoadedBatch(main, batchId, state, initial, data, false);
+}
+
+function showLoadedBatch(main, batchId, state, initial, data, remote) {
   // a document's checked pages are its reviewable pages: the unchecked ones
   // carry the machine's draft rows, so they wait (the transcript stage is
   // after the row check). The document itself can only be confirmed once
@@ -1097,12 +1202,13 @@ async function renderBatch(main, batchId, state, initial = null) {
     if (!waitingPages.length) return doc;
     return { ...doc, pages: (doc.pages || []).filter((p) => readyPages.includes(p)), waitingPages };
   });
+  const label = data.label || batchId;
   const confirmed = documents.filter((d) => d.status === "confirmed").length;
   const root = el("div", { class: "rv" }, [
     el("div", { class: "rv-topbar" }, [
       el("button", { class: "rv-back", onclick: () => navigate("review") }, "← Review"),
       el("div", { class: "rv-topbar-titles" }, [
-        el("div", { class: "rv-tt" }, data.label || batchId),
+        el("div", { class: "rv-tt" }, label),
         el("div", { class: "rv-ts" }, `${confirmed} of ${documents.length} in this batch confirmed`),
       ]),
     ]),
@@ -1120,6 +1226,7 @@ async function renderBatch(main, batchId, state, initial = null) {
   // none has nothing reviewable yet (it is before the row check), while one
   // with some can be reviewed page by page
   const beforeGate = (doc) => !(doc?.pages ?? []).length;
+  const batch = { batchId, label, documents, processing: data.processing || {}, remote };
   if (initial) {
     const { doc, page } = initial;
     if (Number.isInteger(doc) && doc >= 0 && doc < documents.length && beforeGate(documents[doc])) {
@@ -1130,7 +1237,7 @@ async function renderBatch(main, batchId, state, initial = null) {
       return;
     }
     if (Number.isInteger(doc) && doc >= 0 && doc < documents.length) {
-      const session = makeSession({ batchId, label: data.label, documents, processing: data.processing || {} }, doc);
+      const session = makeSession(batch, doc);
       session.pageIndex = Math.min(Math.max(page, 0), documents[doc].pages.length - 1);
       renderSurface(root, session);
       return;
@@ -1140,7 +1247,7 @@ async function renderBatch(main, batchId, state, initial = null) {
   // the work still to do. The original documents index is kept for the
   // confirmation payload (the CLI gate's 1-based boundaries order).
   // apply persisted rejections before filtering
-  const rejectedSet = loadRejections(batchId);
+  const rejectedSet = remote ? new Set() : loadRejections(batchId);
   documents.forEach((d, i) => {
     if (rejectedSet.has(String(i))) d.status = "rejected";
   });
@@ -1187,8 +1294,7 @@ async function renderBatch(main, batchId, state, initial = null) {
       "button",
       {
         class: "rv-card",
-        onclick: () =>
-          openReview(root, { batchId, label: data.label, documents, processing: data.processing || {} }, i),
+        onclick: () => openReview(root, batch, i),
       },
       [
         el("div", { class: "rv-card-main" }, [
@@ -1220,6 +1326,7 @@ function makeSession(batch, docIndex) {
     layoutRevisions: collectLayoutRevisions(batch.documents), // page -> revision, the staleness baseline
     processingWas: false, // the re-read poll's previous processing state
     visHandler: null, // the visibility-change refresh handler
+    remote: Boolean(batch.remote),
     batch,
     docIndex,
     pageIndex: 0,
@@ -1252,6 +1359,8 @@ function makeSession(batch, docIndex) {
     rotation: 0, // the view keeps the page's own orientation; the rows screen turns the page
     syncLock: false, // the dual-pane link's feedback lock
     processingTimer: null, // the poll while the backend re-reads the page
+    reviewKeys: {}, // the remote command idempotency keys per document
+    advanceTimer: null, // the remote confirmation's advance delay
   };
   session.pages = new PageRecords(session);
   // a load failure is a device-store failure too: listen before loading, so
@@ -2296,7 +2405,8 @@ function openViewer(session, imgBox) {
     layer.remove();
     imgBox.append(el("div", { class: "rv-note" }, "Could not load the page image."));
   };
-  img.src = `/api/sync/batch/${encodeURIComponent(batch.batchId)}/page/${encodeURIComponent(page)}`;
+  img.src =
+    doc.imageUrls?.[page] || `/api/sync/batch/${encodeURIComponent(batch.batchId)}/page/${encodeURIComponent(page)}`;
 
   // The pane is HIDDEN while portrait shows the rotate prompt — a fit at
   // open measures a 0-sized pane and lands wrong (the letter becomes a
@@ -4166,6 +4276,10 @@ function skipNext(session) {
  *  list rejected documents and offer a restore button. */
 function rejectDoc(session) {
   acceptEdit(session);
+  if (session.remote) {
+    void rejectRemoteDocument(session);
+    return;
+  }
   const { batch, docIndex } = session;
   const doc = batch.documents[docIndex];
   saveRejection(batch.batchId, docIndex);
@@ -4176,6 +4290,73 @@ function rejectDoc(session) {
     openReview(session.root, batch, next);
   } else {
     navigate(`review/${batch.batchId}`);
+  }
+}
+
+function remoteReviewKey(session, doc) {
+  const key = `document:${doc.document_id || session.docIndex}`;
+  if (!session.reviewKeys[key]) session.reviewKeys[key] = newReviewKey();
+  return { key, field: key };
+}
+
+async function queueRemoteOutcome(session, doc, outcome) {
+  const { key, field } = remoteReviewKey(session, doc);
+  const result = await queueDocumentReview(doc.document_id, outcome, key);
+  if (result.unauthorized) {
+    session.root
+      ?.querySelector(".rv-pane")
+      ?.replaceChildren(
+        el("div", { class: "rv-note rv-note--fixing" }, "Your session expired — sign in again to queue this review."),
+      );
+    return null;
+  }
+  if (!result.ok) {
+    console.error(`review: the remote ${outcome} did not queue (${result.status}): ${result.detail}`);
+    session.root
+      ?.querySelector(".rv-pane")
+      ?.replaceChildren(
+        el("div", { class: "rv-note rv-note--fixing" }, `Could not save the review — ${result.detail}. Try again.`),
+      );
+    return null;
+  }
+  delete session.reviewKeys[field];
+  doc.pending = [...(doc.pending || []), { operation: result.operation, kind: "document.review", outcome }];
+  return result;
+}
+
+async function settleRemoteDocument(session) {
+  const { batch, docIndex } = session;
+  const doc = batch.documents[docIndex];
+  const result = await queueRemoteOutcome(session, doc, "confirmed");
+  if (!result) return;
+  doc.status = "confirmed";
+  session.root
+    ?.querySelector(".rv-pane")
+    ?.replaceChildren(el("div", { class: "rv-note rv-note--ok" }, "Confirmed — pending until the laptop applies it."));
+  const next = batch.documents.findIndex((d, i) => i > docIndex && d.status !== "confirmed" && d.status !== "rejected");
+  clearTimeout(session.advanceTimer);
+  if (next !== -1) {
+    session.advanceTimer = setTimeout(() => openReview(session.root, batch, next), 1800);
+  } else {
+    session.advanceTimer = setTimeout(() => navigate(`review/${batch.batchId}`), 2200);
+  }
+}
+
+async function rejectRemoteDocument(session) {
+  const { batch, docIndex } = session;
+  const doc = batch.documents[docIndex];
+  const result = await queueRemoteOutcome(session, doc, "rejected");
+  if (!result) return;
+  doc.status = "rejected";
+  session.root
+    ?.querySelector(".rv-pane")
+    ?.replaceChildren(el("div", { class: "rv-note rv-note--ok" }, "Binned — pending until the laptop applies it."));
+  const next = batch.documents.findIndex((d, i) => i > docIndex && d.status !== "confirmed" && d.status !== "rejected");
+  clearTimeout(session.advanceTimer);
+  if (next !== -1) {
+    session.advanceTimer = setTimeout(() => openReview(session.root, batch, next), 1800);
+  } else {
+    session.advanceTimer = setTimeout(() => navigate(`review/${batch.batchId}`), 2200);
   }
 }
 
@@ -4239,6 +4420,10 @@ async function settleDocument(session) {
     session.editing = null;
     session.moving = null;
     renderSurface(session.root, session);
+    return;
+  }
+  if (session.remote) {
+    await settleRemoteDocument(session);
     return;
   }
   const facts = session.docFacts?.[session.docIndex] || {};
@@ -4355,5 +4540,6 @@ export function cleanup() {
   // long-lived resources — the DOM itself is discarded by the router's
   // replaceChildren
   clearInterval(session?.processingTimer);
+  clearTimeout(session?.advanceTimer);
   session?.resizer?.disconnect();
 }

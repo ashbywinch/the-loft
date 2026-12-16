@@ -1,4 +1,8 @@
 // @vitest-environment node
+import { execFileSync } from "node:child_process";
+import { existsSync } from "node:fs";
+import { resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
 import { IdentificationError, Identifier, Knowledge } from "../src/identify";
@@ -71,6 +75,89 @@ function facts(): ReviewContext {
   });
 }
 
+interface PromptSnapshot {
+  system: string;
+  verdict: string;
+  tools_desc: string;
+  identifier_system: string;
+  max_steps: number;
+  max_tool_calls: number;
+  max_people: number;
+  max_places: number;
+  who: string;
+  claim: string;
+  conversation: string;
+  facts: {
+    people: Array<Record<string, unknown>>;
+    items: Array<Record<string, unknown>>;
+    relationships: Array<Record<string, unknown>>;
+  };
+  user_prompt: string;
+}
+
+function pythonPromptSnapshot(): PromptSnapshot {
+  const root = resolve(fileURLToPath(new URL("../..", import.meta.url)));
+  const python = existsSync(resolve(root, ".venv/bin/python")) ? resolve(root, ".venv/bin/python") : "python3";
+  const script = `
+import json
+from pipeline.identify.identifier import Identifier
+from tools.records import Person, ReviewContext
+from tools.review import Investigation, _review_user, review_prompt
+
+prompt = review_prompt()
+people = [
+    {
+        "id": "p-walter",
+        "name": "Walter Whitlock",
+        "relation": "sibling of Nora Whitlock",
+        "status": "proposed",
+        "dod": {"date": "1917-04-02", "precision": "exact"},
+    }
+]
+items = [
+    {
+        "id": "item-war-record",
+        "title": "The war record",
+        "story": "Walter Whitlock died on 2 April 1917.",
+    },
+    {
+        "id": "item-draft",
+        "title": "A draft letter",
+        "story": "A transcription still being checked.",
+        "transcription_status": "draft",
+    },
+]
+facts = ReviewContext(
+    people=tuple(Person.from_dict(person) for person in people),
+    items=tuple(items),
+    relationships=(),
+)
+claim = "whether Walter Whitlock was related to the family — the record under review says: sibling of Nora Whitlock"
+conversation = "[family] Grandma said so."
+print(json.dumps({
+    "system": prompt.system,
+    "verdict": prompt.verdict,
+    "tools_desc": Investigation.TOOLS_DESC,
+    "identifier_system": Identifier.system,
+    "max_steps": Investigation.MAX_STEPS,
+    "max_tool_calls": Investigation.MAX_TOOL_CALLS,
+    "max_people": Identifier.max_people,
+    "max_places": Identifier.max_places,
+    "who": "Alex",
+    "claim": claim,
+    "conversation": conversation,
+    "facts": {"people": people, "items": items, "relationships": []},
+    "user_prompt": _review_user(who="Alex", claim=claim, facts=facts, conversation=conversation),
+}))
+`;
+  const output = execFileSync(python, ["-c", script], {
+    cwd: root,
+    encoding: "utf8",
+    env: { ...process.env, PYTHONPATH: root },
+  });
+  return JSON.parse(output) as PromptSnapshot;
+}
+
 function verdictReply(overrides: Record<string, unknown> = {}): string {
   return JSON.stringify({
     relevant: "true",
@@ -84,39 +171,23 @@ function verdictReply(overrides: Record<string, unknown> = {}): string {
 }
 
 describe("the review port", () => {
-  it("keeps the prompt contract and builds the user turn from the published facts", () => {
-    const prompt = reviewPrompt();
-    expect(prompt.system).toContain("You are the family's genealogist");
-    expect(prompt.system).toContain("Never derive a relationship");
-    expect(prompt.verdict).toContain('"relevant": true|false');
-    expect(prompt.verdict).toContain('"confidence":');
-    expect(Investigation.TOOLS_DESC).toContain("search_items");
-    expect(Investigation.MAX_STEPS).toBe(6);
-    expect(Investigation.MAX_TOOL_CALLS).toBe(4);
-    const person = new ReviewPerson({
-      id: "p-walter",
-      name: "Walter Whitlock",
-      relation: "sibling of Nora Whitlock",
-      status: "proposed",
-    });
+  it("keeps every prompt and the user turn verbatim with the Python source", () => {
+    const expected = pythonPromptSnapshot();
+    expect(reviewPrompt().system).toBe(expected.system);
+    expect(reviewPrompt().verdict).toBe(expected.verdict);
+    expect(Investigation.TOOLS_DESC).toBe(expected.tools_desc);
+    expect(Identifier.SYSTEM).toBe(expected.identifier_system);
+    expect(Investigation.MAX_STEPS).toBe(expected.max_steps);
+    expect(Investigation.MAX_TOOL_CALLS).toBe(expected.max_tool_calls);
+    expect(Identifier.MAX_PEOPLE).toBe(expected.max_people);
+    expect(Identifier.MAX_PLACES).toBe(expected.max_places);
     const user = reviewUser({
-      who: "Alex",
-      claim: claimFor(person),
-      facts: facts(),
-      conversation: "[family] Grandma used to say that Walter was Pearl's brother.",
+      who: expected.who,
+      claim: expected.claim,
+      facts: ReviewContext.fromRaw(expected.facts),
+      conversation: expected.conversation,
     });
-    expect(user).toContain("Reviewer: Alex — the family member answering");
-    expect(user).toContain(
-      "The claim under review: whether Walter Whitlock was related to the family — the record under review says: sibling of Nora Whitlock.",
-    );
-    expect(user).toContain("  p-walter — Walter Whitlock (died 1917-04-02)");
-    expect(user).toContain("  item-war-record — The war record:");
-    expect(user).toContain(Investigation.TOOLS_DESC);
-    expect(
-      user.endsWith(
-        "The answer under review is the LAST [family] line:\n[family] Grandma used to say that Walter was Pearl's brother.",
-      ),
-    ).toBe(true);
+    expect(user).toBe(expected.user_prompt);
   });
 
   it("runs the read-only tool loop and feeds results and the ledger into the prompt", async () => {

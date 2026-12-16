@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import replace
 from typing import Any, ClassVar
 
-from loft.live.errors import NotFound, StaleVersion
+from loft.live.errors import Conflict, NotFound, StaleVersion
 from loft.live.identity_map import basis_after
 from loft.live.item_editor import ItemEditor
 from loft.live.items import ContentInput, default_trust
@@ -120,12 +120,16 @@ class ItemCommands:
                 if person.status != "proposed":
                     raise NotFound(f"no person {person.id}")
                 self.change.people.save(replace(person, status="proposed"))
+            elif existing.status == "rejected":
+                raise Conflict(f"person {person.id} was rejected and cannot be proposed again")
         for place in places:
             existing = self.change.places.get(place.id)
             if existing is None:
                 if place.status != "proposed":
                     raise NotFound(f"no place {place.id}")
                 self.change.places.save(replace(place, status="proposed"))
+            elif existing.status == "rejected":
+                raise Conflict(f"place {place.id} was rejected and cannot be proposed again")
         raw = dict(current.to_dict())
         people_ids = [person.id for person in people]
         place_ids = [place.id for place in places]

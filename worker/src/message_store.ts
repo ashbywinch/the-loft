@@ -26,6 +26,7 @@ export interface MessageRow {
 
 export interface InternalMessageRow extends MessageRow {
   seq: number;
+  session_kind: string | null;
 }
 
 export interface AppendMessageInput {
@@ -131,7 +132,12 @@ export class MessageStore {
 
   async listSince(since: number): Promise<{ messages: InternalMessageRow[]; next: number }> {
     const result = await this.db
-      .prepare(`SELECT rowid AS seq, ${MESSAGE_COLUMNS} FROM messages WHERE rowid > ? ORDER BY rowid`)
+      .prepare(
+        "SELECT m.rowid AS seq, m.session_id, m.ordinal, m.request_key, m.role, m.actor_account_id, " +
+          "m.text, m.thinking, m.created_at, s.kind AS session_kind " +
+          "FROM messages m LEFT JOIN review_sessions s ON s.session_id = m.session_id " +
+          "WHERE m.rowid > ? ORDER BY m.rowid",
+      )
       .bind(since)
       .all<InternalMessageRow>();
     const messages = result.results;

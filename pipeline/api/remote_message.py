@@ -20,6 +20,7 @@ class RemoteMessage:
     text: str
     thinking: str | None
     created_at: str
+    session_kind: str | None = None
 
     @classmethod
     def from_dict(cls, raw: Mapping[str, Any]) -> RemoteMessage:
@@ -50,6 +51,9 @@ class RemoteMessage:
         thinking = raw.get("thinking")
         if thinking is not None and not isinstance(thinking, str):
             raise ValueError("thinking must be a string or null")
+        session_kind = raw.get("session_kind")
+        if session_kind is not None and not isinstance(session_kind, str):
+            raise ValueError("session_kind must be a string or null")
         return cls(
             seq=seq,
             session_id=session_id,
@@ -60,10 +64,11 @@ class RemoteMessage:
             text=text,
             thinking=thinking,
             created_at=created_at,
+            session_kind=session_kind,
         )
 
     def to_dict(self) -> dict[str, Any]:
-        return {
+        out: dict[str, Any] = {
             "seq": self.seq,
             "session_id": self.session_id,
             "ordinal": self.ordinal,
@@ -74,3 +79,6 @@ class RemoteMessage:
             "thinking": self.thinking,
             "created_at": self.created_at,
         }
+        if self.session_kind is not None:
+            out["session_kind"] = self.session_kind
+        return out

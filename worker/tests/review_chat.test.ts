@@ -248,6 +248,7 @@ describe("the D1 session log", () => {
       actor_account_id: "acct-aria",
       text: "I think so.",
       thinking: null,
+      session_kind: "import-review",
     });
     expect(pulledBody.next).toBe(1);
     const after = await call(test.app, `/internal/messages?since=${pulledBody.next}`, { bearer: "service-token" });

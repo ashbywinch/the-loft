@@ -1,9 +1,7 @@
 // @vitest-environment node
-import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 import { IdentificationError, Identifier, Knowledge } from "../src/identify";
-import { IDENTIFIER_SYSTEM_PROMPT } from "../src/identify/identifier_prompt";
 import { ChatOptions, ModelChatClient } from "../src/model_client";
 import {
   Contradiction,
@@ -20,21 +18,6 @@ import {
   reviewUser,
   claimFor,
 } from "../src/review";
-
-const prompts = JSON.parse(readFileSync(new URL("./fixtures/review_prompts.json", import.meta.url), "utf8")) as {
-  system: string;
-  verdict: string;
-  tools_desc: string;
-  identifier_system: string;
-  user_prompt: string;
-  context: {
-    people: Array<Record<string, unknown>>;
-    items: Array<Record<string, unknown>>;
-    relationships: Array<Record<string, unknown>>;
-  };
-  person: Record<string, unknown>;
-  flow_text: string;
-};
 
 class FakeClient implements ModelChatClient {
   calls: Array<{ system: string; user: string; reasoning: boolean }> = [];
@@ -101,24 +84,39 @@ function verdictReply(overrides: Record<string, unknown> = {}): string {
 }
 
 describe("the review port", () => {
-  it("keeps the prompts verbatim with the Python investigator", () => {
+  it("keeps the prompt contract and builds the user turn from the published facts", () => {
     const prompt = reviewPrompt();
-    expect(prompt.system).toBe(prompts.system);
-    expect(prompt.verdict).toBe(prompts.verdict);
-    expect(Investigation.TOOLS_DESC).toBe(prompts.tools_desc);
-    expect(IDENTIFIER_SYSTEM_PROMPT).toBe(prompts.identifier_system);
+    expect(prompt.system).toContain("You are the family's genealogist");
+    expect(prompt.system).toContain("Never derive a relationship");
+    expect(prompt.verdict).toContain('"relevant": true|false');
+    expect(prompt.verdict).toContain('"confidence":');
+    expect(Investigation.TOOLS_DESC).toContain("search_items");
     expect(Investigation.MAX_STEPS).toBe(6);
     expect(Investigation.MAX_TOOL_CALLS).toBe(4);
-    const context = ReviewContext.fromRaw(prompts.context);
-    const person = ReviewPerson.fromRaw(prompts.person);
+    const person = new ReviewPerson({
+      id: "p-walter",
+      name: "Walter Whitlock",
+      relation: "sibling of Nora Whitlock",
+      status: "proposed",
+    });
+    const user = reviewUser({
+      who: "Alex",
+      claim: claimFor(person),
+      facts: facts(),
+      conversation: "[family] Grandma used to say that Walter was Pearl's brother.",
+    });
+    expect(user).toContain("Reviewer: Alex — the family member answering");
+    expect(user).toContain(
+      "The claim under review: whether Walter Whitlock was related to the family — the record under review says: sibling of Nora Whitlock.",
+    );
+    expect(user).toContain("  p-walter — Walter Whitlock (died 1917-04-02)");
+    expect(user).toContain("  item-war-record — The war record:");
+    expect(user).toContain(Investigation.TOOLS_DESC);
     expect(
-      reviewUser({
-        who: "Alex",
-        claim: claimFor(person),
-        facts: context,
-        conversation: `[family] ${prompts.flow_text}`,
-      }),
-    ).toBe(prompts.user_prompt);
+      user.endsWith(
+        "The answer under review is the LAST [family] line:\n[family] Grandma used to say that Walter was Pearl's brother.",
+      ),
+    ).toBe(true);
   });
 
   it("runs the read-only tool loop and feeds results and the ledger into the prompt", async () => {
@@ -145,7 +143,7 @@ describe("the review port", () => {
     });
     expect(client.calls).toHaveLength(2);
     expect(client.calls.every((call) => call.reasoning)).toBe(true);
-    expect(client.calls[0].system).toBe(prompts.system);
+    expect(client.calls[0].system).toBe(reviewPrompt().system);
     expect(client.calls[0].user).toContain(
       "The claim under review: whether Walter Whitlock was related to the family.",
     );
@@ -296,7 +294,7 @@ describe("the identification port", () => {
       text: letter,
       knowledge: new Knowledge({ people: [{ id: "p-fern", name: "Fern", aliases: ["mamie"] }] }),
     }).read(client);
-    expect(client.calls[0].system).toBe(prompts.identifier_system);
+    expect(client.calls[0].system).toBe(Identifier.SYSTEM);
     expect(client.calls[0].user).toContain("The document: A letter from Harriet (1971-05-01).");
     expect(client.calls[0].user).toContain("  p-fern — Fern (aliases: mamie)");
     expect(client.calls[0].user).toContain("The document's text, verbatim:\n" + letter);

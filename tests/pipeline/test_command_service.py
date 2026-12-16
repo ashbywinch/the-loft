@@ -180,6 +180,23 @@ def test_internal_message_mirror_and_cursor_round_trip(service_server: ServerFix
     ]
     assert live.reviews.thinking("sess-mirror", 2) == b"raw trace"
     assert len(live.reviews.messages("sess-mirror")) == 2
+    status, _ = _call(
+        service_server.port,
+        "POST",
+        "/internal/messages/apply",
+        payload={
+            "session_id": "sess-import",
+            "ordinal": 1,
+            "role": "user",
+            "text": "From the import.",
+            "thinking": None,
+            "created_at": "2026-12-16T12:00:02.000Z",
+            "session_kind": "import-review",
+        },
+    )
+    assert status == 200
+    imported = live.reviews.session("sess-import")
+    assert imported is not None and imported.kind == "import-review"
     status, _ = _call(service_server.port, "POST", "/internal/messages/apply", payload={**message, "ordinal": 4})
     assert status == 409
     status, _ = _call(service_server.port, "POST", "/internal/messages/apply", payload={**message, "role": "system"})

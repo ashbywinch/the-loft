@@ -409,3 +409,28 @@ def test_identify_command_parks_when_a_matched_record_is_missing(store: Any) -> 
     assert "p-ghost" in outcome.reason
     assert store.items.require("doc-item").identified is False
     assert store.people.get("p-ghost") is None
+
+
+def test_identify_command_parks_on_a_rejected_person_instead_of_silently_skipping(store: Any) -> None:
+    _seed(store)
+    with store.change(actor="review") as change:
+        change.people.save(Person.from_dict({"id": "p-rejected", "name": "Rejected", "status": "rejected"}))
+    payload = {
+        "item_id": "doc-item",
+        "people": [
+            {
+                "id": "p-rejected",
+                "name": "Rejected",
+                "status": "proposed",
+                "relation": "Mentioned in A letter",
+                "basis": {"text": "Rejected", "by": "the document", "when": "1960"},
+            }
+        ],
+        "places": [],
+    }
+    request = _command("cmd-identify-rejected", "item.identify", "doc-item", payload, base_version=None)
+    outcome = store.apply_command(request)
+    assert outcome.outcome == "parked"
+    assert "rejected" in outcome.reason
+    assert store.items.require("doc-item").identified is False
+    assert store.people.require("p-rejected").status == "rejected"

@@ -17,6 +17,7 @@ class MirroredMessage:
     text: str
     at: str
     thinking: str | None = None
+    session_kind: str | None = None
     actor: str = "sync"
 
     def __post_init__(self) -> None:
@@ -37,6 +38,7 @@ class MirroredMessage:
         text = raw.get("text")
         at = raw.get("created_at", raw.get("at"))
         thinking = raw.get("thinking")
+        session_kind = raw.get("session_kind")
         if not isinstance(session_id, str):
             raise ValueError("session_id is required")
         if isinstance(ordinal, bool) or not isinstance(ordinal, int):
@@ -49,4 +51,14 @@ class MirroredMessage:
             raise ValueError("created_at is required")
         if thinking is not None and not isinstance(thinking, str):
             raise ValueError("thinking must be a string or null")
-        return cls(session_id=session_id, ordinal=ordinal, role=role, text=text, at=at, thinking=thinking)
+        if session_kind is not None and not isinstance(session_kind, str):
+            raise ValueError("session_kind must be a string or null")
+        return cls(
+            session_id=session_id,
+            ordinal=ordinal,
+            role=role,
+            text=text,
+            at=at,
+            thinking=thinking,
+            session_kind=session_kind,
+        )

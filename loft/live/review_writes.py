@@ -69,7 +69,13 @@ class ReviewWrites:
             row = change.reviews.get(session_id)
             role = cast(Literal["user", "assistant"], message.role)
             if session is None:
-                session = Session(id=session_id, title=session_id, kind="chat", status="pending", attempts=())
+                session = Session(
+                    id=session_id,
+                    title=session_id,
+                    kind=message.session_kind or "chat",
+                    status="pending",
+                    attempts=(),
+                )
                 if message.ordinal != 1:
                     raise Conflict(f"review message {session_id}/{message.ordinal} is out of order (next is 1)")
                 return change.reviews.save(session.add_message(role, message.text, message.at, message.thinking))

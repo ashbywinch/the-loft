@@ -771,13 +771,7 @@ export class ReadApi {
     const page = asObject(resource.page);
     const media = await this.mediaMap(release);
     const pageMedia = asObject(asObject(media.pages)[found.pageId]);
-    const viewSha =
-      typeof pageMedia.sha256 === "string"
-        ? pageMedia.sha256
-        : typeof page.sha256 === "string" && page.sha256
-          ? page.sha256
-          : "";
-    const imageUrl = viewSha ? `/img/${viewSha}` : null;
+    const imageUrl = typeof pageMedia.sha256 === "string" ? `/img/${pageMedia.sha256}` : null;
     return this.cachedJson(request, release, {
       ...this.releaseMeta(release),
       ...resource,

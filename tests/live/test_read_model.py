@@ -13,6 +13,7 @@ from PIL import Image
 from loft.live.batch_row import BatchState, ScanState
 from loft.live.claim_row import ClaimOpening
 from loft.live.document_row import DocumentState
+from loft.live.export.media_source import MediaSource
 from loft.live.export.r2_config import R2Config
 from loft.live.export.r2_store import R2Store
 from loft.live.export.r2_store_error import R2StoreError
@@ -349,7 +350,7 @@ def test_publish_renders_view_images_and_reuses_them_across_releases(tmp_path: P
         publisher = ReleasePublisher(
             objects,
             clock=lambda: NOW,
-            view_images=ViewImages(tmp_path / "work", archive),
+            view_images=ViewImages(tmp_path / "work", archive, allowed_roots=(scans,)),
         )
         first = publisher.publish(store, release="20261215T130000000000Z")
         assert first.media_uploaded == 2 and first.media_reused == 0 and first.media_bytes > 0
@@ -372,6 +373,18 @@ def test_publish_renders_view_images_and_reuses_them_across_releases(tmp_path: P
         assert objects.get(f"media/{page_sha}") is not None
     finally:
         store.close()
+
+
+def test_view_images_reject_sources_outside_the_allowed_roots(tmp_path: Path) -> None:
+    outside = tmp_path / "outside.jpg"
+    Image.new("RGB", (10, 10), (0, 0, 0)).save(outside, "JPEG")
+    archive = tmp_path / "archive"
+    archive.mkdir()
+    images = ViewImages(tmp_path / "work", archive)
+    with pytest.raises(ValueError, match="outside the allowed roots"):
+        images.render((MediaSource("page", "b1/p1.jpg", str(outside), "image/jpeg"),))
+    with pytest.raises(ValueError, match="escapes"):
+        images.render((MediaSource("asset", "item/page.jpg", "../outside.jpg", "image/jpeg"),))
 
 
 def test_a_partial_upload_has_no_manifest_and_a_retry_reuses_the_objects() -> None:

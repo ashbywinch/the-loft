@@ -336,7 +336,7 @@ describe("the Worker read API", () => {
     expect(await page.json()).toMatchObject({
       page: { page_id: "b1/p1.jpg", sha256: "sha-page-1" },
       rows: [{ ordinal: 1, text: "line one" }],
-      image_url: "/img/sha-page-1",
+      image_url: null,
     });
 
     const me = await call(test.app, "/api/me", { cookie: session });

@@ -18,9 +18,10 @@ class ViewImages:
     SVG_CONTENT_TYPE = "image/svg+xml"
     RASTER_MIMES = ("image/jpeg", "image/png", "image/webp")
 
-    def __init__(self, work_dir: Path, archive_dir: Path) -> None:
+    def __init__(self, work_dir: Path, archive_dir: Path, allowed_roots: Iterable[Path] = ()) -> None:
         self.work_dir: Path = work_dir
         self.archive_dir: Path = archive_dir
+        self.allowed_roots: tuple[Path, ...] = tuple(allowed_roots)
 
     def render(self, sources: Iterable[MediaSource]) -> tuple[ViewImage, ...]:
         images: list[ViewImage] = []
@@ -34,13 +35,13 @@ class ViewImages:
             body = BatchArtefacts.render_view_bytes(path)
             content_type = self.WEBP_CONTENT_TYPE
         elif source.mime == self.SVG_CONTENT_TYPE:
-            path = self.archive_dir / source.source
+            path = self._inside(self.archive_dir, source.source)
             if not path.is_file():
                 raise FileNotFoundError(path)
             body = path.read_bytes()
             content_type = self.SVG_CONTENT_TYPE
         elif source.mime in self.RASTER_MIMES:
-            path = self.archive_dir / source.source
+            path = self._inside(self.archive_dir, source.source)
             if not path.is_file():
                 raise FileNotFoundError(path)
             body = BatchArtefacts.render_view_bytes(path)
@@ -59,10 +60,29 @@ class ViewImages:
         parts = source.key.split("/", 1)
         if len(parts) == 2:
             batch_id, page_name = parts
-            oriented = self.work_dir / batch_id / "oriented" / page_name
+            oriented = self._inside(self.work_dir, f"{batch_id}/oriented/{page_name}")
             if oriented.is_file():
                 return oriented
-        path = Path(source.source)
+        path = self._resolve_input(source.source)
         if not path.is_file():
             raise FileNotFoundError(path)
         return path
+
+    def _inside(self, base: Path, relative: str) -> Path:
+        if Path(relative).is_absolute():
+            raise ValueError(f"media source must be relative to {base}: {relative!r}")
+        resolved = (base / relative).resolve()
+        if not resolved.is_relative_to(base.resolve()):
+            raise ValueError(f"media source escapes {base}: {relative!r}")
+        return resolved
+
+    def _resolve_input(self, raw: str) -> Path:
+        candidate = Path(raw)
+        roots = (self.work_dir.resolve(), self.archive_dir.resolve(), *(root.resolve() for root in self.allowed_roots))
+        if not candidate.is_absolute():
+            candidates = [(root / candidate).resolve() for root in roots]
+            candidate = next((path for path in candidates if path.exists()), candidates[0])
+        resolved = candidate.resolve()
+        if not any(resolved.is_relative_to(root) for root in roots):
+            raise ValueError(f"media source is outside the allowed roots: {raw!r}")
+        return resolved

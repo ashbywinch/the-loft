@@ -106,7 +106,11 @@ def cmd_publish_read_model(args: argparse.Namespace) -> int:
         store = LiveStore.open(path, app_version=app_version())
         publisher = ReleasePublisher(
             R2Store.from_env(),
-            view_images=ViewImages(LoftPaths.WORK_DIR, LoftPaths.ARCHIVE_DIR),
+            view_images=ViewImages(
+                LoftPaths.WORK_DIR,
+                LoftPaths.ARCHIVE_DIR,
+                allowed_roots=(LoftPaths.USER_SCAN_AREA,),
+            ),
         )
         report = publisher.publish(store, release=args.release or None)
     except (LiveError, R2StoreError) as error:

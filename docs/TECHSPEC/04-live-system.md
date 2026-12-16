@@ -223,6 +223,12 @@ cursor: a decision has no version predicate, so a crash after the decision
 append and before the cursor advance would otherwise apply it twice. The
 outbox is a permanent append-only log, not a queue that is consumed.
 
+The sync agent's service routes are service-token gated like the Worker's:
+`POST /internal/commands/apply` applies one command idempotently through the
+write seam, and `GET`/`POST /internal/sync/cursor` read and monotonically
+advance `applied_through`. `loft sync` drains the outbox and records each
+command's result (`applied`, `parked` or `rejected`) back to D1.
+
 ```mermaid
 sequenceDiagram
   autonumber
@@ -374,7 +380,10 @@ mirror is idempotent).
   its age and the count of pending commands.
 - **Review payload.** The release's review half is the open claims (`00`
   §The read model, "What a release carries"). A confirmed document is read
-  from browse; a reopen command creates a claim.
+  from browse; a reopen command creates a claim. The Worker serves the half as
+  `GET /api/review` and each open document as `GET /api/documents/{id}`; the
+  caller's pending confirmation hides its claim, and a pending reopen adds the
+  reopened document and claim to the overlay until the laptop applies it.
 - **Parked commands.** A command that cannot apply is listed in the remote
   UI under its author, with its payload and the newer version it collided
   with. It is not reduced to an anonymous count.
@@ -430,6 +439,7 @@ overlay.
 | `GET /api/release` | the current seq, `published_at`, the manifest URL |
 | `GET /api/batches?limit=&cursor=` | the batch list |
 | `GET /api/batches/{id}` | the batch with its documents and pages |
+| `GET /api/review` | the open claims and their document strip, with the caller's pending overlay |
 | `GET /api/documents/{id}` | the document, pages, review outcome, open claim; rows when open |
 | `GET /api/pages/{id}` | the page, reading (rows, boxes, flags), correction, ticks, image URL |
 | `GET /api/items/{id}` | the item, content, refs, assets |

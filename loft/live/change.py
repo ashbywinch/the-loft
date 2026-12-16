@@ -17,6 +17,7 @@ from typing import Any, Self
 
 from loft.live.batches import Batches
 from loft.live.claims import Claims
+from loft.live.command_row import CommandProjection
 from loft.live.content import ContentStore
 from loft.live.documents import Documents
 from loft.live.errors import Busy, Conflict
@@ -107,7 +108,7 @@ class Change:
                 return
             if self.command_id is not None:
                 try:
-                    self.append(
+                    marker = self.append(
                         entity_kind="command",
                         entity_id=self.command_id,
                         event_type="applied",
@@ -117,6 +118,7 @@ class Change:
                 except sqlite3.IntegrityError as error:
                     self.connection.execute("ROLLBACK")
                     raise Conflict(f"command {self.command_id} already applied") from error
+                CommandProjection(self.connection).replay(marker)
             self.connection.execute("COMMIT")
         finally:
             self.lock.release()

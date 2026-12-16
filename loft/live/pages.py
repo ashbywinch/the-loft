@@ -202,15 +202,15 @@ class Pages(Repository[PageState]):
         )
         return saved
 
-    def set_checks(self, page_id: str, checks: tuple[RowCheck, ...]) -> PageState:
+    def set_checks(self, page_id: str, checks: tuple[RowCheck, ...], *, base: int | None = None) -> PageState:
         """Record the page's ticks — one change; the reading, rows and
         insertion links are untouched."""
-        return self._review_state(page_id, checks=checks)
+        return self._review_state(page_id, checks=checks, base=base)
 
-    def set_links(self, page_id: str, links: tuple[RowLink, ...]) -> PageState:
+    def set_links(self, page_id: str, links: tuple[RowLink, ...], *, base: int | None = None) -> PageState:
         """Record the page's insertion links — one change; the ticks and the
         reading are untouched."""
-        return self._review_state(page_id, links=links)
+        return self._review_state(page_id, links=links, base=base)
 
     def _review_state(
         self,
@@ -218,6 +218,7 @@ class Pages(Repository[PageState]):
         *,
         checks: tuple[RowCheck, ...] | None = None,
         links: tuple[RowLink, ...] | None = None,
+        base: int | None = None,
     ) -> PageState:
         """Supersede the page with its own review state; the reading and rows
         stay (the projection is handed no reading), so a tick never re-derives
@@ -226,7 +227,10 @@ class Pages(Repository[PageState]):
         if change is None:
             raise Conflict("pages.set_checks needs a change")
         current = self.require(page_id)
-        version = current.revision + 1
+        expected = current.revision if base is None else base
+        if current.revision != expected:
+            raise StaleVersion(current=current, base=expected)
+        version = expected + 1
         saved_checks = self.checks(page_id) if checks is None else checks
         saved_links = self.links(page_id) if links is None else links
         payload = PagePayload(
@@ -259,11 +263,11 @@ class Pages(Repository[PageState]):
                 event_seq=event["seq"],
                 updated_at=event["recorded_at"],
             ),
-            base=current.revision,
+            base=expected,
         )
         return saved
 
-    def correct(self, page_id: str, adjustments: bytes, *, adjustment_at: str) -> PageState:
+    def correct(self, page_id: str, adjustments: bytes, *, adjustment_at: str, base: int | None = None) -> PageState:
         """Record the reviewer's drawn lines as the page's current correction —
         one change. The revision advances; the reading and its rows are not
         rewritten, because the corrected rows derive from the reading plus this
@@ -272,12 +276,15 @@ class Pages(Repository[PageState]):
         if change is None:
             raise Conflict("pages.correct needs a change")
         current = self.require(page_id)
+        expected = current.revision if base is None else base
+        if current.revision != expected:
+            raise StaleVersion(current=current, base=expected)
         adjustment = AdjustmentState(
             page_id=page_id,
             sha256=change.content.put(adjustments, mime="application/json"),
             updated_at=adjustment_at,
         )
-        version = current.revision + 1
+        version = expected + 1
         payload = PagePayload(
             replace(current, revision=version),
             self.reading(page_id),
@@ -302,7 +309,7 @@ class Pages(Repository[PageState]):
                 event_seq=event["seq"],
                 updated_at=event["recorded_at"],
             ),
-            base=current.revision,
+            base=expected,
         )
         return saved
 

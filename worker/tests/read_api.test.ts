@@ -336,7 +336,7 @@ describe("the Worker read API", () => {
     expect(await page.json()).toMatchObject({
       page: { page_id: "b1/p1.jpg", sha256: "sha-page-1" },
       rows: [{ ordinal: 1, text: "line one" }],
-      image_url: "/img/sha-page-1",
+      image_url: null,
     });
 
     const me = await call(test.app, "/api/me", { cookie: session });
@@ -345,6 +345,50 @@ describe("the Worker read API", () => {
     expect((await call(test.app, "/api/items/missing", { cookie: session })).status).toBe(404);
     expect((await call(test.app, "/api/items?limit=zero", { cookie: session })).status).toBe(400);
     expect((await call(test.app, "/api/items?cursor=not-base64", { cookie: session })).status).toBe(400);
+  });
+
+  it("serves view images from media and points item assets and pages at them", async () => {
+    const test = setup();
+    const session = await signedIn(test, "aria@example.com", "acct-aria");
+    const pageSha = "a".repeat(64);
+    const assetSha = "b".repeat(64);
+    seedRelease(test, {
+      "media.json": {
+        pages: { "b1/p1.jpg": { sha256: pageSha, content_type: "image/webp" } },
+        assets: { "letter-1/page-1.jpg": { sha256: assetSha, content_type: "image/webp" } },
+        media: {
+          [pageSha]: { content_type: "image/webp", size: 4 },
+          [assetSha]: { content_type: "image/webp", size: 4 },
+        },
+      },
+    });
+    const imageBytes = new Uint8Array([1, 2, 3, 4]);
+    test.bucket.seedBytes(`media/${pageSha}`, imageBytes, "image/webp");
+    test.bucket.seedBytes(`media/${assetSha}`, imageBytes, "image/webp");
+
+    const item = await call(test.app, "/api/items/letter-1", { cookie: session });
+    expect(await item.json()).toMatchObject({
+      assets: [
+        {
+          file: "page-1.jpg",
+          sha256: assetSha,
+          url: `/img/${assetSha}`,
+          content_type: "image/webp",
+        },
+      ],
+    });
+    const page = await call(test.app, "/api/pages/b1%2Fp1.jpg", { cookie: session });
+    expect(await page.json()).toMatchObject({ image_url: `/img/${pageSha}` });
+
+    expect((await call(test.app, `/img/${pageSha}`)).status).toBe(401);
+    const image = await call(test.app, `/img/${pageSha}`, { cookie: session });
+    expect(image.status).toBe(200);
+    expect(image.headers.get("content-type")).toBe("image/webp");
+    expect(image.headers.get("cache-control")).toBe("public, max-age=31536000, immutable");
+    expect(image.headers.get("etag")).toBe(`"${pageSha}"`);
+    expect([...new Uint8Array(await image.arrayBuffer())]).toEqual([1, 2, 3, 4]);
+    expect((await call(test.app, "/img/not-a-sha", { cookie: session })).status).toBe(400);
+    expect((await call(test.app, `/img/${"c".repeat(64)}`, { cookie: session })).status).toBe(404);
   });
 
   it("overlays the caller's own pending commands without exposing them to another account", async () => {

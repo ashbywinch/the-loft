@@ -178,6 +178,9 @@ export async function loadContinuity() {
 }
 
 export function assetUrl(itemId, file) {
+  const item = state?.byId?.get(itemId);
+  const asset = (item?.assets ?? []).find((entry) => entry.file === file);
+  if (asset?.url) return asset.url;
   return `data/assets/${itemId}/${file}`;
 }
 

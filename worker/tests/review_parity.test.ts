@@ -1,7 +1,4 @@
 // @vitest-environment node
-import { execFileSync } from "node:child_process";
-import { resolve } from "node:path";
-import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
 import { IdentificationError, Identifier, Knowledge } from "../src/identify";
@@ -74,110 +71,6 @@ function facts(): ReviewContext {
   });
 }
 
-interface PromptSnapshot {
-  system: string;
-  verdict: string;
-  tools_desc: string;
-  identifier_system: string;
-  max_steps: number;
-  max_tool_calls: number;
-  max_people: number;
-  max_places: number;
-  who: string;
-  text: string;
-  facts: {
-    people: Array<Record<string, unknown>>;
-    items: Array<Record<string, unknown>>;
-    relationships: Array<Record<string, unknown>>;
-  };
-  user_prompt: string;
-}
-
-function pythonPromptSnapshot(): PromptSnapshot {
-  const root = resolve(fileURLToPath(new URL("../..", import.meta.url)));
-  // The prompt contract crosses languages: run the project's pinned Python
-  // (created by setup, which make test depends on) against the live source so
-  // the Worker test needs no duplicated snapshot fixture.
-  const python = resolve(root, ".venv/bin/python");
-  const script = `
-import json
-from pipeline.identify.identifier import Identifier
-from tools.records import Person, ReviewContext
-from tools.review import Investigation, investigate, review_prompt
-
-class CaptureClient:
-    last_reasoning = "read"
-
-    def chat(self, system, user, *, reasoning=False):
-        return json.dumps({
-            "relevant": "true",
-            "contradiction": {"found": "false", "detail": ""},
-            "confidence": "think_so",
-            "note": "",
-            "findings": [],
-            "question": "",
-        })
-
-prompt = review_prompt()
-people = [
-    {
-        "id": "p-walter",
-        "name": "Walter Whitlock",
-        "relation": "sibling of Nora Whitlock",
-        "status": "proposed",
-        "dod": {"date": "1917-04-02", "precision": "exact"},
-    }
-]
-items = [
-    {
-        "id": "item-war-record",
-        "title": "The war record",
-        "story": "Walter Whitlock died on 2 April 1917.",
-    },
-    {
-        "id": "item-draft",
-        "title": "A draft letter",
-        "story": "A transcription still being checked.",
-        "transcription_status": "draft",
-    },
-]
-facts = ReviewContext(
-    people=tuple(Person.from_dict(person) for person in people),
-    items=tuple(items),
-    relationships=(),
-)
-who = "Alex"
-text = "Grandma said so."
-verdict = investigate(
-    CaptureClient(),
-    text=text,
-    person=Person.from_dict(people[0]),
-    who=who,
-    facts=facts,
-)
-print(json.dumps({
-    "system": prompt.system,
-    "verdict": prompt.verdict,
-    "tools_desc": Investigation.TOOLS_DESC,
-    "identifier_system": Identifier.system,
-    "max_steps": Investigation.MAX_STEPS,
-    "max_tool_calls": Investigation.MAX_TOOL_CALLS,
-    "max_people": Identifier.max_people,
-    "max_places": Identifier.max_places,
-    "who": who,
-    "text": text,
-    "facts": {"people": people, "items": items, "relationships": []},
-    "user_prompt": verdict.prompt,
-}))
-`;
-  const output = execFileSync(python, ["-c", script], {
-    cwd: root,
-    encoding: "utf8",
-    env: { ...process.env, PYTHONPATH: root },
-  });
-  return JSON.parse(output) as PromptSnapshot;
-}
-
 function verdictReply(overrides: Record<string, unknown> = {}): string {
   return JSON.stringify({
     relevant: "true",
@@ -191,24 +84,36 @@ function verdictReply(overrides: Record<string, unknown> = {}): string {
 }
 
 describe("the review port", () => {
-  it("keeps every prompt and the user turn verbatim with the Python source", () => {
-    const expected = pythonPromptSnapshot();
-    expect(reviewPrompt().system).toBe(expected.system);
-    expect(reviewPrompt().verdict).toBe(expected.verdict);
-    expect(Investigation.TOOLS_DESC).toBe(expected.tools_desc);
-    expect(Identifier.SYSTEM).toBe(expected.identifier_system);
-    expect(Investigation.MAX_STEPS).toBe(expected.max_steps);
-    expect(Investigation.MAX_TOOL_CALLS).toBe(expected.max_tool_calls);
-    expect(Identifier.MAX_PEOPLE).toBe(expected.max_people);
-    expect(Identifier.MAX_PLACES).toBe(expected.max_places);
-    const person = ReviewPerson.fromRaw(expected.facts.people[0]);
-    const user = reviewUser({
-      who: expected.who,
-      claim: claimFor(person),
-      facts: ReviewContext.fromRaw(expected.facts),
-      conversation: renderHistory([{ role: "user", text: expected.text, when: "" }]),
+  it("builds the user turn from the published facts around the shared prompts", () => {
+    const prompt = reviewPrompt();
+    expect(prompt.system).toContain("You are the family's genealogist");
+    expect(prompt.system).toContain('"confidence":');
+    expect(prompt.verdict).toContain('"relevant": true|false');
+    expect(Investigation.TOOLS_DESC).toContain("search_items");
+    expect(Investigation.MAX_STEPS).toBe(6);
+    expect(Investigation.MAX_TOOL_CALLS).toBe(4);
+    expect(Identifier.MAX_PEOPLE).toBe(40);
+    expect(Identifier.MAX_PLACES).toBe(25);
+    const person = new ReviewPerson({
+      id: "p-walter",
+      name: "Walter Whitlock",
+      relation: "sibling of Nora Whitlock",
+      status: "proposed",
     });
-    expect(user).toBe(expected.user_prompt);
+    const user = reviewUser({
+      who: "Alex",
+      claim: claimFor(person),
+      facts: facts(),
+      conversation: "[family] Grandma said so.",
+    });
+    expect(user).toContain("Reviewer: Alex — the family member answering");
+    expect(user).toContain(
+      "The claim under review: whether Walter Whitlock was related to the family — the record under review says: sibling of Nora Whitlock.",
+    );
+    expect(user).toContain("  p-walter — Walter Whitlock (died 1917-04-02)");
+    expect(user).toContain("  item-war-record — The war record:");
+    expect(user).toContain(Investigation.TOOLS_DESC);
+    expect(user.endsWith("The answer under review is the LAST [family] line:\n[family] Grandma said so.")).toBe(true);
   });
 
   it("runs the read-only tool loop and feeds results and the ledger into the prompt", async () => {

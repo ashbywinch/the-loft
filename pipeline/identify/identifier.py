@@ -13,6 +13,7 @@ from pipeline.mention import Mention
 from pipeline.model.ai_client import AIClientError, json_object
 from tools.decision_basis import DecisionBasis
 from tools.memory import ChatClient, Knowledge
+from tools.prompt_text import PromptTexts
 from tools.records import Item, Person, Place
 
 logger = logging.getLogger(__name__)
@@ -31,27 +32,7 @@ class Identifier:
 
     max_people = 40
     max_places = 25
-    system = """\
-You read one document's transcription for a private family archive and list \
-the people and places it names.
-
-Return ONLY this JSON: {"people": [{"name": string, "match": string|null, \
-"quote": string}], "places": [{"name": string, "match": string|null, \
-"quote": string}]}
-
-- "name" is the name as the document uses it.
-- "match" is the id of the standing record the name refers to, or null.
-- "quote" is the document's own words that name the entity — never a
-  paraphrase.
-- Do not list a name the document does not contain.
-- Do not match a bare kinship term ("Mum", "Dad", "Gran", "Auntie") to a
-  record: the family's own word does not identify the person.
-- Do not match on the name alone when the match is uncertain — an unmatched
-  name becomes a proposal to create a record, which the family reviews.
-- Do not infer a relationship between two people, and do not add a fact the
-  document does not state.
-- Do not list the same entity twice.
-"""
+    system = PromptTexts.load().identifier_system
 
     def __init__(self, *, item: Item, text: str, knowledge: Knowledge) -> None:
         self._item: Item = item

@@ -26,6 +26,7 @@ from tools.memory import ElicitationError
 from tools.person_hit import PersonHit
 from tools.person_id_args import PersonIdArgs
 from tools.person_summary import PersonSummary
+from tools.prompt_text import PromptTexts
 from tools.records import Message, Person, ReviewContext
 from tools.review_verdict import ReviewVerdict
 from tools.search_query_args import SearchQueryArgs
@@ -343,38 +344,7 @@ class Investigation:
     VERDICT_AND_CORRECTION_TURNS = 3  # the loop's turns beyond the digs: the verdict, a correction, and slack
     MAX_TOOL_CALLS = 4  # the investigation's tool-call budget before the model must conclude
 
-    TOOLS_DESC = """You can investigate the archive with these READ-ONLY tools:
-
-- search_people({"query": "<name or relation text>"}): people whose name
-  matches, with their ids.
-- person({"id": "<person id>"}): one person's record — dates, relation,
-  status.
-- relationships({"id": "<person id>"}): the recorded family edges touching
-  that person.
-- attested({"id": "<person id>"}): the recorded items (letters, records,
-  stories) that mention the person — their attested facts.
-- search_items({"query": "<words to find — every word must appear>"}): the
-  recorded items whose text mentions them — follow a place or an event the
-  reviewer brings up (a visit, a town, a death).
-
-To call a tool, return ONLY JSON: {"tool": "<name>", "args": {...}}.
-The tool's result will be appended and you may call another. When you have
-enough to answer, return the verdict JSON.
-
-Deliberate in ONE short pass: at most four tool calls in one round, and
-each of the four decisions (leads, search, relevance, contradiction)
-made exactly once. After each tool call a "Facts already gathered"
-ledger is appended — it is deduplicated and last-value-wins: consult it
-and NEVER re-fetch a fact it already lists, and once it covers your
-planned leads, stop deliberating about further calls and emit the
-verdict. The ledger is only an INDEX of the tool results — it changes
-nothing about what counts as a finding: relationship/person lines in it
-are not evidence (the person-record rule), and a document the tools
-surfaced is STILL a finding to report even when the ledger lists it.
-Never re-analyse a decision
-you have already made, never re-plan a search you have already planned,
-and never restate the reviewer's statement back to yourself. If you
-catch yourself repeating a step, stop and emit the verdict."""
+    TOOLS_DESC = PromptTexts.load().review_tools
 
 
 def _claim(person: Person) -> str:
@@ -478,70 +448,9 @@ class ReviewPrompt:
 
 
 def review_prompt() -> ReviewPrompt:
-    """The static investigator prompt and the verdict schema — the schema is
-    in the INITIAL prompt, because revealing it only on the correction branch
-    made every first call fail once and doubled every exchange."""
-    prompt = (
-        "You are the family's genealogist — a friendly, professional researcher "
-        "talking to the family about their own archive.\n\n"
-        "Speak as the genealogist the family hired, in their language: say what "
-        "the records say in its own words ('the war record says…'). They should "
-        "never meet the system behind the answer — the statuses it keeps, its ids, "
-        "its schema, how it stores things — and when they use a word of their own, "
-        "use theirs back: understanding them matters more than plain wording.\n\n"
-        "Investigate with the read-only tools, then return the verdict. Never "
-        "derive a relationship, guess a kinship, or infer who the reviewer is "
-        "related to — the reviewer's words are recorded verbatim or not at all. "
-        "Write every word in English; quote a document in its own words.\n\n"
-        "Do not reword a decided sentence, list alternative questions, or "
-        "re-read your own draft."
-    )
-    verdict = (
-        '{"relevant": true|false, '
-        '"contradiction": {"found": true|false, "detail": "<the attested fact that '
-        'conflicts, or empty>"}, '
-        '"confidence": "<definitely|think_so|dont_know|think_not|definitely_not|unclear>", '
-        '"note": "<one short sentence in the family\'s terms when relevant; when not, only '
-        "the topic; never the reasoning or 'the reviewer'>\", "
-        '"findings": [{"text": "<one sentence in the family\'s voice (\'your recollection\', '
-        "'you said'), naming the specific document and its exact quoted sentence; never "
-        "'the records'/'the archive'/'the import'; never an absence; a person "
-        "record is not evidence; quote only verified, non-draft text; report a matching "
-        "item the reviewer's place or event names and ask if it is the same>\", "
-        '"item_id": "<the document id from the tool results>"}], '
-        '"question": "<the genealogist\'s next question in the family\'s words, or a short '
-        'conclusion when they have no knowledge and no lead; no process vocabulary>"}'
-    )
-    # the confidence field is the reviewer's certainty, not the model's — every
-    # value the schema offers is named here, or the model has to invent a mapping
-    verdict += (
-        "\nConfidence is the reviewer's own certainty, read from their words:\n"
-        "- they assert it -> definitely; they hedge it -> think_so;\n"
-        "- they deny it -> definitely_not; they hedge the denial -> think_not;\n"
-        "- they offer a guess they do not commit to -> unclear;\n"
-        "- they have nothing to go on -> dont_know ('I don't know', 'no idea', "
-        "'can't recall', 'I never knew'), and a reason for knowing nothing ('I "
-        "never met him', 'it was before my time') leaves it dont_know: a reason "
-        "is not a guess.\n"
-        "Their words always decide."
-    )
-    # a claim the reviewer cannot confirm is still the subject of their answer:
-    # the relevance verdict must not turn "I don't know" into an off-topic reply
-    verdict += (
-        "\nDo not treat 'I don't know' as off-topic: an answer addresses the claim "
-        "when it confirms, denies, doubts, or says the reviewer does not know; only "
-        "an answer about a different matter is off-topic."
-    )
-    # the verdict shape must be in the INITIAL prompt — the schema was only
-    # revealed in the correction branch, so every first call was rejected
-    # once before the shape appeared, doubling the cost of every exchange
-    prompt = prompt + "\n\nReturn ONLY the verdict JSON, in exactly this shape:\n" + verdict
-    prompt += (
-        "\n\nThe verdict MUST contain ALL of these keys, spelled exactly as written — "
-        "relevant, contradiction, confidence, note, findings, question — no others, "
-        "no misspellings, no missing keys (a misspelled key is a failed verdict)."
-    )
-    return ReviewPrompt(prompt, verdict)
+    """The investigator's static prompt and verdict schema from the shared text."""
+    texts = PromptTexts.load()
+    return ReviewPrompt(texts.review_system, texts.review_verdict)
 
 
 # the reviewer identity, the facts context, the history — a parameter object would add ceremony at the DI boundary

@@ -31,7 +31,11 @@ class ArchiveView:
         return None if item is None or item.status == "deleted" else item
 
     def read_content(self, item_id: str, filename: str) -> str | None:
-        data = self.store.items.content(item_id, filename.removesuffix(".txt"))
+        item = self.store.items.get(item_id)
+        kind = next((asset.kind for asset in item.assets if asset.file == filename), None) if item is not None else None
+        if kind not in Item.CONTENT_FILES:
+            kind = filename.removesuffix(".txt")
+        data = self.store.items.content(item_id, kind)
         return data.decode("utf-8") if data is not None else None
 
     def get_identity(self, name: str) -> PeopleTable | PlacesTable | OrgsTable | ThemesTable | ImportsTable | None:

@@ -32,10 +32,17 @@ while the laptop is off: the laptop applies the queued commands and
 republishes the read model when it returns.
 
 The Worker's code is `worker/`; `worker/wrangler.toml` carries the `DB` binding,
-the `loft.blueumbrella.net` routes and the deploy steps, and `schema/d1.sql`
-is its DDL. Its secrets are `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`,
-`SESSION_SECRET` and `WORKER_SERVICE_TOKEN`; the laptop's side is
-`THE_LOFT_REMOTE_URL` and `THE_LOFT_WORKER_SERVICE_TOKEN`.
+the `ARCHIVE` R2 bucket binding, the `loft.blueumbrella.net` routes and the
+deploy steps, and `schema/d1.sql` is its DDL. The static app deploys to the
+Cloudflare Pages project `the-loft` with `scripts/deploy-app.sh`; the Worker
+routes cover `/api/*`, `/auth/*`, `/internal/*`, `/img/*` and `/health`, and
+Pages serves the app shell for the other paths on the hostname. Its secrets are
+`GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `SESSION_SECRET` and
+`WORKER_SERVICE_TOKEN`; the laptop's side is `THE_LOFT_REMOTE_URL`,
+`THE_LOFT_WORKER_SERVICE_TOKEN`, and the R2 uploader's `THE_LOFT_R2_*` keys.
+`loft publish-read-model` publishes the dated release; the Worker resolves the
+newest complete folder by its manifest and serves `/api/release` and its
+manifest-listed files.
 
 ## The read model
 
@@ -68,7 +75,8 @@ The remote app's data is published to **R2**, served through **one origin**:
 
 - **Browse:** `index.json` (the cards), `people.json`, `places.json`,
   `orgs.json`, `themes.json`, `transcripts.json`, `search.json` (the published
-  search index), `continuity.json` (the last verified export); it references
+  search index), `continuity.json` (the last verified export) and `batches.json`
+  (batches, documents and pages metadata, without row sets); it references
   the global view images (`media/<sha>`). The app walks the API's collections
   once to warm its cache; there is no bulk endpoint.
 - **Review:** `review/index.json` (the open claims and the batch/document

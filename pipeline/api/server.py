@@ -49,6 +49,7 @@ from loft.live.import_reviews import sync_reviews
 from loft.live.item_writes import ItemWrites
 from loft.live.operational.continuity_file import write_continuity
 from loft.live.operational.last_verified import Continuity, ContinuityWire
+from loft.live.outbox import CommandRequest
 from loft.live.page_writes import PageWrites
 from loft.live.paths import read_database_enabled
 from loft.live.review_writes import ReviewWrites
@@ -1667,6 +1668,36 @@ class _Routes:
                 pending=pending,
             ).to_dict()
 
+    def _register_command_service_routes(self) -> None:
+        """The sync agent's local command-apply and cursor routes (service token gated)."""
+        app, live = self.app, self.live
+
+        @app.post("/internal/commands/apply")
+        def apply_command(body: Mapping[str, Any]) -> Any:
+            if live is None:
+                return JSONResponse({"error": "no live store is bound"}, status_code=503)
+            try:
+                request = CommandRequest.from_dict(body)
+            except ValueError as exc:
+                return JSONResponse({"error": str(exc)}, status_code=400)
+            outcome = live.apply_command(request)
+            return outcome.to_dict()
+
+        @app.get("/internal/sync/cursor")
+        def sync_cursor() -> Any:
+            if live is None:
+                return JSONResponse({"error": "no live store is bound"}, status_code=503)
+            return {"applied_through": live.applied_through()}
+
+        @app.post("/internal/sync/cursor")
+        def advance_sync_cursor(body: Mapping[str, Any]) -> Any:
+            if live is None:
+                return JSONResponse({"error": "no live store is bound"}, status_code=503)
+            seq = body.get("applied_through")
+            if isinstance(seq, bool) or not isinstance(seq, int) or seq < 0:
+                return JSONResponse({"error": "applied_through must be a non-negative integer"}, status_code=400)
+            return {"applied_through": live.advance_applied_through(seq)}
+
     def _register_pending_routes(self) -> None:
         """The sync pending merge, its received marker, and the projection files (the catch-all, last)."""
         app, data_dir, outbox, session_user = (
@@ -1820,6 +1851,7 @@ def build_app(
         routes._register_sync_decision_routes,
         routes._register_identify_routes,
         routes._register_identify_decide_route,
+        routes._register_command_service_routes,
         routes._register_pending_routes,
     ):
         register()

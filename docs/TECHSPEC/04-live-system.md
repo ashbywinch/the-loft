@@ -223,6 +223,12 @@ cursor: a decision has no version predicate, so a crash after the decision
 append and before the cursor advance would otherwise apply it twice. The
 outbox is a permanent append-only log, not a queue that is consumed.
 
+The sync agent's service routes are service-token gated like the Worker's:
+`POST /internal/commands/apply` applies one command idempotently through the
+write seam, and `GET`/`POST /internal/sync/cursor` read and monotonically
+advance `applied_through`. `loft sync` drains the outbox and records each
+command's result (`applied`, `parked` or `rejected`) back to D1.
+
 ```mermaid
 sequenceDiagram
   autonumber

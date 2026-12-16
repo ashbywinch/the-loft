@@ -54,6 +54,9 @@ describe("the remote release data base", () => {
           json: async () => ({ authenticated: true, email: "aria@example.com", person: "p-aria" }),
         };
       }
+      if (url === "/api/release") {
+        return { ok: true, status: 200, json: async () => ({ release: "20261215T120000000000Z" }) };
+      }
       const bodies = {
         "/api/release/index.json": { generated: "2026-12-15", items: [] },
         "/api/release/people.json": { people: [], relationships: [] },
@@ -80,6 +83,7 @@ describe("the remote release data base", () => {
     expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
       "/api/bootstrap",
       "/api/auth/me",
+      "/api/release",
       "/api/release/index.json",
       "/api/release/people.json",
       "/api/release/places.json",
@@ -89,6 +93,30 @@ describe("the remote release data base", () => {
       "/api/release/transcripts.json",
       "/api/release/search.json",
     ]);
+  });
+
+  it("reports a missing published release instead of failing on a data file", async () => {
+    const fetchMock = vi.fn(async (url) => {
+      if (url === "/api/bootstrap") return { ok: false, status: 404, json: async () => ({}) };
+      if (url === "/api/auth/me") {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ authenticated: true, email: "aria@example.com", person: "p-aria" }),
+        };
+      }
+      if (url === "/api/release") {
+        return {
+          ok: false,
+          status: 404,
+          json: async () => ({ detail: "no read-model release has been published" }),
+        };
+      }
+      throw new Error(`unexpected fetch ${url}`);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    await expect(loadBootstrap()).rejects.toThrow("no read-model release has been published");
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual(["/api/bootstrap", "/api/auth/me", "/api/release"]);
   });
 });
 

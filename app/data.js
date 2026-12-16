@@ -28,14 +28,29 @@ async function fetchOptionalJson(url, fallback) {
   }
 }
 
+async function problemDetail(response, fallback) {
+  let detail = "";
+  try {
+    const body = await response.json();
+    detail = String(body.detail || body.error || "");
+  } catch {
+    // a non-JSON failure still falls back to the status line
+  }
+  return detail || fallback;
+}
+
 async function loadRemoteRelease() {
   const meRes = await fetch("/api/auth/me", { cache: "no-cache", headers: { Accept: "application/json" } });
   if (meRes.status === 404 || meRes.status === 410) return { noApi: true };
   if (!meRes.ok) {
-    throw new Error(`loadData: /api/auth/me -> ${meRes.status}`);
+    throw new Error(await problemDetail(meRes, `loadData: /api/auth/me -> ${meRes.status}`));
   }
   const me = await meRes.json();
   if (!me.authenticated) return { signedIn: false };
+  const releaseRes = await fetch("/api/release", { cache: "no-cache", headers: { Accept: "application/json" } });
+  if (!releaseRes.ok) {
+    throw new Error(await problemDetail(releaseRes, `loadData: /api/release -> ${releaseRes.status}`));
+  }
   const base = "/api/release/";
   const [index, people, places, themes, imports, continuity] = await Promise.all([
     fetchJson(`${base}index.json`),
@@ -101,14 +116,7 @@ export async function loadBootstrap() {
   if (res.status === 403) return { signedIn: true, notAMember: true };
   if (!res.ok) {
     // Surface the operator's remedy, not an internal status code.
-    let detail = "";
-    try {
-      const body = await res.json();
-      detail = String(body.detail || body.error || "");
-    } catch {
-      // a non-JSON failure still falls back to the status line below
-    }
-    throw new Error(detail || `bootstrap -> ${res.status}`);
+    throw new Error(await problemDetail(res, `bootstrap -> ${res.status}`));
   }
   const payload = await res.json();
   const items = payload.index?.items ?? [];

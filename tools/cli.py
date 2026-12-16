@@ -48,6 +48,8 @@ from loft.live.stage_writes import StageWrites, import_classes
 from loft.live.store import LiveStore
 from loft.live.tables import EventsTable
 from loft.live.verify import Gates, Projections, tree_digest
+from pipeline.api.account_mirror import AccountMirror
+from pipeline.api.remote_accounts import RemoteAccounts, RemoteAccountsError
 from pipeline.api.server import Server, ServerConfig, build_app, lan_addresses
 from pipeline.api.sync import reprocess_page_transcription
 from pipeline.model.ai_client import AIClient, AIClientError
@@ -357,9 +359,10 @@ def cmd_account(args: argparse.Namespace) -> int:
         print(f"account: {error}")
         return 1
     try:
+        mirror = AccountMirror(store, RemoteAccounts.from_env())
         action = args.account_action
         if action == "invite":
-            account = store.accounts.invite(
+            account = mirror.invite(
                 args.email,
                 args.person,
                 role=args.role,
@@ -367,19 +370,22 @@ def cmd_account(args: argparse.Namespace) -> int:
             )
             print(f"account: invited {account.email} as {account.role} for {account.person_id} ({account.account_id})")
         elif action == "link":
-            account = store.accounts.link_person(args.account_id, args.person)
+            account = mirror.link(args.account_id, args.person)
             print(f"account: linked {account.email} to {account.person_id}")
         elif action == "disable":
-            account = store.accounts.disable(args.account_id)
+            account = mirror.disable(args.account_id)
             print(f"account: disabled {account.email} ({account.account_id})")
         elif action == "enable":
-            account = store.accounts.enable(args.account_id)
+            account = mirror.enable(args.account_id)
             print(f"account: enabled {account.email} ({account.account_id})")
+        elif action == "sync":
+            accounts = mirror.sync()
+            print(f"account: synced {len(accounts)} remote account(s)")
         else:
             for account in store.accounts.all():
                 state = "disabled" if account.disabled_at else "active"
                 print(f"{account.account_id}\t{account.email}\t{account.person_id}\t{account.role}\t{state}")
-    except LiveError as error:
+    except (LiveError, RemoteAccountsError) as error:
         print(f"account: {error}")
         return 1
     finally:
@@ -932,6 +938,8 @@ def _account_command(sub: Any) -> None:
     pe = _command(actions, name="enable", help_text="re-enable an account", fn=cmd_account)
     pe.add_argument("account_id", help="the account id")
     pe.add_argument("--path", default=str(default_database_path()))
+    psync = _command(actions, name="sync", help_text="mirror the remote Worker's accounts", fn=cmd_account)
+    psync.add_argument("--path", default=str(default_database_path()))
     plist = _command(actions, name="list", help_text="list the mirrored accounts", fn=cmd_account)
     plist.add_argument("--path", default=str(default_database_path()))
 

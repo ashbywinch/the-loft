@@ -31,7 +31,7 @@ help:
 	@echo "  ${GREEN}make serve${NC}        Serve app/ on the LAN — open the printed address on any device"
 	@echo "  ${GREEN}make install${NC}      Install the nightly export/backup timer (user systemd)"
 	@echo "  ${GREEN}make lint${NC}         Check code quality (ruff + eslint)"
-	@echo "  ${GREEN}make typecheck${NC}    Static type check (pyrefly, Python tools)"
+	@echo "  ${GREEN}make typecheck${NC}    Static type check (pyrefly + Worker tsc)"
 	@echo "  ${GREEN}make test${NC}         Run tests (lint + typecheck gate; pytest + vitest)"
 	@echo "  ${GREEN}make format${NC}       Auto-fix formatting issues"
 	@echo "  ${GREEN}make coverage${NC}     Run tests with coverage report"
@@ -84,6 +84,7 @@ lint-github: setup
 
 typecheck: setup
 	@$(PYTHON) scripts/pyrefly-lock.py check --pyrefly-config pyrefly.toml
+	@$(NPM) run typecheck
 
 # After a deliberate diagnostic change, commit the refresh (the lock fails
 # on STALE baseline entries — an error the code no longer produces).

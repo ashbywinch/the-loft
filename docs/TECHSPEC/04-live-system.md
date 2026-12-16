@@ -356,8 +356,11 @@ An uninvited email gets `403` and a log line.
 **The laptop's internal routes.** A Worker service token (bearer) gates
 `GET /internal/outbox?since=`, `POST /internal/outbox/{id}/result`,
 `GET /internal/messages?since=`, `GET /internal/accounts?since=`,
-`POST /internal/accounts`, and `POST /internal/accounts/{id}/person`. They
-are not part of the public API.
+`POST /internal/accounts`, `POST /internal/accounts/{id}/person`,
+`POST /internal/accounts/{id}/disable` and
+`POST /internal/accounts/{id}/enable`. They are not part of the public API.
+The accounts list's `since` cursor is the row's `updated_at` (inclusive; the
+mirror is idempotent).
 
 ### 17.6 Read paths
 

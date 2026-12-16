@@ -130,6 +130,8 @@ def test_account_commands_are_wired() -> None:
     assert args.fn.__name__ == "cmd_account" and args.email == "aria@example.com" and args.person == "p-aria"
     assert build_parser().parse_args(["account", "disable", "acct-1"]).fn.__name__ == "cmd_account"
     assert build_parser().parse_args(["account", "list"]).fn.__name__ == "cmd_account"
+    sync_args = build_parser().parse_args(["account", "sync"])
+    assert sync_args.fn.__name__ == "cmd_account" and sync_args.account_action == "sync"
 
 
 def test_an_account_can_be_invited_disabled_and_listed_from_the_cli(

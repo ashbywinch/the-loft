@@ -11,7 +11,8 @@ CREATE TABLE accounts (
                CHECK (status IN ('invited', 'active', 'disabled')),
   invited_at   TEXT NOT NULL,
   activated_at TEXT,
-  last_seen_at TEXT
+  last_seen_at TEXT,
+  updated_at   TEXT NOT NULL         -- the internal accounts sync cursor
 );
 
 CREATE TABLE auth_sessions (

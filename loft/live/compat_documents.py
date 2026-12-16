@@ -17,6 +17,7 @@ from document.document import DocumentStatus
 from loft.live.document_row import DocumentState
 from loft.live.protocols import BatchStore
 from pipeline.artefacts import BatchArtefacts
+from pipeline.batch_record import BatchRecord
 from pipeline.boundary import Boundary
 from pipeline.confirmation import Confirmation
 from pipeline.registry import load_batch, record_path
@@ -49,14 +50,50 @@ class BoundariesCompatibility:
         carries the review."""
         self._write_record(batch_id, self._boundaries(batch_id))
 
+    def write_status(self, batch_id: str, status: str) -> None:
+        """Requeue the record from the live rows — the correction's export,
+        never reading the old registry record when the batch row exists."""
+        record = self._record(batch_id, self._boundaries(batch_id))
+        if record.status == status and not record.started_at:
+            return
+        record.status = status
+        record.started_at = ""
+        record.started_pid = 0
+        record.started_host = ""
+        self._write(record)
+
     def _boundaries(self, batch_id: str) -> list[Boundary]:
         return [self._boundary(document) for document in self.store.documents.for_batch(batch_id)]
 
     def _write_record(self, batch_id: str, boundaries: list[Boundary]) -> None:
-        record = load_batch(batch_id, self.registry_dir)
-        record.boundaries = boundaries
+        self._write(self._record(batch_id, boundaries))
+
+    def _record(self, batch_id: str, boundaries: list[Boundary]) -> BatchRecord:
+        batch = self.store.batches.get(batch_id)
+        if batch is None:
+            record = load_batch(batch_id, self.registry_dir)
+            record.boundaries = boundaries
+            return record
+        pages = {str(scan.page_id).split("/", 1)[1]: str(scan.sha256) for scan in self.store.batches.scans(batch_id)}
+        return BatchRecord(
+            batch_id=str(batch.batch_id),
+            path=Path(str(batch.path)),
+            label=str(batch.label),
+            source=str(batch.source),
+            status=str(batch.status),
+            arrived_at=str(batch.arrived_at),
+            started_at=str(batch.started_at),
+            started_pid=int(batch.started_pid),
+            started_host=str(batch.started_host),
+            pages=pages,
+            fingerprint=[str(sha) for sha in batch.fingerprint],
+            boundaries=boundaries,
+            content_changed=bool(batch.content_changed),
+        )
+
+    def _write(self, record: BatchRecord) -> None:
         _ = PipelineStore(self.registry_dir).write(
-            record_path(batch_id, self.registry_dir).name,
+            record_path(record.batch_id, self.registry_dir).name,
             json.dumps(record.to_dict(), indent=1, ensure_ascii=False) + "\n",
         )
 

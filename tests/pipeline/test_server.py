@@ -12,6 +12,7 @@ import threading
 import urllib.error
 import urllib.request
 from collections.abc import Iterator
+from dataclasses import replace
 from pathlib import Path
 from typing import Any, override
 
@@ -22,13 +23,16 @@ from loft.live.claim_row import ClaimOpening
 from loft.live.import_identity import sync_from_archive
 from loft.live.store import LiveStore
 from pipeline.api import auth
+from pipeline.api.account_mirror import AccountMirror
+from pipeline.api.remote_account import RemoteAccount
+from pipeline.api.remote_accounts import RemoteAccounts
 from pipeline.api.server import ServerConfig, create_server
 from pipeline.api.session_user import SessionUser
 from pipeline.api.sync import Outbox
 from pipeline.registry import load_batch
 from tools.archive import Archive
 from tools.memory import ElicitationError
-from tools.records import Item, validate_identity
+from tools.records import Item, Person, validate_identity
 from tools.store import ImmutableStoreError, MemoryStore
 
 
@@ -646,6 +650,68 @@ def test_a_live_account_must_be_invited_and_resolves_to_its_person(
     status, raw = live_server.get("/api/auth/me", cookie=_other_cookie())
     me = _json.loads(raw.decode("utf-8"))
     assert me["is_family"] is False and me["person"] is None
+
+
+def test_a_remote_synced_account_uses_the_lan_mirror(tmp_path: Path) -> None:
+    """D1: an account linked back to the Worker mirrors into SQLite and the
+    LAN gate resolves its person like any other invited account."""
+
+    class _Remote(RemoteAccounts):
+        def __init__(self) -> None:
+            super().__init__("https://loft.example", "token")
+            self.row = RemoteAccount(
+                account_id="acct-cousin",
+                email="remote-cousin@example.com",
+                subject="google-sub",
+                person_id=None,
+                role="viewer",
+                status="active",
+                invited_at="2026-12-14T12:00:00+00:00",
+                activated_at="2026-12-14T12:01:00+00:00",
+                last_seen_at="2026-12-14T12:02:00+00:00",
+                updated_at="2026-12-15T12:00:00+00:00",
+            )
+
+        @override
+        def accounts(self, *, since: str | None = None) -> tuple[RemoteAccount, ...]:
+            return (self.row,)
+
+        @override
+        def link_person(self, account_id: str, person_id: str) -> RemoteAccount:
+            self.row = replace(self.row, person_id=person_id)
+            return self.row
+
+    live = LiveStore.in_memory(app_version="test")
+    try:
+        fixture = ServerFixture(make_app_data(tmp_path), MemoryStore(), live=live)
+        try:
+            with live.change(actor="import") as change:
+                change.people.save(
+                    Person.from_dict(
+                        {
+                            "id": "p-remote-cousin",
+                            "name": "Remote Cousin",
+                            "email": "remote-cousin@example.com",
+                        }
+                    )
+                )
+            remote = _Remote()
+            synced = AccountMirror(live, remote).sync()
+            assert [account.account_id for account in synced] == ["acct-cousin"]
+            assert remote.row.person_id == "p-remote-cousin"
+            cookie = (
+                f"{auth.GoogleOAuth.COOKIE_NAME}="
+                f"{auth.session_cookie(SessionUser('remote-cousin@example.com', 'Remote Cousin', ''))}"
+            )
+            status, raw = fixture.get("/api/auth/me", cookie=cookie)
+            me = json.loads(raw.decode("utf-8"))
+            assert status == 200 and me["person"] == "p-remote-cousin" and me["is_family"] is True
+            status, _ = fixture.get("/api/sync/batches", cookie=cookie)
+            assert status == 200
+        finally:
+            fixture.close()
+    finally:
+        live.close()
 
 
 def test_logout_revokes_the_session_at_once(live_server: ServerFixture) -> None:
@@ -2247,12 +2313,18 @@ def _seed_row_page(fixture: ServerFixture, batch_id: str = "adopt-0001", status:
 
 def _seed_live_row_page(fixture: ServerFixture) -> None:
     """The row page in the work tree AND the live store — B4a's flipped host."""
+    from loft.live.adopt_writes import batch_state_of, scans_of
+    from loft.live.document_writes import DocumentWrites
     from loft.live.page_row import PageState
+    from pipeline.boundary import Boundary
     from pipeline.rows_reading import RowsReading
 
     _seed_row_page(fixture)
     live = fixture.live
     assert live is not None
+    record = load_batch("adopt-0001", fixture.registry_dir)
+    with live.change(actor="import") as change:
+        change.batches.save(batch_state_of(record), scans_of(record))
     with live.change(actor="import") as change:
         change.pages.save(
             PageState(
@@ -2266,6 +2338,7 @@ def _seed_live_row_page(fixture: ServerFixture) -> None:
             ),
             reading=RowsReading.from_dict({**_ROW_PAGE_READING, "words": _ROW_PAGE_WORDS["words"]}),
         )
+    DocumentWrites(live).group("adopt-0001", [Boundary(pages=["p1.jpg"], greeting="Chère Maman.", signoff=None)])
 
 
 def test_a_live_row_adjustment_writes_one_change_and_the_work_files(live_server: ServerFixture) -> None:
@@ -2410,6 +2483,143 @@ def test_page_links_are_one_change_and_the_drafts_carry_them(live_server: Server
     assert status == 200
     document = _json.loads(raw.decode("utf-8"))["documents"][0]
     assert document["links"]["p1.jpg"] == [{"insertion_row": 2, "target_row": 1, "char_offset": 4, "state": "proposed"}]
+
+
+def test_live_review_routes_read_the_rows_not_the_work_tree(live_server: ServerFixture) -> None:
+    """C8: with the live store bound the served batches, drafts and page image
+    come from the rows — corrupt work-tree and registry decoys are never read."""
+    import json as _json
+
+    from loft.live.adopt_writes import batch_state_of, scans_of
+    from loft.live.document_writes import DocumentWrites
+    from loft.live.page_row import PageState
+    from loft.live.page_writes import PageWrites
+    from pipeline.batch_record import BatchRecord
+    from pipeline.boundary import Boundary
+    from pipeline.rows_reading import RowsReading
+
+    live = live_server.live
+    assert live is not None
+    pile = live_server.data_dir.parent / "scans" / "adopt-0001"
+    pile.mkdir(parents=True)
+    Image.new("RGB", (260, 400), (200, 180, 150)).save(pile / "p1.jpg", "JPEG")
+    record = BatchRecord(
+        batch_id="adopt-0001",
+        path=pile,
+        label="Live batch",
+        status="review",
+        arrived_at="2026-12-15T08:00:00+00:00",
+        pages={"p1.jpg": "hash-1"},
+        fingerprint=["hash-1"],
+    )
+    with live.change(actor="import") as change:
+        change.batches.save(batch_state_of(record), scans_of(record))
+    reading = {
+        **_ROW_PAGE_READING,
+        "lines": [
+            {
+                "index": 0,
+                "text": "live text",
+                "box": [50, 400, 550, 500],
+                "orientation": 0,
+                "box_source": "reader",
+                "words": [],
+            }
+        ],
+        "words": _ROW_PAGE_WORDS["words"],
+    }
+    with live.change(actor="import") as change:
+        change.pages.save(
+            PageState(
+                page_id="adopt-0001/p1.jpg",
+                image_asset_id="adopt-0001/p1.jpg",
+                sha256="hash-1",
+                revision=1,
+                rotation=0,
+                category="writing",
+                status="rows_pending",
+            ),
+            reading=RowsReading.from_dict(reading),
+        )
+    DocumentWrites(live).group("adopt-0001", [Boundary(pages=["p1.jpg"], greeting="Live greeting", signoff=None)])
+    # decoys: any work-tree or registry read would parse corrupt JSON / serve DECOY
+    guess = live_server.work_dir / "adopt-0001" / "ocr-guess"
+    guess.mkdir(parents=True)
+
+    def poison() -> None:
+        for name, content in {
+            "boundaries.json": "not-json",
+            "p1.txt": "DECOY",
+            "p1.rows.json": "not-json",
+            "p1.words.json": "not-json",
+            ".jobs.json": "not-json",
+            "p1.row-adjustments.json": "not-json",
+            "p1.rows-adjusted.json": "not-json",
+        }.items():
+            (guess / name).write_text(content, encoding="utf-8")
+        live_server.registry_dir.mkdir(parents=True, exist_ok=True)
+        (live_server.registry_dir / "adopt-0001.json").write_text("not-json", encoding="utf-8")
+
+    poison()
+    status, body = live_server.post(
+        "/api/sync/batch/adopt-0001/page/p1.jpg/row-adjustments",
+        {"lines": [[[0.05, 0.278], [0.55, 0.278]]]},
+    )
+    assert status == 200, body
+    assert body["rows"]
+    writes = PageWrites(live)
+    _ = writes.start_job("adopt-0001/p1.jpg", "reread", actor="pipeline")
+    _ = writes.fail_job("adopt-0001/p1.jpg", "the re-read failed", actor="pipeline")
+    poison()
+
+    status, raw = live_server.get("/api/sync/batches", cookie=live_server.cookie)
+    assert status == 200
+    batch = _json.loads(raw.decode("utf-8"))["batches"][0]
+    assert batch["label"] == "Live batch"
+    assert batch["pages_pending"] == []
+    assert batch["documents_ready"] == [0]
+    assert batch["boundaries"][0]["greeting"] == "Live greeting"
+
+    status, raw = live_server.get("/api/sync/batch/adopt-0001/drafts", cookie=live_server.cookie)
+    assert status == 200
+    payload = _json.loads(raw.decode("utf-8"))
+    assert payload["label"] == "Live batch"
+    assert payload["processing"] == {"p1.jpg": "failed"}
+    document = payload["documents"][0]
+    assert document["greeting"] == "Live greeting"
+    assert "live text" in document["texts"]["p1.jpg"]
+    assert "DECOY" not in document["texts"]["p1.jpg"]
+    assert document["row_adjustments"]["p1.jpg"]["lines"] == [[[0.05, 0.278], [0.55, 0.278]]]
+    assert document["adjusted_rows"]["p1.jpg"]["rows"]
+    assert document["ticks"] == {"p1.jpg": {}}
+    assert document["links"] == {"p1.jpg": []}
+
+    # the page image falls back to the live batch path, never the registry file
+    status, raw = live_server.get("/api/sync/batch/adopt-0001/page/p1.jpg", cookie=live_server.cookie)
+    assert status == 200
+    assert raw[:4] == b"RIFF" and raw[8:12] == b"WEBP"
+
+    # confirmation reads and writes the live document, not the decoy registry
+    status, body = live_server.post(
+        "/api/sync/confirmations",
+        {
+            "batch_id": "adopt-0001",
+            "doc_index": 1,
+            "pages": ["p1.jpg"],
+            "greeting": "Live greeting",
+            "signoff": None,
+            "status": "confirmed",
+            "confirmed_at": "2026-12-15T09:00:00Z",
+            "title": "A live letter",
+            "date": "1963-05-14",
+            "date_precision": "exact",
+            "text": "live text",
+        },
+    )
+    assert status == 200, body
+    confirmed = live.documents.require("adopt-0001/doc-1")
+    assert confirmed.status == "confirmed"
+    assert confirmed.title == "A live letter"
 
 
 def test_page_review_state_routes_refuse_a_bad_request(live_server: ServerFixture) -> None:

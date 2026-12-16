@@ -33,6 +33,7 @@ Instructions for AI agents working in this repo. Humans can read this too.
 | Product requirements, scope, personas | `docs/PRD/PRD.md` |
 | Architecture, stack, data model, decisions | `docs/TECHSPEC.md` (the index; components in `docs/TECHSPEC/`) |
 | The remote API — resource endpoints, pagination, idempotency, the outbox mapping | `docs/TECHSPEC/04-live-system.md` §17.5.1–17.6.2 |
+| The remote Worker (Google OAuth, D1 accounts, internal account routes) and the laptop mirror | `worker/` (`worker/src/remote_app.ts`, `worker/wrangler.toml`); `schema/d1.sql`; `pipeline/api/account_mirror.py`; `docs/TECHSPEC/00-deployments.md` ("The remote backend app", "Authentication") |
 | Pipeline stages, stage completion (the live row), and per-page recovery (`make pipeline ARGS="process\|review\|printed <batch>"`) | `docs/TECHSPEC/03-import-and-pipeline.md` §16.14.2 |
 | Layout / geometry experiments ledger (the ink work's measured findings) | `docs/PLAN/geometry-experiments-log.md` |
 | Serving the app — foreground `make serve`; the supervised hub spec that survives daemon restarts | `README.md` (Quick Start → "Supervised dev server") |

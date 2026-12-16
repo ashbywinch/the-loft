@@ -77,7 +77,6 @@ from pipeline.api.narrator import Narrator
 from pipeline.api.ok_answer import OkAnswer
 from pipeline.api.page_processing_answer import PageProcessingAnswer
 from pipeline.api.page_review_state import (
-    DocumentReviewState,
     LinksRequest,
     PageReviewStateAnswer,
     ReviewTarget,
@@ -93,6 +92,7 @@ from pipeline.api.review_start_answer import ReviewStartAnswer
 from pipeline.api.review_start_request import ReviewStartRequest
 from pipeline.api.review_text_answer import ReviewTextAnswer
 from pipeline.api.review_text_request import ReviewTextRequest
+from pipeline.api.review_view import ReviewView
 from pipeline.api.rotate_page_request import RotatePageRequest
 from pipeline.api.row_adjustments_answer import RowAdjustmentsAnswer
 from pipeline.api.save_answer import SaveAnswer
@@ -328,28 +328,41 @@ def _refusal(status_code: int, refusal: Exception | str) -> JSONResponse:
     return JSONResponse(ErrorAnswer(str(refusal)).to_dict(), status_code=status_code)
 
 
-def _document_review_state(
-    batch_id: str,
-    pages: list[str],
-    live: BatchStore | None,
-    reviewer: str | None,
-) -> DocumentReviewState | None:
-    """The signed-in reviewer's ticks and the page's insertion links for the
-    draft payload (C5e-v-ii): a device switch restores them. A file-only
-    server has no live page records to read."""
-    if live is None:
-        return None
-    ticks: dict[str, dict[str, str]] = {}
-    links: dict[str, list[dict[str, Any]]] = {}
-    for page_name in pages:
-        page_id = page_id_of(batch_id, page_name)
-        ticks[page_name] = {
-            str(check.ordinal): check.state
-            for check in live.pages.checks(page_id)
-            if check.reviewer_person_id == reviewer
-        }
-        links[page_name] = [link.to_dict() for link in live.pages.links(page_id)]
-    return DocumentReviewState(ticks=ticks, links=links)
+# lucidlint: ignore record-shape the drafts wire; the same payload draft_payloads builds
+def _file_draft_documents(
+    record: Any,
+    raw_documents: list[dict[str, Any]],
+    readings: BatchReadings,
+) -> list[dict[str, Any]]:
+    """The file-archive fallback's review documents: only text documents and
+    their TEXT pages, with the registry boundary's status and facts laid over
+    the grouping's draft and the row-check readiness derived from the files."""
+    by_pages = {tuple(boundary.pages): boundary for boundary in (record.boundaries or [])}
+    documents: list[dict[str, Any]] = []
+    for document in raw_documents:
+        texts = document.get("texts") or {}
+        if not texts:
+            continue
+        text_pages = [page for page in document.get("pages", []) if page in texts]
+        pages_ready = [
+            page
+            for page in text_pages
+            if readings.page_status(page) in (PageStatus.ROWS_ADJUSTED, PageStatus.TRANSCRIPTS_PROPOSED)
+        ]
+        boundary = by_pages.get(tuple(document.get("pages", [])))
+        boundary_fields = boundary.to_dict() if boundary is not None else {}
+        boundary_status = boundary.status if boundary is not None else None
+        documents.append(
+            {
+                **document,
+                **boundary_fields,
+                "pages": text_pages,
+                "status": boundary_status or Document.DRAFT,
+                "pages_ready": pages_ready,
+                "ready": bool(text_pages) and len(pages_ready) == len(text_pages),
+            }
+        )
+    return documents
 
 
 @dataclass
@@ -1056,19 +1069,23 @@ class _Routes:
 
     def _register_sync_batches_route(self) -> None:
         """The sync agent’s batch list and its drafts."""
-        app, session_user, work_dir, registry_dir = (
+        app, session_user, work_dir, registry_dir, live = (
             self.app,
             self.session_user,
             self.work_dir,
             self.registry_dir,
+            self.live,
         )
 
         @app.get("/api/sync/batches")
         def sync_batches(request: Request) -> Any:
             """Every adopted batch, newest first — the review surface's batch
-            list (the batch label + status ride the registry record), each with
-            the pages waiting in the "Check the rows" queue."""
+            list (the batch label + status ride the registry record or the live
+            batch row), each with the pages waiting in the "Check the rows"
+            queue."""
             _require_signed_in(session_user, request, message="sign in to read the batches")
+            if live is not None:
+                return {"batches": ReviewView(live).batches()}
             if not registry_dir.parent.is_dir():
                 # The workspace (the Loft disk) is unmounted: an operator error,
                 # not "no review work" — the hub must say so instead of silently
@@ -1138,54 +1155,20 @@ class _Routes:
             mine = narrator(request)
             reviewer = mine.person if mine is not None else None
             try:
-                record = load_batch(batch_id, registry_dir)
-                # the REGISTRY's boundary is the review's record: its status,
-                # the item it became, and the confirmation's facts (title,
-                # date, precision). The work-file boundary is the grouping's
-                # draft, so the record's entry is laid over it: a reopened
-                # document shows the facts the archive holds rather than an
-                # empty strip.
-                by_pages = {tuple(b.pages): b for b in (record.boundaries or [])}
-                # The transcription review shows only documents with a text
-                # page, and only their TEXT pages: a photo carries no
-                # transcription to check. A photo-only item has nothing to
-                # transcribe — it belongs to the people/places identification
-                # flow, which reads the same structure with no filter (the
-                # photo docs stay "review" until that flow claims them). The
-                # picture side of a two-sided item stays in the structure; the
-                # review just does not page through it.
-                documents: list[dict[str, Any]] = []
-                for document in draft_payloads(batch_id, work_dir):
-                    texts = document.get("texts") or {}
-                    if not texts:
-                        continue
-                    text_pages = [p for p in document.get("pages", []) if p in texts]
-                    readings = BatchReadings(work_dir, batch_id)
-                    # the transcription stage runs on checked rows: a page still
-                    # carrying draft rows is not reviewable words yet, and a
-                    # strip-era page has no reading to check at all
-                    # a printed page is ready when its direct read exists: it has
-                    # no rows to check: its stage-5 text exists
-                    pages_ready = [
-                        p
-                        for p in text_pages
-                        if readings.page_status(p) in (PageStatus.ROWS_ADJUSTED, PageStatus.TRANSCRIPTS_PROPOSED)
-                    ]
-                    boundary = by_pages.get(tuple(document.get("pages", [])))
-                    review_state = _document_review_state(batch_id, text_pages, live, reviewer)
-                    documents.append(
-                        {
-                            **document,
-                            **(boundary.to_dict() if boundary is not None else {}),
-                            # the review pages through TEXT pages only, whatever
-                            # the boundary's full set
-                            "pages": text_pages,
-                            "status": (boundary.status if boundary is not None else None) or Document.DRAFT,
-                            "pages_ready": pages_ready,
-                            "ready": bool(text_pages) and len(pages_ready) == len(text_pages),
-                            **(review_state.to_dict() if review_state is not None else {}),
-                        }
+                if live is not None:
+                    view = ReviewView(live)
+                    record_label = view.label(batch_id)
+                    documents = view.documents(batch_id, reviewer)
+                    processing = view.processing(batch_id)
+                else:
+                    record = load_batch(batch_id, registry_dir)
+                    record_label = record.label
+                    documents = _file_draft_documents(
+                        record,
+                        draft_payloads(batch_id, work_dir),
+                        BatchReadings(work_dir, batch_id),
                     )
+                    processing = page_job_state(batch_id, work_dir)
                 raw_doc = request.query_params.get("doc")
                 raw_page = request.query_params.get("page")
                 if raw_doc is not None or raw_page is not None:
@@ -1221,9 +1204,9 @@ class _Routes:
                     documents = [chosen]
                 return BatchDraftsAnswer(
                     batch_id=batch_id,
-                    label=record.label,
+                    label=record_label,
                     documents=documents,
-                    processing=page_job_state(batch_id, work_dir),
+                    processing=processing,
                 ).to_dict()
             except ValueError as exc:
                 return JSONResponse({"error": str(exc)}, status_code=400)
@@ -1250,23 +1233,65 @@ class _Routes:
         else:
             set_page_job(batch_id, page, state, self.work_dir)
 
+    def _reprocess_page(self, batch_id: str, page: str) -> None:
+        """Re-run a page's transcription in a background thread — the async
+        half of the rotate and re-read routes (one way through the reprocess
+        seam). The reprocess owns the page's job state itself: it clears it on
+        success, marks it failed on error."""
+        work_dir = self.work_dir
+        registry_dir = self.registry_dir
+        live = self.live
+        read_projection = self.read_projection
+
+        def _job() -> None:
+            try:
+                people = [
+                    str(p["name"]) for p in read_projection(filename="people.json", key="people") if p.get("name")
+                ]
+                places = [
+                    str(p["name"]) for p in read_projection(filename="places.json", key="places") if p.get("name")
+                ]
+                label = None
+                if live is not None:
+                    batch_state = live.batches.get(batch_id)
+                    label = batch_state.label if batch_state is not None else None
+                else:
+                    with contextlib.suppress(RegistryError):
+                        label = load_batch(batch_id, registry_dir).label
+                reprocess_page_transcription(
+                    batch_id,
+                    page,
+                    work_dir,
+                    registry_dir=registry_dir,
+                    people=people,
+                    places=places,
+                    label=label,
+                    set_job=lambda state: self._mark_page_job(batch_id, page, state),
+                )
+            # The background thread's terminal handler — logger.exception
+            # lucidlint: ignore swallow is the observable surface; the thread ends
+            except Exception:
+                logger.exception("reprocess failed for %s/%s", batch_id, page)
+
+        threading.Thread(target=_job, daemon=True).start()
+
     def _register_sync_page_routes(self) -> None:
         """The sync agent’s page reads and its reprocess/rotate/reread actions."""
-        app, archive, session_user, work_dir, registry_dir, _read_projection, _reprocess = (
+        app, archive, session_user, work_dir, registry_dir, _reprocess, live = (
             self.app,
             self.archive,
             self.session_user,
             self.work_dir,
             self.registry_dir,
-            self.read_projection,
             self.reprocess,
+            self.live,
         )
 
         def _start_processing(batch_id: str, page: str) -> PageProcessingAnswer:
             """Record the job and hand the page to the reprocess seam — the
             rotate and re-read routes' one way through."""
             self._begin_page_job(batch_id, page)
-            (_reprocess or _reprocess_page)(batch_id, page)
+            (_reprocess or self._reprocess_page)(batch_id, page)
             return PageProcessingAnswer(batch_id=batch_id, page=page, processing=True)
 
         @app.get("/api/sync/batch/{batch_id}/page/{page:path}")
@@ -1283,11 +1308,18 @@ class _Routes:
                 # a photo/drawing page skips orientation entirely (the grouping
                 # scorer puts the postcard's picture side into its document —
                 # the review surface must still see the image)
-                try:
-                    record = load_batch(batch_id, registry_dir)
-                except RegistryError:
-                    return JSONResponse({"error": f"no such batch: {batch_id}"}, status_code=404)
-                source = record.path / page
+                if live is not None:
+                    batch_state = live.batches.get(batch_id)
+                    if batch_state is None:
+                        return JSONResponse({"error": f"no such batch: {batch_id}"}, status_code=404)
+                    batch_folder = Path(str(batch_state.path))
+                else:
+                    try:
+                        record = load_batch(batch_id, registry_dir)
+                    except RegistryError:
+                        return JSONResponse({"error": f"no such batch: {batch_id}"}, status_code=404)
+                    batch_folder = record.path
+                source = batch_folder / page
                 if not source.is_file():
                     return JSONResponse({"error": "no such page"}, status_code=404)
             try:
@@ -1299,40 +1331,6 @@ class _Routes:
                 logger.exception("view image failed for %s/%s", batch_id, page)
                 image = source
             return FileResponse(image)
-
-        def _reprocess_page(batch_id: str, page: str) -> None:
-            """Re-run a page's transcription in a background thread — the async
-            half of the rotate and re-read routes (one way through the reprocess
-            seam). The reprocess owns the page's job state itself: it clears it
-            on success, marks it failed on error."""
-
-            def _job() -> None:
-                try:
-                    people = [
-                        str(p["name"]) for p in _read_projection(filename="people.json", key="people") if p.get("name")
-                    ]
-                    places = [
-                        str(p["name"]) for p in _read_projection(filename="places.json", key="places") if p.get("name")
-                    ]
-                    label = None
-                    with contextlib.suppress(RegistryError):
-                        label = load_batch(batch_id, registry_dir).label
-                    reprocess_page_transcription(
-                        batch_id,
-                        page,
-                        work_dir,
-                        registry_dir=registry_dir,
-                        people=people,
-                        places=places,
-                        label=label,
-                        set_job=lambda state: self._mark_page_job(batch_id, page, state),
-                    )
-                # The background thread's terminal handler — logger.exception
-                # lucidlint: ignore swallow is the observable surface; the thread ends
-                except Exception:
-                    logger.exception("reprocess failed for %s/%s", batch_id, page)
-
-            threading.Thread(target=_job, daemon=True).start()
 
         @app.post("/api/sync/batch/{batch_id}/page/{page:path}/rotate")
         def sync_rotate_page(batch_id: str, page: str, request: Request, body: Mapping[str, Any] | None = None) -> Any:

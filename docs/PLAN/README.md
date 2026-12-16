@@ -31,4 +31,5 @@ the item.
 | `design-decisions.md` | the decision register |
 | `review-backlog.md` | the whole-repo review's findings and their fixes — all fixed; a record of the review, not remaining work |
 | `lucidlint-review-log.md`, `lucidlint-snag.md` | lucidlint integration records |
+| `pipeline-db-measurements.md` | the C8 / spike-31 50k-page synthetic measurement (DB size, write time, backup size, lock-hold) and its reproducible command |
 | `test-port-ledger.md` | the rewrite's coverage ledger — every existing suite's disposition, port increment and new home; the rule is `REWRITE-PLAN.md` |

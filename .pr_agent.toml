@@ -18,6 +18,12 @@ model = "openai/dynamic/fallback2"  # the handler strips the "openai/" prefix an
 # shortened. 128k is the window the gateway's route answers within.
 custom_model_max_tokens = 128000
 max_model_tokens = 128000
+# Bound the thinking budget so reasoning cannot spend the whole completion
+# limit and leave the review without a YAML answer. The dynamic route id is not
+# in LiteLLM's model metadata, so list it to make reasoning_effort reach the
+# gateway as a request parameter.
+reasoning_effort = "low"
+additional_reasoning_effort_models = ["dynamic/fallback2"]
 ai_timeout = 1800
 fallback_models = []
 repo_context_from_default_branch = true  # the standards come from main: a PR must not supply the rule it is judged by

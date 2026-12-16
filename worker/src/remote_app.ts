@@ -7,17 +7,14 @@ import { WorkerConfig } from "./config";
 import { deleteCookieHeader, readCookie, serializeCookie } from "./cookies";
 import { isoAt, randomToken } from "./encoding";
 import { escapeHtml, jsonResponse, parseJsonBody, problemResponse } from "./http";
+import { Logger } from "./logger";
 import { GoogleOAuth, OAuthError } from "./oauth";
 import { OAuthRequest, OAuthStateCodec } from "./oauth_state";
 import { ReadApi } from "./read_api";
 import { ReleaseStore } from "./release_store";
 import { SESSION_TTL_SECONDS, SessionStore } from "./session_store";
 
-export interface Logger {
-  info(message: string): void;
-  warn(message: string): void;
-  error(message: string): void;
-}
+export type { Logger } from "./logger";
 
 export interface RemoteAppDeps {
   fetchImpl?: typeof fetch;
@@ -77,7 +74,7 @@ export class RemoteApp {
     this.accounts = new AccountStore(config.db);
     this.sessions = new SessionStore(config.db);
     this.releases = new ReleaseStore(config.archive);
-    this.reads = new ReadApi(config, this.releases, new CommandStore(config.db));
+    this.reads = new ReadApi(config, this.releases, new CommandStore(config.db, this.logger), this.logger);
     this.oauth = new GoogleOAuth({
       clientId: config.googleClientId,
       clientSecret: config.googleClientSecret,

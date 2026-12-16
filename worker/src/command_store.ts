@@ -1,6 +1,7 @@
 /** The D1 command outbox read side: pending commands and operation status. */
 
 import { D1Database } from "./d1";
+import { Logger } from "./logger";
 
 export interface PendingCommand {
   command_id: string;
@@ -34,20 +35,26 @@ interface OperationRow {
   applied_at: string | null;
 }
 
-function parsePayload(raw: string): Record<string, unknown> {
-  try {
-    const parsed: unknown = JSON.parse(raw);
-    if (parsed !== null && typeof parsed === "object" && !Array.isArray(parsed)) {
-      return parsed as Record<string, unknown>;
-    }
-  } catch {
-    // A malformed payload cannot overlay a read; leave the resource unedited.
-  }
-  return {};
-}
-
 export class CommandStore {
-  constructor(private readonly db: D1Database) {}
+  constructor(
+    private readonly db: D1Database,
+    private readonly logger: Logger,
+  ) {}
+
+  private parsePayload(commandId: string, raw: string): Record<string, unknown> {
+    try {
+      const parsed: unknown = JSON.parse(raw);
+      if (parsed !== null && typeof parsed === "object" && !Array.isArray(parsed)) {
+        return parsed as Record<string, unknown>;
+      }
+      this.logger.error(`command ${commandId} has a non-object payload; ignoring it for the overlay`);
+    } catch (error) {
+      this.logger.error(
+        `command ${commandId} has invalid JSON payload (${String(error)}); ignoring it for the overlay`,
+      );
+    }
+    return {};
+  }
 
   async pendingForAccount(accountId: string): Promise<PendingCommand[]> {
     const result = await this.db
@@ -62,7 +69,7 @@ export class CommandStore {
       kind: row.kind,
       target_kind: row.target_kind,
       target_id: row.target_id,
-      payload: parsePayload(row.payload_json),
+      payload: this.parsePayload(row.command_id, row.payload_json),
     }));
   }
 

@@ -5,6 +5,7 @@ import { CommandStore, PendingCommand } from "./command_store";
 import { WorkerConfig } from "./config";
 import { base64UrlDecode, base64UrlEncode, sha256Hex } from "./encoding";
 import { jsonResponse, problemResponse } from "./http";
+import { Logger } from "./logger";
 import { PublishedRelease, ReleaseStore } from "./release_store";
 
 type JsonObject = Record<string, unknown>;
@@ -63,13 +64,14 @@ export class ReadApi {
     private readonly config: WorkerConfig,
     private readonly releases: ReleaseStore,
     private readonly commands: CommandStore,
+    private readonly logger: Logger,
   ) {}
 
   async handle(request: Request, url: URL, account: Account): Promise<Response | null> {
     try {
       return await this.route(request, url, account);
     } catch (error) {
-      void error;
+      this.logger.error(`read model: ${String(error)}`);
       return problemResponse(502, "Bad Gateway", "the read model could not be served");
     }
   }
@@ -138,7 +140,8 @@ export class ReadApi {
     let release: PublishedRelease | null;
     try {
       release = await this.releases.current();
-    } catch {
+    } catch (error) {
+      this.logger.error(`read model: ${String(error)}`);
       return problemResponse(502, "Bad Gateway", "the read-model release could not be read");
     }
     if (!release) {

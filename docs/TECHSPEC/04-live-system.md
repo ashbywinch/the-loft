@@ -231,7 +231,9 @@ command's result (`applied`, `parked` or `rejected`) back to D1. The transcript
 mirror pulls `GET /internal/messages?since=` from the Worker and applies each
 row through the service's `POST /internal/messages/apply`, advancing
 `messages_through` through `GET`/`POST /internal/messages/cursor` only after
-the row's canonical `review_messages` write committed.
+the row's canonical `review_messages` write committed. Each pulled row carries
+its D1 session's kind so a first mirrored message creates the local session
+with that kind rather than a default.
 
 ```mermaid
 sequenceDiagram

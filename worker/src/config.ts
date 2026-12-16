@@ -1,9 +1,11 @@
 /** The Worker's environment bindings and validated configuration. */
 
 import { D1Database } from "./d1";
+import { R2Bucket } from "./r2";
 
 export interface Env {
   DB: D1Database;
+  ARCHIVE: R2Bucket;
   GOOGLE_CLIENT_ID?: string;
   GOOGLE_CLIENT_SECRET?: string;
   SESSION_SECRET?: string;
@@ -15,6 +17,7 @@ export class ConfigError extends Error {}
 
 export class WorkerConfig {
   readonly db: D1Database;
+  readonly archive: R2Bucket;
   readonly googleClientId: string;
   readonly googleClientSecret: string;
   readonly sessionSecret: string;
@@ -24,6 +27,7 @@ export class WorkerConfig {
   constructor(env: Env) {
     const missing: string[] = [];
     if (!env.DB) missing.push("DB");
+    if (!env.ARCHIVE) missing.push("ARCHIVE");
     if (!env.GOOGLE_CLIENT_ID?.trim()) missing.push("GOOGLE_CLIENT_ID");
     if (!env.GOOGLE_CLIENT_SECRET?.trim()) missing.push("GOOGLE_CLIENT_SECRET");
     if (!env.SESSION_SECRET?.trim()) missing.push("SESSION_SECRET");
@@ -43,6 +47,7 @@ export class WorkerConfig {
       throw new ConfigError(`PUBLIC_URL must be an http(s) URL: ${publicUrl}`);
     }
     this.db = env.DB;
+    this.archive = env.ARCHIVE;
     this.googleClientId = env.GOOGLE_CLIENT_ID!.trim();
     this.googleClientSecret = env.GOOGLE_CLIENT_SECRET!.trim();
     this.sessionSecret = env.SESSION_SECRET!.trim();

@@ -7,6 +7,7 @@ import { DatabaseSync } from "node:sqlite";
 
 import { WorkerConfig } from "../src/config";
 import { D1Database, D1PreparedStatement } from "../src/d1";
+import { R2Bucket, R2ListOptions, R2ListResult, R2ObjectBody } from "../src/r2";
 import { RemoteApp } from "../src/remote_app";
 
 const SCHEMA = readFileSync(new URL("../../schema/d1.sql", import.meta.url), "utf8");
@@ -121,6 +122,64 @@ export class GoogleFixture {
   }
 }
 
+export class FakeR2Bucket implements R2Bucket {
+  readonly objects: Map<string, Uint8Array> = new Map();
+  private readonly decoder = new TextDecoder();
+
+  private body(bytes: Uint8Array): R2ObjectBody {
+    return {
+      text: async () => this.decoder.decode(bytes),
+      json: async <T>() => JSON.parse(this.decoder.decode(bytes)) as T,
+      arrayBuffer: async () => new Uint8Array(bytes).buffer,
+    };
+  }
+
+  async get(key: string): Promise<R2ObjectBody | null> {
+    const bytes = this.objects.get(key);
+    return bytes ? this.body(bytes) : null;
+  }
+
+  async put(key: string, value: string | ArrayBuffer | Uint8Array): Promise<void> {
+    if (typeof value === "string") {
+      this.objects.set(key, new TextEncoder().encode(value));
+    } else if (value instanceof Uint8Array) {
+      this.objects.set(key, new Uint8Array(value));
+    } else {
+      this.objects.set(key, new Uint8Array(value));
+    }
+  }
+
+  async delete(keys: string | string[]): Promise<void> {
+    for (const key of Array.isArray(keys) ? keys : [keys]) {
+      this.objects.delete(key);
+    }
+  }
+
+  async list(options: R2ListOptions = {}): Promise<R2ListResult> {
+    const prefix = options.prefix ?? "";
+    const delimiter = options.delimiter;
+    const objects = [];
+    const prefixes = new Set<string>();
+    for (const key of [...this.objects.keys()].sort()) {
+      if (!key.startsWith(prefix)) {
+        continue;
+      }
+      const rest = key.slice(prefix.length);
+      if (delimiter && rest.includes(delimiter)) {
+        const index = rest.indexOf(delimiter);
+        prefixes.add(prefix + rest.slice(0, index + delimiter.length));
+      } else {
+        objects.push({ key });
+      }
+    }
+    return { objects, truncated: false, delimitedPrefixes: [...prefixes] };
+  }
+
+  seed(key: string, text: string): void {
+    this.objects.set(key, new TextEncoder().encode(text));
+  }
+}
+
 export class TestLogger {
   infos: string[] = [];
   warnings: string[] = [];
@@ -142,6 +201,7 @@ export class TestLogger {
 export interface Harness {
   app: RemoteApp;
   db: SqliteD1;
+  bucket: FakeR2Bucket;
   google: GoogleFixture;
   logger: TestLogger;
   now: number;
@@ -151,11 +211,13 @@ export interface Harness {
 
 export function createHarness(): Harness {
   const db = new SqliteD1();
+  const bucket = new FakeR2Bucket();
   const logger = new TestLogger();
   const nowRef = { value: Date.parse("2026-12-15T12:00:00.000Z") };
   const google = new GoogleFixture();
   const config = new WorkerConfig({
     DB: db,
+    ARCHIVE: bucket,
     GOOGLE_CLIENT_ID: "client-id",
     GOOGLE_CLIENT_SECRET: "client-secret",
     SESSION_SECRET: "session-secret",
@@ -170,6 +232,7 @@ export function createHarness(): Harness {
   return {
     app,
     db,
+    bucket,
     google,
     logger,
     get now() {

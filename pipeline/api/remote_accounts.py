@@ -21,17 +21,6 @@ class RemoteAccountsError(RuntimeError):
     """A remote account request failed or its endpoint is not configured."""
 
 
-def _urllib_transport(method: str, url: str, headers: dict[str, str], body: bytes | None) -> RemoteResponse:
-    request = urllib.request.Request(url, data=body, headers=headers, method=method)
-    try:
-        with urllib.request.urlopen(request, timeout=15) as response:
-            return RemoteResponse(int(response.status), response.read())
-    except urllib.error.HTTPError as error:
-        return RemoteResponse(int(error.code), error.read())
-    except (urllib.error.URLError, OSError) as error:
-        raise RemoteAccountsError(f"remote accounts request failed: {error}") from error
-
-
 def _problem_detail(raw: bytes) -> str | None:
     try:
         parsed = json.loads(raw.decode("utf-8"))
@@ -51,6 +40,7 @@ class RemoteAccounts:
 
     URL_ENV: ClassVar[str] = "THE_LOFT_REMOTE_URL"
     TOKEN_ENV: ClassVar[str] = "THE_LOFT_WORKER_SERVICE_TOKEN"
+    USER_AGENT: ClassVar[str] = "the-loft-remote-accounts/1.0"
 
     def __init__(self, base_url: str, token: str, *, transport: Transport | None = None) -> None:
         base_url = base_url.strip().rstrip("/")
@@ -59,7 +49,22 @@ class RemoteAccounts:
             raise RemoteAccountsError(f"the remote accounts endpoint needs {self.URL_ENV} and {self.TOKEN_ENV}")
         self.base_url: str = base_url
         self.token: str = token
-        self._transport: Transport = transport or _urllib_transport
+        self._transport: Transport = transport or self._urllib_transport
+
+    def _urllib_transport(self, method: str, url: str, headers: dict[str, str], body: bytes | None) -> RemoteResponse:
+        request = urllib.request.Request(
+            url,
+            data=body,
+            headers={"User-Agent": self.USER_AGENT, **headers},
+            method=method,
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=15) as response:
+                return RemoteResponse(int(response.status), response.read())
+        except urllib.error.HTTPError as error:
+            return RemoteResponse(int(error.code), error.read())
+        except (urllib.error.URLError, OSError) as error:
+            raise RemoteAccountsError(f"remote accounts request failed: {error}") from error
 
     @classmethod
     def from_env(

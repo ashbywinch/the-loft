@@ -429,4 +429,23 @@ describe("Rows.adjust", () => {
     const rows = Rows.fromWords(words, PAGE_SIZE).adjust(drawn(line(100, 400, 115)));
     expect(rows.flatMap((row) => row.wordBoxes).map((b) => b.x0)).toEqual([100]);
   });
+
+  it("rejects non-finite wire numbers loudly", () => {
+    expect(() => PageSize.fromDict({ width: Number.NaN, height: 100 })).toThrow(/width/);
+    expect(() => PageSize.fromDict({ width: "100", height: 100 })).toThrow(/width/);
+    expect(() => Rectangle.fromDict({ x0: 0, y0: 0, x1: Number.POSITIVE_INFINITY, y1: 10 })).toThrow(/x1/);
+    expect(() => Rectangle.fromDict({ x0: "0", y0: 0, x1: 10, y1: 10 })).toThrow(/x0/);
+    expect(() => Word.fromDict({ x0: 0, y0: Number.NaN, x1: 10, y1: 10 })).toThrow(/y0/);
+    expect(() => Word.fromDict({ x0: 0, y0: 0, x1: 10, y1: 10, line: "1" })).toThrow(/line/);
+    expect(() => Word.fromDict({ x0: 0, y0: 0, x1: 10, y1: 10, baseline: Number.NaN })).toThrow(/baseline/);
+    expect(() =>
+      Row.fromDict({
+        id: "seg-1",
+        kind: "body",
+        number: Number.NaN,
+        word_boxes: [],
+        band: { x0: 0, y0: 0, x1: 10, y1: 10 },
+      }),
+    ).toThrow(/number/);
+  });
 });

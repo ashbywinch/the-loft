@@ -439,14 +439,14 @@ reviewer checks rows on. The one-page comparison (view vs original, per-row
 text) is the gate; if the view is not good enough, the page waits for the
 laptop. There is no second, higher-resolution review tier.
 
-**The prompts.** The Python review/memory/identify prompts and the verdict
-loop are ported to TS; the published facts and the prompt templates are the
-contract. The review and identification prompt text lives once in
-`worker/src/review/prompt_text.json` and
-`worker/src/identify/identifier_prompt.json`, read by both the Python
-implementations (`tools/prompt_text.py`) and the Worker modules, so the two
-languages cannot drift; a parity test runs the PRD's review cases against
-both.
+**The prompts and engine.** The review and identification prompt text, tool
+loop and identification resolution live once in TypeScript:
+`worker/src/review/`, `worker/src/identify/`, and their prompt JSON files.
+The Worker runs that engine for remote requests against the published facts;
+the laptop's local service runs the same bundled engine for LAN requests
+through the Node bridge (`worker/src/engine_bridge.ts`) against live facts, so
+both surfaces use the same implementation and the prompts cannot drift. The
+PRD review cases test the shared engine.
 
 ### 17.6.2 The read API
 

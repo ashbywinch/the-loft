@@ -9,7 +9,7 @@ delegating every behavior to that shared engine through the Node bridge.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, cast
+from typing import Any, Protocol
 
 from tools.decision_basis import DecisionBasis
 from tools.item_hit import ItemHit
@@ -27,6 +27,15 @@ from tools.transcript import render_history
 ToolHit = PersonHit | PersonSummary | ItemHit
 ToolEntry = ToolHit | dict[str, Any]
 ToolResult = ToolError | ToolNote | ToolHit | list[ToolEntry]
+
+
+class DeliberatingClient(Protocol):
+    """The model seam: a chat call and the deliberation the reply carried."""
+
+    @property
+    def last_reasoning(self) -> str: ...
+
+    def chat(self, system: str, user: str, *, reasoning: bool = False) -> str: ...
 
 
 @dataclass(frozen=True)
@@ -109,7 +118,7 @@ def review_prompt() -> ReviewPrompt:
 
 # lucidlint: ignore long-param-list the investigation's inputs are the test/eval and server signature
 def investigate(
-    client: Any,
+    client: DeliberatingClient,
     *,
     text: str,
     person: Person,
@@ -138,15 +147,18 @@ def _tool_result(tool: str, raw: Any) -> ToolResult:
             return ToolNote.from_dict(raw)
         if tool == "person":
             return PersonSummary.from_dict(raw)
-        return cast(ToolResult, raw)
+        return ToolError(f"unexpected result from tool {tool}")
     if isinstance(raw, list):
         entries = [entry for entry in raw if isinstance(entry, dict)]
         if tool == "search_people":
             return [PersonHit.from_dict(entry) for entry in entries]
         if tool in ("attested", "search_items"):
             return [ItemHit.from_dict(entry) for entry in entries]
-        return cast(list[ToolEntry], entries)
-    return raw
+        edges: list[ToolEntry] = []
+        for entry in entries:
+            edges.append({str(key): value for key, value in entry.items()})
+        return edges
+    return ToolError(f"unexpected result from tool {tool}")
 
 
 def run_tool(

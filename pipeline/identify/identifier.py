@@ -11,7 +11,7 @@ from dataclasses import dataclass, replace
 
 from pipeline.identification import Identification
 from pipeline.identify.identification_error import IdentificationError
-from tools.memory import Knowledge
+from tools.memory import ChatClient, Knowledge
 from tools.records import Item, Person, Place
 from tools.shared_engine import EngineBridgeError, SharedEngine
 
@@ -33,7 +33,7 @@ class Identifier:
         self._text: str = text
         self._knowledge: Knowledge = knowledge
 
-    def read(self, client: object) -> Identification:
+    def read(self, client: ChatClient) -> Identification:
         """The document's people and places through the shared engine."""
         try:
             raw = SharedEngine.run(

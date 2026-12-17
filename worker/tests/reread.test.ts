@@ -380,6 +380,7 @@ describe("the remote re-read Worker route", () => {
     seedRelease(test, { words: [] });
     const session = await signedIn(test);
     expect((await reread(test, session, { key: "k-no-words" })).status).toBe(422);
+    expect(test.bucket.gets.some((key) => key.startsWith("media/"))).toBe(false);
 
     harness?.close();
     const noModel = setup();

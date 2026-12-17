@@ -236,6 +236,9 @@ export class RereadApi {
         "the remote re-read needs the AI — no model client is configured",
       );
     }
+    if (!isJsonObject(page.reading) || !Array.isArray(page.reading.words) || page.reading.words.length === 0) {
+      return problemResponse(422, "Unprocessable Entity", "the page has no published words to re-read");
+    }
     const image = await this.viewImageDataUrl(release, page.pageId);
     if (image instanceof Response) {
       return image;

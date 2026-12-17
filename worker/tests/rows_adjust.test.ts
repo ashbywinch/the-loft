@@ -6,6 +6,7 @@ import { PageSize, Rectangle, Row, RowAdjustments, Rows, Traces, Word } from "..
 
 const FIXTURE = new URL("../../tests/fixtures/page01-rows-gold/", import.meta.url);
 const BOXES = new URL("../../tests/fixtures/page01-wordseg/boxes.json", import.meta.url);
+const PARITY = new URL("../../tests/fixtures/row-adjust-parity.json", import.meta.url);
 const PAGE_SIZE = new PageSize(1000, 1000);
 
 function readJson(url: URL): Record<string, unknown> {
@@ -113,6 +114,20 @@ describe("Rows.adjust", () => {
     ]);
     const rows = Rows.fromWords(words, PAGE_SIZE).adjust(drawn(line(100, 400, 200), line(100, 400, 220)));
     expect(rows).toHaveLength(2);
+  });
+
+  it("matches the shared Python/Worker parity fixture exactly", () => {
+    const raw = readJson(PARITY) as {
+      page_size: Record<string, unknown>;
+      words: Array<Record<string, unknown>>;
+      lines: Array<Array<[number, number]>>;
+      rows: { rows: Array<Record<string, unknown>> };
+    };
+    const page = PageSize.fromDict(raw.page_size);
+    const words = raw.words.map((record) => Word.fromDict(record));
+    const adjustments = RowAdjustments.fromDict({ lines: raw.lines });
+    const built = Rows.fromWords(words, page).adjust(adjustments);
+    expect(Rows.toDict(built)).toEqual(raw.rows);
   });
 
   it("reproduces the adjudicated fixture rows", () => {

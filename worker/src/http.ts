@@ -23,6 +23,19 @@ export function problemResponse(status: number, title: string, detail: string, h
 
 export type ParsedBody = { ok: true; value: Record<string, unknown> } | { ok: false; status: number; detail: string };
 
+export function parseIfMatch(header: string | null): number | null {
+  if (!header) {
+    return null;
+  }
+  const trimmed = header.trim();
+  const withoutWeak = trimmed.startsWith("W/") ? trimmed.slice(2) : trimmed;
+  const quoted = /^"(\d+)"$/.exec(withoutWeak);
+  if (quoted) {
+    return Number(quoted[1]);
+  }
+  return /^\d+$/.test(withoutWeak) ? Number(withoutWeak) : null;
+}
+
 export async function parseJsonBody(request: Request, maxBytes = 64 * 1024): Promise<ParsedBody> {
   const raw = await request.text();
   if (raw.length > maxBytes) {

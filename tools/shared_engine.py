@@ -11,6 +11,7 @@ from __future__ import annotations
 import contextlib
 import dataclasses
 import json
+import select
 import subprocess
 from collections.abc import Mapping
 from pathlib import Path
@@ -84,6 +85,7 @@ class SharedEngine:
 
     BRIDGE: Path = Path(__file__).resolve().parent.parent / "worker" / "dist" / "engine_bridge.js"
     NODE: str = "node"
+    READ_TIMEOUT_SECONDS: float = 30.0
 
     @classmethod
     def wire(cls, value: Any) -> Any:
@@ -128,6 +130,13 @@ class SharedEngine:
             process.stdin.write(json.dumps(cls.wire(request), ensure_ascii=False, default=str) + "\n")
             process.stdin.flush()
             while True:
+                ready, _, _ = select.select([process.stdout], [], [], cls.READ_TIMEOUT_SECONDS)
+                if not ready:
+                    process.kill()
+                    raise EngineBridgeError(
+                        "bridge",
+                        f"the shared engine did not answer within {cls.READ_TIMEOUT_SECONDS:g}s",
+                    )
                 raw = process.stdout.readline()
                 if not raw:
                     stderr = process.stderr.read() if process.stderr is not None else ""
@@ -135,7 +144,15 @@ class SharedEngine:
                         "bridge",
                         "the shared engine exited without a result" + (f": {stderr.strip()[:400]}" if stderr else ""),
                     )
-                event = BridgeEvent.from_mapping(json.loads(raw))
+                try:
+                    parsed = json.loads(raw)
+                except json.JSONDecodeError as exc:
+                    process.kill()
+                    raise EngineBridgeError("bridge", f"the shared engine sent invalid JSON: {exc}") from exc
+                if not isinstance(parsed, Mapping):
+                    process.kill()
+                    raise EngineBridgeError("bridge", "the shared engine sent a non-object message")
+                event = BridgeEvent.from_mapping(parsed)
                 if event.kind == "chat":
                     reply = cls._model_reply(client, event)
                     process.stdin.write(json.dumps(cls.wire(reply), ensure_ascii=False) + "\n")

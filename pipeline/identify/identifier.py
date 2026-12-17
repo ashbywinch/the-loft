@@ -7,7 +7,7 @@ shared wire result back into the archive's typed records.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from pipeline.identification import Identification
 from pipeline.identify.identification_error import IdentificationError
@@ -54,13 +54,15 @@ class Identifier:
             if not isinstance(entry, dict):
                 continue
             record = Person.from_dict(entry)
-            people.append(people_by_id.get(record.id, record))
+            existing = people_by_id.get(record.id)
+            people.append(existing if existing is not None else replace(record, status="proposed"))
         places: list[Place] = []
         for entry in raw.get("places", []):
             if not isinstance(entry, dict):
                 continue
             record = Place.from_dict(entry)
-            places.append(places_by_id.get(record.id, record))
+            existing = places_by_id.get(record.id)
+            places.append(existing if existing is not None else replace(record, status="proposed"))
         return Identification(
             item_id=str(raw.get("item_id") or self._item.id),
             people=tuple(people),

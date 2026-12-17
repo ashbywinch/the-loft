@@ -118,6 +118,8 @@ def investigate(
     history: tuple[Message, ...] = (),
 ) -> ReviewVerdict:
     """Run the shared investigation loop with the Python client as transport."""
+    if not str(text or "").strip():
+        raise ElicitationError("no answer given")
     result = _call(
         "investigate",
         InvestigateInput(text=text, person=person, who=who, facts=facts, history=list(history)),
@@ -151,7 +153,6 @@ def run_tool(
     tool: str,
     args: Any | None,
     facts: ReviewContext,
-    search: Any | None = None,  # noqa: ARG001 — kept for the old test-facing signature
 ) -> ToolResult:
     """One read-only tool call through the shared engine's harness."""
     raw = SharedEngine.run("run_tool", ToolCallInput(tool=tool, args=args, facts=facts))

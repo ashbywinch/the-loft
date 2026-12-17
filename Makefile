@@ -35,10 +35,10 @@ help:
 	@echo "  ${GREEN}make test${NC}         Run tests (lint + typecheck gate; pytest + vitest)"
 	@echo "  ${GREEN}make format${NC}       Auto-fix formatting issues"
 	@echo "  ${GREEN}make coverage${NC}     Run tests with coverage report"
-	@echo "  ${GREEN}make evals${NC}        Run the real-model evals (pytest -m eval; the gateway config comes from .env + CLOUDFLARE_AIGATEWAY_TOKEN via scripts/model-env.sh)"
+	@echo "  ${GREEN}make evals${NC}        Run the real-model evals (pytest -m eval + Worker vitest evals; the gateway config comes from .env + CLOUDFLARE_AIGATEWAY_TOKEN via scripts/model-env.sh)"
 	@echo "  ${GREEN}make verify${NC}       Run the archive-quality data checks (pytest -m archive — the drift guard, completeness, no-PII)"
 	@echo "  ${GREEN}make eval-changed${NC} Run only the evals the current changes affect"
-	@echo "  ${GREEN}make eval${NC}         One eval flow: make eval ARGS=\"-k arc\" (see pyproject's eval markers)"
+	@echo "  ${GREEN}make eval${NC}         One Python eval flow: make eval ARGS=\"-k ...\" (see pyproject's eval markers)"
 	@echo "  ${GREEN}make scan-docs${NC}    Scan documents from the FF-680W into ~/loft/inbox (ARGS=\"--job …\")"
 	@echo "  ${GREEN}make scan-photos${NC}  Scan photos from the FF-680W into ~/loft/inbox (ARGS=\"--job …\")"
 	@echo "  ${GREEN}make adopt${NC}        Register a user scan folder in the registry in place (ARGS=\"<folder> --label …\")"
@@ -105,6 +105,7 @@ coverage: setup lint typecheck
 # is set once, for every child). See the script's header.
 evals: setup
 	@scripts/model-env.sh $(PYTHON) -m pytest -m eval -q $(ARGS)
+	@scripts/model-env.sh $(NPM) run test:evals
 
 # lucidlint (github.com/ashbywinch/lucidlint) — the deterministic code-health
 # gate, wired from its own repo per the project decision (2026-08-16, user):
@@ -185,8 +186,13 @@ no-pii: setup
 
 eval-changed: setup
 	@MARKERS=$$($(PYTHON) tools/affected_evals.py); \
+	WORKER_CHANGED=$$( { git diff --name-only; git diff --cached --name-only; git diff --name-only origin/main 2>/dev/null || true; } | grep -E '^(worker/src/(review|identify)/|worker/src/(review_api|prompt_text|model_client|json_object)\.ts|worker/evals/)' | sort -u || true); \
+	if [ -n "$$WORKER_CHANGED" ]; then \
+		echo "running the Worker review/identify evals"; \
+		scripts/model-env.sh $(NPM) run test:evals; \
+	fi; \
 	if [ "$$MARKERS" = "none" ]; then \
-		echo "no evals affected by the current changes"; \
+		if [ -z "$$WORKER_CHANGED" ]; then echo "no evals affected by the current changes"; fi; \
 	else \
 		echo "running the affected evals ($$MARKERS)"; \
 		scripts/model-env.sh $(PYTHON) -m pytest -m "(eval or archive) and ($$MARKERS)" -q; \

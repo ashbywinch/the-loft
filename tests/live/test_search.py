@@ -23,7 +23,6 @@ from loft.live.items import ContentInput
 from loft.live.search import SearchSource
 from loft.live.store import LiveStore
 from tools.archive import Archive
-from tools.item_search import ItemSearch
 from tools.projection import projection_json
 from tools.records import Item, Person, Place
 from tools.store import DiskStore
@@ -164,24 +163,26 @@ def test_every_query_word_must_appear(store: Any) -> None:
 
 
 def test_the_hits_match_the_review_search_on_the_same_items(store: Any) -> None:
-    """Parity with today's `search_items`: the same query set returns the same
-    item ids. The docs carry no description or refs here, so the text index
-    and `ItemSearch` see the same title and story."""
-    reference: list[dict[str, Any]] = []
+    """The query set pins the same word behavior as the Worker engine's
+    `ItemSearch` tests: every query word must appear in the title or story."""
     for item, content, files in (
         _item("letter-1", title="A letter from the clock shop", story="We visited Walter in 1916."),
         _item("story-1", title="The boatyard summer", story="Dad built the dinghies at the yard."),
         _item("story-2", title="A quiet winter", story="We stayed home and read."),
     ):
         _save_item(store, item, content, files)
-        reference.append({**item.raw, "story": content[0].data.decode("utf-8")})
     _ = store.search.refresh()
-    review = ItemSearch.of(reference)
 
-    for query in ("Walter", "dinghies", "boatyard summer", "winter", "nothing"):
-        expected = set(review.search(query, limit=100))
+    expected = {
+        "Walter": {"letter-1"},
+        "dinghies": {"story-1"},
+        "boatyard summer": {"story-1"},
+        "winter": {"story-2"},
+        "nothing": set(),
+    }
+    for query, ids in expected.items():
         actual = {hit.entity_id for hit in store.search.query(query, limit=100) if hit.entity_kind == "item"}
-        assert actual == expected, query
+        assert actual == ids, query
 
 
 def test_a_tombstone_leaves_the_index(store: Any) -> None:

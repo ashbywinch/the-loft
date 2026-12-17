@@ -3,11 +3,12 @@ regular use — the neighbour project's pattern, an explicit conservative
 mapping instead of a graph). Prints the pytest marker expression for the
 suites the current changes affect, or ``none``:
 
-    python tools/affected_evals.py        # -> "eval_review" | "eval_review or eval_memory" | "none"
+    python tools/affected_evals.py        # -> "eval_memory" | "none"
 
-A change to a shared module (tools/ai_client.py) runs every suite that
+A change to a shared module (tools/records.py) runs every suite that
 imports it. `make eval-changed` turns the expression into
-`pytest -m "eval and (…)"`.
+`pytest -m "eval and (…)"`; the Worker review/identify evals have their own
+change check in the Makefile.
 """
 
 from __future__ import annotations
@@ -21,13 +22,8 @@ class AffectedEvals:
     feeds (a shared module is imported by several)."""
 
     MARKERS: dict[str, str] = {
-        "tools/review.py": "eval_review",
-        "tools/eval_review.py": "eval_review",
-        "tools/records.py": "eval_review or eval_memory",
-        "tools/archive.py": "eval_review",
-        "tools/server.py": "eval_review",
-        "tools/ai_client.py": "eval_review or eval_memory",
-        "app/views/import.js": "eval_review",
+        "tools/records.py": "eval_memory",
+        "pipeline/model/ai_client.py": "eval_memory",
         "tools/memory.py": "eval_memory",
         "tools/eval_memory.py": "eval_memory",
     }

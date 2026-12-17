@@ -175,7 +175,7 @@ Status: **current for §4, §6, §9–§11** (the record wire shape, maps, PWA, 
 - `./scripts/loft work` — the worker: one sweep, `--watch`, `--plan`, `--batch <id>`.
 - `./scripts/loft capture-memory` — capture a narrator's memory.
 - `./scripts/loft gedcom` — GEDCOM 7.0 import/export.
-- `make verify` — the archive-quality data checks (`-m archive`); `make evals` — the real-model evals (`-m eval`).
+- `make verify` — the archive-quality data checks (`-m archive`); `make evals` — the real-model evals (`pytest -m eval` plus the Worker review/identify evals under `worker/evals/`).
 - Dev serving: `make serve`.
 
 ---

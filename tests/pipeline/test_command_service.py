@@ -130,3 +130,82 @@ def test_internal_command_apply_and_cursor_round_trip(service_server: ServerFixt
     bad = {"command_id": "cmd-bad", "actor": "p-aria", "kind": "page.ticks", "target_id": PAGE_ID, "payload": []}
     status, _ = _call(service_server.port, "POST", "/internal/commands/apply", payload=bad)
     assert status == 400
+
+
+def test_internal_message_mirror_and_cursor_round_trip(service_server: ServerFixture) -> None:
+    live = service_server.live
+    assert live is not None
+    message = {
+        "session_id": "sess-mirror",
+        "ordinal": 1,
+        "role": "user",
+        "text": "I think so.",
+        "thinking": None,
+        "created_at": "2026-12-16T12:00:00.000Z",
+    }
+    status, _ = _call(
+        service_server.port,
+        "POST",
+        "/internal/messages/apply",
+        token=None,
+        payload=message,
+    )
+    assert status == 401
+    status, applied = _call(service_server.port, "POST", "/internal/messages/apply", payload=message)
+    assert status == 200 and applied == {"ok": True, "session_id": "sess-mirror", "ordinal": 1}
+    status, replay = _call(service_server.port, "POST", "/internal/messages/apply", payload=message)
+    assert status == 200 and replay == applied
+    conflict = {**message, "text": "A different line."}
+    status, _ = _call(service_server.port, "POST", "/internal/messages/apply", payload=conflict)
+    assert status == 409
+    status, _ = _call(
+        service_server.port,
+        "POST",
+        "/internal/messages/apply",
+        payload={
+            "session_id": "sess-mirror",
+            "ordinal": 2,
+            "role": "assistant",
+            "text": "Thank you — that's noted.",
+            "thinking": "raw trace",
+            "created_at": "2026-12-16T12:00:01.000Z",
+        },
+    )
+    assert status == 200
+    session = live.reviews.session("sess-mirror")
+    assert session is not None
+    assert [(m.role, m.text, m.when) for m in session.attempts[0].messages] == [
+        ("user", "I think so.", "2026-12-16T12:00:00.000Z"),
+        ("assistant", "Thank you — that's noted.", "2026-12-16T12:00:01.000Z"),
+    ]
+    assert live.reviews.thinking("sess-mirror", 2) == b"raw trace"
+    assert len(live.reviews.messages("sess-mirror")) == 2
+    status, _ = _call(
+        service_server.port,
+        "POST",
+        "/internal/messages/apply",
+        payload={
+            "session_id": "sess-import",
+            "ordinal": 1,
+            "role": "user",
+            "text": "From the import.",
+            "thinking": None,
+            "created_at": "2026-12-16T12:00:02.000Z",
+            "session_kind": "import-review",
+        },
+    )
+    assert status == 200
+    imported = live.reviews.session("sess-import")
+    assert imported is not None and imported.kind == "import-review"
+    status, _ = _call(service_server.port, "POST", "/internal/messages/apply", payload={**message, "ordinal": 4})
+    assert status == 409
+    status, _ = _call(service_server.port, "POST", "/internal/messages/apply", payload={**message, "role": "system"})
+    assert status == 400
+    status, cursor = _call(service_server.port, "GET", "/internal/messages/cursor")
+    assert status == 200 and cursor == {"messages_through": 0}
+    status, advanced = _call(service_server.port, "POST", "/internal/messages/cursor", payload={"messages_through": 7})
+    assert status == 200 and advanced == {"messages_through": 7}
+    status, monotonic = _call(service_server.port, "POST", "/internal/messages/cursor", payload={"messages_through": 3})
+    assert status == 200 and monotonic == {"messages_through": 7}
+    status, _ = _call(service_server.port, "POST", "/internal/messages/cursor", payload={"messages_through": -1})
+    assert status == 400

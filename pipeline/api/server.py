@@ -70,7 +70,6 @@ from pipeline.api.device_start_answer import DeviceStartAnswer
 from pipeline.api.error_answer import ErrorAnswer
 from pipeline.api.family import family_members, malformed_members
 from pipeline.api.health_answer import HealthAnswer
-from pipeline.api.identify_answer import IdentifyAnswer
 from pipeline.api.identify_decide_answer import IdentifyDecideAnswer, receipt
 from pipeline.api.identify_decide_request import IdentifyDecideRequest
 from pipeline.api.login_answer import LoginAnswer
@@ -89,12 +88,9 @@ from pipeline.api.rate_limiter import RateLimiter
 from pipeline.api.received_request import ReceivedRequest
 from pipeline.api.review_decide_answer import ReviewDecideAnswer
 from pipeline.api.review_decide_request import ReviewDecideRequest
-from pipeline.api.review_item import ReviewItem
 from pipeline.api.review_message_request import ReviewMessageRequest
 from pipeline.api.review_start_answer import ReviewStartAnswer
 from pipeline.api.review_start_request import ReviewStartRequest
-from pipeline.api.review_text_answer import ReviewTextAnswer
-from pipeline.api.review_text_request import ReviewTextRequest
 from pipeline.api.review_view import ReviewView
 from pipeline.api.rotate_page_request import RotatePageRequest
 from pipeline.api.row_adjustments_answer import RowAdjustmentsAnswer
@@ -106,12 +102,10 @@ from pipeline.api.sync import (
     BATCH_ID,
     BatchReadings,
     Outbox,
-    agreed_text,
     apply_row_adjustments,
     demote_stale_jobs,
     document_readiness,
     draft_payloads,
-    identify_document,
     migrate_job_states,
     page_job_state,
     pages_pending,
@@ -123,7 +117,6 @@ from pipeline.api.sync import (
 )
 from pipeline.api.text_gzip import TextGZipMiddleware
 from pipeline.artefacts import BatchArtefacts
-from pipeline.identify import DocumentRecords, IdentificationError, document_claims
 from pipeline.model.ai_client import AIClient
 from pipeline.registry import RegistryError, list_batches, load_batch
 from pipeline.rows.rows import Rows
@@ -132,10 +125,9 @@ from tools.archive import Archive, ArchiveError
 from tools.atomic import atomic_write
 from tools.decision_basis import DecisionBasis
 from tools.loft_paths import LoftPaths
-from tools.memory import ElicitationError, Knowledge
+from tools.memory import Knowledge
 from tools.projection import Projection, ProjectionFiles
-from tools.records import Item, Person, Place, ReviewContext, ReviewDecision, split_content
-from tools.review_verdict import ReviewVerdict
+from tools.records import Item, Person, Place, ReviewDecision, split_content
 from tools.store import FileStore
 
 if TYPE_CHECKING:
@@ -161,25 +153,6 @@ class ServerConfig:
     live: BatchStore | None = None
 
 
-def _review_item_text(archive: Archive, item: Item, person_id: str, needles: tuple[str, ...]) -> str | None:
-    """The item's text that can attest the person, or None.
-
-    The metadata pass says "maybe" for a mention that is not in the structured
-    refs; settle it with a bounded FIRST-CHUNK transcription read (4 KiB, never
-    the whole file) before skipping — an item whose ONLY mention lives in the
-    verbatim text must still reach the model. The transcription is the evidence,
-    never the sidecar's summary."""
-    involved = person_id in [ref.id for ref in item.people_refs]
-    story = str(item.raw.get("story") or "").strip()
-    if involved or any(needle in story.lower() for needle in needles):
-        transcription = archive.read_content(item.id, "transcription.txt") or ""
-        return transcription or story
-    transcription = archive.read_content_prefix(item.id, "transcription.txt", Server.TRANSCRIPTION_PREFIX_BYTES) or ""
-    if not any(needle in transcription.lower() for needle in needles):
-        return None
-    return transcription
-
-
 @dataclass(frozen=True)
 class BootstrapAnswer:
     """The app's one boot read: identity and the projection files."""
@@ -203,59 +176,6 @@ class ApprovalsAnswer:
     document_complete: bool
     pages_approved: int
     pages_total: int
-
-
-def _review_items(archive: Archive, person: Person, person_id: str) -> tuple[ReviewItem, ...]:
-    """The items that can attest this person — the metadata pass first, then a
-    bounded first-chunk transcription read for the maybe-matches, so an item
-    whose only mention lives in the verbatim text still reaches the model."""
-    # the investigation needs the attested facts the Knowledge conversion drops
-    # — the raw people, the recorded items' texts and the family edges, typed
-    # as the ReviewContext. The projection carries the VERBATIM transcription
-    # when the item has one; the sidecar's story is the archival summary. The
-    # name needles are lowered once and matched against lowered text (OCR and
-    # captured text differ in case, and a differently-cased mention must not
-    # hide the attesting document).
-    needles = tuple(name.lower() for name in (person.name, person.name.split()[0]))
-    items: list[ReviewItem] = []
-    for item_id in archive.item_ids():
-        item = archive.get_item(item_id)
-        if item is None or item.status != "catalogued":
-            continue
-        item_text = _review_item_text(archive, item, person_id, needles)
-        if not item_text:
-            continue
-        items.append(
-            ReviewItem(
-                id=item_id,
-                title=item.title,
-                story=item_text,
-                # Rule L: a draft transcription is machine-read and unverified
-                # — its sentences are never the document's own words; the model
-                # must know which texts are drafts so it never quotes one as
-                # verified evidence
-                transcription_status=item.raw.get("transcription_status"),
-                people=[ref.id for ref in item.people_refs],
-            )
-        )
-    return tuple(items)
-
-
-def _review_message(result: ReviewVerdict, person: Person) -> str:
-    """The assistant's line for this verdict: the contradiction surfaces first,
-    then the off-topic steer, else the assistant's own message — never an empty
-    line the family never saw."""
-    contradiction = result.contradiction.found == "true"
-    if contradiction:
-        # the contradiction surfaces before anything else — an off-topic
-        # verdict that also flags one must not let the steer hide it
-        message = f"That doesn't match the records — {result.contradiction.detail}. Which is right?"
-    elif result.relevant == "false":
-        message = review.steer_message(person, result.note)
-    else:
-        # never persist an empty assistant line the family never saw
-        message = result.rendered().strip() or "Thank you — that's noted."
-    return message
 
 
 # The route closures ARE the FastAPI registration idiom — DI'd deps are
@@ -854,103 +774,6 @@ class _Routes:
             # always be right, user)
             return ReviewDecideAnswer(person=person_payload, message=message, pending=len(queue.pending))
 
-    def _register_review_text_route(self) -> None:
-        """The free-text review against the claim."""
-        app, archive, client, live, narrator = (
-            self.app,
-            self.archive,
-            self.client,
-            self.live,
-            self.narrator,
-        )
-
-        @app.post("/api/review/text", response_model=None)
-        def review_text(request: Request, body: Mapping[str, Any]) -> ReviewTextAnswer | JSONResponse:
-            """The reviewer's free text vs the exact claim under review: the
-            relevance check — on-topic (the answer addresses
-            the proposed record and is recorded verbatim) or off-topic (the
-            chat names the mismatch and steers back). The model never derives
-            relationships — the reviewer's words are the record or nothing is."""
-            mine = _require_signed_in(narrator, request, message="sign in to review the import")
-            try:
-                fields = ReviewTextRequest.from_dict(body)
-            except ValueError as exc:
-                return _refusal(400, str(exc))
-            session_id = fields.session_id
-            person_id = fields.person_id
-            text = fields.text
-            if live is not None:
-                sync_reviews(live, archive)
-            # the session must exist BEFORE the costly model call — a stale id
-            # must not run the investigation and then 500 in the recording
-            if archive.get_review_session(session_id) is None:
-                return _refusal(404, f"no import session {session_id}")
-            people = archive.get_identity("people")
-            all_people = people.people if people else ()
-            person = next((p for p in all_people if p.id == person_id), None)
-            if person is None:
-                return _refusal(404, f"no person {person_id}")
-            if client is None:
-                return _refusal(503, "the AI isn't configured on this server")
-            try:
-                # the model sees the whole conversation — its own reasoning and
-                # speech, verbatim — so a message that re-answers an earlier
-                # question is recognised. The history is the
-                # conversation BEFORE this line: the investigation appends the
-                # line itself, so a history that already held it would double
-                # the latest message for the model
-                session_record = archive.get_review_session(session_id)
-                current_attempt = session_record.current_attempt() if session_record else None
-                history = current_attempt.messages if current_attempt else ()
-                # the family's line joins the transcript the moment it arrives —
-                # the model call must not gate the record (R7/R8: the words are
-                # never lost, and the transcript equals what the family saw)
-                when = datetime.now(UTC).date().isoformat()
-                archive.record_review_message(session_id, "user", text, when)
-                items = _review_items(archive, person, person_id)
-                result = review.investigate(
-                    client,
-                    text=text,
-                    person=person,
-                    who=mine.who,
-                    facts=ReviewContext(
-                        people=all_people,
-                        items=tuple(item.to_dict() for item in items),
-                        relationships=tuple(r.to_dict() for r in people.relationships) if people else (),
-                    ),
-                    history=history,
-                )
-            except ElicitationError as e:
-                return _refusal(422, str(e))
-            # the transcript is the MESSAGES — what the family saw:
-            # the user's words (recorded BEFORE the call, so an outage never
-            # loses them) and the assistant's rendered
-            # words, built here, shown verbatim by the app, and stored verbatim.
-            # The assistant's line also carries its THINKING — the model's raw
-            # verdict, verbatim — which goes back to the model on later calls.
-            # The note never reaches the user (it had been leaking into the
-            # steer's parens).
-            message = _review_message(result, person)
-            archive.record_review_message(
-                session_id,
-                "assistant",
-                message,
-                when,
-                thinking=json.dumps([step.to_dict() for step in result.trace], ensure_ascii=False),
-            )
-            # the response carries ONLY what the UI consumes — the model's raw
-            # output, its tool trace, and the prompt texts are the model's
-            # internals, never the family's (R7).
-            return ReviewTextAnswer(
-                message=message,
-                relevant=result.relevant,
-                contradiction=result.contradiction.to_dict(),
-                confidence=result.confidence,
-                note=result.note,
-                findings=[finding.to_dict() for finding in result.findings],
-                question=result.question,
-            )
-
     def _register_middleware(self) -> None:
         """The app shell and data middleware: logging, no-cache, origin guard, the family gate."""
         app, live = self.app, self.live
@@ -1543,78 +1366,6 @@ class _Routes:
             self.publish()
             return ConfirmationAnswer(batch_id=confirmation.batch_id, doc_index=confirmation.doc_index, item_id=item_id)
 
-    def _register_identify_routes(self) -> None:
-        """The identification surface: one item, then the decision."""
-        app, archive, client, session_user = (
-            self.app,
-            self.archive,
-            self.client,
-            self.session_user,
-        )
-
-        def _identification_records(item: Item) -> DocumentRecords:
-            """The records the document's refs name — the surface renders their
-            names and the proposal's evidence beside each ref."""
-            people_table = archive.get_identity("people")
-            places_table = archive.get_identity("places")
-            people: list[Person] = []
-            places: list[Place] = []
-            for ref in item.people_refs:
-                person = people_table.record(ref.id) if people_table is not None else None
-                if person is not None:
-                    people.append(person)
-            for ref in item.place_refs:
-                place = places_table.record(ref.id) if places_table is not None else None
-                if place is not None:
-                    places.append(place)
-            return DocumentRecords(tuple(people), tuple(places))
-
-        def _identification_knowledge() -> Knowledge:
-            """The pass resolves names against the ARCHIVE's tables, not the
-            published projection: the projection is a cache, and a stale one
-            would let the pass mint a second id for a record the archive holds."""
-            people = archive.get_identity("people")
-            places = archive.get_identity("places")
-            return Knowledge(people=people.people if people else (), places=places.places if places else ())
-
-        @app.post("/api/identify/document/{item_id}")
-        def identify_item(item_id: str, request: Request) -> Any:
-            """The stage-7 pass for one agreed document (once), then its stage-8
-            state: the item's refs, the records they name, and the count still
-            waiting. A document already read is never re-read — the whole point
-            of the pass is that the review sees one reading, not a fresh draw
-            each visit."""
-            _require_signed_in(session_user, request, message="sign in to identify the documents")
-            item = archive.get_item(item_id)
-            if item is None or item.type != "document":
-                return _refusal(404, f"no document {item_id}")
-            if not item.identified:
-                if client is None:
-                    return _refusal(503, "the identification needs the AI — no model client is configured")
-                try:
-                    identify_document(
-                        item_id,
-                        archive=archive,
-                        client=client,
-                        knowledge=_identification_knowledge(),
-                    )
-                except IdentificationError as exc:
-                    return _refusal(502, str(exc))
-                except ArchiveError as exc:
-                    return _refusal(400, str(exc))
-                self.publish()
-                item = archive.get_item(item_id) or item
-            document_records = _identification_records(item)
-            people, places = document_records.people, document_records.places
-            claims = document_claims(item=item, records=document_records, text=agreed_text(archive, item))
-            return IdentifyAnswer(
-                item=item,
-                people=people,
-                places=places,
-                claims=claims.claims,
-                pending=item.pending_refs(),
-            ).to_dict()
-
     def _register_identify_decide_route(self) -> None:
         """The identification decision."""
         app, archive, narrator = (
@@ -1870,7 +1621,6 @@ def build_app(
         routes._register_capture_routes,
         routes._register_review_routes,
         routes._register_review_decide_route,
-        routes._register_review_text_route,
         routes._register_middleware,
         routes._register_sync_batches_route,
         routes._register_claims_route,
@@ -1879,7 +1629,6 @@ def build_app(
         routes._register_row_adjustment_route,
         routes._register_page_review_state_routes,
         routes._register_sync_decision_routes,
-        routes._register_identify_routes,
         routes._register_identify_decide_route,
         routes._register_command_service_routes,
         routes._register_pending_routes,

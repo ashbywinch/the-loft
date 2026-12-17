@@ -29,10 +29,10 @@ from pipeline.api.remote_accounts import RemoteAccounts
 from pipeline.api.server import ServerConfig, create_server
 from pipeline.api.session_user import SessionUser
 from pipeline.api.sync import Outbox
+from pipeline.identification import Identification
 from pipeline.registry import load_batch
 from tools.archive import Archive
-from tools.memory import ElicitationError
-from tools.records import Item, Person, validate_identity
+from tools.records import Person, Place, validate_identity
 from tools.store import ImmutableStoreError, MemoryStore
 
 
@@ -1055,43 +1055,6 @@ def test_decide_rejects_an_unknown_decision(server: ServerFixture) -> None:
     assert status == 400
 
 
-def test_text_requires_the_ai(server: ServerFixture) -> None:
-    """The free-text relevance check needs the model."""
-    _seed_pending(server)
-    status, body = server.post(
-        "/api/review/text",
-        {"session_id": "import-documents", "person_id": "p-judith", "text": "Grandma used to say so."},
-    )
-    assert status == 503  # no AI client on this server
-    assert "AI isn't configured" in body["error"]
-
-
-def test_text_requires_a_session(server: ServerFixture) -> None:
-    _seed_pending(server)
-    status, _ = server.post(
-        "/api/review/text",
-        {"session_id": "import-documents", "person_id": "p-judith", "text": "I think so."},
-        cookie="",
-    )
-    assert status == 401
-
-
-def test_text_unknown_person_404s(server: ServerFixture) -> None:
-    _seed_pending(server)
-    status, _ = server.post(
-        "/api/review/text", {"session_id": "import-documents", "person_id": "p-nope", "text": "I think so."}
-    )
-    assert status == 404
-
-
-def test_text_requires_person_and_text(server: ServerFixture) -> None:
-    _seed_pending(server)
-    status, _ = server.post(
-        "/api/review/text", {"session_id": "import-documents", "person_id": "p-judith", "text": "  "}
-    )
-    assert status == 400
-
-
 def test_decide_delete_removes_the_person_and_their_relationships(server: ServerFixture) -> None:
     _seed_pending(server)
     status, body = server.post(
@@ -1492,174 +1455,6 @@ def test_a_live_decision_catches_up_a_proposal_the_old_path_wrote(live_server: S
     assert live.people.require("p-harriet").status == "confirmed"
 
 
-def test_review_reads_the_transcription_not_the_summary(server: ServerFixture) -> None:
-    """(user: "extremely bad at identifying the relevant part of the
-    document to quote when explaining the attestation"): the review's facts
-    must carry the VERBATIM transcription — the text the family sees in the
-    claim and the item page — never the sidecar's archival summary."""
-    _seed_pending(server)
-    seen: dict[str, str] = {}
-
-    class FakeChat:
-        def chat(self, system: str, user: str, *, reasoning: bool = False) -> str:  # noqa: ARG002 — the signature mirrors AIClient.chat so a protocol change fails here
-            seen["user"] = user
-            return (
-                '{"relevant": true, "contradiction": {"found": false, "detail": ""}, '
-                '"confidence": "think_so", "note": "fine", "findings": [], "question": ""}'
-            )
-
-    # a second server over the same store, with the model client injected
-    # (DI) — the fixture's server deliberately runs clientless
-    server2 = ServerFixture(server.data_dir, server.store, client=FakeChat())
-    try:
-        _seed_pending(server2)  # the second init re-seeded the people table
-        server2.archive.save_item(
-            Item.from_dict(
-                {
-                    "id": "doc-2001-email",
-                    "title": "The 2001 email",
-                    "date": "2001-02-07",
-                    "date_precision": "exact",
-                    "type": "letter",
-                    "status": "catalogued",
-                    "people": [{"id": "p-judith", "status": "confirmed"}],
-                }
-            ),
-            # the summary (the sidecar's story field) and the transcription
-            # (the verbatim capture) are DIFFERENT texts — the review must
-            # read the transcription. The sidecar has no story at all here,
-            # and the prompt still must find the item
-            content={
-                "transcription": (
-                    "The family archive has grown dusty over the years. "
-                    "The notes my aunt left say that Pearl Whitlock was the one who kept the photographs."
-                )
-            },
-        )
-        status, body = server2.post(
-            "/api/review/text",
-            {"session_id": "import-documents", "person_id": "p-judith", "text": "Grandma used to say so."},
-        )
-        assert status == 200
-        # the response carries ONLY the UI's fields — the model's raw
-        # output, tool trace, and prompt texts never reach the browser
-        # (R7)
-        assert set(body) == {"ok", "message", "relevant", "contradiction", "confidence", "note", "findings", "question"}
-        # the model's prompt carries the transcription's own words — never
-        # the summary, and never a bare "no documents" note
-        assert "Pearl Whitlock was the one who kept the photographs" in seen["user"]
-        # AND the reviewer's own words — the loop must never overwrite the
-        # request's text with an item's content
-        assert "Grandma used to say so." in seen["user"]
-        imports = server2.archive.get_identity("imports")
-        assert imports is not None
-        session = next(s for s in imports.imports if s.id == "import-documents")
-        messages = session.attempts[-1].messages
-        user_lines = [m.text for m in messages if m.role == "user"]
-        # the transcript holds the user's words verbatim, EXACTLY ONCE —
-        # the record-before-the-call fix must not double them on the
-        # success path
-        assert user_lines == ["Grandma used to say so."]
-    finally:
-        server2.close()
-
-
-def test_review_reads_transcription_only_mentions(server: ServerFixture) -> None:
-    """The metadata pre-filter must NOT drop an item whose only mention of
-    the person lives in the verbatim transcription (a draft with no people
-    refs and no story yet) — the bounded first-chunk read settles the
-    shortlist, so the model can still attest from the document's own words.
-    The sidecar story alone must never be the item's only window."""
-    _seed_pending(server)
-    seen: dict[str, str] = {}
-
-    class FakeChat:
-        def chat(self, system: str, user: str, *, reasoning: bool = False) -> str:  # noqa: ARG002 — the signature mirrors AIClient.chat so a protocol change fails here
-            seen["user"] = user
-            return (
-                '{"relevant": true, "contradiction": {"found": false, "detail": ""}, '
-                '"confidence": "think_so", "note": "fine", "findings": [], "question": ""}'
-            )
-
-    server2 = ServerFixture(server.data_dir, server.store, client=FakeChat())
-    try:
-        _seed_pending(server2)
-        server2.archive.save_item(
-            Item.from_dict(
-                {
-                    "id": "doc-draft-letter",
-                    "title": "A draft letter",
-                    "date": "2001-02-07",
-                    "date_precision": "exact",
-                    "type": "letter",
-                    "status": "catalogued",
-                    "transcription_status": "draft",
-                    # NO people refs, NO sidecar story — the only mention of the
-                    # person is inside the transcription text itself
-                }
-            ),
-            content={"transcription": "The letter says Pearl was the one who kept the photographs."},
-        )
-        status, _ = server2.post(
-            "/api/review/text",
-            {"session_id": "import-documents", "person_id": "p-judith", "text": "Grandma used to say so."},
-        )
-        assert status == 200
-        # the document's own words reached the model — the draft's prose
-        # named the person, and the bounded read did not skip it
-        assert "Pearl was the one who kept the photographs" in seen["user"]
-    finally:
-        server2.close()
-
-
-def test_review_shortlist_matches_mentions_case_insensitively(server: ServerFixture) -> None:
-    """The shortlist filter matches the person's name case-insensitively
-    against story/transcription — an item whose only mention is lowercased
-    (OCR text, an uppercase heading) must not be silently dropped, or the
-    document becomes invisible to the investigation. The needles and the
-    compared text are lowercased."""
-    _seed_pending(server)
-    seen: dict[str, str] = {}
-
-    class FakeChat:
-        def chat(self, system: str, user: str, *, reasoning: bool = False) -> str:  # noqa: ARG002 — the signature mirrors AIClient.chat so a protocol change fails here
-            seen["user"] = user
-            return (
-                '{"relevant": true, "contradiction": {"found": false, "detail": ""}, '
-                '"confidence": "think_so", "note": "fine", "findings": [], "question": ""}'
-            )
-
-    server2 = ServerFixture(server.data_dir, server.store, client=FakeChat())
-    try:
-        _seed_pending(server2)
-        server2.archive.save_item(
-            Item.from_dict(
-                {
-                    "id": "doc-lowercase-letter",
-                    "title": "A letter",
-                    "date": "2001-02-07",
-                    "date_precision": "exact",
-                    "type": "letter",
-                    "status": "catalogued",
-                    "transcription_status": "draft",
-                    # NO people refs, NO sidecar story — and the only textual
-                    # mention of the person is lowercased
-                }
-            ),
-            content={"transcription": "the notes say pearl was the one who kept the photographs."},
-        )
-        status, _ = server2.post(
-            "/api/review/text",
-            {"session_id": "import-documents", "person_id": "p-judith", "text": "Grandma used to say so."},
-        )
-        assert status == 200
-        # the lowercased mention still reached the model — the document is
-        # not hidden by the case of its own words
-        assert "pearl was the one who kept the photographs" in seen["user"]
-    finally:
-        server2.close()
-
-
 def test_decide_rejects_a_stale_session_before_any_mutation(server: ServerFixture) -> None:
     """The session is validated before any mutation: a stale session_id gets
     a 404 and the person is untouched."""
@@ -1674,36 +1469,6 @@ def test_decide_rejects_a_stale_session_before_any_mutation(server: ServerFixtur
     assert table is not None
     person = table.record("p-judith")
     assert person is not None and person.status == "proposed"  # untouched
-
-
-def test_review_text_keeps_the_words_when_the_model_call_fails(server: ServerFixture) -> None:
-    """The family's line joins the transcript the moment it arrives — an AI
-    outage (ElicitationError) must not lose their words; the transcript
-    equals what the family saw (R7/R8). The failure returns 422 but the
-    record stands."""
-    _seed_pending(server)
-
-    class FailingChat:
-        def chat(self, system: str, user: str, *, reasoning: bool = False) -> str:  # noqa: ARG002 — the signature mirrors AIClient.chat so a protocol change fails here
-            raise ElicitationError("the model is down")
-
-    server2 = ServerFixture(server.data_dir, server.store, client=FailingChat())
-    try:
-        _seed_pending(server2)
-        status, body = server2.post(
-            "/api/review/text",
-            {"session_id": "import-documents", "person_id": "p-judith", "text": "Grandma used to say so."},
-        )
-        assert status == 422
-        assert "model is down" in body["error"]
-        imports = server2.archive.get_identity("imports")
-        assert imports is not None
-        session = next(s for s in imports.imports if s.id == "import-documents")
-        messages = session.attempts[-1].messages
-        user_line = next(m.text for m in messages if m.role == "user")
-        assert user_line == "Grandma used to say so."  # never lost to the outage
-    finally:
-        server2.close()
 
 
 def test_start_returns_the_lines_already_recorded_in_the_attempt(server: ServerFixture) -> None:
@@ -2947,23 +2712,6 @@ def test_row_adjustments_refuses_a_page_without_words(server: ServerFixture) -> 
 # -- identification (stages 7-8) -------------------------------------------
 
 
-class IdentifyChat:
-    """The model seam — a document's people and places, counted so a re-read
-    is visible."""
-
-    def __init__(self) -> None:
-        self.calls = 0
-
-    def chat(self, system: str, user: str, *, reasoning: bool = False) -> str:  # noqa: ARG002 — the signature mirrors AIClient.chat so a protocol change fails here
-        self.calls += 1
-        return json.dumps(
-            {
-                "people": [{"name": "Fern", "match": "p-fern", "quote": "Dear Fern"}],
-                "places": [{"name": "Mallowfield", "match": None, "quote": "we swam at Mallowfield"}],
-            }
-        )
-
-
 def _seed_document(server: ServerFixture) -> str:
     """An agreed document naming a person and a place, and the standing
     knowledge its pass resolves against."""
@@ -2985,44 +2733,28 @@ def _seed_document(server: ServerFixture) -> str:
     return item.id
 
 
-def test_identify_reads_the_document_once_and_proposes_its_entities(server: ServerFixture) -> None:
-    chat = IdentifyChat()
-    server2 = ServerFixture(server.data_dir, server.store, client=chat)
-    try:
-        item_id = _seed_document(server2)
-        status, body = server2.post(f"/api/identify/document/{item_id}", {})
-        assert status == 200, body
-        # the standing record is untouched (confirmed); the document's ref is
-        # the proposal, and the new place is a proposed record
-        assert [p["id"] for p in body["people"]] == ["p-fern"]
-        assert [(p["id"], p["status"]) for p in body["places"]] == [("pl-mallowfield", "proposed")]
-        assert [ref["id"] for ref in body["item"]["people"]] == ["p-fern"]
-        assert [(ref["id"], ref["status"]) for ref in body["item"]["people"]] == [("p-fern", "proposed")]
-        assert [(ref["id"], ref["status"]) for ref in body["item"]["places"]] == [("pl-mallowfield", "proposed")]
-        assert body["pending"] == 2
-        # the review walks claims, one per open mention, identity first, with
-        # the document's own sentence as the evidence
-        assert [claim["questions"]["identity"] for claim in body["claims"]] == ["Who is Fern?", "What is Mallowfield?"]
-        assert {claim["source"]["quote"] for claim in body["claims"]} == {"Dear Fern, we swam at Mallowfield."}
-        assert body["claims"][0]["questions"]["disposition"] == (
-            "Should Fern be recorded? The document says: “Dear Fern, we swam at Mallowfield.”"
-        )
-        # the document is read once: a second visit answers without a model call
-        status, again = server2.post(f"/api/identify/document/{item_id}", {})
-        assert status == 200
-        assert again["item"]["places"] == body["item"]["places"]
-        assert again["claims"] == body["claims"]
-        assert chat.calls == 1
-    finally:
-        server2.close()
+def _record_identification(server: ServerFixture, item_id: str) -> None:
+    """Seed a completed identification result on the archive."""
+    people = server.archive.get_identity("people")
+    assert people is not None
+    fern = people.record("p-fern")
+    assert fern is not None
+    place = Place.from_dict(
+        {
+            "id": "pl-mallowfield",
+            "name": "Mallowfield",
+            "status": "proposed",
+            "note": "Mentioned in A letter from Fern — location unknown.",
+        }
+    )
+    server.archive.record_identification(Identification(item_id=item_id, people=(fern,), places=(place,)))
 
 
 def test_identify_decide_lands_in_the_identity_table(server: ServerFixture) -> None:
-    chat = IdentifyChat()
-    server2 = ServerFixture(server.data_dir, server.store, client=chat)
+    server2 = ServerFixture(server.data_dir, server.store)
     try:
         item_id = _seed_document(server2)
-        _ = server2.post(f"/api/identify/document/{item_id}", {})
+        _record_identification(server2, item_id)
         status, body = server2.post(
             "/api/identify/decide",
             {"item_id": item_id, "kind": "place", "entity_id": "pl-mallowfield", "decision": "attested"},
@@ -3042,11 +2774,10 @@ def test_identify_decide_lands_in_the_identity_table(server: ServerFixture) -> N
 
 
 def test_identify_decide_carries_the_familys_words_for_a_guess(server: ServerFixture) -> None:
-    chat = IdentifyChat()
-    server2 = ServerFixture(server.data_dir, server.store, client=chat)
+    server2 = ServerFixture(server.data_dir, server.store)
     try:
         item_id = _seed_document(server2)
-        _ = server2.post(f"/api/identify/document/{item_id}", {})
+        _record_identification(server2, item_id)
         basis = {"text": "we spent every summer there", "by": "Alex", "when": "2026-10-29"}
         status, body = server2.post(
             "/api/identify/decide",
@@ -3070,11 +2801,10 @@ def test_identify_decide_carries_the_familys_words_for_a_guess(server: ServerFix
 def test_identify_never_calls_a_confirmed_person_a_guess(server: ServerFixture) -> None:
     """The mention is the document's; the person is already a fact — the
     receipt says so and the mention stays confirmed."""
-    chat = IdentifyChat()
-    server2 = ServerFixture(server.data_dir, server.store, client=chat)
+    server2 = ServerFixture(server.data_dir, server.store)
     try:
         item_id = _seed_document(server2)
-        _ = server2.post(f"/api/identify/document/{item_id}", {})
+        _record_identification(server2, item_id)
         basis = {"text": "I think so", "by": "Alex", "when": "2026-10-29"}
         status, body = server2.post(
             "/api/identify/decide",
@@ -3086,24 +2816,6 @@ def test_identify_never_calls_a_confirmed_person_a_guess(server: ServerFixture) 
         assert item is not None and item.people_refs[0].status == "confirmed"
     finally:
         server2.close()
-
-
-def test_identify_needs_the_ai(server: ServerFixture) -> None:
-    item_id = _seed_document(server)
-    status, body = server.post(f"/api/identify/document/{item_id}", {})
-    assert status == 503
-    assert "AI" in body["error"]
-
-
-def test_identify_requires_a_session(server: ServerFixture) -> None:
-    item_id = _seed_document(server)
-    status, _ = server.post(f"/api/identify/document/{item_id}", {}, cookie="")
-    assert status == 401
-
-
-def test_identify_unknown_document_404s(server: ServerFixture) -> None:
-    status, _ = server.post("/api/identify/document/doc-1970-01-01", {})
-    assert status == 404
 
 
 def test_identify_decide_rejects_a_bad_decision(server: ServerFixture) -> None:

@@ -14,15 +14,24 @@ never dropped.
 
 from __future__ import annotations
 
-import json
 from dataclasses import dataclass, field
 from typing import Any
 
 from tools.contradiction import Contradiction
 from tools.finding import Finding
 from tools.records import Message
+from tools.shared_engine import EngineBridgeError, SharedEngine
 from tools.trace_step import TraceStep
-from tools.transcript import render_history
+
+
+@dataclass(frozen=True)
+class VerdictBridgeInput:
+    """The wire record and optional context for a shared-engine verdict call."""
+
+    verdict: dict[str, Any]
+    system: str = ""
+    text: str = ""
+
 
 # The model's boolean as the wire spells it — "true"/"false" as words.
 BOOLEAN_VALUES = frozenset({"true", "false"})
@@ -81,39 +90,34 @@ class ReviewVerdict:
         )
 
     def rendered(self) -> str:
-        """The assistant's rendered words for this turn — what the family sees,
-        verbatim. The server builds the words; the app shows them unmodified;
-        the record stores them. The model's internal note never surfaces."""
-        parts: list[str] = []
-        if self.findings:
-            parts.append("The documents show: " + " ".join(finding.text for finding in self.findings))
-        if self.question:
-            parts.append(self.question)
-        return " ".join(parts)
+        """The assistant's rendered words for this turn, from the shared engine."""
+        try:
+            result = SharedEngine.run("verdict_rendered", VerdictBridgeInput(verdict=self.to_dict()))
+        except EngineBridgeError as error:
+            raise RuntimeError(error.message) from error
+        if not isinstance(result, str):
+            raise RuntimeError("the shared engine returned no rendered verdict")
+        return result
 
     def evidence(self, *, system: str = "") -> str:
-        """The turn as the record of why it answered that way: the prompts it
-        read (``system`` when the caller names it, then the exact user prompt)
-        and its own answer with the reasoning and the tool calls it carried.
-
-        The answer is rendered by ``render_history`` — the same function the
-        next turn's prompt uses — so the evidence and the model's view of the
-        conversation are one text. This is what a failed eval reports
-        (docs/testing-standards.md: the failing content is never truncated, and
-        a run is never repeated to see)."""
-        parts = [f"system:\n{system}"] if system else []
-        parts.append(f"prompt:\n{self.final_prompt or self.prompt}")
-        parts.append(f"answer:\n{render_history((self.to_message(self.rendered()),))}")
-        return "\n\n".join(parts)
+        """The prompt, answer and every trace step, from the shared engine."""
+        try:
+            result = SharedEngine.run("verdict_evidence", VerdictBridgeInput(verdict=self.to_dict(), system=system))
+        except EngineBridgeError as error:
+            raise RuntimeError(error.message) from error
+        if not isinstance(result, str):
+            raise RuntimeError("the shared engine returned no evidence")
+        return result
 
     def to_message(self, text: str) -> Message:
-        """The assistant transcript turn for this verdict, its trace as the thinking."""
-        return Message(
-            role="assistant",
-            text=text,
-            when="",
-            thinking=json.dumps([step.to_dict() for step in self.trace], ensure_ascii=False),
-        )
+        """The assistant transcript turn, from the shared engine."""
+        try:
+            result = SharedEngine.run("verdict_message", VerdictBridgeInput(verdict=self.to_dict(), text=text))
+        except EngineBridgeError as error:
+            raise RuntimeError(error.message) from error
+        if not isinstance(result, dict):
+            raise RuntimeError("the shared engine returned no verdict message")
+        return Message.from_dict(result)
 
     @classmethod
     def from_dict(cls, raw: dict[str, Any]) -> ReviewVerdict:

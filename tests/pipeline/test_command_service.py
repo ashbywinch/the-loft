@@ -18,6 +18,7 @@ from tools.store import MemoryStore
 
 PAGE_ID = "b1/p1.jpg"
 TOKEN = "service-secret"
+PARITY = json.loads((Path(__file__).parent.parent / "fixtures" / "row-adjust-parity.json").read_text(encoding="utf-8"))
 
 
 def _call(
@@ -39,11 +40,12 @@ def _seed_page(live: LiveStore) -> None:
     reading = RowsReading.from_dict(
         {
             "page": "p1.jpg",
-            "width": 600,
-            "height": 1600,
+            "width": PARITY["page_size"]["width"],
+            "height": PARITY["page_size"]["height"],
             "rotation": 0,
             "revision": 1,
             "lines": [{"index": 0, "text": "one", "box": [10, 10, 100, 50], "words": []}],
+            "words": PARITY["words"],
         }
     )
     with live.change(actor="import") as change:
@@ -130,6 +132,39 @@ def test_internal_command_apply_and_cursor_round_trip(service_server: ServerFixt
     bad = {"command_id": "cmd-bad", "actor": "p-aria", "kind": "page.ticks", "target_id": PAGE_ID, "payload": []}
     status, _ = _call(service_server.port, "POST", "/internal/commands/apply", payload=bad)
     assert status == 400
+
+
+def test_internal_reread_apply_revalidates_and_replays(service_server: ServerFixture) -> None:
+    live = service_server.live
+    assert live is not None
+    body = {
+        "command_id": "cmd-reread",
+        "actor": "p-aria",
+        "kind": "page.reread",
+        "target_id": PAGE_ID,
+        "payload": {
+            "lines": PARITY["lines"],
+            "texts": {"1": "one two", "2": "three four", "3": "five six", "4": "seven"},
+        },
+        "base_version": 1,
+    }
+    status, applied = _call(service_server.port, "POST", "/internal/commands/apply", payload=body)
+    assert status == 200 and applied == {"command_id": "cmd-reread", "outcome": "applied", "reason": ""}
+    assert live.pages.require(PAGE_ID).revision == 2
+    reading = live.pages.reading_blob(PAGE_ID)
+    reading_state = live.pages.reading(PAGE_ID)
+    assert reading is not None and reading_state is not None
+    assert reading.corrected == reading_state.corrected_sha
+    assert [line["text"] for line in reading.lines] == ["one two", "three four", "five six", "seven"]
+    assert all(row.source == "human" for row in live.pages.rows(PAGE_ID))
+
+    status, replayed = _call(service_server.port, "POST", "/internal/commands/apply", payload=body)
+    assert status == 200 and replayed["outcome"] == "applied"
+    assert live.pages.require(PAGE_ID).revision == 2
+
+    stale = {**body, "command_id": "cmd-stale", "base_version": 1}
+    status, parked = _call(service_server.port, "POST", "/internal/commands/apply", payload=stale)
+    assert status == 200 and parked["outcome"] == "parked" and "stale" in parked["reason"]
 
 
 def test_internal_message_mirror_and_cursor_round_trip(service_server: ServerFixture) -> None:

@@ -13,10 +13,13 @@ import dataclasses
 import json
 import select
 import subprocess
-import tempfile
+import threading
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
+
+from pipeline.model.ai_client import AIClientError
+from tools.memory import ElicitationError
 
 
 class EngineBridgeError(RuntimeError):
@@ -114,63 +117,71 @@ class SharedEngine:
             input=cls.wire(payload),
             transport="callback" if client is not None else "none",
         )
-        with tempfile.TemporaryFile(mode="w+", encoding="utf-8") as errors:
-            try:
-                process = subprocess.Popen(
-                    [cls.NODE, str(cls.BRIDGE)],
-                    stdin=subprocess.PIPE,
-                    stdout=subprocess.PIPE,
-                    stderr=errors,
-                    text=True,
-                    encoding="utf-8",
-                    bufsize=1,
-                )
-            except OSError as exc:
-                raise EngineBridgeError("bridge", f"could not start the shared engine: {exc}") from exc
-            assert process.stdin is not None and process.stdout is not None
-            try:
-                process.stdin.write(json.dumps(cls.wire(request), ensure_ascii=False, default=str) + "\n")
-                process.stdin.flush()
-                while True:
-                    ready, _, _ = select.select([process.stdout], [], [], cls.READ_TIMEOUT_SECONDS)
-                    if not ready:
-                        process.kill()
-                        raise EngineBridgeError(
-                            "bridge",
-                            f"the shared engine did not answer within {cls.READ_TIMEOUT_SECONDS:g}s",
-                        )
-                    raw = process.stdout.readline()
-                    if not raw:
-                        process.wait()
-                        errors.seek(0)
-                        stderr = errors.read().strip()[:400]
-                        raise EngineBridgeError(
-                            "bridge",
-                            "the shared engine exited without a result" + (f": {stderr}" if stderr else ""),
-                        )
-                    try:
-                        parsed = json.loads(raw)
-                    except json.JSONDecodeError as exc:
-                        process.kill()
-                        raise EngineBridgeError("bridge", f"the shared engine sent invalid JSON: {exc}") from exc
-                    if not isinstance(parsed, Mapping):
-                        process.kill()
-                        raise EngineBridgeError("bridge", "the shared engine sent a non-object message")
-                    event = BridgeEvent.from_mapping(parsed)
-                    if event.kind == "chat":
-                        reply = cls._model_reply(client, event)
-                        process.stdin.write(json.dumps(cls.wire(reply), ensure_ascii=False) + "\n")
-                        process.stdin.flush()
-                        continue
-                    if event.kind == "result":
-                        return event.result
-                    if event.kind == "error":
-                        raise EngineBridgeError(event.error_kind, event.message)
-                    raise EngineBridgeError("bridge", f"the shared engine sent an unknown message: {event.kind!r}")
-            finally:
-                with contextlib.suppress(OSError):
-                    process.stdin.close()
-                process.wait()
+        try:
+            process = subprocess.Popen(
+                [cls.NODE, str(cls.BRIDGE)],
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+                encoding="utf-8",
+                bufsize=1,
+            )
+        except OSError as exc:
+            raise EngineBridgeError("bridge", f"could not start the shared engine: {exc}") from exc
+        assert process.stdin is not None and process.stdout is not None
+        stderr_chunks: list[str] = []
+
+        def drain_stderr() -> None:
+            if process.stderr is not None:
+                stderr_chunks.append(process.stderr.read())
+
+        drain = threading.Thread(target=drain_stderr, daemon=True)
+        drain.start()
+        try:
+            process.stdin.write(json.dumps(cls.wire(request), ensure_ascii=False, default=str) + "\n")
+            process.stdin.flush()
+            while True:
+                ready, _, _ = select.select([process.stdout], [], [], cls.READ_TIMEOUT_SECONDS)
+                if not ready:
+                    process.kill()
+                    raise EngineBridgeError(
+                        "bridge",
+                        f"the shared engine did not answer within {cls.READ_TIMEOUT_SECONDS:g}s",
+                    )
+                raw = process.stdout.readline()
+                if not raw:
+                    process.wait()
+                    drain.join(timeout=1)
+                    stderr = "".join(stderr_chunks).strip()[:400]
+                    raise EngineBridgeError(
+                        "bridge",
+                        "the shared engine exited without a result" + (f": {stderr}" if stderr else ""),
+                    )
+                try:
+                    parsed = json.loads(raw)
+                except json.JSONDecodeError as exc:
+                    process.kill()
+                    raise EngineBridgeError("bridge", f"the shared engine sent invalid JSON: {exc}") from exc
+                if not isinstance(parsed, Mapping):
+                    process.kill()
+                    raise EngineBridgeError("bridge", "the shared engine sent a non-object message")
+                event = BridgeEvent.from_mapping(parsed)
+                if event.kind == "chat":
+                    reply = cls._model_reply(client, event)
+                    process.stdin.write(json.dumps(cls.wire(reply), ensure_ascii=False) + "\n")
+                    process.stdin.flush()
+                    continue
+                if event.kind == "result":
+                    return event.result
+                if event.kind == "error":
+                    raise EngineBridgeError(event.error_kind, event.message)
+                raise EngineBridgeError("bridge", f"the shared engine sent an unknown message: {event.kind!r}")
+        finally:
+            with contextlib.suppress(OSError):
+                process.stdin.close()
+            process.wait()
+            drain.join(timeout=1)
 
     @staticmethod
     def _model_reply(client: Any, event: BridgeEvent) -> ModelReply | ModelFailure:
@@ -181,7 +192,7 @@ class SharedEngine:
                 content = client.chat(event.system, event.user, reasoning=event.reasoning)
             else:
                 content = client.chat(event.system, event.user)
-        except Exception as exc:  # the engine turns this into its own loud failure
+        except (AIClientError, ElicitationError) as exc:
             return ModelFailure(message=str(exc))
         reasoning = getattr(client, "last_reasoning", "")
         return ModelReply(content=str(content), reasoning="" if reasoning is None else str(reasoning))

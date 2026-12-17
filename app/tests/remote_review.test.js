@@ -8,6 +8,7 @@ import {
   pendingLabel,
   queueDocumentReopen,
   queueDocumentReview,
+  queuePageReread,
 } from "../remote_review.js";
 
 const DOC_ID = "b1/doc-1";
@@ -221,6 +222,57 @@ describe("the remote review's outbox writes", () => {
       json: async () => ({ detail: "no such document" }),
     }));
     expect(refused).toEqual({ ok: false, status: 404, detail: "no such document" });
+  });
+
+  it("queues a page re-read with the drawn lines, revision and one Idempotency-Key", async () => {
+    const calls = [];
+    const lines = [
+      [
+        [0.1, 0.2],
+        [0.9, 0.2],
+      ],
+    ];
+    const fetchImpl = async (url, init) => {
+      calls.push([url, init]);
+      return {
+        ok: true,
+        status: 202,
+        json: async () => ({ operation: "op-reread", status: "pending" }),
+      };
+    };
+    const result = await queuePageReread("b1/p1.jpg", lines, 3, "key-reread", fetchImpl);
+    expect(result).toEqual({
+      ok: true,
+      operation: "op-reread",
+      status: "pending",
+      body: { operation: "op-reread", status: "pending" },
+    });
+    expect(calls).toHaveLength(1);
+    expect(calls[0][0]).toBe("/api/pages/b1%2Fp1.jpg/reread-requests");
+    expect(calls[0][1]).toMatchObject({
+      method: "POST",
+      headers: {
+        Accept: "application/json",
+        "Content-Type": "application/json",
+        "Idempotency-Key": "key-reread",
+        "If-Match": '"3"',
+      },
+    });
+    expect(JSON.parse(calls[0][1].body)).toEqual({ lines });
+
+    expect(
+      await queuePageReread("b1/p1.jpg", lines, 3, "key-reread", async () => ({ status: 401, ok: false })),
+    ).toEqual({ unauthorized: true });
+    const refused = await queuePageReread("b1/p1.jpg", lines, 3, "key-reread", async () => ({
+      ok: false,
+      status: 412,
+      json: async () => ({ detail: "the published version is 4, not 3" }),
+    }));
+    expect(refused).toEqual({
+      ok: false,
+      status: 412,
+      detail: "the published version is 4, not 3",
+    });
   });
 
   it("makes a fresh idempotency key for each press", () => {

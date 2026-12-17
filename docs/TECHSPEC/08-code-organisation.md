@@ -238,6 +238,6 @@ blob.
 | `pipeline/registry.py`, `pipeline/store.py` | the `batches`/`scans` projections and the content store (`loft/live/`); the old work files are read once by the migration, then gone |
 | `pipeline/artefacts.py` | `loft/pipeline/artefacts.py` — the derivative path layout (oriented image, view image); not state |
 | `tools/records.py` | `loft/records/` entities (one class per file) |
-| `tools/review.py` | `loft/review/` — `ReviewChat`, `ReviewDecision`, `ReviewSession`, `Claim` |
+| `worker/src/review/` (D7) | the Worker model engine — one TS implementation; the Python review/identify engine is deleted |
 | `document/` | `loft/document/` |
 | `tests/test_architecture.py` | the new import rules above |

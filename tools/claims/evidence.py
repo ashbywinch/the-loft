@@ -2,7 +2,7 @@
 words for something they raised.
 
 The quote is the surfacing sentence: the document's line that names the
-subject (``pipeline.identify.surfacing``), never the model's note. A
+subject (``worker/src/identify/surfacing.ts``), never the model's note. A
 document claim whose text holds no quotable line carries an empty quote —
 the surface says the document names the subject without a line to show,
 instead of borrowing the machine's wording.

@@ -12,6 +12,7 @@ from typing import Any, ClassVar
 from loft.live.outbox import CommandOutcome
 from pipeline.api.apply_command_request import ApplyCommandRequest
 from pipeline.api.outbox_command import OutboxCommand
+from pipeline.api.remote_message import RemoteMessage
 from pipeline.api.remote_response import RemoteResponse
 
 Transport = Callable[[str, str, dict[str, str], bytes | None], RemoteResponse]
@@ -104,6 +105,27 @@ class LocalService:
         if isinstance(outcome, bool) or not isinstance(outcome, int):
             raise LocalServiceError("local service cursor response has no applied_through")
         return outcome
+
+    def messages_cursor(self) -> int:
+        """The laptop's mirrored D1 message cursor."""
+        outcome = self._request("GET", "/internal/messages/cursor").get("messages_through")
+        if isinstance(outcome, bool) or not isinstance(outcome, int):
+            raise LocalServiceError("local service message cursor response has no messages_through")
+        return outcome
+
+    def advance_messages_cursor(self, seq: int) -> int:
+        """Advance the mirrored message cursor after one message is applied."""
+        outcome = self._request("POST", "/internal/messages/cursor", {"messages_through": seq}).get("messages_through")
+        if isinstance(outcome, bool) or not isinstance(outcome, int):
+            raise LocalServiceError("local service message cursor response has no messages_through")
+        return outcome
+
+    def mirror_message(self, message: RemoteMessage) -> Any:
+        """Ask the service to mirror one D1 message into the canonical transcript."""
+        body = self._request("POST", "/internal/messages/apply", message.to_dict())
+        if not isinstance(body, Mapping):
+            raise LocalServiceError("local service message apply response is not an object")
+        return body
 
     def _request(self, method: str, path: str, payload: Mapping[str, Any] | None = None) -> Any:
         body = None if payload is None else json.dumps(payload, sort_keys=True).encode("utf-8")

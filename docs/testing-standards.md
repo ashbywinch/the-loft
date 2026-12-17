@@ -10,7 +10,9 @@
 
 - **Test** — a check that is *deterministic*: same inputs, same result, always, on any machine. No network, no model, no wall-clock.
 - **Eval** — a check that runs deliberately *non-deterministic* code — a real model. An eval costs money and takes time, so the discipline is economy: **never more than one eval covering the same thing** (duplicate coverage is waste); and when the code under test can be run **once** and its output evaluated for several conditions in one go, do that — never recreate the output for each condition.
-- **Tests and evals share the same harness** (pytest) for consistency. Both run exactly **once** — a check that would need re-running to go green is flaky, and flakiness is a bug in the check, never a reason to re-run ("we run it once. If it fails we fix it" — user). Both **fail fast** — a check that cannot run because needed infra is missing (the API key, tesseract) fails loudly and is **never skipped**: a skipped check would green a suite that never ran. **A gate's verdict is the run's verdict**: a failed CI step is never re-run in search of a pass — the code (or the check) changes, then the gate re-runs; a green obtained by re-running an unchanged failure is not green and is prohibited, locally and on CI, for tests and evals alike.
+- **Tests and evals run in the stack's own harness** — pytest for the Python
+  tools and memory evals, vitest for the app/Worker tests and the Worker
+  review/identify evals (`worker/evals/`, run by `make evals`). Both run exactly **once** — a check that would need re-running to go green is flaky, and flakiness is a bug in the check, never a reason to re-run ("we run it once. If it fails we fix it" — user). Both **fail fast** — a check that cannot run because needed infra is missing (the API key, tesseract) fails loudly and is **never skipped**: a skipped check would green a suite that never ran. **A gate's verdict is the run's verdict**: a failed CI step is never re-run in search of a pass — the code (or the check) changes, then the gate re-runs; a green obtained by re-running an unchanged failure is not green and is prohibited, locally and on CI, for tests and evals alike.
 - **Iterate on the failing check, never the suite.** A change in progress
   is tested against the ONE failing test — or the smallest subset that
   covers the change (`pytest path/to/test.py::test_name`), not the full
@@ -47,7 +49,7 @@ Given the definitions, the repo's inventory:
 | | Deterministic? | Runs in `make test`? | Examples |
 |---|---|---|---|
 | **Tests** (pytest + vitest) | yes | always | the archive-quality checks (drift guard, description, place-note, story-date, completeness — the older wording called them "evals"; they were always tests) |
-| **Evals** (the `eval` marker in pytest) | no — a real model | **no** — deselected by `addopts -m 'not eval'`, run only with `pytest -m eval` (or `-k` for one piece) | the review cases (each a single conversation turn), the multi-turn arc, the caching prefix check, the memory cases, the transcription pipeline (the one e2e-shaped eval) |
+| **Evals** (`eval` marker in pytest / `worker/evals/*.eval.test.ts` in vitest) | no — a real model | **no** — pytest deselects `eval` by `addopts -m 'not eval'`; Worker evals are outside the unit vitest include and run only by `make evals` | the review cases (each a single conversation turn), the multi-turn arc, the caching prefix check, the claim walk, the identification flow, the memory cases |
 
 The marker's name is `eval`, not `e2e`, so "e2e" keeps its definition: most evals are per-turn checks against the model, not end-to-end processes.
 
@@ -307,8 +309,8 @@ a run whose log shows a cache hit is not a measurement.
   answer, the reasoning that turn carried, and every tool call with its
   result: the failure message carries it (the job log alone must answer "why"),
   and the run is written to `eval-runs/` and uploaded as a CI artefact
-  (`tests/test_evals.py` writes it, `.github/workflows/ci.yml` keeps it on
-  failure). A failing condition whose cause is not readable from its own
+  (`tests/test_evals.py` and `worker/evals/save_run.ts` write it,
+  `.github/workflows/ci.yml` keeps it on failure). A failing condition whose cause is not readable from its own
   report is a defect in the report, fixed before the case is touched.
 - **Eval economy — no duplicate coverage, one run many conditions.**
   No two evals cover the same thing: every eval pins a

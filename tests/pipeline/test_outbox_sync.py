@@ -15,9 +15,11 @@ from loft.live.page_row import PageState
 from loft.live.store import LiveStore
 from pipeline.api.local_service import LocalService, LocalServiceError
 from pipeline.api.outbox_command import OutboxCommand
+from pipeline.api.remote_message import RemoteMessage
 from pipeline.api.remote_outbox import RemoteOutbox
 from pipeline.api.remote_response import RemoteResponse
 from pipeline.api.sync_agent import SyncAgent
+from pipeline.api.transcript_mirror import TranscriptMirror
 from pipeline.rows_reading import RowsReading
 
 PAGE_ID = "b1/p1.jpg"
@@ -220,6 +222,99 @@ def test_drain_reports_parked_commands_and_publishes_after_applied() -> None:
         assert published == [True]
     finally:
         store.close()
+
+
+def test_the_message_mirror_speaks_the_internal_wire_and_advances_after_apply() -> None:
+    calls: list[tuple[str, str, dict[str, str], bytes | None]] = []
+    message = {
+        "seq": 4,
+        "session_id": "sess-1",
+        "ordinal": 1,
+        "request_key": "key-1",
+        "role": "user",
+        "actor_account_id": "acct-aria",
+        "text": "I think so.",
+        "thinking": None,
+        "created_at": "2026-12-16T12:00:00.000Z",
+    }
+    responses = {
+        ("GET", "/internal/messages?since=3"): (200, {"messages": [message], "next": 4}),
+        ("POST", "/internal/messages/apply"): (200, {"ok": True, "session_id": "sess-1", "ordinal": 1}),
+        ("GET", "/internal/messages/cursor"): (200, {"messages_through": 3}),
+        ("POST", "/internal/messages/cursor"): (200, {"messages_through": 4}),
+    }
+
+    def transport(method: str, url: str, headers: dict[str, str], body: bytes | None) -> RemoteResponse:
+        calls.append((method, url, headers, body))
+        base = url.split("https://loft.example", 1)[-1].split("http://127.0.0.1:8000", 1)[-1]
+        status, payload = responses[(method, base)]
+        return RemoteResponse(status, json.dumps(payload).encode("utf-8"))
+
+    outbox = RemoteOutbox("https://loft.example", "worker-token", transport=transport)
+    service = LocalService("http://127.0.0.1:8000", "service-token", transport=transport)
+    messages = outbox.messages(3)
+    assert messages == (RemoteMessage.from_dict(message),)
+    assert messages[0].to_dict() == message
+    assert service.messages_cursor() == 3
+    assert service.mirror_message(messages[0])["ok"] is True
+    assert service.advance_messages_cursor(4) == 4
+    assert calls[0][2]["Authorization"] == "Bearer worker-token"
+    apply_request = calls[2][3]
+    assert apply_request is not None
+    apply_body = json.loads(apply_request.decode("utf-8"))
+    assert apply_body == message
+
+
+class _MirrorOutbox(RemoteOutbox):
+    def __init__(self, rows: list[RemoteMessage]) -> None:
+        super().__init__("https://loft.example", "token")
+        self.rows: list[RemoteMessage] = rows
+        self.pulled: list[int] = []
+
+    @override
+    def messages(self, since: int = 0) -> tuple[RemoteMessage, ...]:
+        self.pulled.append(since)
+        return tuple(row for row in self.rows if row.seq > since)
+
+
+class _MirrorService(LocalService):
+    def __init__(self) -> None:
+        super().__init__("http://127.0.0.1:8000", "token")
+        self.cursor_value: int = 0
+        self.mirrored: list[int] = []
+        self.advanced: list[int] = []
+
+    @override
+    def messages_cursor(self) -> int:
+        return self.cursor_value
+
+    @override
+    def mirror_message(self, message: RemoteMessage) -> dict[str, Any]:
+        self.mirrored.append(message.seq)
+        return {"ok": True}
+
+    @override
+    def advance_messages_cursor(self, seq: int) -> int:
+        self.advanced.append(seq)
+        self.cursor_value = max(self.cursor_value, seq)
+        return self.cursor_value
+
+
+def test_the_transcript_mirror_pulls_applies_and_advances_each_message() -> None:
+    rows = [
+        RemoteMessage(4, "sess-1", 1, "k1", "user", "acct-aria", "Hello", None, "2026-12-16T12:00:00.000Z"),
+        RemoteMessage(5, "sess-1", 2, None, "assistant", None, "Thanks", "[]", "2026-12-16T12:00:01.000Z"),
+    ]
+    outbox = _MirrorOutbox(rows)
+    service = _MirrorService()
+    mirror = TranscriptMirror(outbox, service)
+    assert mirror.sync() == 2
+    assert outbox.pulled == [0]
+    assert service.mirrored == [4, 5]
+    assert service.advanced == [4, 5]
+    assert service.cursor_value == 5
+    assert mirror.sync() == 0
+    assert outbox.pulled == [0, 5]
 
 
 def test_sync_agent_cli_command_is_wired() -> None:

@@ -5,8 +5,9 @@ import type { KeyObject } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 
-import { WorkerConfig } from "../src/config";
+import { Env, WorkerConfig } from "../src/config";
 import { D1Database, D1PreparedStatement } from "../src/d1";
+import { ModelChatClient } from "../src/model_client";
 import { R2Bucket, R2ListOptions, R2ListResult, R2ObjectBody } from "../src/r2";
 import { RemoteApp } from "../src/remote_app";
 
@@ -230,7 +231,13 @@ export interface Harness {
   close(): void;
 }
 
-export function createHarness(): Harness {
+export interface HarnessOptions {
+  env?: Partial<Env>;
+  modelFetchImpl?: typeof fetch;
+  modelClient?: ModelChatClient;
+}
+
+export function createHarness(options: HarnessOptions = {}): Harness {
   const db = new SqliteD1();
   const bucket = new FakeR2Bucket();
   const logger = new TestLogger();
@@ -244,9 +251,12 @@ export function createHarness(): Harness {
     SESSION_SECRET: "session-secret",
     PUBLIC_URL: "https://loft.example",
     WORKER_SERVICE_TOKEN: "service-token",
+    ...options.env,
   });
   const app = new RemoteApp(config, {
     fetchImpl: google.fetchImpl,
+    modelFetchImpl: options.modelFetchImpl,
+    modelClient: options.modelClient,
     nowMs: () => nowRef.value,
     logger,
   });

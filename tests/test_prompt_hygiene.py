@@ -24,11 +24,11 @@ def test_no_prompt_module_carries_a_dated_lesson() -> None:
     the VLM client."""
     repo = Path(__file__).parent.parent
     prompt_modules = (
-        "tools/review.py",
         "tools/memory.py",
         "pipeline/model/vlm.py",
         "pipeline/transcribe/transcripts.py",
-        "pipeline/identify/identifier.py",
+        "worker/src/review/prompt_text.json",
+        "worker/src/identify/identifier_prompt.json",
     )
     date = re.compile(r"\b20\d\d-\d\d\b")
     offenders = [

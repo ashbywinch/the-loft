@@ -9,9 +9,9 @@ we operate runs off-site; the remote backend is a serverless function.
 
 | Deployment | Runs | Owns |
 |---|---|---|
-| **Local web service** (laptop) | `loft serve` — FastAPI, `LiveStore`, the write seam, Google auth | the SQLite database, the LAN API, capture/review/browse |
+| **Local archive service** (laptop) | `loft serve` — FastAPI, `LiveStore`, the write seam, Google auth | the SQLite database, the archive/LAN API, command apply; **not a front end or model host** |
 | **Local OS daemon** (laptop) | `loft work --watch`, `loft sync`, `loft export` | scan pickup, the pipeline, the outbox drain, the nightly human archive and operational backup |
-| **Remote static web app** (Cloudflare Pages) | HTML/JS/CSS; reads the read model from R2 | browse, the review surface; writes commands to the backend; **no server code** |
+| **Remote static web app** (Cloudflare Pages) | HTML/JS/CSS; the one front end; reads the read model from R2 | browse, the review surface, chat; writes commands to the backend; **no server code** |
 | **Remote backend app** (Cloudflare Worker + D1) | one small API: Google OAuth, chat/identify/re-read, command outbox | the working state and the model calls; **no server to operate** |
 
 | Managed service | Role |
@@ -37,9 +37,11 @@ deploy steps, and `schema/d1.sql` is its DDL. The static app deploys to the
 Cloudflare Pages project `the-loft` with `scripts/deploy-app.sh`; the Worker
 routes cover `/api/*`, `/auth/*`, `/internal/*`, `/img/*` and `/health`, and
 Pages serves the app shell for the other paths on the hostname. Its secrets are
-`GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `SESSION_SECRET` and
-`WORKER_SERVICE_TOKEN`; the laptop's side is `THE_LOFT_REMOTE_URL`,
-`THE_LOFT_WORKER_SERVICE_TOKEN`, and the R2 uploader's `THE_LOFT_R2_*` keys.
+`GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `SESSION_SECRET`,
+`WORKER_SERVICE_TOKEN` and `OPENAI_API_KEY` (the AI Gateway token); the public
+`OPENAI_BASE_URL` variable names the gateway's compat endpoint. The laptop's
+side is `THE_LOFT_REMOTE_URL`, `THE_LOFT_WORKER_SERVICE_TOKEN`, and the R2
+uploader's `THE_LOFT_R2_*` keys.
 `loft publish-read-model` publishes the dated release; the Worker resolves the
 newest complete folder by its manifest and serves `/api/release` and its
 manifest-listed files.
@@ -89,9 +91,17 @@ The remote app's data is published to **R2**, served through **one origin**:
   the laptop is on.
 - **Never:** originals, the event log, the operational tables.
 
-**The backend app is TS.** The existing chat/identify/re-read logic is ported to
-the Worker; the port is accepted, not a reason to add another host. The
-laptop's Python service stays the LAN writer.
+**The model engine is one TS implementation on the Worker.** The review and
+identify engine lives in `worker/src/review/` and `worker/src/identify/`; the
+Worker runs it for every chat/identify/re-read request against the published
+release and D1. The static app is one front end and calls those routes
+directly wherever the shell is served — there is no local front end
+implementation, no local model runtime, and no Node bridge. The laptop's
+Python service is the archive writer, pipeline and sync host (SQLite,
+command apply, transcript mirror), not a model orchestrator, and the model
+key lives only in the Worker. The old Python review/identify engine, its
+tests and its evals are deleted; the Worker's TypeScript tests and evals are
+the only ones.
 
 ## Images
 

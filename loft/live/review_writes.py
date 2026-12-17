@@ -10,9 +10,10 @@ change, under the store's writer lock (TECHSPEC/08 §19.4).
 from __future__ import annotations
 
 from collections.abc import Callable
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal, cast
 
-from loft.live.errors import NotFound
+from loft.live.errors import Conflict, NotFound
+from loft.live.review_row import MirroredMessage
 from tools.records import Session
 
 if TYPE_CHECKING:
@@ -52,6 +53,52 @@ class ReviewWrites:
     def start(self, session_id: str, *, actor: str) -> Session:
         """Start a walk (or continue the unfinished one) and return it."""
         return self.update(session_id, lambda session: session.start_attempt(), actor=actor)
+
+    def mirror_message(self, message: MirroredMessage) -> Session:
+        """Mirror one D1 message into the canonical session transcript, idempotently.
+
+        The D1 log is keyed by ``(session_id, ordinal)``; replaying the same
+        message writes nothing, while a different message at the same ordinal
+        is a conflict. The session is created if the D1 log holds one the
+        laptop has not seen yet."""
+        session_id = message.session_id
+        with self.store.change(
+            actor=message.actor, note=f"mirror review message {session_id}/{message.ordinal}"
+        ) as change:
+            session = change.reviews.session(session_id)
+            row = change.reviews.get(session_id)
+            role = cast(Literal["user", "assistant"], message.role)
+            if session is None:
+                session = Session(
+                    id=session_id,
+                    title=session_id,
+                    kind=message.session_kind or "chat",
+                    status="pending",
+                    attempts=(),
+                )
+                if message.ordinal != 1:
+                    raise Conflict(f"review message {session_id}/{message.ordinal} is out of order (next is 1)")
+                return change.reviews.save(session.add_message(role, message.text, message.at, message.thinking))
+            flat = [existing for attempt in session.attempts for existing in attempt.messages]
+            if message.ordinal <= len(flat):
+                existing = flat[message.ordinal - 1]
+                if (
+                    existing.role == message.role
+                    and existing.text == message.text
+                    and (existing.thinking or None) == (message.thinking or None)
+                ):
+                    return session
+                raise Conflict(f"review message {session_id}/{message.ordinal} conflicts with the canonical transcript")
+            if message.ordinal != len(flat) + 1:
+                raise Conflict(
+                    f"review message {session_id}/{message.ordinal} is out of order (next is {len(flat) + 1})"
+                )
+            if row is None:
+                raise NotFound(f"no review session {session_id}")
+            return change.reviews.save(
+                session.add_message(role, message.text, message.at, message.thinking),
+                base=row.version,
+            )
 
     def refresh(self, *, actor: str) -> int:
         """Complete every pending session when no proposed person remains."""

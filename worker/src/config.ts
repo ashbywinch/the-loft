@@ -11,6 +11,8 @@ export interface Env {
   SESSION_SECRET?: string;
   PUBLIC_URL?: string;
   WORKER_SERVICE_TOKEN?: string;
+  OPENAI_BASE_URL?: string;
+  OPENAI_API_KEY?: string;
 }
 
 export class ConfigError extends Error {}
@@ -23,6 +25,8 @@ export class WorkerConfig {
   readonly sessionSecret: string;
   readonly publicUrl: string;
   readonly workerServiceToken: string;
+  readonly openaiBaseUrl: string;
+  readonly openaiApiKey: string;
 
   constructor(env: Env) {
     const missing: string[] = [];
@@ -53,5 +57,11 @@ export class WorkerConfig {
     this.sessionSecret = env.SESSION_SECRET!.trim();
     this.publicUrl = publicUrl;
     this.workerServiceToken = env.WORKER_SERVICE_TOKEN!.trim();
+    this.openaiBaseUrl = (env.OPENAI_BASE_URL ?? "").trim();
+    this.openaiApiKey = (env.OPENAI_API_KEY ?? "").trim();
+  }
+
+  get aiConfigured(): boolean {
+    return Boolean(this.openaiBaseUrl && this.openaiApiKey);
   }
 }

@@ -352,3 +352,85 @@ def test_rebuild_reproduces_command_outcomes_after_apply(store: Any) -> None:
     assert store.commands.get("cmd-1").outcome == "applied"
     assert store.commands.get("cmd-2").outcome == "parked"
     assert store.verify_chain() == ()
+
+
+def test_identify_command_proposes_records_and_merges_refs(store: Any) -> None:
+    _seed(store)
+    payload = {
+        "item_id": "doc-item",
+        "people": [
+            {"id": "p-aria", "name": "Aria Barlow"},
+            {
+                "id": "p-new",
+                "name": "New Person",
+                "status": "proposed",
+                "relation": "Mentioned in A letter",
+                "basis": {"text": "New Person drove us", "by": "the document", "when": "1960"},
+            },
+        ],
+        "places": [
+            {
+                "id": "pl-new",
+                "name": "New Place",
+                "status": "proposed",
+                "note": "Mentioned in A letter — location unknown.",
+                "basis": {"text": "New Place", "by": "the document", "when": "1960"},
+            }
+        ],
+    }
+    outcome = store.apply_command(_command("cmd-identify", "item.identify", "doc-item", payload, base_version=None))
+    assert outcome.outcome == "applied"
+    item = store.items.require("doc-item")
+    assert item.identified is True
+    assert [(ref.id, ref.status) for ref in item.people_refs] == [("p-aria", "proposed"), ("p-new", "proposed")]
+    assert [(ref.id, ref.status) for ref in item.place_refs] == [("pl-new", "proposed")]
+    aria = store.people.require("p-aria")
+    assert aria.status == "confirmed" and aria.version == 1
+    person = store.people.require("p-new")
+    assert person.status == "proposed"
+    assert person.basis == {"text": "New Person drove us", "by": "the document", "when": "1960"}
+    place = store.places.require("pl-new")
+    assert place.status == "proposed"
+    version = item.version
+    replay = store.apply_command(_command("cmd-identify", "item.identify", "doc-item", payload, base_version=None))
+    assert replay.outcome == "applied"
+    assert store.items.require("doc-item").version == version
+    store.rebuild_all()
+    assert store.items.require("doc-item").identified is True
+    assert store.people.require("p-new").status == "proposed"
+
+
+def test_identify_command_parks_when_a_matched_record_is_missing(store: Any) -> None:
+    _seed(store)
+    payload = {"item_id": "doc-item", "people": [{"id": "p-ghost", "name": "Ghost"}], "places": []}
+    request = _command("cmd-identify-missing", "item.identify", "doc-item", payload, base_version=None)
+    outcome = store.apply_command(request)
+    assert outcome.outcome == "parked"
+    assert "p-ghost" in outcome.reason
+    assert store.items.require("doc-item").identified is False
+    assert store.people.get("p-ghost") is None
+
+
+def test_identify_command_parks_on_a_rejected_person_instead_of_silently_skipping(store: Any) -> None:
+    _seed(store)
+    with store.change(actor="review") as change:
+        change.people.save(Person.from_dict({"id": "p-rejected", "name": "Rejected", "status": "rejected"}))
+    payload = {
+        "item_id": "doc-item",
+        "people": [
+            {
+                "id": "p-rejected",
+                "name": "Rejected",
+                "status": "proposed",
+                "relation": "Mentioned in A letter",
+                "basis": {"text": "Rejected", "by": "the document", "when": "1960"},
+            }
+        ],
+        "places": [],
+    }
+    request = _command("cmd-identify-rejected", "item.identify", "doc-item", payload, base_version=None)
+    outcome = store.apply_command(request)
+    assert outcome.outcome == "parked"
+    assert "rejected" in outcome.reason
+    assert store.items.require("doc-item").identified is False
+    assert store.people.require("p-rejected").status == "rejected"

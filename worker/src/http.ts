@@ -23,6 +23,15 @@ export function problemResponse(status: number, title: string, detail: string, h
 
 export type ParsedBody = { ok: true; value: Record<string, unknown> } | { ok: false; status: number; detail: string };
 
+export function decodeSegment(encoded: string): string | null {
+  try {
+    const value = decodeURIComponent(encoded);
+    return value && !value.includes("\0") ? value : null;
+  } catch {
+    return null;
+  }
+}
+
 export function parseIfMatch(header: string | null): number | null {
   if (!header) {
     return null;

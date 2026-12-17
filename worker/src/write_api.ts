@@ -3,7 +3,7 @@
 import { Account } from "./account";
 import { CommandStore } from "./command_store";
 import { PublishedRelease, ReleaseStore } from "./release_store";
-import { jsonResponse, parseIfMatch, parseJsonBody, problemResponse } from "./http";
+import { decodeSegment, jsonResponse, parseIfMatch, parseJsonBody, problemResponse } from "./http";
 
 type JsonObject = Record<string, unknown>;
 
@@ -23,15 +23,6 @@ function asObject(value: unknown): JsonObject {
 
 function asArray(value: unknown): unknown[] {
   return Array.isArray(value) ? value : [];
-}
-
-function decodeSegment(encoded: string): string | null {
-  try {
-    const value = decodeURIComponent(encoded);
-    return value && !value.includes("\0") ? value : null;
-  } catch {
-    return null;
-  }
 }
 
 interface PageTarget {

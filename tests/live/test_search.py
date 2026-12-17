@@ -23,9 +23,9 @@ from loft.live.items import ContentInput
 from loft.live.search import SearchSource
 from loft.live.store import LiveStore
 from tools.archive import Archive
+from tools.item_search import ItemSearch
 from tools.projection import projection_json
 from tools.records import Item, Person, Place
-from tools.shared_engine import SharedEngine
 from tools.store import DiskStore
 from tools.theme import Theme
 
@@ -164,9 +164,9 @@ def test_every_query_word_must_appear(store: Any) -> None:
 
 
 def test_the_hits_match_the_review_search_on_the_same_items(store: Any) -> None:
-    """Parity with the shared review search: the same query set returns the
-    same item ids. The docs carry no description or refs here, so the text
-    index and the shared engine's search see the same title and story."""
+    """Parity with today's `search_items`: the same query set returns the same
+    item ids. The docs carry no description or refs here, so the text index
+    and `ItemSearch` see the same title and story."""
     reference: list[dict[str, Any]] = []
     for item, content, files in (
         _item("letter-1", title="A letter from the clock shop", story="We visited Walter in 1916."),
@@ -176,8 +176,10 @@ def test_the_hits_match_the_review_search_on_the_same_items(store: Any) -> None:
         _save_item(store, item, content, files)
         reference.append({**item.raw, "story": content[0].data.decode("utf-8")})
     _ = store.search.refresh()
+    review = ItemSearch.of(reference)
+
     for query in ("Walter", "dinghies", "boatyard summer", "winter", "nothing"):
-        expected = set(SharedEngine.run("search_review_items", {"items": reference, "query": query, "limit": 100}))
+        expected = set(review.search(query, limit=100))
         actual = {hit.entity_id for hit in store.search.query(query, limit=100) if hit.entity_kind == "item"}
         assert actual == expected, query
 

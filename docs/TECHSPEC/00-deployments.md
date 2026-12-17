@@ -9,9 +9,9 @@ we operate runs off-site; the remote backend is a serverless function.
 
 | Deployment | Runs | Owns |
 |---|---|---|
-| **Local web service** (laptop) | `loft serve` — FastAPI, `LiveStore`, the write seam, Google auth; the shared TS model engine via the Node bridge | the SQLite database, the LAN API, capture/review/browse |
+| **Local archive service** (laptop) | `loft serve` — FastAPI, `LiveStore`, the write seam, Google auth | the SQLite database, the archive/LAN API, command apply; **not a front end or model host** |
 | **Local OS daemon** (laptop) | `loft work --watch`, `loft sync`, `loft export` | scan pickup, the pipeline, the outbox drain, the nightly human archive and operational backup |
-| **Remote static web app** (Cloudflare Pages) | HTML/JS/CSS; reads the read model from R2 | browse, the review surface; writes commands to the backend; **no server code** |
+| **Remote static web app** (Cloudflare Pages) | HTML/JS/CSS; the one front end; reads the read model from R2 | browse, the review surface, chat; writes commands to the backend; **no server code** |
 | **Remote backend app** (Cloudflare Worker + D1) | one small API: Google OAuth, chat/identify/re-read, command outbox | the working state and the model calls; **no server to operate** |
 
 | Managed service | Role |
@@ -91,16 +91,17 @@ The remote app's data is published to **R2**, served through **one origin**:
   the laptop is on.
 - **Never:** originals, the event log, the operational tables.
 
-**The model engine is one TS implementation.** The review and identify
-engine lives in `worker/src/review/` and `worker/src/identify/`; there is no
-second Python copy to keep in parity. The Worker runs it for remote requests
-against the published release and D1. The laptop's local web service runs the
-same bundled engine for LAN chat and identify (the built Node bridge) against
-live facts and local sessions, keeping the Python service as the LAN archive
-writer and session store, not a second orchestrator. Model calls for LAN flows
-still go through the configured gateway client; the remote key lives in the
-Worker. The Python modules that used to own this logic are facades over the
-shared engine.
+**The model engine is one TS implementation on the Worker.** The review and
+identify engine lives in `worker/src/review/` and `worker/src/identify/`; the
+Worker runs it for every chat/identify/re-read request against the published
+release and D1. The static app is one front end and calls those routes
+directly wherever the shell is served — there is no local front end
+implementation, no local model runtime, and no Node bridge. The laptop's
+Python service is the archive writer, pipeline and sync host (SQLite,
+command apply, transcript mirror), not a model orchestrator, and the model
+key lives only in the Worker. The old Python review/identify modules remain
+only the rewrite's old-home test/eval oracle until their tests are ported;
+no product route imports them.
 
 ## Images
 

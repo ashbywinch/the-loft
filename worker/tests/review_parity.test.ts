@@ -7,7 +7,6 @@ import {
   Contradiction,
   Finding,
   Investigation,
-  ItemSearch,
   ReviewContext,
   ReviewItem,
   ReviewPerson,
@@ -362,35 +361,5 @@ describe("the identification port", () => {
         knowledge: new Knowledge(),
       }).read(client),
     ).rejects.toBeInstanceOf(IdentificationError);
-  });
-});
-
-describe("the item search index", () => {
-  it("ranks the richer document first, requires every word and matches accented names", () => {
-    const index = new ItemSearch([
-      new ReviewItem({ id: "short", title: "note", story: "Walter died." }),
-      new ReviewItem({
-        id: "long",
-        title: "note",
-        story: "The battalion rested all week and the mail arrived late. Walter died on the fifteenth.",
-      }),
-      new ReviewItem({ id: "mentions", title: "note", story: "Walter died. Walter died. Walter died." }),
-    ]);
-    expect(index.search("walter died")[0]).toBe("mentions");
-    expect(index.search("walter died")[1]).toBe("long");
-    const facts = [
-      new ReviewItem({
-        id: "item-war",
-        title: "The war record",
-        story: "Walter Whitlock died on 15 September 1916, aged 21.",
-      }),
-    ];
-    expect(new ItemSearch(facts).search("walter 1917")).toEqual([]);
-    const jose = new ItemSearch([
-      new ReviewItem({ id: "jose", title: "José's letter", story: "A note from José." }),
-      new ReviewItem({ id: "plain", title: "Jose's letter", story: "A note from Jose." }),
-    ]);
-    expect(jose.search("josé")).toEqual(["jose", "plain"]);
-    expect(jose.search("JOSÉ")).toEqual(["jose", "plain"]);
   });
 });

@@ -135,6 +135,7 @@ from tools.loft_paths import LoftPaths
 from tools.memory import ElicitationError, Knowledge
 from tools.projection import Projection, ProjectionFiles
 from tools.records import Item, Person, Place, ReviewContext, ReviewDecision, split_content
+from tools.review_verdict import ReviewVerdict
 from tools.store import FileStore
 
 if TYPE_CHECKING:
@@ -238,6 +239,23 @@ def _review_items(archive: Archive, person: Person, person_id: str) -> tuple[Rev
             )
         )
     return tuple(items)
+
+
+def _review_message(result: ReviewVerdict, person: Person) -> str:
+    """The assistant's line for this verdict: the contradiction surfaces first,
+    then the off-topic steer, else the assistant's own message — never an empty
+    line the family never saw."""
+    contradiction = result.contradiction.found == "true"
+    if contradiction:
+        # the contradiction surfaces before anything else — an off-topic
+        # verdict that also flags one must not let the steer hide it
+        message = f"That doesn't match the records — {result.contradiction.detail}. Which is right?"
+    elif result.relevant == "false":
+        message = review.steer_message(person, result.note)
+    else:
+        # never persist an empty assistant line the family never saw
+        message = result.rendered().strip() or "Thank you — that's noted."
+    return message
 
 
 # The route closures ARE the FastAPI registration idiom — DI'd deps are
@@ -912,7 +930,7 @@ class _Routes:
             # verdict, verbatim — which goes back to the model on later calls.
             # The note never reaches the user (it had been leaking into the
             # steer's parens).
-            message = review.review_message(result, person)
+            message = _review_message(result, person)
             archive.record_review_message(
                 session_id,
                 "assistant",

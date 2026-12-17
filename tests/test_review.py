@@ -12,6 +12,7 @@ import pytest
 
 from tools.finding import Finding
 from tools.item_hit import ItemHit
+from tools.item_search import ItemSearch
 from tools.memory import ElicitationError
 from tools.person_id_args import PersonIdArgs
 from tools.records import Person, ReviewContext
@@ -765,3 +766,34 @@ def test_search_items_rejects_a_query_with_no_words() -> None:
     result = run_tool("search_items", SearchQueryArgs(query="and or not near"), _search_facts())
     assert isinstance(result, ToolError)
     assert "no searchable words" in result.error
+
+
+def test_item_search_ranks_the_richer_document_first() -> None:
+    """A short title that only names the words must not outrank a long document
+    that discusses them: mentions come first, then length (the context)."""
+    index = ItemSearch.of(
+        (
+            {"id": "short", "title": "note", "story": "Walter died."},
+            {
+                "id": "long",
+                "title": "note",
+                "story": "The battalion rested all week and the mail arrived late. Walter died on the fifteenth.",
+            },
+            {"id": "mentions", "title": "note", "story": "Walter died. Walter died. Walter died."},
+        )
+    )
+    assert index.search("walter died")[0] == "mentions"
+    assert index.search("walter died")[1] == "long"
+
+
+def test_item_search_requires_every_word() -> None:
+    assert ItemSearch.of(_search_facts().items).search("walter 1917") == ()
+
+
+def test_item_search_matches_accented_names() -> None:
+    index = ItemSearch.of(({"id": "jose", "title": "José's letter", "story": "A note from José."},))
+    assert index.search("josé") == ("jose",)
+    assert index.search("JOSÉ") == ("jose",)
+    assert index.search("jose") == ("jose",)
+    plain = ItemSearch.of(({"id": "plain", "title": "Jose's letter", "story": "A note from Jose."},))
+    assert plain.search("josé") == ("plain",)

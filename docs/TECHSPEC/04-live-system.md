@@ -116,7 +116,7 @@ nightly human archive and operational backup.** The full deployment table is
 
 | Component | Lives on | Owns | Never does |
 |---|---|---|---|
-| **Loft service** | laptop | the HTTP API, auth, the write seam, DB transactions | write off-site |
+| **Loft service** | laptop | the local archive/API host, auth, the write seam, DB transactions | write off-site or run a model engine |
 | **LiveStore** (`loft.db`) | laptop internal disk | the system of record: domain records, review state, pipeline state, asset catalog, audit log | hold image bytes |
 | **Worker** | laptop | scanner pickup, classify, orient, read, rows, transcribe; writes results through the seam and originals to the disk | serve HTTP |
 | **Sync agent** | laptop | pulls the outbox, applies commands through the write seam, publishes the read model and derivatives | write the archive or open the DB directly |
@@ -440,13 +440,13 @@ text) is the gate; if the view is not good enough, the page waits for the
 laptop. There is no second, higher-resolution review tier.
 
 **The prompts and engine.** The review and identification prompt text, tool
-loop and identification resolution live once in TypeScript:
+loop and identification resolution live once in TypeScript on the Worker:
 `worker/src/review/`, `worker/src/identify/`, and their prompt JSON files.
-The Worker runs that engine for remote requests against the published facts;
-the laptop's local service runs the same bundled engine for LAN requests
-through the Node bridge (`worker/src/engine_bridge.ts`) against live facts, so
-both surfaces use the same implementation and the prompts cannot drift. The
-PRD review cases test the shared engine.
+The one static front end calls the Worker's chat/identify routes directly
+wherever it is served; there is no local front end implementation, local
+runtime, bridge or second engine. The laptop's Python service is only the
+archive writer, pipeline and sync host; it applies queued commands and
+mirrors the D1 transcript. The PRD review cases test the Worker engine.
 
 ### 17.6.2 The read API
 

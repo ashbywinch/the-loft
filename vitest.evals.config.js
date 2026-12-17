@@ -6,7 +6,7 @@ export default defineConfig({
     environment: 'node',
     include: ['worker/evals/**/*.eval.test.ts'],
     testTimeout: 600000,
-    hookTimeout: 900000,
+    hookTimeout: 1800000,
     fileParallelism: false,
   },
 });

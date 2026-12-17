@@ -16,12 +16,14 @@ Instructions for AI agents working in this repo. Humans can read this too.
   `make evals` — the suites run ONCE, inside `make coverage`.
 - `make test` and `make coverage` both depend on `make lint` and
   `make typecheck` — lint gates test.
-- Three pytest selections, never mixed: `make test` = the fast unit gate
-  (excludes `eval` and `archive` markers via addopts); `make verify` = the
-  archive-quality data checks (`-m archive`, skipped in CI — no archive);
-  `make evals` = the real-model evals (`-m eval`, need the API key;
-  CI runs them only when `OPENAI_API_KEY` is configured). Split (user:
-  `make test` must stay fast).
+- Three selections, never mixed: `make test` = the fast unit gate
+  (excludes `eval` and `archive` markers via addopts; the Worker unit tests
+  are in the vitest run); `make verify` = the archive-quality data checks
+  (`-m archive`, skipped in CI — no archive); `make evals` = the real-model
+  evals (`pytest -m eval` for memory/geometry plus the Worker review/identify
+  evals under `worker/evals/` through vitest; need the API key; CI runs them
+  only when `OPENAI_API_KEY` is configured). Split (user: `make test` must
+  stay fast).
 - Tests must be deterministic: no wall-clock, network, or order dependence
   (see `docs/testing-standards.md`).
 

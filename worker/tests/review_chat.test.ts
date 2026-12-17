@@ -1,0 +1,530 @@
+// @vitest-environment node
+import { createHash } from "node:crypto";
+import { afterEach, describe, expect, it } from "vitest";
+
+import { reviewPrompt } from "../src/review";
+import {
+  call,
+  completeLogin,
+  cookieHeader,
+  cookieValue,
+  createHarness,
+  invite,
+  setCookies,
+  startLogin,
+  type Harness,
+  type HarnessOptions,
+} from "./support";
+
+const RELEASE = "20261216T120000000000Z";
+const PUBLISHED_AT = "2026-12-16T12:00:00.000Z";
+const SECRET = "gateway-secret-token";
+
+let harness: Harness | null = null;
+
+function setup(options: HarnessOptions = {}): Harness {
+  harness = createHarness(options);
+  return harness;
+}
+
+afterEach(() => {
+  harness?.close();
+  harness = null;
+});
+
+function manifestFor(files: Record<string, unknown>): string {
+  const entries: Record<string, { sha256: string; size: number }> = {};
+  for (const [path, value] of Object.entries(files)) {
+    const body = typeof value === "string" ? value : JSON.stringify(value);
+    entries[path] = { sha256: createHash("sha256").update(body).digest("hex"), size: Buffer.byteLength(body) };
+  }
+  return JSON.stringify({
+    schema: 1,
+    release: RELEASE,
+    seq: 42,
+    published_at: PUBLISHED_AT,
+    files: entries,
+    content: [],
+  });
+}
+
+function seedRelease(test: Harness): void {
+  const files: Record<string, unknown> = {
+    "index.json": {
+      generated: "2026-12-16",
+      items: [
+        {
+          id: "doc-1",
+          type: "document",
+          title: "A letter from Harriet",
+          date: "1971-05-01",
+          date_precision: "exact",
+          status: "catalogued",
+          transcription_status: "confirmed",
+          story: "",
+          people: [],
+          places: [],
+          themes: [],
+          assets: [],
+        },
+        {
+          id: "item-war-record",
+          type: "document",
+          title: "The war record",
+          date: "1917-04-02",
+          date_precision: "exact",
+          status: "catalogued",
+          story: "Walter Whitlock died on 2 April 1917, aged 21 — the Commonwealth war record.",
+          people: [],
+          places: [],
+          themes: [],
+          assets: [],
+        },
+      ],
+    },
+    "transcripts.json": {
+      "doc-1": "Dear Fern,\nWe swam at Mallowfield.\nHarriet",
+    },
+    "people.json": {
+      people: [
+        { id: "p-walter", name: "Walter Whitlock", relation: "sibling of Nora Whitlock", status: "proposed" },
+        { id: "p-fern", name: "Fern", aliases: ["mamie"] },
+      ],
+      relationships: [],
+    },
+    "places.json": { places: [] },
+    "themes.json": { themes: [] },
+    "search.json": { documents: [] },
+  };
+  for (const [path, value] of Object.entries(files)) {
+    test.bucket.seed(`releases/${RELEASE}/${path}`, JSON.stringify(value));
+  }
+  test.bucket.seed(`releases/${RELEASE}/manifest.json`, manifestFor(files));
+}
+
+async function signedIn(test: Harness, email: string, accountId: string): Promise<string> {
+  const invited = await invite(test, email, { account_id: accountId });
+  expect(invited.status).toBe(201);
+  const callback = await completeLogin(test, await startLogin(test), {
+    email,
+    sub: `google-${accountId}`,
+  });
+  expect(callback.status).toBe(302);
+  const session = cookieValue(setCookies(callback), "session");
+  expect(session).toBeTruthy();
+  return cookieHeader("session", session!);
+}
+
+async function insertSession(
+  test: Harness,
+  sessionId: string,
+  subjectKind: string,
+  subjectId: string | null,
+): Promise<void> {
+  await test.db
+    .prepare(
+      "INSERT INTO review_sessions (session_id, kind, subject_kind, subject_id, actor_account_id, status, " +
+        "created_at, updated_at) VALUES (?, ?, ?, ?, ?, 'open', ?, ?)",
+    )
+    .bind(
+      sessionId,
+      "import-review",
+      subjectKind,
+      subjectId,
+      "acct-aria",
+      "2026-12-16T12:00:00.000Z",
+      "2026-12-16T12:00:00.000Z",
+    )
+    .run();
+}
+
+function modelReply(content: string, reasoning = "deliberated"): Response {
+  return new Response(
+    JSON.stringify({
+      id: "response-1",
+      choices: [
+        {
+          message: { content, reasoning },
+          finish_reason: "stop",
+        },
+      ],
+      usage: { completion_tokens: 10 },
+    }),
+    { status: 200, headers: { "Content-Type": "application/json" } },
+  );
+}
+
+function modelHarness(): {
+  test: Harness;
+  calls: Array<{ url: string; headers: Headers; body: Record<string, unknown> }>;
+  replies: string[];
+  reasoning: string[];
+} {
+  const calls: Array<{ url: string; headers: Headers; body: Record<string, unknown> }> = [];
+  const replies: string[] = [];
+  const reasoning: string[] = [];
+  const test = setup({
+    env: { OPENAI_BASE_URL: "https://gateway.example/compat", OPENAI_API_KEY: SECRET },
+    modelFetchImpl: async (input, init) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      calls.push({
+        url,
+        headers: new Headers(init?.headers),
+        body: JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>,
+      });
+      return modelReply(replies.shift() ?? "{}", reasoning.shift() ?? "deliberated");
+    },
+  });
+  return { test, calls, replies, reasoning };
+}
+
+describe("the D1 session log", () => {
+  it("logs a user message idempotently by request key and serves the internal mirror route", async () => {
+    const test = setup();
+    const session = await signedIn(test, "aria@example.com", "acct-aria");
+    await insertSession(test, "sess-1", "item", "doc-1");
+
+    const first = await call(test.app, "/api/review-sessions/sess-1/messages", {
+      method: "POST",
+      cookie: session,
+      headers: { "Idempotency-Key": "key-1" },
+      json: { text: "I think so." },
+    });
+    expect(first.status).toBe(200);
+    const firstBody = (await first.json()) as {
+      message: Record<string, unknown>;
+      assistant: unknown;
+      reply: unknown;
+      session_id: string;
+    };
+    expect(firstBody).toMatchObject({
+      ok: true,
+      session_id: "sess-1",
+      message: {
+        session_id: "sess-1",
+        ordinal: 1,
+        request_key: "key-1",
+        role: "user",
+        actor_account_id: "acct-aria",
+        text: "I think so.",
+      },
+      assistant: null,
+      reply: null,
+    });
+    expect(String(firstBody.message.created_at)).toMatch(/^2026-12-15T/);
+
+    const retry = await call(test.app, "/api/review-sessions/sess-1/messages", {
+      method: "POST",
+      cookie: session,
+      headers: { "Idempotency-Key": "key-1" },
+      json: { text: "A different retry body." },
+    });
+    expect(retry.status).toBe(200);
+    expect(await retry.json()).toEqual(firstBody);
+    const rows = await test.db.prepare("SELECT COUNT(*) AS count FROM messages").first<{ count: number }>();
+    expect(rows?.count).toBe(1);
+
+    const messages = await call(test.app, "/api/review-sessions/sess-1/messages", { cookie: session });
+    expect(await messages.json()).toMatchObject({
+      session_id: "sess-1",
+      next: 1,
+      messages: [{ ordinal: 1, request_key: "key-1", role: "user", text: "I think so." }],
+    });
+
+    expect((await call(test.app, "/internal/messages?since=0")).status).toBe(401);
+    const pulled = await call(test.app, "/internal/messages?since=0", { bearer: "service-token" });
+    expect(pulled.status).toBe(200);
+    const pulledBody = (await pulled.json()) as {
+      messages: Array<Record<string, unknown>>;
+      next: number;
+    };
+    expect(pulledBody.messages).toHaveLength(1);
+    expect(pulledBody.messages[0]).toMatchObject({
+      seq: 1,
+      session_id: "sess-1",
+      ordinal: 1,
+      request_key: "key-1",
+      role: "user",
+      actor_account_id: "acct-aria",
+      text: "I think so.",
+      thinking: null,
+      session_kind: "import-review",
+    });
+    expect(pulledBody.next).toBe(1);
+    const after = await call(test.app, `/internal/messages?since=${pulledBody.next}`, { bearer: "service-token" });
+    expect(await after.json()).toEqual({ messages: [], next: 1 });
+    expect((await call(test.app, "/internal/messages?since=bad", { bearer: "service-token" })).status).toBe(400);
+
+    const missingKey = await call(test.app, "/api/review-sessions/sess-1/messages", {
+      method: "POST",
+      cookie: session,
+      json: { text: "No key." },
+    });
+    expect(missingKey.status).toBe(400);
+    const blank = await call(test.app, "/api/review-sessions/sess-1/messages", {
+      method: "POST",
+      cookie: session,
+      headers: { "Idempotency-Key": "key-blank" },
+      json: { text: "   " },
+    });
+    expect(blank.status).toBe(400);
+    expect(
+      (await call(test.app, "/api/review-sessions/sess-1/messages", { method: "POST", json: { text: "x" } })).status,
+    ).toBe(401);
+  });
+});
+
+describe("the Worker review chat", () => {
+  it("runs the investigation against the published facts, logs both rows and keeps the key in the Worker", async () => {
+    const { test, calls, replies, reasoning } = modelHarness();
+    seedRelease(test);
+    await insertSession(test, "sess-1", "person", "p-walter");
+    const session = await signedIn(test, "aria@example.com", "acct-aria");
+    replies.push(
+      JSON.stringify({
+        relevant: "true",
+        contradiction: { found: "false", detail: "" },
+        confidence: "think_so",
+        note: "",
+        findings: [
+          {
+            text: "The war record says Walter Whitlock died on 2 April 1917.",
+            item_id: "item-war-record",
+          },
+        ],
+        question: "Was this the Walter you remember?",
+      }),
+    );
+    reasoning.push("deliberated");
+
+    const response = await call(test.app, "/api/review-sessions/sess-1/messages", {
+      method: "POST",
+      cookie: session,
+      headers: { "Idempotency-Key": "key-chat" },
+      json: { text: "I think Walter died in the war." },
+    });
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as Record<string, unknown>;
+    expect(body).toMatchObject({
+      ok: true,
+      session_id: "sess-1",
+      message: { ordinal: 1, role: "user", request_key: "key-chat", text: "I think Walter died in the war." },
+      assistant: { ordinal: 2, role: "assistant", request_key: null, actor_account_id: null },
+      reply:
+        "The documents show: The war record says Walter Whitlock died on 2 April 1917. Was this the Walter you remember?",
+      relevant: "true",
+      confidence: "think_so",
+      question: "Was this the Walter you remember?",
+    });
+    expect(JSON.stringify(body)).not.toContain(SECRET);
+    expect(calls).toHaveLength(1);
+    expect(calls[0].url).toBe("https://gateway.example/compat/chat/completions");
+    expect(calls[0].headers.get("authorization")).toBe(`Bearer ${SECRET}`);
+    expect(calls[0].body).toMatchObject({
+      model: "dynamic/fallback2",
+      temperature: 0.3,
+      reasoning: { enabled: true },
+      response_format: { type: "json_object" },
+    });
+    const messages = calls[0].body.messages as Array<{ role: string; content: string }>;
+    expect(messages[0]).toEqual({ role: "system", content: reviewPrompt().system });
+    expect(messages[1].content).toContain("The claim under review: whether Walter Whitlock was related to the family");
+    expect(messages[1].content).toContain("Known family (the archive's attested facts):");
+    expect(messages[1].content).toContain("The war record");
+    expect(messages[1].content).toContain("[family] I think Walter died in the war.");
+
+    const retry = await call(test.app, "/api/review-sessions/sess-1/messages", {
+      method: "POST",
+      cookie: session,
+      headers: { "Idempotency-Key": "key-chat" },
+      json: { text: "I think Walter died in the war." },
+    });
+    expect(retry.status).toBe(200);
+    const retryBody = (await retry.json()) as Record<string, unknown>;
+    expect(retryBody.message).toEqual(body.message);
+    expect(retryBody.assistant).toEqual(body.assistant);
+    expect(retryBody.reply).toBe(body.reply);
+    expect(calls).toHaveLength(1);
+
+    const traced = await test.db
+      .prepare("SELECT ordinal, role, request_key, thinking FROM messages ORDER BY ordinal")
+      .all<Record<string, unknown>>();
+    expect(traced.results).toHaveLength(2);
+    expect(traced.results[0]).toMatchObject({ ordinal: 1, role: "user", request_key: "key-chat", thinking: null });
+    expect(traced.results[1]).toMatchObject({ ordinal: 2, role: "assistant", request_key: null });
+    expect(String(traced.results[1].thinking)).toContain('"reasoning":"deliberated"');
+
+    replies.push(
+      JSON.stringify({
+        relevant: "true",
+        contradiction: { found: "false", detail: "" },
+        confidence: "dont_know",
+        note: "",
+        findings: [],
+        question: "What else do you remember?",
+      }),
+    );
+    const second = await call(test.app, "/api/review-sessions/sess-1/messages", {
+      method: "POST",
+      cookie: session,
+      headers: { "Idempotency-Key": "key-chat-2" },
+      json: { text: "I don't remember more." },
+    });
+    expect(second.status).toBe(200);
+    expect(calls).toHaveLength(2);
+    const secondMessages = calls[1].body.messages as Array<{ role: string; content: string }>;
+    expect(secondMessages[1].content).toContain("[family] I think Walter died in the war.");
+    expect(secondMessages[1].content).toContain("[assistant reasoning]");
+    expect(secondMessages[1].content).toContain(
+      "[assistant] The documents show: The war record says Walter Whitlock died on 2 April 1917. Was this the Walter you remember?",
+    );
+    expect(secondMessages[1].content).toContain("[family] I don't remember more.");
+  });
+
+  it("refuses a person-targeted chat without a configured model client and keeps the worker key out of responses", async () => {
+    const test = setup();
+    seedRelease(test);
+    await insertSession(test, "sess-1", "person", "p-walter");
+    const session = await signedIn(test, "aria@example.com", "acct-aria");
+    const response = await call(test.app, "/api/review-sessions/sess-1/messages", {
+      method: "POST",
+      cookie: session,
+      headers: { "Idempotency-Key": "key-no-ai" },
+      json: { text: "I think so." },
+    });
+    expect(response.status).toBe(503);
+    expect(response.headers.get("content-type")).toContain("application/problem+json");
+    expect(JSON.stringify(await response.json())).not.toContain("OPENAI");
+  });
+});
+
+describe("the Worker identify request", () => {
+  it("runs identification on the published transcript, queues an idempotent command and retries without a second model call", async () => {
+    const { test, calls, replies } = modelHarness();
+    seedRelease(test);
+    const session = await signedIn(test, "aria@example.com", "acct-aria");
+    replies.push(
+      JSON.stringify({
+        people: [
+          { name: "Fern", match: "p-fern", quote: "Dear Fern" },
+          { name: "Harriet", match: null, quote: "Harriet" },
+        ],
+        places: [{ name: "Mallowfield", match: null, quote: "Mallowfield" }],
+      }),
+    );
+    const first = await call(test.app, "/api/items/doc-1/identify-requests", {
+      method: "POST",
+      cookie: session,
+      headers: { "Idempotency-Key": "key-identify" },
+      json: {},
+    });
+    expect(first.status).toBe(202);
+    const body = (await first.json()) as { operation: string; status: string };
+    expect(body.status).toBe("pending");
+    expect(first.headers.get("location")).toBe(`/api/operations/${body.operation}`);
+    expect(JSON.stringify(body)).not.toContain(SECRET);
+    expect(calls).toHaveLength(1);
+    expect(calls[0].headers.get("authorization")).toBe(`Bearer ${SECRET}`);
+    const messages = calls[0].body.messages as Array<{ role: string; content: string }>;
+    expect(messages[1].content).toContain("The document: A letter from Harriet (1971-05-01).");
+    expect(messages[1].content).toContain(
+      "The document's text, verbatim:\nDear Fern,\nWe swam at Mallowfield.\nHarriet",
+    );
+
+    const command = await test.db
+      .prepare("SELECT actor_account_id, kind, target_kind, target_id, payload_json FROM commands WHERE command_id = ?")
+      .bind(body.operation)
+      .first<Record<string, unknown>>();
+    expect(command).toMatchObject({
+      actor_account_id: "acct-aria",
+      kind: "item.identify",
+      target_kind: "item",
+      target_id: "doc-1",
+    });
+    const payload = JSON.parse(String(command?.payload_json)) as {
+      item_id: string;
+      people: Array<Record<string, unknown>>;
+      places: Array<Record<string, unknown>>;
+    };
+    expect(payload.item_id).toBe("doc-1");
+    expect(payload.people).toEqual([
+      { id: "p-fern", name: "Fern", aliases: ["mamie"] },
+      {
+        id: "p-harriet",
+        name: "Harriet",
+        aliases: [],
+        years: "—",
+        relation: "Mentioned in A letter from Harriet",
+        bio: "",
+        status: "proposed",
+        basis: { text: "Harriet", by: "the document", when: "1971-05-01" },
+      },
+    ]);
+    expect(payload.places).toEqual([
+      {
+        id: "pl-mallowfield",
+        name: "Mallowfield",
+        note: "Mentioned in A letter from Harriet — location unknown.",
+        precision: "",
+        lat: null,
+        lng: null,
+        x: null,
+        y: null,
+        status: "proposed",
+        basis: {
+          text: "We swam at Mallowfield.",
+          by: "the document",
+          when: "1971-05-01",
+        },
+      },
+    ]);
+
+    const retry = await call(test.app, "/api/items/doc-1/identify-requests", {
+      method: "POST",
+      cookie: session,
+      headers: { "Idempotency-Key": "key-identify" },
+      json: {},
+    });
+    expect(retry.status).toBe(202);
+    expect(((await retry.json()) as { operation: string }).operation).toBe(body.operation);
+    expect(calls).toHaveLength(1);
+    const count = await test.db.prepare("SELECT COUNT(*) AS count FROM commands").first<{ count: number }>();
+    expect(count?.count).toBe(1);
+
+    expect(
+      (
+        await call(test.app, "/api/items/missing/identify-requests", {
+          method: "POST",
+          cookie: session,
+          headers: { "Idempotency-Key": "key-missing" },
+          json: {},
+        })
+      ).status,
+    ).toBe(404);
+    expect(
+      (
+        await call(test.app, "/api/items/doc-1/identify-requests", {
+          method: "POST",
+          cookie: session,
+          json: {},
+        })
+      ).status,
+    ).toBe(400);
+  });
+
+  it("refuses identification without a configured model client", async () => {
+    const test = setup();
+    seedRelease(test);
+    const session = await signedIn(test, "aria@example.com", "acct-aria");
+    const response = await call(test.app, "/api/items/doc-1/identify-requests", {
+      method: "POST",
+      cookie: session,
+      headers: { "Idempotency-Key": "key-no-ai" },
+      json: {},
+    });
+    expect(response.status).toBe(503);
+    expect(response.headers.get("content-type")).toContain("application/problem+json");
+    const count = await test.db.prepare("SELECT COUNT(*) AS count FROM commands").first<{ count: number }>();
+    expect(count?.count).toBe(0);
+  });
+});

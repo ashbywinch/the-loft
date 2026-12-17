@@ -1,6 +1,8 @@
 # The remote backend Worker (TECHSPEC/00-deployments.md §The remote backend app).
 # Secrets are set with `wrangler secret put` — never checked in:
-# GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, SESSION_SECRET, WORKER_SERVICE_TOKEN.
+# GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, SESSION_SECRET, WORKER_SERVICE_TOKEN,
+# OPENAI_API_KEY. Set the non-secret OPENAI_BASE_URL var to the AI Gateway's
+# /compat endpoint (the Worker's chat and identify calls use it).
 # To rebuild the D1 binding from scratch:
 #   wrangler d1 create the-loft-remote
 #   (replace database_id below with the new id)

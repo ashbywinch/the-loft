@@ -116,7 +116,7 @@ nightly human archive and operational backup.** The full deployment table is
 
 | Component | Lives on | Owns | Never does |
 |---|---|---|---|
-| **Loft service** | laptop | the HTTP API, auth, the write seam, DB transactions | write off-site |
+| **Loft service** | laptop | the local archive/API host, auth, the write seam, DB transactions | write off-site or run a model engine |
 | **LiveStore** (`loft.db`) | laptop internal disk | the system of record: domain records, review state, pipeline state, asset catalog, audit log | hold image bytes |
 | **Worker** | laptop | scanner pickup, classify, orient, read, rows, transcribe; writes results through the seam and originals to the disk | serve HTTP |
 | **Sync agent** | laptop | pulls the outbox, applies commands through the write seam, publishes the read model and derivatives | write the archive or open the DB directly |
@@ -227,7 +227,13 @@ The sync agent's service routes are service-token gated like the Worker's:
 `POST /internal/commands/apply` applies one command idempotently through the
 write seam, and `GET`/`POST /internal/sync/cursor` read and monotonically
 advance `applied_through`. `loft sync` drains the outbox and records each
-command's result (`applied`, `parked` or `rejected`) back to D1.
+command's result (`applied`, `parked` or `rejected`) back to D1. The transcript
+mirror pulls `GET /internal/messages?since=` from the Worker and applies each
+row through the service's `POST /internal/messages/apply`, advancing
+`messages_through` through `GET`/`POST /internal/messages/cursor` only after
+the row's canonical `review_messages` write committed. Each pulled row carries
+its D1 session's kind so a first mirrored message creates the local session
+with that kind rather than a default.
 
 ```mermaid
 sequenceDiagram
@@ -324,6 +330,15 @@ envelope; the command is the internal outbox row the Worker writes.
 The app calls `/uploads/sign`, uploads the bytes to `staging/<sha256>`, then
 calls `/uploads`; the command is created only when the object exists. There
 is no `uploads` table and no staged outcome.
+
+`POST /api/review-sessions/{session_id}/messages` logs the reviewer's line in
+D1 with the `Idempotency-Key` as its request key; a retry returns the existing
+row without running the model again. When the session names a person, the
+Worker runs the import-review investigation against the published facts and
+appends the assistant row (with its trace in `thinking`). `POST
+/api/items/{item_id}/identify-requests` runs the identification pass against
+the published transcript and identity tables, then queues its proposed people
+and places as an `item.identify` command for the laptop's write seam.
 
 `page.rotation` is the applied orientation relative to the original. The
 command carries the desired absolute; if the page's rotation already equals
@@ -424,9 +439,15 @@ reviewer checks rows on. The one-page comparison (view vs original, per-row
 text) is the gate; if the view is not good enough, the page waits for the
 laptop. There is no second, higher-resolution review tier.
 
-**The prompts.** The Python review/memory/identify prompts and the verdict
-loop are ported to TS; the published facts and the prompt templates are the
-contract; a parity test runs the PRD's review cases against both.
+**The prompts and engine.** The review and identification prompt text, tool
+loop and identification resolution live once in TypeScript on the Worker:
+`worker/src/review/`, `worker/src/identify/`, and their prompt JSON files.
+The one static front end calls the Worker's chat/identify routes directly
+wherever it is served; there is no local front end implementation, local
+runtime, bridge or second engine. The laptop's Python service is only the
+archive writer, pipeline and sync host; it applies queued commands and
+mirrors the D1 transcript. The PRD review cases test the Worker engine; the
+old Python review/identify engine, its tests and its evals are deleted.
 
 ### 17.6.2 The read API
 

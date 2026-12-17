@@ -8,10 +8,13 @@ import { deleteCookieHeader, readCookie, serializeCookie } from "./cookies";
 import { isoAt, randomToken } from "./encoding";
 import { escapeHtml, jsonResponse, parseJsonBody, problemResponse } from "./http";
 import { Logger } from "./logger";
+import { MessageStore } from "./message_store";
+import { ModelChatClient, ModelClient } from "./model_client";
 import { GoogleOAuth, OAuthError } from "./oauth";
 import { OAuthRequest, OAuthStateCodec } from "./oauth_state";
 import { ReadApi } from "./read_api";
 import { ReleaseStore } from "./release_store";
+import { ReviewApi } from "./review_api";
 import { SESSION_TTL_SECONDS, SessionStore } from "./session_store";
 import { WriteApi } from "./write_api";
 
@@ -19,6 +22,8 @@ export type { Logger } from "./logger";
 
 export interface RemoteAppDeps {
   fetchImpl?: typeof fetch;
+  modelFetchImpl?: typeof fetch;
+  modelClient?: ModelChatClient;
   nowMs?: () => number;
   logger?: Logger;
 }
@@ -59,8 +64,10 @@ export class RemoteApp {
   private readonly sessions: SessionStore;
   private readonly releases: ReleaseStore;
   private readonly commands: CommandStore;
+  private readonly messages: MessageStore;
   private readonly reads: ReadApi;
   private readonly writes: WriteApi;
+  private readonly reviewApi: ReviewApi;
   private readonly oauth: GoogleOAuth;
   private readonly stateCodec: OAuthStateCodec;
   private readonly fetchImpl: typeof fetch;
@@ -78,8 +85,22 @@ export class RemoteApp {
     this.sessions = new SessionStore(config.db);
     this.releases = new ReleaseStore(config.archive);
     this.commands = new CommandStore(config.db);
+    this.messages = new MessageStore(config.db);
     this.reads = new ReadApi(config, this.releases, this.commands, this.logger);
     this.writes = new WriteApi(this.releases, this.commands, () => isoAt(this.nowMs()));
+    const modelClient =
+      deps.modelClient ??
+      (config.aiConfigured
+        ? new ModelClient(
+            { baseUrl: config.openaiBaseUrl, apiKey: config.openaiApiKey },
+            deps.modelFetchImpl ?? this.fetchImpl,
+            undefined,
+            (message) => this.logger.warn(message),
+          )
+        : null);
+    this.reviewApi = new ReviewApi(this.releases, this.commands, this.messages, modelClient, this.logger, () =>
+      isoAt(this.nowMs()),
+    );
     this.oauth = new GoogleOAuth({
       clientId: config.googleClientId,
       clientSecret: config.googleClientSecret,
@@ -355,9 +376,13 @@ export class RemoteApp {
     }
     if (method !== "GET" && url.pathname.startsWith("/api/")) {
       try {
-        const response = await this.writes.handle(request, url, account);
+        const response = await this.reviewApi.handle(request, url, account);
         if (response) {
           return response;
+        }
+        const writeResponse = await this.writes.handle(request, url, account);
+        if (writeResponse) {
+          return writeResponse;
         }
       } catch (error) {
         this.logger.error(`write api: ${String(error)}`);
@@ -373,6 +398,9 @@ export class RemoteApp {
     }
     if (url.pathname === "/internal/outbox" && method === "GET") {
       return this.outboxSince(url);
+    }
+    if (url.pathname === "/internal/messages" && method === "GET") {
+      return this.messagesSince(url);
     }
     const resultMatch = /^\/internal\/outbox\/([^/]+)\/result$/.exec(url.pathname);
     if (resultMatch && method === "POST") {
@@ -432,6 +460,19 @@ export class RemoteApp {
       })),
       next,
     });
+  }
+
+  private async messagesSince(url: URL): Promise<Response> {
+    const rawSince = url.searchParams.get("since");
+    let since = 0;
+    if (rawSince !== null) {
+      if (!/^\d+$/.test(rawSince)) {
+        return problemResponse(400, "Bad Request", "since must be a non-negative integer");
+      }
+      since = Number(rawSince);
+    }
+    const { messages, next } = await this.messages.listSince(since);
+    return jsonResponse({ messages, next });
   }
 
   private async commandResult(request: Request, encodedId: string): Promise<Response> {

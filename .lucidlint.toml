@@ -100,12 +100,6 @@ ignore = ["unused"]
 # the tests' seams; duplicate_region/loose_box and the sweep's reporters are
 # the recorded experiments' entry points (run by hand, not by production).
 ignore = ["unused"]
-[lucidlint."pipeline/evals/eval_review.py"]
-ignore = ["unused"]
-# the claim-walk eval is the harness too: run_walk is the entry point
-# tests/test_evals.py drives, and WalkFixtures/WalkRun are its records.
-[lucidlint."pipeline/evals/eval_claims.py"]
-ignore = ["unused", "several-definitions"]
 [lucidlint."tools/text.py"]
 ignore = ["unused"]
 [lucidlint."tools/box.py"]

@@ -6,7 +6,7 @@ lands with its evals (the flow-per-phase shape of `tests/test_evals.py`),
 and no eval covers another's ground.
 Implementation status: Slice 1 landed (2026-12-02) — the claim model is
 `tools/claims/`, the identification surface walks one claim at a time, and
-`pipeline/evals/eval_claims.py` covers the walk. Slices 2–6 are unbuilt.
+`worker/evals/eval_claims.ts` covers the walk. Slices 2–6 are unbuilt.
 
 ## The object model (the whole shape, built slice by slice)
 
@@ -90,17 +90,17 @@ transcript; these classes are the flow.
   question is the family's description (and becomes the guess's words); "I
   don't know" proceeds to disposition. The population question is Slice 5's;
   the surface closes each claim at its disposition and says what changed.
-- The surfacing quote: `pipeline/identify/surfacing.py` selects the
+- The surfacing quote: `worker/src/identify/surfacing.ts` selects the
   document's own line naming the subject — page-marker-robust, a routing
   header its own unit ("From: Aria & Jack Barlow" is the evidence Aria
   exists). The model's suggested quote is a **hint**, used only when it is a
   verbatim line; a paraphrase is discarded, and a name the transcription does
   not contain is not proposed — the machine's note is never evidence.
-- Evals: `pipeline/evals/eval_claims.py` — one identification read, seven
+- Evals: `worker/evals/eval_claims.ts` — one identification read, seven
   conditions over the claims it builds (identity first; disposition only
   after identity; the unresolved path reaches disposition; the evidence is
   the document's own line; the AI note demoted; the header evidence; every
-  mentioned name claimed). Run once with `make eval ARGS="-k claim_walk"`.
+  mentioned name claimed). Run once with `make evals` (vitest, alongside the Worker review evals).
 
 `ClaimQueue` is the conversation: the current claim first, the seeded
 document claims behind it, and a claim's fan-out pushed to the front

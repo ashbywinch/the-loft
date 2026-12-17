@@ -59,6 +59,7 @@ from pipeline.api.remote_outbox import RemoteOutbox, RemoteOutboxError
 from pipeline.api.server import Server, ServerConfig, build_app, lan_addresses
 from pipeline.api.sync import reprocess_page_transcription
 from pipeline.api.sync_agent import SyncAgent
+from pipeline.api.transcript_mirror import TranscriptMirror
 from pipeline.model.ai_client import AIClient, AIClientError
 from pipeline.registry import RegistryError, list_batches
 from pipeline.worker import Worker
@@ -399,10 +400,12 @@ def cmd_sync(args: argparse.Namespace) -> int:
             env["THE_LOFT_SERVICE_URL"] = args.service_url
         service = LocalService.from_env(env)
         report = SyncAgent(outbox, service).drain()
+        mirrored = TranscriptMirror(outbox, service).sync()
     except (LocalServiceError, RemoteOutboxError) as error:
         print(f"sync: {error}")
         return 1
     print(f"sync: applied {report.applied}, parked {report.parked}, rejected {report.rejected} command(s)")
+    print(f"sync: mirrored {mirrored} message(s)")
     return 0
 
 

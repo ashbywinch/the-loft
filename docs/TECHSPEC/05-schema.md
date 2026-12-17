@@ -546,7 +546,9 @@ the D1 copy the app reads while the laptop is off; the laptop writes one
 `review_messages` row per session and ordinal, and the SQLite copy is
 canonical. The D1 message's unique `(actor_account_id, request_key)` makes a
 retried user message return the existing row; the assistant and system rows
-carry no request key.
+carry no request key. An assistant row carries its reasoning/trace in
+`thinking`, which the mirror writes to the canonical transcript's content
+blob.
 
 **No foreign keys, like the live schema.** D1 is not the archive; the laptop
 validates every reference on apply.

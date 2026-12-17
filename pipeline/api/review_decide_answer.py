@@ -12,6 +12,22 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
+from tools.decision_basis import DecisionBasis
+
+
+def confirmation_message(name: str, decision: str, basis: DecisionBasis | None) -> str:
+    """The assistant's rendered confirmation — the receipt the family sees,
+    in the genealogist's voice, naming the consequence (fact / guess / left for
+    later / delete)."""
+    if decision == "attested":
+        return f"Done — {name} joins the tree as a fact."
+    if decision == "estimated":
+        text = (basis.text if basis else "") or "a guess"
+        return f"Done — I've recorded {name} as a guess: '{text}'."
+    if decision == "delete":
+        return f"Done — {name} is not recorded after all."
+    return f"{name} stays out of the tree for now — we can pick it up later."
+
 
 @dataclass(frozen=True)
 class ReviewDecideAnswer:

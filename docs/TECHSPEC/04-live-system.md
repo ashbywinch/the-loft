@@ -446,7 +446,8 @@ The one static front end calls the Worker's chat/identify routes directly
 wherever it is served; there is no local front end implementation, local
 runtime, bridge or second engine. The laptop's Python service is only the
 archive writer, pipeline and sync host; it applies queued commands and
-mirrors the D1 transcript. The PRD review cases test the Worker engine.
+mirrors the D1 transcript. The PRD review cases test the Worker engine; the
+old Python review/identify engine, its tests and its evals are deleted.
 
 ### 17.6.2 The read API
 

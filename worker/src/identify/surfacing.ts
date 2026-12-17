@@ -1,4 +1,4 @@
-/** The document's own line that names the subject, ported from pipeline/identify/surfacing.py. */
+/** The document's own line that names the subject. */
 
 import { fold } from "../review/fold";
 

@@ -1,4 +1,4 @@
-/** The review investigation loop, ported from tools/review.py. */
+/** The review investigation loop. */
 
 import { jsonObject } from "../json_object";
 import { ModelChatClient } from "../model_client";

@@ -16,6 +16,7 @@ export interface ModelClientConfig {
   apiKey: string;
   model?: string;
   maxTokens?: number;
+  fresh?: boolean;
 }
 
 export class ModelError extends Error {}
@@ -46,6 +47,7 @@ export class ModelClient implements ModelChatClient {
   private readonly maxTokens: number;
   private readonly baseUrl: string;
   private readonly apiKey: string;
+  private readonly fresh: boolean;
 
   constructor(
     config: ModelClientConfig,
@@ -63,6 +65,7 @@ export class ModelClient implements ModelChatClient {
     this.apiKey = config.apiKey.trim();
     this.model = config.model?.trim() || ModelClient.DEFAULT_MODEL;
     this.maxTokens = config.maxTokens ?? 3000;
+    this.fresh = Boolean(config.fresh);
   }
 
   get lastReasoning(): string {
@@ -84,7 +87,7 @@ export class ModelClient implements ModelChatClient {
     };
     let attempts = 0;
     let freshSampleTaken = false;
-    let skipCache = false;
+    let skipCache = this.fresh;
     while (true) {
       let response: Response;
       try {

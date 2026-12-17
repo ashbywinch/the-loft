@@ -180,7 +180,7 @@ disposition → population → closed. `next_question()` is the walk's one rule
 surface the copy for each phase so the conversation's wording has one owner.
 
 - **`Evidence`** is the document's own line naming the subject (selected by
-  `pipeline/identify/surfacing.py`, never the model's note) or, for what the
+  `worker/src/identify/surfacing.ts`, never the model's note) or, for what the
   family raises, the family's own words. A document claim with no quotable
   line carries an empty quote; it never borrows the machine's wording.
 - **`Assertion`** is what the claim asserts — existence / fact / relation /

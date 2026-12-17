@@ -10,10 +10,11 @@
   "scripts": {
     "build": "esbuild app/entry.js --bundle --format=esm --splitting --minify --outdir=app/dist --entry-names=boot --chunk-names='chunk-[hash]'",
     "lint": "eslint app",
-    "typecheck": "tsc -p worker/tsconfig.json",
+    "typecheck": "tsc -p worker/tsconfig.json && tsc -p worker/tsconfig.evals.json",
     "test": "vitest run",
     "coverage": "vitest run --coverage",
-    "format": "prettier --write app worker"
+    "format": "prettier --write app worker",
+    "test:evals": "vitest run --config vitest.evals.config.js"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",

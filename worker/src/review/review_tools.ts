@@ -156,6 +156,11 @@ function pythonJson(value: unknown, sortKeys = false): string {
     return `[${value.map((entry) => pythonJson(entry, sortKeys)).join(", ")}]`;
   }
   if (typeof value === "object") {
+    const prototype = Object.getPrototypeOf(value);
+    if (prototype !== Object.prototype && prototype !== null) {
+      const name = (value as { constructor?: { name?: string } }).constructor?.name ?? "Object";
+      return jsonString(`<${name} object>`);
+    }
     const record = value as Record<string, unknown>;
     const keys = sortKeys ? Object.keys(record).sort() : Object.keys(record);
     return `{${keys.map((key) => `${jsonString(key)}: ${pythonJson(record[key], sortKeys)}`).join(", ")}}`;

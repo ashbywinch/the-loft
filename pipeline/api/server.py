@@ -86,7 +86,7 @@ from pipeline.api.page_review_state import (
 )
 from pipeline.api.rate_limiter import RateLimiter
 from pipeline.api.received_request import ReceivedRequest
-from pipeline.api.review_decide_answer import ReviewDecideAnswer
+from pipeline.api.review_decide_answer import ReviewDecideAnswer, confirmation_message
 from pipeline.api.review_decide_request import ReviewDecideRequest
 from pipeline.api.review_message_request import ReviewMessageRequest
 from pipeline.api.review_start_answer import ReviewStartAnswer
@@ -120,7 +120,7 @@ from pipeline.artefacts import BatchArtefacts
 from pipeline.model.ai_client import AIClient
 from pipeline.registry import RegistryError, list_batches, load_batch
 from pipeline.rows.rows import Rows
-from tools import memory, review
+from tools import memory
 from tools.archive import Archive, ArchiveError
 from tools.atomic import atomic_write
 from tools.decision_basis import DecisionBasis
@@ -763,9 +763,7 @@ class _Routes:
                     last=not queue.pending,
                 ),
             )
-            message = review.confirmation_message(
-                person_name, decision, DecisionBasis.from_dict(basis) if basis else None
-            )
+            message = confirmation_message(person_name, decision, DecisionBasis.from_dict(basis) if basis else None)
             archive.record_review_message(session_id, "assistant", message, when)
             archive.refresh_import_status()  # the last pending person completes the session
             self.publish()

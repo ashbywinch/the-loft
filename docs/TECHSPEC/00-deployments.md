@@ -99,9 +99,9 @@ directly wherever the shell is served — there is no local front end
 implementation, no local model runtime, and no Node bridge. The laptop's
 Python service is the archive writer, pipeline and sync host (SQLite,
 command apply, transcript mirror), not a model orchestrator, and the model
-key lives only in the Worker. The old Python review/identify modules remain
-only the rewrite's old-home test/eval oracle until their tests are ported;
-no product route imports them.
+key lives only in the Worker. The old Python review/identify engine, its
+tests and its evals are deleted; the Worker's TypeScript tests and evals are
+the only ones.
 
 ## Images
 

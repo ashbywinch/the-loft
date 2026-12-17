@@ -1,4 +1,4 @@
-/** The identification pass, ported from pipeline/identify/identifier.py. */
+/** The identification pass: one document's people and places. */
 
 import { jsonObject } from "../json_object";
 import { ModelChatClient } from "../model_client";

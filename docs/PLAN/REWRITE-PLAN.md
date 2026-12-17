@@ -251,9 +251,9 @@ served; there is no local front end implementation and no local model runtime.
 The laptop's Python service is the archive writer, pipeline and sync host: it
 owns SQLite, applies queued commands, mirrors the D1 transcript and never
 orchestrates review/identify. No Node bridge or second engine ships in the
-product path. The old Python review/identify modules remain only the
-rewrite's old-home test/eval oracle until their tests are ported; no product
-route imports them.
+product path. The old Python review/identify engine, its tests and its evals
+are deleted; the Worker's TypeScript unit tests and evals are the only
+oracle.
 
 | ID | Increment | Acceptance | Gate | State |
 |---|---|---|---|---|

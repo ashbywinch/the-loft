@@ -1,5 +1,5 @@
-/** The identification prompt, shared with the Python identifier via identifier_prompt.json. */
+/** The identification prompt, loaded once from the shared JSON prompt file. */
 
-import identifierPrompt from "./identifier_prompt.json";
+import { PROMPT_TEXTS } from "../prompt_text";
 
-export const IDENTIFIER_SYSTEM_PROMPT = identifierPrompt.system;
+export const IDENTIFIER_SYSTEM_PROMPT = PROMPT_TEXTS.identifierSystem;

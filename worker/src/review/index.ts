@@ -1,4 +1,4 @@
-/** The review investigation package: the TS port of tools/review.py and its records. */
+/** The review investigation package: the loop, tools, verdict and evidence. */
 
 export { Contradiction } from "./contradiction";
 export { Finding } from "./finding";

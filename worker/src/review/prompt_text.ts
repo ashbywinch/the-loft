@@ -1,9 +1,9 @@
-/** The review prompts, shared with the Python investigator via prompt_text.json. */
+/** The review prompts, loaded once from the shared JSON prompt file. */
 
-import promptText from "./prompt_text.json";
+import { PROMPT_TEXTS } from "../prompt_text";
 
-export const REVIEW_SYSTEM_PROMPT = promptText.system;
+export const REVIEW_SYSTEM_PROMPT = PROMPT_TEXTS.reviewSystem;
 
-export const REVIEW_VERDICT_SCHEMA = promptText.verdict;
+export const REVIEW_VERDICT_SCHEMA = PROMPT_TEXTS.reviewVerdict;
 
-export const REVIEW_TOOLS_DESC = promptText.tools;
+export const REVIEW_TOOLS_DESC = PROMPT_TEXTS.reviewTools;

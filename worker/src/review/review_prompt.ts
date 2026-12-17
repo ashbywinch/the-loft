@@ -1,4 +1,4 @@
-/** The review prompt and context builder, ported verbatim from tools/review.py. */
+/** The review prompt and context builder. */
 
 import { REVIEW_SYSTEM_PROMPT, REVIEW_TOOLS_DESC, REVIEW_VERDICT_SCHEMA } from "./prompt_text";
 import { ReviewContext, ReviewPerson } from "./review_context";

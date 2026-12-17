@@ -134,6 +134,9 @@ describe("the review engine", () => {
     );
     expect(user).toContain("  p-walter — Walter Whitlock (died 1916-09-15)");
     expect(user).toContain("  item-war-record — The war record:");
+    expect(user).toContain(
+      "a relationship the records do not list — or a different relationship from the one recorded — is a gap, not a conflict",
+    );
     expect(user).toContain(Investigation.TOOLS_DESC);
     expect(user.endsWith("The answer under review is the LAST [family] line:\n[family] Grandma said so.")).toBe(true);
   });

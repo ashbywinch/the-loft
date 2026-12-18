@@ -272,7 +272,7 @@ oracle.
 
 | ID | Increment | Acceptance | Gate | State |
 |---|---|---|---|---|
-| E1 | The rest of the `loft/` move (`records`, `document`, `pipeline`, `archive`, `app`) and the layer rules in `tests/test_architecture_layers.py` | `persistence` depends only on `domain`; `domain` depends on neither persistence nor surfaces; `sqlite3` only under `loft/live/` | 19.10.1 | todo |
+| E1 | The rest of the `loft/` move (`records`, `document`, `pipeline`, `archive`, `app`) and the layer rules in `tests/test_architecture_layers.py` | `persistence` depends only on `domain`; `domain` depends on neither persistence nor surfaces; `sqlite3` only under `loft/live/` | 19.10.1 | in review (#279) |
 | E2 | Delete the file write path, the work files and the old `publish`; update `Makefile`, `README.md`, `AGENTS.md` and the routing docs | no served path writes the tree; no doc points at a deleted command; no open `port` row for the retired home; `make test` | — | todo |
 | E3 | **Milestone G — the final proofs.** Rebuild, restore, the 2060 walkthrough, the no-PII guard against both the DB and the export, the off-site copy, the 10k/50k measurements; retire the old-shape tree once they pass | every gate in `10-spikes.md` is green on the real archive; the fresh-copy walkthrough passes | all | todo |
 

@@ -851,6 +851,19 @@ function claimsNote(summary) {
   return el("div", { class: "rv-note" }, `Review queue: ${parts.join(", ")}.`);
 }
 
+/** The review hub's work sections — shared by the LAN and remote hubs so
+ *  both present the same batches as rows to check, transcriptions and
+ *  before-row-check work. */
+function hubBatchSections(batches) {
+  const isOpen = (b) => b.status !== "confirmed" && (b.boundaries ?? []).some((x) => x.status !== "confirmed");
+  const started = (b) => (b.documents_ready ?? []).length + (b.documents_partial ?? []).length;
+  return {
+    toCheck: batches.filter((b) => (b.pages_pending || []).length),
+    open: batches.filter((b) => isOpen(b) && started(b) > 0),
+    beforeGate: batches.filter((b) => isOpen(b) && (b.boundaries ?? []).length > 0 && started(b) === 0),
+  };
+}
+
 /** The remote review's hub: open claims and their documents from the release,
  *  with the caller's pending commands shown beside them. */
 async function renderRemoteBatchList(main, state) {
@@ -871,13 +884,44 @@ async function renderRemoteBatchList(main, state) {
   const labels = new Map(batches.map((batch) => [batch.batch_id, batch.label || batch.batch_id]));
   const pending = documents.filter(pendingClosed);
   const open = documents.filter((doc) => !pendingClosed(doc));
+  const sections = hubBatchSections(batches);
   main.replaceChildren(reviewTopbar());
   const queue = claimsNote({ counts: review?.counts });
   if (queue) main.append(queue);
-  if (!open.length && !pending.length) {
+  if (!open.length && !pending.length && !sections.toCheck.length && !sections.beforeGate.length) {
     if (queue) main.append(el("div", { class: "rv-note" }, "No transcriptions are waiting for review."));
     else renderError(main, "No review work waiting — everything is confirmed.");
     return;
+  }
+  if (sections.toCheck.length) {
+    main.append(el("h2", { class: "rv-section-title" }, "Check the rows — pages the machine has read"));
+    const list = el("div", { class: "rv-list" });
+    for (const batch of sections.toCheck) {
+      const count = batch.pages_pending.length;
+      const first = batch.pages_pending[0];
+      const docIndex = (batch.boundaries || []).findIndex((boundary) => (boundary.pages || []).includes(first));
+      const pageIndex = (batch.boundaries?.[docIndex]?.pages || []).indexOf(first);
+      const card = el(
+        "button",
+        {
+          class: "rv-card",
+          onclick: () => {
+            sessionStorage.removeItem(ROWS_ORIGIN_KEY);
+            if (docIndex >= 0 && pageIndex >= 0) navigate(`#/rows/${batch.batch_id}/${docIndex}/${pageIndex}`);
+            else navigate(`review/${batch.batch_id}`);
+          },
+        },
+        [
+          el("div", { class: "rv-card-main" }, [
+            el("div", { class: "rv-card-title" }, batch.label || batch.batch_id),
+            el("div", { class: "rv-card-sub" }, `${count} page${count === 1 ? "" : "s"} to check`),
+          ]),
+          el("span", { class: "rv-chip" }, "Rows to check"),
+        ],
+      );
+      list.append(card);
+    }
+    main.append(list);
   }
   if (open.length) {
     main.append(
@@ -906,6 +950,27 @@ async function renderRemoteBatchList(main, state) {
           el("div", { class: "rv-card-sub" }, sub),
         ]),
         el("span", { class: "rv-chip" }, doc.pending?.length ? "Pending" : "Awaiting review"),
+      ]);
+      list.append(card);
+    }
+    main.append(list);
+  }
+  if (sections.beforeGate.length) {
+    main.append(el("h2", { class: "rv-section-title" }, "Before the row check — pages not yet read as rows"));
+    const list = el("div", { class: "rv-list" });
+    for (const batch of sections.beforeGate) {
+      const boundaries = (batch.boundaries || []).length;
+      const pages = Object.keys(batch.pages || {}).length;
+      const card = el("button", { class: "rv-card", onclick: () => navigate(`review/${batch.batch_id}`) }, [
+        el("div", { class: "rv-card-main" }, [
+          el("div", { class: "rv-card-title" }, batch.label || batch.batch_id),
+          el(
+            "div",
+            { class: "rv-card-sub" },
+            `${boundaries} documents · ${pages} pages — no page has passed the row check`,
+          ),
+        ]),
+        el("span", { class: "rv-chip" }, "Before the row check"),
       ]);
       list.append(card);
     }
@@ -976,16 +1041,10 @@ async function renderBatchList(main, state) {
   // with boundaries but none ready is waiting on the row check (its pages may
   // predate the reader entirely — the strip-era piles), so it is named as
   // such, never offered as transcription work.
-  const isOpen = (b) => b.status !== "confirmed" && (b.boundaries ?? []).some((x) => x.status !== "confirmed");
-  // a document with ANY checked page is reviewable words for those pages (the
-  // transcription stage runs per page); confirming it whole waits for all of
-  // them, which the surface enforces
-  const started = (b) => (b.documents_ready ?? []).length + (b.documents_partial ?? []).length;
-  const open = batches.filter((b) => isOpen(b) && started(b) > 0);
-  const beforeGate = batches.filter((b) => isOpen(b) && (b.boundaries ?? []).length > 0 && started(b) === 0);
-  // the portal's rows item (UR2): a page the read stage has finished waits on
-  // its check even when every document of the batch is already confirmed
-  const toCheck = batches.filter((b) => (b.pages_pending || []).length);
+  const sections = hubBatchSections(batches);
+  const toCheck = sections.toCheck;
+  const open = sections.open;
+  const beforeGate = sections.beforeGate;
   const toIdentify = state ? documentsToIdentify(state) : [];
   const hasWork =
     toCheck.length > 0 ||

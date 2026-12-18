@@ -12,6 +12,7 @@ from loft.live.identity_map import Disposition, date_value, disposition_of
 from loft.live.item_row.asset_record import AssetRecord
 from loft.live.item_row.item_asset import ItemAsset
 from loft.live.item_row.item_ref import ItemRef
+from loft.live.item_row.ref_extras import RefExtras
 from loft.live.person_row import RowPosition
 from loft.records.asset import Asset
 from loft.records.records import Item
@@ -33,6 +34,10 @@ class ItemRow:
         "themes": "theme",
         "items": "item",
     }
+    # A ref may carry extra sidecar fields beyond the Ref record (the
+    # per-place `people` list is the product's presence attribution). The
+    # item's extra_json keeps those fields across the projection read.
+    REF_EXTRAS: ClassVar[str] = "__ref_extras"
 
     REF_ACCESSORS: ClassVar[dict[str, str]] = {
         "people": "people_refs",
@@ -87,6 +92,9 @@ class ItemRow:
         precision = item.date_precision
         date_json = ItemRow.json_value(date_value(date, precision, raw.get("date2")).to_dict()) if date else None
         extra = {key: value for key, value in raw.items() if key not in cls.MAPPED}
+        ref_extras = RefExtras.of(item)
+        if ref_extras:
+            extra[cls.REF_EXTRAS] = ref_extras.to_dict()
         mentions = raw.get("date_mentions")
         return (
             item.id,

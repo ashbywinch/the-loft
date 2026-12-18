@@ -23,8 +23,11 @@ def _fsync_directory(directory: Path) -> None:
         os.close(fd)
 
 
-def atomic_write(path: Path, content: str | bytes) -> None:
-    """Write ``content`` to ``path`` atomically (temp sibling + fsync + rename)."""
+def atomic_write(path: Path, content: str | bytes, *, mode: int | None = None) -> None:
+    """Write ``content`` to ``path`` atomically (temp sibling + fsync + rename).
+
+    *mode* preserves an existing file's permission bits (a secret-bearing
+    `.env`); absent, the kernel applies the process umask at creation."""
     # Temp-sibling naming: retry a few times with fresh entropy — a collision
     # means another writer grabbed the name (O_EXCL makes it visible, never
     # dangerous); a new file is created 0o666 so the kernel applies the process
@@ -43,8 +46,11 @@ def atomic_write(path: Path, content: str | bytes) -> None:
     fd = -1
     for _ in range(temp_name_attempts):
         candidate = path.parent / f".{path.name}.{os.urandom(temp_name_random_bytes).hex()}.tmp"
+        # create a restricted temp when preserving a mode: never expose a
+        # secret-bearing target's sibling wider than the target while writing
+        creation_mode = new_file_mode if mode is None else 0o600
         try:
-            fd = os.open(candidate, os.O_WRONLY | os.O_CREAT | os.O_EXCL, new_file_mode)
+            fd = os.open(candidate, os.O_WRONLY | os.O_CREAT | os.O_EXCL, creation_mode)
             tmp = candidate
             break
         except FileExistsError:
@@ -52,6 +58,8 @@ def atomic_write(path: Path, content: str | bytes) -> None:
     if tmp is None or fd < 0:
         raise FileExistsError(f"could not create a unique temp sibling for {path}")
     try:
+        if mode is not None:
+            os.fchmod(fd, mode & 0o7777)
         with os.fdopen(fd, "wb") as fh:
             fh.write(data)
             fh.flush()

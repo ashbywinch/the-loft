@@ -19,7 +19,7 @@ import pytest
 from loft.archive.archive import Archive
 from loft.archive.export.archive_view import ArchiveView
 from loft.archive.migrate import migrate
-from loft.archive.projection import asset_contents, projection_json, resolved_items
+from loft.archive.projection import asset_contents, projection_differences, projection_json, resolved_items
 from loft.live.file_store import DiskStore
 from loft.live.store import LiveStore
 from loft.records.loft_paths import LoftPaths
@@ -47,8 +47,20 @@ def test_the_database_projection_equals_the_file_projection(tmp_path: Path) -> N
     finally:
         store.close()
 
-    differing = sorted(name for name in from_file if from_file[name] != from_db.get(name))
+    differing = projection_differences(from_file, from_db)
     assert differing == [], f"the database projection differs: {differing}"
     assert {assets.item_id: assets.files for assets in assets_file} == {
         assets.item_id: assets.files for assets in assets_db
     }, "the database's asset catalog differs from the archive's"
+
+
+def test_projection_differences_compare_published_json_semantically() -> None:
+    """Key order and omitted empty defaults are not differences; missing
+    per-place people is."""
+    left = {"index.json": '{"items": [{"id": "x", "places": [{"id": "pl-a", "people": ["p-a"]}], "sensitive": false}]}'}
+    right = {
+        "index.json": ('{"items": [{"id": "x", "places": [{"id": "pl-a", "status": "confirmed", "people": ["p-a"]}]}]}')
+    }
+    assert projection_differences(left, right) == []
+    right["index.json"] = '{"items": [{"id": "x", "places": [{"id": "pl-a", "status": "confirmed"}]}]}'
+    assert projection_differences(left, right) == ["index.json"]

@@ -207,6 +207,20 @@ def avatar_files(people: tuple[Person, ...]) -> dict[str, str]:
     return {f"avatar-{person.id}.svg": PlaceholderAvatar(person).svg() for person in people}
 
 
+def asset_differences(left: list[ItemAssets], right: list[ItemAssets]) -> list[str]:
+    """The asset files whose bytes differ between two projections."""
+    by_item = {assets.item_id: assets.files for assets in left}
+    other = {assets.item_id: assets.files for assets in right}
+    differing: list[str] = []
+    for item_id in sorted(set(by_item) | set(other)):
+        mine = by_item.get(item_id, {})
+        theirs = other.get(item_id, {})
+        for name in sorted(set(mine) | set(theirs)):
+            if mine.get(name) != theirs.get(name):
+                differing.append(f"{item_id}/{name}")
+    return differing
+
+
 def asset_contents(archive: ProjectionSource, items: list[Item]) -> list[ItemAssets]:
     """Every asset publish writes, one record per item: copied from the
     archive when the scan is there (raw bytes — a scan is binary, never

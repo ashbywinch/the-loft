@@ -52,8 +52,10 @@ from loft.archive.operational import (
     OperationalBackup,
     write_continuity,
 )
-from loft.archive.projection import Projection, asset_contents, projection_differences, projection_json, resolved_items
+from loft.archive.projection import Projection
 from loft.archive.verify import Gates, Projections, tree_digest
+from loft.cli.cutover import ReadCutover
+from loft.cli.parity import check_parity
 from loft.live.adopt_writes import AdoptWrites
 from loft.live.build import Repo, app_version
 from loft.live.database import LiveDatabase
@@ -832,6 +834,22 @@ def _gedcom_export(folder_arg: str, path_arg: str) -> int:
     return 0
 
 
+def cmd_cutover(args: argparse.Namespace) -> int:
+    """Run the B7-ii read flip: rebuild, parity, backup, flag, publish, freeze."""
+    paths = LoftPaths(
+        archive_dir=Path(args.archive),
+        human_archive_dir=Path(args.human),
+        backup_dir=Path(args.backup),
+        nightly_staging=Path(args.staging),
+    )
+    return ReadCutover(
+        database=Path(args.db),
+        data_dir=Path(args.data),
+        env_file=Path(args.env_file),
+        paths=paths,
+    ).run()
+
+
 def cmd_parity(args: argparse.Namespace) -> int:
     """B7's gate: derive the published JSON from the file archive and the live
     database and diff them. Zero differences is what lets the reads flip."""
@@ -842,39 +860,9 @@ def cmd_parity(args: argparse.Namespace) -> int:
         return 1
     live = LiveStore.open(database, app_version=app_version())
     try:
-        from_db = ArchiveView(live, archive)
-        files_from_file = projection_json(archive)
-        files_from_db = projection_json(from_db)
-        assets_from_file = asset_contents(archive, resolved_items(archive))
-        assets_from_db = asset_contents(from_db, resolved_items(from_db))
+        return check_parity(archive, live)
     finally:
         live.close()
-    differing = projection_differences(files_from_file, files_from_db)
-    for name in differing:
-        print(f"parity: {name} differs")
-    asset_diffs = _asset_differences(assets_from_file, assets_from_db)
-    for name in asset_diffs:
-        print(f"parity: {name} differs")
-    if differing or asset_diffs:
-        print(f"parity: {len(differing)} file(s) and {len(asset_diffs)} asset(s) differ — the flip is not ready")
-        return 1
-    count = sum(len(assets.files) for assets in assets_from_file)
-    print(f"parity: {len(files_from_file)} file(s) and {count} asset(s) equal — the database is ready to read")
-    return 0
-
-
-def _asset_differences(left: Any, right: Any) -> list[str]:
-    """The asset files whose bytes differ between two projections."""
-    by_item = {assets.item_id: assets.files for assets in left}
-    other = {assets.item_id: assets.files for assets in right}
-    differing: list[str] = []
-    for item_id in sorted(set(by_item) | set(other)):
-        mine = by_item.get(item_id, {})
-        theirs = other.get(item_id, {})
-        for name in sorted(set(mine) | set(theirs)):
-            if mine.get(name) != theirs.get(name):
-                differing.append(f"{item_id}/{name}")
-    return differing
 
 
 def _publish_command(sub: Any) -> None:
@@ -911,6 +899,23 @@ def _parity_command(sub: Any) -> None:
     )
     p.add_argument("--archive", default=str(LoftPaths.ARCHIVE_DIR))
     p.add_argument("--db", default=str(default_database_path()))
+
+
+def _cutover_command(sub: Any) -> None:
+    """`loft cutover` — the B7-ii read flip in runbook order."""
+    p = _command(
+        sub,
+        name="cutover",
+        help_text="flip reads to the live database: rebuild, parity, backup, flag, publish, freeze",
+        fn=cmd_cutover,
+    )
+    p.add_argument("--archive", default=str(LoftPaths.ARCHIVE_DIR))
+    p.add_argument("--db", default=str(default_database_path()))
+    p.add_argument("--data", default="app/data")
+    p.add_argument("--env-file", default=".env")
+    p.add_argument("--human", default=str(LoftPaths.HUMAN_ARCHIVE_DIR))
+    p.add_argument("--backup", default=str(LoftPaths.BACKUP_DIR))
+    p.add_argument("--staging", default=str(LoftPaths.NIGHTLY_STAGING))
 
 
 def _serve_command(sub: Any) -> None:
@@ -1175,6 +1180,7 @@ def build_parser() -> argparse.ArgumentParser:
     _publish_command(sub)
     _publish_read_model_command(sub)
     _parity_command(sub)
+    _cutover_command(sub)
     _serve_command(sub)
     _capture_memory_command(sub)
     _work_command(sub)

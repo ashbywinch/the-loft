@@ -11,6 +11,7 @@ from pathlib import Path
 import pytest
 
 from loft.cli.cli import build_parser, cmd_work, main
+from loft.live.paths import default_database_path
 from loft.live.store import LiveStore
 from loft.records.loft_paths import LoftPaths
 
@@ -82,6 +83,15 @@ def test_parity_is_wired_to_the_database() -> None:
     args = build_parser().parse_args(["parity"])
     assert args.fn.__name__ == "cmd_parity"
     assert args.db == str(default_database_path())
+
+
+def test_cutover_is_wired_to_the_flip_paths() -> None:
+    args = build_parser().parse_args(["cutover", "--db", "loft.db", "--data", "out", "--env-file", ".env.test"])
+    assert args.fn.__name__ == "cmd_cutover"
+    assert args.db == "loft.db" and args.data == "out" and args.env_file == ".env.test"
+    default = build_parser().parse_args(["cutover"])
+    assert default.db == str(default_database_path())
+    assert default.data == "app/data" and default.env_file == ".env"
 
 
 def test_gedcom_subcommands_are_wired() -> None:

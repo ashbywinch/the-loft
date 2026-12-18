@@ -65,6 +65,36 @@ def test_register_adopted_reassociates_a_moved_folder(tmp_path: Path) -> None:
     assert len(list(registry.glob("*.json"))) == 2  # base + PipelineStore versioned copy
 
 
+def test_register_adopted_does_not_rehome_a_nested_folder_of_an_adopted_pile(tmp_path: Path) -> None:
+    """A scan folder already covered by a parent record is not a moved pile.
+
+    The worker walks the scan area down to the directory holding images, so
+    an adopted parent like `dad/` with pages under `2026-08-17/` is seen again
+    as `dad/2026-08-17/`. Its content fingerprint matches the parent record,
+    but its page keys are the parent's keys without the relative prefix —
+    re-homing the record would break every stored scan path."""
+    from PIL import Image
+
+    folder = tmp_path / "dad"
+    nested = folder / "2026-08-17"
+    nested.mkdir(parents=True)
+    Image.new("RGB", (8, 8), (255, 0, 0)).save(nested / "p1.jpg", quality=88)
+    Image.new("RGB", (8, 8), (0, 255, 0)).save(nested / "p2.jpg", quality=88)
+    registry = tmp_path / "registry"
+
+    first = register_adopted(folder, registry_dir=registry)
+    before = json.loads(first.path.read_text(encoding="utf-8"))
+    assert before["path"] == str(folder)
+
+    second = register_adopted(nested, registry_dir=registry)
+    after = json.loads(first.path.read_text(encoding="utf-8"))
+
+    assert second.outcome == "already-registered"
+    assert second.path == first.path
+    assert after["path"] == str(folder)
+    assert after["pages"] == before["pages"]
+
+
 def test_register_adopted_rejects_folders_without_images(tmp_path: Path) -> None:
     empty = tmp_path / "empty"
     empty.mkdir()

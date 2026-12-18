@@ -13,4 +13,12 @@ if [ -f .env ]; then
   source .env
   set +a
 fi
-exec uv run python -m loft.cli.cli "$@"
+uv_bin="${UV:-}"
+if [ -z "$uv_bin" ]; then
+  if command -v uv >/dev/null 2>&1; then
+    uv_bin="$(command -v uv)"
+  else
+    uv_bin="$HOME/.local/bin/uv"
+  fi
+fi
+exec "$uv_bin" run python -m loft.cli.cli "$@"

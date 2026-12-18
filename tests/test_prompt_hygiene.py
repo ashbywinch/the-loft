@@ -29,6 +29,7 @@ def test_no_prompt_module_carries_a_dated_lesson() -> None:
         "pipeline/transcribe/transcripts.py",
         "worker/src/review/prompt_text.json",
         "worker/src/identify/identifier_prompt.json",
+        "worker/src/reread/reread_prompt.json",
     )
     date = re.compile(r"\b20\d\d-\d\d\b")
     offenders = [

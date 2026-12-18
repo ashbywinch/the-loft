@@ -9,11 +9,12 @@ import { isoAt, randomToken } from "./encoding";
 import { escapeHtml, jsonResponse, parseJsonBody, problemResponse } from "./http";
 import { Logger } from "./logger";
 import { MessageStore } from "./message_store";
-import { ModelChatClient, ModelClient } from "./model_client";
+import { ModelChatClient, ModelClient, ModelVisionClient } from "./model_client";
 import { GoogleOAuth, OAuthError } from "./oauth";
 import { OAuthRequest, OAuthStateCodec } from "./oauth_state";
 import { ReadApi } from "./read_api";
 import { ReleaseStore } from "./release_store";
+import { RereadApi } from "./reread_api";
 import { ReviewApi } from "./review_api";
 import { SESSION_TTL_SECONDS, SessionStore } from "./session_store";
 import { WriteApi } from "./write_api";
@@ -24,8 +25,13 @@ export interface RemoteAppDeps {
   fetchImpl?: typeof fetch;
   modelFetchImpl?: typeof fetch;
   modelClient?: ModelChatClient;
+  visionClient?: ModelVisionClient;
   nowMs?: () => number;
   logger?: Logger;
+}
+
+function isVisionClient(value: ModelChatClient | null): value is ModelChatClient & ModelVisionClient {
+  return value !== null && typeof (value as Partial<ModelVisionClient>).vision === "function";
 }
 
 const OAUTH_STATE_COOKIE = "loft_oauth";
@@ -68,6 +74,7 @@ export class RemoteApp {
   private readonly reads: ReadApi;
   private readonly writes: WriteApi;
   private readonly reviewApi: ReviewApi;
+  private readonly rereadApi: RereadApi;
   private readonly oauth: GoogleOAuth;
   private readonly stateCodec: OAuthStateCodec;
   private readonly fetchImpl: typeof fetch;
@@ -99,6 +106,10 @@ export class RemoteApp {
           )
         : null);
     this.reviewApi = new ReviewApi(this.releases, this.commands, this.messages, modelClient, this.logger, () =>
+      isoAt(this.nowMs()),
+    );
+    const visionClient = deps.visionClient ?? (isVisionClient(modelClient) ? modelClient : null);
+    this.rereadApi = new RereadApi(this.releases, this.commands, this.config.archive, visionClient, this.logger, () =>
       isoAt(this.nowMs()),
     );
     this.oauth = new GoogleOAuth({
@@ -379,6 +390,10 @@ export class RemoteApp {
         const response = await this.reviewApi.handle(request, url, account);
         if (response) {
           return response;
+        }
+        const rereadResponse = await this.rereadApi.handle(request, url, account);
+        if (rereadResponse) {
+          return rereadResponse;
         }
         const writeResponse = await this.writes.handle(request, url, account);
         if (writeResponse) {

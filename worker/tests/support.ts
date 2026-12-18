@@ -7,7 +7,7 @@ import { DatabaseSync } from "node:sqlite";
 
 import { Env, WorkerConfig } from "../src/config";
 import { D1Database, D1PreparedStatement } from "../src/d1";
-import { ModelChatClient } from "../src/model_client";
+import { ModelChatClient, ModelVisionClient } from "../src/model_client";
 import { R2Bucket, R2ListOptions, R2ListResult, R2ObjectBody } from "../src/r2";
 import { RemoteApp } from "../src/remote_app";
 
@@ -125,6 +125,7 @@ export class GoogleFixture {
 
 export class FakeR2Bucket implements R2Bucket {
   readonly objects: Map<string, Uint8Array> = new Map();
+  readonly gets: string[] = [];
   private readonly contentTypes: Map<string, string> = new Map();
   private readonly decoder = new TextDecoder();
 
@@ -139,6 +140,7 @@ export class FakeR2Bucket implements R2Bucket {
   }
 
   async get(key: string): Promise<R2ObjectBody | null> {
+    this.gets.push(key);
     const bytes = this.objects.get(key);
     return bytes ? this.body(key, bytes) : null;
   }
@@ -235,6 +237,7 @@ export interface HarnessOptions {
   env?: Partial<Env>;
   modelFetchImpl?: typeof fetch;
   modelClient?: ModelChatClient;
+  visionClient?: ModelVisionClient;
 }
 
 export function createHarness(options: HarnessOptions = {}): Harness {
@@ -257,6 +260,7 @@ export function createHarness(options: HarnessOptions = {}): Harness {
     fetchImpl: google.fetchImpl,
     modelFetchImpl: options.modelFetchImpl,
     modelClient: options.modelClient,
+    visionClient: options.visionClient,
     nowMs: () => nowRef.value,
     logger,
   });

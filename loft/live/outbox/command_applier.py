@@ -14,6 +14,7 @@ from loft.live.outbox.command_request import CommandRequest
 from loft.live.outbox.document_commands import DocumentCommands
 from loft.live.outbox.item_commands import ItemCommands
 from loft.live.outbox.page_commands import PageCommands
+from loft.live.outbox.reread_command import RereadCommand
 from loft.live.tables import EventsTable
 
 
@@ -71,7 +72,9 @@ class CommandApplier:
             self._dispatch(change, request)
 
     def _dispatch(self, change: Any, request: CommandRequest) -> None:
-        if request.kind.startswith("page."):
+        if request.kind == "page.reread":
+            RereadCommand(change, request).run()
+        elif request.kind.startswith("page."):
             PageCommands(change, request).run()
         elif request.kind in ("item.story", "identity.decide", "item.identify"):
             ItemCommands(change, request).run()

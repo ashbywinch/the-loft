@@ -6,6 +6,7 @@ import { PageSize, Rectangle, Row, RowAdjustments, Rows, Traces, Word } from "..
 
 const FIXTURE = new URL("../../tests/fixtures/page01-rows-gold/", import.meta.url);
 const BOXES = new URL("../../tests/fixtures/page01-wordseg/boxes.json", import.meta.url);
+const PARITY = new URL("../../tests/fixtures/row-adjust-parity.json", import.meta.url);
 const PAGE_SIZE = new PageSize(1000, 1000);
 
 function readJson(url: URL): Record<string, unknown> {
@@ -113,6 +114,20 @@ describe("Rows.adjust", () => {
     ]);
     const rows = Rows.fromWords(words, PAGE_SIZE).adjust(drawn(line(100, 400, 200), line(100, 400, 220)));
     expect(rows).toHaveLength(2);
+  });
+
+  it("matches the shared Python/Worker parity fixture exactly", () => {
+    const raw = readJson(PARITY) as {
+      page_size: Record<string, unknown>;
+      words: Array<Record<string, unknown>>;
+      lines: Array<Array<[number, number]>>;
+      rows: { rows: Array<Record<string, unknown>> };
+    };
+    const page = PageSize.fromDict(raw.page_size);
+    const words = raw.words.map((record) => Word.fromDict(record));
+    const adjustments = RowAdjustments.fromDict({ lines: raw.lines });
+    const built = Rows.fromWords(words, page).adjust(adjustments);
+    expect(Rows.toDict(built)).toEqual(raw.rows);
   });
 
   it("reproduces the adjudicated fixture rows", () => {
@@ -428,5 +443,24 @@ describe("Rows.adjust", () => {
     ]);
     const rows = Rows.fromWords(words, PAGE_SIZE).adjust(drawn(line(100, 400, 115)));
     expect(rows.flatMap((row) => row.wordBoxes).map((b) => b.x0)).toEqual([100]);
+  });
+
+  it("rejects non-finite wire numbers loudly", () => {
+    expect(() => PageSize.fromDict({ width: Number.NaN, height: 100 })).toThrow(/width/);
+    expect(() => PageSize.fromDict({ width: "100", height: 100 })).toThrow(/width/);
+    expect(() => Rectangle.fromDict({ x0: 0, y0: 0, x1: Number.POSITIVE_INFINITY, y1: 10 })).toThrow(/x1/);
+    expect(() => Rectangle.fromDict({ x0: "0", y0: 0, x1: 10, y1: 10 })).toThrow(/x0/);
+    expect(() => Word.fromDict({ x0: 0, y0: Number.NaN, x1: 10, y1: 10 })).toThrow(/y0/);
+    expect(() => Word.fromDict({ x0: 0, y0: 0, x1: 10, y1: 10, line: "1" })).toThrow(/line/);
+    expect(() => Word.fromDict({ x0: 0, y0: 0, x1: 10, y1: 10, baseline: Number.NaN })).toThrow(/baseline/);
+    expect(() =>
+      Row.fromDict({
+        id: "seg-1",
+        kind: "body",
+        number: Number.NaN,
+        word_boxes: [],
+        band: { x0: 0, y0: 0, x1: 10, y1: 10 },
+      }),
+    ).toThrow(/number/);
   });
 });

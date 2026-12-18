@@ -13,9 +13,9 @@ from pathlib import Path
 
 import pytest
 
-from pipeline.api.approval import ApprovalContext, DocumentFacts, agreement_for, approve_page
-from tools.archive import Archive
-from tools.store import DiskStore
+from loft.app.api.approval import ApprovalContext, DocumentFacts, agreement_for, approve_page
+from loft.archive.archive import Archive
+from loft.live.file_store import DiskStore
 
 
 def _batch(tmp_path: Path) -> tuple[Path, Path]:

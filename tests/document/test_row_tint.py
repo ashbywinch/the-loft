@@ -5,12 +5,12 @@ from __future__ import annotations
 
 from PIL import Image
 
-from document.colour import Colour
-from document.rectangle import Rectangle
-from document.row import Row
-from document.row_tint import RowTint
-from document.word import Word
-from pipeline.rows.render import RenderStyle, render_rows
+from loft.document.colour import Colour
+from loft.document.rectangle import Rectangle
+from loft.document.row import Row
+from loft.document.row_tint import RowTint
+from loft.document.rows.render import RenderStyle, render_rows
+from loft.document.word import Word
 
 
 def _row(words: list[Word]) -> Row:

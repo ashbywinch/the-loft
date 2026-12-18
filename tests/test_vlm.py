@@ -10,18 +10,18 @@ from pathlib import Path
 
 import pytest
 
-import pipeline.model.vlm as vlm
-from pipeline.model.ai_client import AIClient
-from pipeline.model.config import ModelConfig
-from pipeline.model.token_usage import TokenUsage
-from pipeline.model.unsure_word import UnsureWord
-from pipeline.model.vlm import (
+import loft.pipeline.model.vlm as vlm
+from loft.pipeline.model.ai_client import AIClient
+from loft.pipeline.model.config import ModelConfig
+from loft.pipeline.model.token_usage import TokenUsage
+from loft.pipeline.model.unsure_word import UnsureWord
+from loft.pipeline.model.vlm import (
     VlmError,
     VlmOptions,
     extract_json,
     selfreport_words,
 )
-from pipeline.model.vlm_answer import VlmAnswer
+from loft.pipeline.model.vlm_answer import VlmAnswer
 
 
 class TestTranscriptionSystemWithContext:
@@ -114,7 +114,7 @@ class TestSelfreportWords:
 
 class TestParseTranscriptionResponse:
     def test_json_with_boxes(self) -> None:
-        from pipeline.model.vlm import parse_transcription_response
+        from loft.pipeline.model.vlm import parse_transcription_response
 
         text = json.dumps(
             {
@@ -129,7 +129,7 @@ class TestParseTranscriptionResponse:
         assert reading.boxes == {0: [219.0, 496.0, 760.0, 526.0], 1: [234.0, 513.0, 733.0, 543.0]}
 
     def test_fence_and_prose_tolerated(self) -> None:
-        from pipeline.model.vlm import parse_transcription_response
+        from loft.pipeline.model.vlm import parse_transcription_response
 
         text = '```json\n{"lines": [{"text": "line one", "box": [1, 2, 3, 4]}]}\n```\nHope that helps'
         reading = parse_transcription_response(text)
@@ -137,14 +137,14 @@ class TestParseTranscriptionResponse:
         assert reading.boxes == {0: [1.0, 2.0, 3.0, 4.0]}
 
     def test_plain_text_falls_back(self) -> None:
-        from pipeline.model.vlm import parse_transcription_response
+        from loft.pipeline.model.vlm import parse_transcription_response
 
         reading = parse_transcription_response("Chère Maman.\nline two")
         assert reading.text == "Chère Maman.\nline two"
         assert reading.boxes is None  # no geometry — the detector association fills it
 
     def test_blank_lines_skipped_keep_indexes_aligned(self) -> None:
-        from pipeline.model.vlm import parse_transcription_response
+        from loft.pipeline.model.vlm import parse_transcription_response
 
         text = json.dumps(
             {
@@ -164,8 +164,8 @@ class TestParseTranscriptionResponse:
         measured no usable box for is absent, and every returned pair is a real
         line — the caller never splits the text and never computes an index that
         could point past it."""
-        from pipeline.model.transcription import TranscribedLine
-        from pipeline.model.vlm import parse_transcription_response
+        from loft.pipeline.model.transcription import TranscribedLine
+        from loft.pipeline.model.vlm import parse_transcription_response
 
         text = json.dumps(
             {
@@ -183,7 +183,7 @@ class TestParseTranscriptionResponse:
         ]
 
     def test_missing_or_bad_boxes_dropped_geometry(self) -> None:
-        from pipeline.model.vlm import parse_transcription_response
+        from loft.pipeline.model.vlm import parse_transcription_response
 
         text = json.dumps({"lines": [{"text": "no box"}, {"text": "bad box", "box": "x"}]})
         reading = parse_transcription_response(text)
@@ -191,7 +191,7 @@ class TestParseTranscriptionResponse:
         assert reading.boxes is None
 
     def test_garbage_is_plain_text(self) -> None:
-        from pipeline.model.vlm import parse_transcription_response
+        from loft.pipeline.model.vlm import parse_transcription_response
 
         reading = parse_transcription_response("I could not read the page")
         assert reading.text == "I could not read the page"
@@ -201,7 +201,7 @@ class TestParseTranscriptionResponse:
         """The parse returns a Transcription for every answer (its docstring):
         JSON in the wrong shape is a reading without boxes, never a raise — so
         a caller cannot be handed a failure it mistakes for a read."""
-        from pipeline.model.vlm import parse_transcription_response
+        from loft.pipeline.model.vlm import parse_transcription_response
 
         wrong_shape = json.dumps({"lines": ["not an entry"]})
         reading = parse_transcription_response(wrong_shape)
@@ -209,7 +209,7 @@ class TestParseTranscriptionResponse:
         assert reading.boxes is None
 
     def test_collapsed_bottom_boxes_dropped(self) -> None:
-        from pipeline.model.vlm import parse_transcription_response
+        from loft.pipeline.model.vlm import parse_transcription_response
 
         text = json.dumps(
             {
@@ -231,7 +231,7 @@ class TestParseTranscriptionResponse:
         `_is_vertical` read `height > 0` and call upright text vertical. The
         transcription keeps only boxes that enclose area, so no reader has to
         guard against the degenerate shape."""
-        from pipeline.model.vlm import parse_transcription_response
+        from loft.pipeline.model.vlm import parse_transcription_response
 
         text = json.dumps(
             {
@@ -253,18 +253,18 @@ class TestTranscriptionProblem:
     both the reasoning budget eating the completion."""
 
     def test_plain_text_has_no_problem(self) -> None:
-        from pipeline.model.vlm import transcription_problem
+        from loft.pipeline.model.vlm import transcription_problem
 
         assert transcription_problem("Dear Mum,\nI hope you are well.") is None
 
     def test_blank_is_a_problem(self) -> None:
-        from pipeline.model.vlm import transcription_problem
+        from loft.pipeline.model.vlm import transcription_problem
 
         assert transcription_problem("") is not None
         assert transcription_problem("   \n  ") is not None
 
     def test_json_in_the_requested_structure_is_fine(self) -> None:
-        from pipeline.model.vlm import transcription_problem
+        from loft.pipeline.model.vlm import transcription_problem
 
         text = '{"lines": [{"text": "line one", "box": [0, 0, 1000, 100]}]}'
         assert transcription_problem(text) is None
@@ -272,12 +272,12 @@ class TestTranscriptionProblem:
     def test_unparseable_json_echo_is_a_problem(self) -> None:
         # the observed refusal: '{"lines": [{"text": ' as the whole first
         # line — the model wrote the format instead of transcribing
-        from pipeline.model.vlm import transcription_problem
+        from loft.pipeline.model.vlm import transcription_problem
 
         assert transcription_problem('{"lines": [{"text": "unterminated') is not None
 
     def test_json_without_the_lines_structure_is_a_problem(self) -> None:
-        from pipeline.model.vlm import transcription_problem
+        from loft.pipeline.model.vlm import transcription_problem
 
         assert transcription_problem('{"error": "cannot read"}') is not None
 
@@ -305,7 +305,7 @@ class TestPlainTranscriptionFormat:
         assert "Alex Hale" in system  # context still rides along
 
     def test_default_still_requests_boxes(self) -> None:
-        from pipeline.model.vlm import VlmOptions
+        from loft.pipeline.model.vlm import VlmOptions
 
         # every existing caller keeps today's behaviour
         assert '"lines"' in VlmOptions.SYSTEM
@@ -356,7 +356,7 @@ class TestTranscribeWithFallbacks:
     while an all-error run re-raises."""
 
     def test_first_usable_response_wins(self, monkeypatch) -> None:
-        from pipeline.model.vlm import transcribe_with_fallbacks
+        from loft.pipeline.model.vlm import transcribe_with_fallbacks
 
         responses = [
             VlmAnswer("good text", TokenUsage(total_tokens=10)),
@@ -376,7 +376,7 @@ class TestTranscribeWithFallbacks:
         assert len(calls) == 1
 
     def test_unusable_response_falls_through_to_the_next_variant(self, monkeypatch) -> None:
-        from pipeline.model.vlm import transcribe_with_fallbacks
+        from loft.pipeline.model.vlm import transcribe_with_fallbacks
 
         responses = [
             VlmAnswer('{"lines": [{"text": "unterminated', TokenUsage(total_tokens=10)),
@@ -395,7 +395,7 @@ class TestTranscribeWithFallbacks:
         assert len(calls) == 2
 
     def test_call_error_falls_through_to_the_next_variant(self, monkeypatch) -> None:
-        from pipeline.model.vlm import transcribe_with_fallbacks
+        from loft.pipeline.model.vlm import transcribe_with_fallbacks
 
         calls: list[dict] = []
 
@@ -411,7 +411,7 @@ class TestTranscribeWithFallbacks:
         assert answer.answer == "recovered"
 
     def test_all_attempts_error_reraises_the_last(self) -> None:
-        from pipeline.model.vlm import transcribe_with_fallbacks
+        from loft.pipeline.model.vlm import transcribe_with_fallbacks
 
         def fake(image, **kwargs):
             raise RuntimeError("timeout")
@@ -420,7 +420,7 @@ class TestTranscribeWithFallbacks:
             transcribe_with_fallbacks(Path("x.png"), [VlmOptions(model="a"), VlmOptions(model="b")], transcribe=fake)
 
     def test_all_unusable_returns_the_last_response_for_the_gates(self, monkeypatch) -> None:
-        from pipeline.model.vlm import transcribe_with_fallbacks
+        from loft.pipeline.model.vlm import transcribe_with_fallbacks
 
         blob = '{"lines": [{"text": "unterminated'
         responses = [VlmAnswer(blob, TokenUsage(total_tokens=10)), VlmAnswer(blob, TokenUsage(total_tokens=20))]
@@ -437,7 +437,7 @@ class TestTranscribeWithFallbacks:
         assert answer.usage.total_tokens == 30  # honest cost: both attempts
 
     def test_each_attempt_reason_is_logged(self, monkeypatch, capsys) -> None:
-        from pipeline.model.vlm import transcribe_with_fallbacks
+        from loft.pipeline.model.vlm import transcribe_with_fallbacks
 
         responses = [VlmAnswer("", TokenUsage(total_tokens=1)), VlmAnswer("good", TokenUsage(total_tokens=2))]
         calls: list[dict] = []

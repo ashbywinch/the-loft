@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from pipeline.api.rate_limiter import RateLimiter
+from loft.app.api.rate_limiter import RateLimiter
 
 
 def test_a_client_is_allowed_up_to_the_cap_then_refused_until_the_window_resets() -> None:

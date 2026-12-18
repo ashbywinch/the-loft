@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from loft.live.identity_map.constants import Basis
-from tools.records import RecordField
+from loft.records.records import RecordField
 
 
 class BasisKinds:

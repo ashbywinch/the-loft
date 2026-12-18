@@ -9,7 +9,7 @@ one character into a word.
 
 from __future__ import annotations
 
-from document.transcript.point_after import point_after
+from loft.document.transcript.point_after import point_after
 
 ROW = "we played the Viols who Michael Tippett coached"
 

@@ -17,14 +17,14 @@ from typing import Any
 
 import pytest
 
-from document.word import Word
+from loft.document.word import Word
 from loft.live.adopt_writes import AdoptWrites
 from loft.live.page_writes import PageWrites
-from loft.live.stage_writes import StageWrites, import_classes
 from loft.live.store import LiveStore
-from pipeline.batch_record import BatchRecord
-from pipeline.boundary import Boundary
-from pipeline.rows_reading import RowsReading
+from loft.pipeline.stage_writes import StageWrites, import_classes
+from loft.records.batch_record import BatchRecord
+from loft.records.boundary import Boundary
+from loft.records.rows_reading import RowsReading
 
 BATCH = "adopt-0001"
 PAGES = {"p1.jpg": "hash-1", "p2.jpg": "hash-2"}

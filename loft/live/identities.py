@@ -15,9 +15,9 @@ from typing import Any
 from loft.live.errors import Conflict
 from loft.live.identity_map import BasisKinds, basis_after, renders_estimated
 from loft.live.protocols import IdentityStore
-from tools.gone_person import GonePerson
-from tools.gone_place import GonePlace
-from tools.records import Person, Place
+from loft.records.gone_person import GonePerson
+from loft.records.gone_place import GonePlace
+from loft.records.records import Person, Place
 
 
 class Identities:

@@ -5,9 +5,9 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from tools.records import Org, Person, Place
-from tools.search_documents import IdentityNames, identity_names
-from tools.theme import Theme
+from loft.records.records import Org, Person, Place
+from loft.records.search_documents import IdentityNames, identity_names
+from loft.records.theme import Theme
 
 
 @dataclass(frozen=True)

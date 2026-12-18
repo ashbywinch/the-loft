@@ -11,14 +11,14 @@ from typing import override
 
 import pytest
 
-from loft.live.compat import CompatibilityExport
-from loft.live.import_identity import sync_from_archive
+from loft.archive.archive import Archive, ArchiveError
+from loft.archive.compat import CompatibilityExport
+from loft.archive.import_identity import sync_from_archive
+from loft.live.file_store import ImmutableStoreError, MemoryStore, StoreError
 from loft.live.store import LiveStore
-from pipeline.identification import Identification
-from tools.archive import Archive, ArchiveError
-from tools.gone_place import GonePlace
-from tools.records import ImportsTable, Item, Person, Place, Session, validate_identity
-from tools.store import ImmutableStoreError, MemoryStore, StoreError
+from loft.pipeline.identification import Identification
+from loft.records.gone_place import GonePlace
+from loft.records.records import ImportsTable, Item, Person, Place, Session, validate_identity
 
 
 def make_archive() -> tuple[Archive, MemoryStore]:
@@ -266,7 +266,7 @@ def test_store_delete_removes_a_file_and_fails_on_missing() -> None:
     the ONE delete on the store — primary content (items, identity tables,
     content files) never uses it: those supersede or tombstone.
     """
-    from tools.store import MemoryStore
+    from loft.live.file_store import MemoryStore
 
     store = MemoryStore()
     store.write_new("proposed/places/pl-x.json", "{}")
@@ -594,11 +594,11 @@ def test_review_attempts_are_walk_separated() -> None:
     """The sessions' storage: a fresh attempt starts only when
     the last is empty or finished — a mid-walk re-render continues the same
     walk, so the diagnosis never mixes attempts."""
-    from tools.archive import Archive
-    from tools.store import MemoryStore
+    from loft.archive.archive import Archive
+    from loft.live.file_store import MemoryStore
 
     archive = Archive(MemoryStore())
-    from tools.records import ReviewDecision
+    from loft.records.records import ReviewDecision
 
     session = Session.from_dict(
         {

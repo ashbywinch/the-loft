@@ -14,21 +14,21 @@ from typing import override
 import pytest
 from PIL import Image
 
-from document.interjection_point import InterjectionPoint
-from document.word import Word
-from document.words import Words
-from pipeline.artefacts import BatchArtefacts
-from pipeline.batch_record import BatchRecord
-from pipeline.chain import (
+from loft.document.interjection_point import InterjectionPoint
+from loft.document.word import Word
+from loft.document.words import Words
+from loft.live.pipeline_store import PipelineStore
+from loft.pipeline.artefacts import BatchArtefacts
+from loft.pipeline.chain import (
     BatchRun,
     Classification,
     _read_pages,
     review,
 )
-from pipeline.detect.reader import Reading
-from pipeline.store import PipelineStore
-from pipeline.transcribe.row_texts import RowRead, RowTexts
-from tools.loft_paths import LoftPaths
+from loft.pipeline.detect.reader import Reading
+from loft.pipeline.transcribe.row_texts import RowRead, RowTexts
+from loft.records.batch_record import BatchRecord
+from loft.records.loft_paths import LoftPaths
 
 
 def _reading() -> Reading:
@@ -465,8 +465,8 @@ def test_the_boundary_call_judges_documents_over_the_pages_readings() -> None:
     """Document grouping survives the guess stage's removal: the model judges
     boundaries over each page's READING (it does not re-read the text), and the
     grouping scorer weighs that against the physical evidence."""
-    from pipeline.chain import _boundary_prompt, page_flags
-    from pipeline.page_text import PageText
+    from loft.pipeline.chain import _boundary_prompt, page_flags
+    from loft.records.page_text import PageText
 
     boundary_prompt = _boundary_prompt(
         [PageText("p1.jpg", "Dear Mum,"), PageText("p2.jpg", "Yours, Nora")], "Box 1", ["nora"], ["hull"]

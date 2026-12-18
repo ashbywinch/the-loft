@@ -1,4 +1,4 @@
-/** The Worker's model client: OpenAI-compatible chat completions through the AI Gateway. */
+/** The Worker's model client: OpenAI-compatible chat and vision completions through the AI Gateway. */
 
 import { jsonObject, JsonObjectError } from "./json_object";
 
@@ -9,6 +9,10 @@ export interface ChatOptions {
 export interface ModelChatClient {
   readonly lastReasoning: string;
   chat(system: string, user: string, options?: ChatOptions): Promise<string>;
+}
+
+export interface ModelVisionClient {
+  vision(system: string, user: string, imageDataUrl: string, options?: ChatOptions): Promise<string>;
 }
 
 export interface ModelClientConfig {
@@ -36,7 +40,7 @@ function parseAnswerFromReasoning(reasoning: string, enabled: boolean): string |
   }
 }
 
-export class ModelClient implements ModelChatClient {
+export class ModelClient implements ModelChatClient, ModelVisionClient {
   static readonly DEFAULT_MODEL = "dynamic/fallback2";
   static readonly MAX_RETRIES = 2;
   static readonly RETRYABLE_STATUSES = new Set([429, 500, 502, 503, 529]);
@@ -74,7 +78,7 @@ export class ModelClient implements ModelChatClient {
 
   async chat(system: string, user: string, options: ChatOptions = {}): Promise<string> {
     const reasoning = Boolean(options.reasoning);
-    let payload: Record<string, unknown> = {
+    return this.complete({
       model: this.model,
       messages: [
         { role: "system", content: system },
@@ -84,7 +88,32 @@ export class ModelClient implements ModelChatClient {
       max_tokens: reasoning ? 16000 : this.maxTokens,
       reasoning: { enabled: reasoning },
       response_format: { type: "json_object" },
-    };
+    });
+  }
+
+  async vision(system: string, user: string, imageDataUrl: string, options: ChatOptions = {}): Promise<string> {
+    const reasoning = Boolean(options.reasoning);
+    return this.complete({
+      model: this.model,
+      messages: [
+        { role: "system", content: system },
+        {
+          role: "user",
+          content: [
+            { type: "text", text: user },
+            { type: "image_url", image_url: { url: imageDataUrl } },
+          ],
+        },
+      ],
+      temperature: reasoning ? 0.3 : 0,
+      max_tokens: reasoning ? 16000 : this.maxTokens,
+      reasoning: { enabled: reasoning },
+      response_format: { type: "json_object" },
+    });
+  }
+
+  private async complete(initial: Record<string, unknown>): Promise<string> {
+    let payload = initial;
     let attempts = 0;
     let freshSampleTaken = false;
     let skipCache = this.fresh;
@@ -105,9 +134,26 @@ export class ModelClient implements ModelChatClient {
           body: JSON.stringify(payload),
         });
       } catch (error) {
+        if (attempts < ModelClient.MAX_RETRIES) {
+          attempts += 1;
+          skipCache = true;
+          await this.sleep(1500 * attempts);
+          continue;
+        }
         throw new ModelError(`model API request failed: ${String(error)}`);
       }
-      const bodyText = await response.text();
+      let bodyText: string;
+      try {
+        bodyText = await response.text();
+      } catch (error) {
+        if (attempts < ModelClient.MAX_RETRIES) {
+          attempts += 1;
+          skipCache = true;
+          await this.sleep(1500 * attempts);
+          continue;
+        }
+        throw new ModelError(`model API response could not be read: ${String(error)}`);
+      }
       if (!response.ok) {
         if (ModelClient.RETRYABLE_STATUSES.has(response.status) && attempts < ModelClient.MAX_RETRIES) {
           attempts += 1;
@@ -151,16 +197,16 @@ export class ModelClient implements ModelChatClient {
       const reasoningText = String(rawReasoning ?? "");
       const content = typeof message.content === "string" ? message.content : "";
       const finishReason = String(choice.finish_reason ?? "");
-      const requested =
+      const reasoningRequested =
         payload.reasoning !== undefined && Boolean((payload.reasoning as Record<string, unknown>).enabled);
       this.reasoning = reasoningText;
-      if (requested && !reasoningText) {
+      if (reasoningRequested && !reasoningText) {
         this.warn(`model ${this.model} served no reasoning for a reasoning request`);
       }
       if (content.trim()) {
         return content;
       }
-      if (requested && finishReason === "length" && !freshSampleTaken) {
+      if (reasoningRequested && finishReason === "length" && !freshSampleTaken) {
         this.warn("chat: reasoning burned the output budget (finish_reason=length) — retrying on a fresh sample");
         payload = { ...payload, temperature: 0.5 };
         freshSampleTaken = true;
@@ -168,7 +214,7 @@ export class ModelClient implements ModelChatClient {
         continue;
       }
       if (finishReason === "stop" || finishReason === "error") {
-        const recovered = parseAnswerFromReasoning(reasoningText, requested);
+        const recovered = parseAnswerFromReasoning(reasoningText, reasoningRequested);
         if (recovered !== null) {
           this.warn(`chat: empty content with finish_reason=${finishReason} — recovering the reasoning answer`);
           return recovered;

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from document.date_value import DateValue
+from loft.document.date_value import DateValue
 
 
 def date_value(date: str, precision: str, date2: str | None = None, *, phrase: str | None = None) -> DateValue:

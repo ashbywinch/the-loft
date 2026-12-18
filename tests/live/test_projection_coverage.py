@@ -14,9 +14,9 @@ from typing import Any
 
 import pytest
 
+from loft.archive.verify import Projections
 from loft.live.store import LiveStore
-from loft.live.verify import Projections
-from tools.records import Person
+from loft.records.records import Person
 
 
 @pytest.fixture(params=["sqlite", "memory"])

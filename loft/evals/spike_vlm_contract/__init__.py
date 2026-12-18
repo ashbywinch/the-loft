@@ -1,0 +1,35 @@
+"""Schema v1 of the VLM word-segmentation spike (milestone 3,
+docs/PLAN/geometry-experiments-log.md).
+
+The JSON contract: the VLM returns {"segments": [{id, type, transcript?,
+word_ids, injection_point?}]} over the numbered render. This module validates
+it deterministically — a garbage response is a loud failure, never a silent
+merge (the plan's reconciliation), and it builds the prompt from the segment
+definition the user pointed to (L3: a segment is a logically consecutive
+run of writing).
+
+Pure: no model call, no network, no image — the numbered render is the
+caller's; here live the words of the contract, and the `Segment` record that
+owns this wire."""
+
+from __future__ import annotations
+
+from loft.evals.spike_vlm_contract.constants import SYSTEM_PROMPT
+from loft.evals.spike_vlm_contract.contract_error import ContractError
+from loft.evals.spike_vlm_contract.parse_answer import parse_answer
+from loft.evals.spike_vlm_contract.prompts import Prompts
+from loft.evals.spike_vlm_contract.reconcile import reconcile
+from loft.evals.spike_vlm_contract.reconciliation import Reconciliation
+from loft.evals.spike_vlm_contract.segment import Segment
+from loft.evals.spike_vlm_contract.user_prompt import user_prompt
+
+__all__ = [
+    "ContractError",
+    "SYSTEM_PROMPT",
+    "parse_answer",
+    "Prompts",
+    "reconcile",
+    "Reconciliation",
+    "Segment",
+    "user_prompt",
+]

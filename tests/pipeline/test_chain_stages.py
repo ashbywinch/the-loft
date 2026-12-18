@@ -18,18 +18,18 @@ from typing import Any, override
 import pytest
 from PIL import Image
 
-from document.word import Word
+from loft.document.word import Word
 from loft.live.protocols import StageSurface
-from pipeline.boundary import Boundary
-from pipeline.chain import BatchRun, Classification
-from pipeline.detect.reader import Reading
-from pipeline.model.token_usage import TokenUsage
-from pipeline.model.vlm_answer import VlmAnswer
-from pipeline.page_classification import PageClassification
-from pipeline.registry import load_batch
-from pipeline.rows_reading import Correction, RowsReading
-from pipeline.transcribe.printed import TranscriptRead
-from pipeline.transcribe.row_texts import RowRead, RowTexts
+from loft.live.registry import load_batch
+from loft.pipeline.chain import BatchRun, Classification
+from loft.pipeline.detect.reader import Reading
+from loft.pipeline.model.token_usage import TokenUsage
+from loft.pipeline.model.vlm_answer import VlmAnswer
+from loft.pipeline.transcribe.printed import TranscriptRead
+from loft.pipeline.transcribe.row_texts import RowRead, RowTexts
+from loft.records.boundary import Boundary
+from loft.records.page_classification import PageClassification
+from loft.records.rows_reading import Correction, RowsReading
 
 BATCH = "adopt-0001"
 

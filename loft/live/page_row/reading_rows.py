@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 
 from loft.live.page_row.page_row import PageRow
-from pipeline.rows_reading import RowsReading
+from loft.records.rows_reading import RowsReading
 
 
 def reading_rows(

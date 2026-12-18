@@ -1,8 +1,8 @@
 # Box detection — how a page's writing is found and boxed
 
-Status: working. The reader is `pipeline/detect/reader.py`, the page's
-scale is `pipeline/detect/ruler.py`, and the acceptance check is
-`Rows.validate` (`pipeline/rows/rows.py`), part of the library and run on
+Status: working. The reader is `loft/pipeline/detect/reader.py`, the page's
+scale is `loft/pipeline/detect/ruler.py`, and the acceptance check is
+`Rows.validate` (`loft/document/rows/rows.py`), part of the library and run on
 every correction (`tests/pipeline/test_rows.py`). Tests: `tests/pipeline/test_reader.py`
 (synthetic pages) and `tests/pipeline/test_ruler.py` (the scale). The design
 work and the user rulings behind it are in

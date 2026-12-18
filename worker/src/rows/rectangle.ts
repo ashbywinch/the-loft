@@ -1,5 +1,6 @@
 /** A rectangle in page pixels — the geometry every box shares. */
 
+import { finiteNumber } from "./numeric";
 import { Point, pointSegmentDistance } from "./point";
 
 const FIELDS = ["x0", "y0", "x1", "y1"] as const;
@@ -46,7 +47,12 @@ export class Rectangle {
     if (extra.length) {
       throw new Error(`a box record carries fields that are not a box's: [${extra.sort().join(", ")}]`);
     }
-    return new Rectangle(Number(value.x0), Number(value.y0), Number(value.x1), Number(value.y1));
+    return new Rectangle(
+      finiteNumber(value.x0, "x0"),
+      finiteNumber(value.y0, "y0"),
+      finiteNumber(value.x1, "x1"),
+      finiteNumber(value.y1, "y1"),
+    );
   }
 
   toDict(): { x0: number; y0: number; x1: number; y1: number } {

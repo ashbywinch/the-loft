@@ -31,10 +31,10 @@ from typing import Any
 
 import pytest
 
-import tools.eval_memory as memory_evals
-from pipeline.model.ai_client import AIClient, AIClientError
-from tools.assessment import Assessment
-from tools.memory import Assessor, Knowledge
+import loft.evals.eval_memory as memory_evals
+from loft.archive.assessment import Assessment
+from loft.archive.memory import Assessor, Knowledge
+from loft.pipeline.model.ai_client import AIClient, AIClientError
 
 # The eval runs' conversations — prompts, every model answer, the reasoning each
 # carried, and the tool calls' results. Written for EVERY flow (a failure's

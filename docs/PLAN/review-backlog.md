@@ -13,7 +13,7 @@ one PR per line.
 
 | Finding | PR |
 |---|---|
-| the five pipeline/API guards: the confirmation's page names, the unknown page in an approval, the unknown batch's 404, the stroke's segments, and the two row-claim rules | #128 |
+| the five loft/pipeline/API guards: the confirmation's page names, the unknown page in an approval, the unknown batch's 404, the stroke's segments, and the two row-claim rules | #128 |
 | the four app truths: only http(s) sources are links; the item map follows identification; part-checked documents count on the front door; the places map has no hardcoded route | #129 |
 | the classify/orient key seam: the calls take the key, so the coverage gate needs no secret | #130 |
 | the family gate: the private layer requires a family account, not any signed-in session | #131 |

@@ -20,14 +20,14 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont
 
-from document.colour import Colour
-from document.numbered_rows import NumberedRows
-from document.page_size import PageSize
-from document.words import Words
-from pipeline.rows.render import render_rows
-from pipeline.rows.rows import Rows
-from pipeline.transcribe.row_texts import RowRead, RowTexts
-from pipeline.transcribe.transcripts import drawn_lines, words_from
+from loft.document.colour import Colour
+from loft.document.numbered_rows import NumberedRows
+from loft.document.page_size import PageSize
+from loft.document.rows.render import render_rows
+from loft.document.rows.rows import Rows
+from loft.document.words import Words
+from loft.pipeline.transcribe.row_texts import RowRead, RowTexts
+from loft.pipeline.transcribe.transcripts import drawn_lines, words_from
 
 SCAN = Path("/run/media/ashby/One Touch/Loft/work/adopt-20260813-201004/oriented/page-01.jpg")
 ANSWER = Path("work/eval-rows-transcript/page-01.answer.json")

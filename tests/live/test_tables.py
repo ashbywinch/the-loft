@@ -13,9 +13,9 @@ from pathlib import Path
 
 import pytest
 
+from loft.archive.verify import Projections
 from loft.live.store import LiveStore
 from loft.live.tables import ContentTable, JobsTable, PagesTable, Tables
-from loft.live.verify import Projections
 
 APP_VERSION = "test"
 REPO = Path(__file__).resolve().parents[2]

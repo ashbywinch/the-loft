@@ -11,9 +11,9 @@ from loft.live.item_editor import ItemEditor
 from loft.live.items import ContentInput, default_trust
 from loft.live.outbox.command_request import CommandRequest
 from loft.live.review_map import MappedBasis
-from tools.asset import Asset
-from tools.records import Item, Person, Place
-from tools.ref import Ref
+from loft.records.asset import Asset
+from loft.records.records import Item, Person, Place
+from loft.records.ref import Ref
 
 BASIS_KINDS = frozenset({"document", "knowledge", "recollection", "inference"})
 CONFIDENCES = frozenset({"certain", "probable", "possible"})

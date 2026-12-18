@@ -11,18 +11,18 @@ from __future__ import annotations
 
 import pytest
 
-from document.boxes import Boxes
-from document.document import Document, DocumentLine
-from document.page_size import PageSize
-from document.row import Row
-from document.row_adjustments import RowAdjustments
-from document.stages import PageStatus, Stage
-from document.words import Words
-from pipeline.identification import Identification
-from pipeline.mention import Mention
-from pipeline.page_classification import PageClassification
-from pipeline.rows.rows import Rows
-from tools.records import Person, Place
+from loft.document.boxes import Boxes
+from loft.document.document import Document, DocumentLine
+from loft.document.page_size import PageSize
+from loft.document.row import Row
+from loft.document.row_adjustments import RowAdjustments
+from loft.document.rows.rows import Rows
+from loft.document.stages import PageStatus, Stage
+from loft.document.words import Words
+from loft.pipeline.identification import Identification
+from loft.pipeline.mention import Mention
+from loft.records.page_classification import PageClassification
+from loft.records.records import Person, Place
 
 # the PRD's stages (docs/PRD/pipeline-stages-spec.md UR1), in order — the
 # categorisation runs before them (it decides which of them apply)

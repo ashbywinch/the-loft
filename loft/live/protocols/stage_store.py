@@ -10,8 +10,8 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from typing import Any, Protocol
 
-from pipeline.boundary import Boundary
-from pipeline.rows_reading import Correction, RowsReading
+from loft.records.boundary import Boundary
+from loft.records.rows_reading import Correction, RowsReading
 
 
 class StageSurface(Protocol):

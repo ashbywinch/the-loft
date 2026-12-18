@@ -15,12 +15,12 @@ from typing import Any
 
 import pytest
 
+from loft.archive.verify.gates import Gates
+from loft.cli.cli import main
 from loft.live.document_row import DocumentState
 from loft.live.items import ContentInput
 from loft.live.store import LiveStore
-from loft.live.verify.gates import Gates
-from tools.cli import main
-from tools.records import Item, Person
+from loft.records.records import Item, Person
 
 
 @pytest.fixture(params=["sqlite", "memory"])
@@ -213,7 +213,7 @@ def test_a_system_id_outside_the_reserved_set_is_a_finding(store: Any) -> None:
 
 
 def _place(place_id: str) -> Any:
-    from tools.records import Place
+    from loft.records.records import Place
 
     return Place.from_dict({"id": place_id, "name": "Riverfield", "precision": "town"})
 

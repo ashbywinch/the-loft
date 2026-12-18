@@ -3,7 +3,7 @@ before the next pre-existing claim."""
 
 from __future__ import annotations
 
-from tools.claims import Assertion, Claim, ClaimQueue, EntityRef, Evidence
+from loft.review import Assertion, Claim, ClaimQueue, EntityRef, Evidence
 
 
 def _claim(entity_id: str) -> Claim:

@@ -10,17 +10,17 @@ from typing import Any, override
 
 import pytest
 
+from loft.app.api.local_service import LocalService, LocalServiceError
+from loft.app.api.outbox_command import OutboxCommand
+from loft.app.api.remote_message import RemoteMessage
+from loft.app.api.remote_outbox import RemoteOutbox
+from loft.app.api.remote_response import RemoteResponse
+from loft.app.api.transcript_mirror import TranscriptMirror
 from loft.live.outbox import CommandOutcome, CommandRequest
 from loft.live.page_row import PageState
 from loft.live.store import LiveStore
-from pipeline.api.local_service import LocalService, LocalServiceError
-from pipeline.api.outbox_command import OutboxCommand
-from pipeline.api.remote_message import RemoteMessage
-from pipeline.api.remote_outbox import RemoteOutbox
-from pipeline.api.remote_response import RemoteResponse
-from pipeline.api.sync_agent import SyncAgent
-from pipeline.api.transcript_mirror import TranscriptMirror
-from pipeline.rows_reading import RowsReading
+from loft.pipeline.sync_agent import SyncAgent
+from loft.records.rows_reading import RowsReading
 
 PAGE_ID = "b1/p1.jpg"
 
@@ -318,7 +318,7 @@ def test_the_transcript_mirror_pulls_applies_and_advances_each_message() -> None
 
 
 def test_sync_agent_cli_command_is_wired() -> None:
-    from tools.cli import build_parser
+    from loft.cli.cli import build_parser
 
     args = build_parser().parse_args(["sync", "--service-url", "http://127.0.0.1:9000"])
     assert args.fn.__name__ == "cmd_sync"

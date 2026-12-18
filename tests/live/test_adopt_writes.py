@@ -19,7 +19,7 @@ import pytest
 
 from loft.live.adopt_writes import AdoptWrites
 from loft.live.store import LiveStore
-from pipeline.batch_record import BatchRecord
+from loft.records.batch_record import BatchRecord
 
 BATCH = "adopt-0001"
 PAGES = {"p1.jpg": "hash-1", "p2.jpg": "hash-2"}

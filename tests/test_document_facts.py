@@ -11,10 +11,10 @@ from pathlib import Path
 
 import pytest
 
-from document.date_form import viable_date
-from document.document_facts import DocumentFacts
+from loft.document.date_form import viable_date
+from loft.document.document_facts import DocumentFacts
 
-FIXTURE = json.loads((Path(__file__).parent.parent / "document" / "fixtures" / "dates.json").read_text())
+FIXTURE = json.loads((Path(__file__).parent.parent / "loft" / "document" / "fixtures" / "dates.json").read_text())
 
 
 def test_the_shared_fixture_pins_the_archive_date_forms() -> None:
@@ -52,8 +52,8 @@ def test_a_precision_cannot_claim_finer_than_its_date() -> None:
 def test_the_confirmation_round_trips_its_facts_to_the_boundary_record() -> None:
     """The journey that had a seam missing: the payload's facts reach the
     boundary record the drafts payload serves back to the review."""
-    from pipeline.api.confirmation_request import ConfirmationRequest
-    from pipeline.boundary import Boundary
+    from loft.app.api.confirmation_request import ConfirmationRequest
+    from loft.records.boundary import Boundary
 
     payload = {
         "batch_id": "adopt-0001",

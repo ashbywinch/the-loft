@@ -15,13 +15,13 @@ from typing import Any
 
 import pytest
 
-from loft.live.compat_items import ItemCompatibility
-from loft.live.import_items import ImportSources, sync_items
+from loft.archive.archive import Archive
+from loft.archive.compat_items import ItemCompatibility
+from loft.archive.import_items import ImportSources, sync_items
+from loft.live.file_store import MemoryStore
 from loft.live.item_writes import ItemWrites
 from loft.live.store import LiveStore
-from tools.archive import Archive
-from tools.records import Item
-from tools.store import MemoryStore
+from loft.records.records import Item
 
 
 @pytest.fixture(params=["sqlite", "memory"])

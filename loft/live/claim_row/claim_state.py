@@ -18,7 +18,7 @@ class ClaimState:
 
     # what raised the claim: the review hub's queues
     ORIGIN_KINDS: ClassVar[tuple[str, ...]] = ("import", "document", "memory", "integrity")
-    # the claim walk's phases (tools/claims/claim.py) plus the queue's close
+    # the claim walk's phases (loft/review/claim.py) plus the queue's close
     PHASES: ClassVar[tuple[str, ...]] = ("identity", "disposition", "population", "closed")
     # the queue's own state; a reopen resolves one claim and opens a new one
     STATES: ClassVar[tuple[str, ...]] = ("open", "resolved")

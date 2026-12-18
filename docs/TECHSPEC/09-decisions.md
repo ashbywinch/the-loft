@@ -155,7 +155,7 @@ decisions survive all three. The blast radius is at the bottom.
   (date/period/range), qualifier (about/estimated/calculated), range
   (before/after/between), from/to and phrase. The query columns `date`,
   `date2` and `date_precision` are derived; `date_text` is the display.
-  `tools/gedcom_date.py` is the output/import adapter, never the source.
+  `loft/archive/gedcom_date.py` is the output/import adapter, never the source.
 - **D48 [domain] — A record stores a disposition, a basis and a confidence.**
   Status `proposed | confirmed | rejected`; basis `document | knowledge |
   recollection | inference`; confidence `certain | probable | possible`

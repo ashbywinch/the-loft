@@ -11,7 +11,7 @@ import pytest
 from loft.live.account_row import Account
 from loft.live.errors import Conflict, NotFound
 from loft.live.store import LiveStore
-from tools.records import Person
+from loft.records.records import Person
 
 
 @pytest.fixture(params=["sqlite", "memory"])

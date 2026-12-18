@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from tools.scan import ScanError, ensure_job_dir, parse_devices, pick_device, register_batch
+from loft.cli.scan import ScanError, ensure_job_dir, parse_devices, pick_device, register_batch
 
 SCANIMAGE_L = """device `v4l:/dev/video0' is a Noname USB2.0 VGA UVC WebCam: USB2.0 V virtual device
 device `epsonds:libusb:002:004' is a Epson FF-680W ESC/I-2
@@ -57,7 +57,7 @@ def test_the_sane_config_dir_is_passed_under_its_own_name(tmp_path: Path) -> Non
     """scanimage reads SANE_CONFIG_DIR, not the class attribute's dotted name:
     the static airscan device entry lives in the user config, so a misnamed
     variable left the scanner invisible."""
-    from tools.scan import _sane_env
+    from loft.cli.scan import _sane_env
 
     (tmp_path / "dll.conf").write_text("airscan\n", encoding="utf-8")
     assert _sane_env(tmp_path)["SANE_CONFIG_DIR"] == str(tmp_path)
@@ -108,7 +108,7 @@ def _fake_scanimage(script: str, tmp_path: Path) -> str:
 def test_scan_job_converts_pages_to_zero_padded_jpegs(tmp_path: Path) -> None:
     from PIL import Image
 
-    from tools.scan import scan_job
+    from loft.cli.scan import scan_job
 
     source = tmp_path / "source"
     source.mkdir()
@@ -128,7 +128,7 @@ def test_scan_job_stages_beside_the_inbox_never_inside_it(tmp_path: Path) -> Non
     one it sees), so the scan runs in a staging directory outside it."""
     from PIL import Image
 
-    from tools.scan import scan_job
+    from loft.cli.scan import scan_job
 
     source = tmp_path / "source"
     source.mkdir()
@@ -146,7 +146,7 @@ def test_scan_job_stages_beside_the_inbox_never_inside_it(tmp_path: Path) -> Non
 
 
 def test_scan_job_failure_cleans_up_and_raises(tmp_path: Path) -> None:
-    from tools.scan import scan_job
+    from loft.cli.scan import scan_job
 
     fake = _fake_scanimage("#!/bin/sh\necho 'boom' >&2\nexit 1\n", tmp_path)
     inbox = tmp_path / "inbox"
@@ -157,7 +157,7 @@ def test_scan_job_failure_cleans_up_and_raises(tmp_path: Path) -> None:
 
 
 def test_scan_job_no_pages_cleans_up_and_raises(tmp_path: Path) -> None:
-    from tools.scan import scan_job
+    from loft.cli.scan import scan_job
 
     fake = _fake_scanimage("#!/bin/sh\nexit 0\n", tmp_path)  # scanner runs, ADF empty
     inbox = tmp_path / "inbox"

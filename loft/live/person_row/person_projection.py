@@ -15,7 +15,7 @@ from loft.live.person_row.row_position import RowPosition
 from loft.live.person_row.to_row import to_row
 from loft.live.projection import Projection
 from loft.live.tables import PeopleTable, PersonResidencesTable
-from tools.records import Person
+from loft.records.records import Person
 
 
 class PersonProjection(Projection[Person, PeopleTable]):

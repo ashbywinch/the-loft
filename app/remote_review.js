@@ -200,4 +200,28 @@ export async function queueDocumentReopen(documentId, key, fetchImpl = fetchDefa
   return queueDocumentCommand(documentId, "DELETE", undefined, key, fetchImpl);
 }
 
+/** Queue one remote re-read of a page's corrected rows; the caller keeps the key for a retry. */
+export async function queuePageReread(pageId, lines, revision, key, fetchImpl = fetchDefault) {
+  const response = await fetchImpl(`/api/pages/${encodeURIComponent(pageId)}/reread-requests`, {
+    method: "POST",
+    headers: {
+      Accept: "application/json",
+      "Content-Type": "application/json",
+      "Idempotency-Key": key,
+      "If-Match": `"${revision}"`,
+    },
+    body: JSON.stringify({ lines }),
+  });
+  if (response.status === 401) return { unauthorized: true };
+  if (!response.ok) {
+    return {
+      ok: false,
+      status: response.status,
+      detail: await responseDetail(response, `the re-read did not queue (${response.status})`),
+    };
+  }
+  const payload = await response.json();
+  return { ok: true, operation: payload.operation, status: payload.status || "pending", body: payload };
+}
+
 export { newReviewKey };

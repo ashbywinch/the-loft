@@ -11,9 +11,9 @@ from typing import Any
 
 import pytest
 
+from loft.archive.import_identity import import_identities
+from loft.archive.import_items import ItemImportError, import_items
 from loft.live.errors import LiveError
-from loft.live.import_identity import import_identities
-from loft.live.import_items import ItemImportError, import_items
 from loft.live.store import LiveStore
 
 SVG = b"<svg xmlns='http://www.w3.org/2000/svg'><rect width='1' height='1'/></svg>"

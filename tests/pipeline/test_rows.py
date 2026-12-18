@@ -16,17 +16,18 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from document.boxes import Boxes
-from document.page_size import PageSize
-from document.rectangle import Rectangle
-from document.row import Row
-from document.row_adjustments import RowAdjustments
-from document.traces import Traces
-from document.word import Word
-from document.words import Words
-from pipeline.rows.rows import Rows
+from loft.document.boxes import Boxes
+from loft.document.page_size import PageSize
+from loft.document.rectangle import Rectangle
+from loft.document.row import Row
+from loft.document.row_adjustments import RowAdjustments
+from loft.document.rows.rows import Rows
+from loft.document.traces import Traces
+from loft.document.word import Word
+from loft.document.words import Words
 
 FIXTURE = Path(__file__).parent.parent / "fixtures" / "page01-rows-gold"
+PARITY = Path(__file__).parent.parent / "fixtures" / "row-adjust-parity.json"
 BOXES = Path("tests/fixtures/page01-wordseg/boxes.json")
 PAGE_SIZE = PageSize(1000, 1000)
 
@@ -165,6 +166,18 @@ def test_an_annotation_poking_above_the_line_is_discounted() -> None:
     words = _words((100, 100, 500, 130), (200, 60, 230, 90))
     rows = Rows.from_words(words, PAGE_SIZE).adjust(_drawn(_line(100, 500, 115)))
     assert len(rows) == 1 and len(rows[0].word_boxes) == 1, "the annotation joined the line"
+
+
+def test_the_shared_parity_fixture_matches_the_worker_engine() -> None:
+    """The small words/lines/rows fixture is read by both this suite and the
+    Worker's row-adjust test: the Python `Rows.adjust` and the TypeScript
+    engine must reproduce the exact same corrected row wire."""
+    raw = json.loads(PARITY.read_text(encoding="utf-8"))
+    page = PageSize.from_dict(raw["page_size"])
+    words = [Word.from_dict(record) for record in raw["words"]]
+    adjustments = RowAdjustments.from_dict({"lines": raw["lines"]})
+    built = Rows.from_words(words, page).adjust(adjustments)
+    assert Rows.to_dict(built) == raw["rows"]
 
 
 def test_the_rows_round_trip_through_their_wire_format(tmp_path: Path) -> None:

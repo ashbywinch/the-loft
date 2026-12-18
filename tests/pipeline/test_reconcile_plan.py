@@ -20,11 +20,11 @@ from PIL import Image
 from loft.live.errors import LeaseLost
 from loft.live.job_row import JobState
 from loft.live.protocols import JobSurface, StageSurface
-from pipeline.batch_record import BatchRecord
-from pipeline.boundary import Boundary
-from pipeline.reconcile import Reconciler, plan_for
-from pipeline.rows_reading import Correction, RowsReading
-from tools.loft_paths import LoftPaths
+from loft.pipeline.reconcile import Reconciler, plan_for
+from loft.records.batch_record import BatchRecord
+from loft.records.boundary import Boundary
+from loft.records.loft_paths import LoftPaths
+from loft.records.rows_reading import Correction, RowsReading
 
 
 def _record(work: Path, pages: tuple[str, ...] = ("p1.jpg",), batch_id: str = "adopt-20260101-000000") -> BatchRecord:

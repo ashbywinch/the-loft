@@ -18,7 +18,7 @@ from loft.live.identity.json_column import json_column
 from loft.live.identity.kind import Kind
 from loft.live.person_row import RowPosition
 from loft.live.tables import ThemeItemsTable, ThemesTable
-from tools.theme import Theme
+from loft.records.theme import Theme
 
 
 def _values(theme: Theme, position: RowPosition) -> tuple[Any, ...]:

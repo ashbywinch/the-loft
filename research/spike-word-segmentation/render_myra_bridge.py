@@ -16,9 +16,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from PIL import Image
 
-from document.colour import Colour
-from document.point import Point
-from pipeline.rows.page_visuals import CaptionSheet, Crop, PagePainter, halo_text, scaled_crop
+from loft.document.colour import Colour
+from loft.document.point import Point
+from loft.document.rows.page_visuals import CaptionSheet, Crop, PagePainter, halo_text, scaled_crop
 
 SCAN = Path("/run/media/ashby/One Touch/Loft/work/adopt-20260813-201004/oriented/page-01.jpg")
 if not SCAN.exists():

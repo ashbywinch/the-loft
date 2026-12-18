@@ -19,7 +19,7 @@ import pytest
 from loft.live import person_row
 from loft.live.errors import StaleVersion
 from loft.live.store import LiveStore
-from tools.records import Person
+from loft.records.records import Person
 
 MALLOWFIELD = {"place": "pl-mallowfield", "from": "1960", "to": "1968", "status": "confirmed"}
 # The table's key is (person_id, place_id, from_date): the second of these is

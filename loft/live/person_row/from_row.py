@@ -7,7 +7,7 @@ import sqlite3
 from dataclasses import replace
 from typing import Any
 
-from tools.records import Person
+from loft.records.records import Person
 
 
 # lucidlint: ignore record-shape the from_row row wire; the keys are the table's columns

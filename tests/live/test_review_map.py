@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from loft.live.review_map import MappedBasis, MappedDecision, decision_disposition
-from tools.decision_basis import DecisionBasis
+from loft.records.decision_basis import DecisionBasis
 
 
 def test_an_estimated_decision_becomes_attested_with_recollection() -> None:

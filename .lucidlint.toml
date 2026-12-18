@@ -54,7 +54,7 @@ ignore = [
 # IS the eval harness, so cross-file-reference counting is structurally
 # inapplicable. (A per-function `ignore unused` comment counts as a
 # reference, so it stops firing AND reports stale — §1.5.)
-[lucidlint."tools/eval_memory.py"]
+[lucidlint."loft/evals/eval_memory.py"]
 ignore = ["unused", "duplicate"]
 
 # the acknowledged-debt file is data the gate reads, not source: a JSON list
@@ -83,61 +83,61 @@ ignore = ["fakefs"]
 # helpers are two phases of one read pass; they share the Reader's per-page
 # `cut`/`settled` state through the reading itself, so a split would move half
 # a pass into a second owner.
-[lucidlint."pipeline/detect/reader.py"]
+[lucidlint."loft/pipeline/detect/reader.py"]
 ignore = ["partition"]
-[lucidlint."pipeline/detect/ink.py"]
+[lucidlint."loft/pipeline/detect/ink.py"]
 ignore = ["unused"]
-[lucidlint."pipeline/layout.py"]
+[lucidlint."loft/pipeline/layout.py"]
 # unused: the stage's test seams; long-param-list: the free-function stage's
 # multi-argument calls are the class refactor still owed (docs/PLAN/
 # lucidlint-review-log.md, the remaining `several-definitions` debt).
 ignore = ["unused", "long-param-list"]
-[lucidlint."pipeline/model/vlm.py"]
+[lucidlint."loft/pipeline/model/vlm.py"]
 # unused: transcribe_with_fallbacks is the fallback ladder's test seam.
 ignore = ["unused"]
-[lucidlint."pipeline/evals/eval_geometry.py"]
+[lucidlint."loft/evals/eval_geometry.py"]
 # unused: the eval IS the experiment harness. synthetic_letter/postcard are
 # the tests' seams; duplicate_region/loose_box and the sweep's reporters are
 # the recorded experiments' entry points (run by hand, not by production).
 ignore = ["unused"]
-[lucidlint."tools/text.py"]
+[lucidlint."loft/pipeline/text.py"]
 ignore = ["unused"]
-[lucidlint."tools/box.py"]
+[lucidlint."loft/pipeline/box.py"]
 # unused: has_ink and text_line_count are the box gates' test seams.
 ignore = ["unused"]
-[lucidlint."tools/gates.py"]
+[lucidlint."loft/pipeline/gates.py"]
 ignore = ["unused"]
-[lucidlint."tools/pii_markers.py"]
+[lucidlint."loft/archive/pii_markers.py"]
 ignore = ["unused"]
 # partition: the identity-table write seam (the `_save_lock` boundary) and the
 # store-only methods are one Archive — the noun the archive is; the lock is an
 # implementation detail, not a second domain.
-[lucidlint."tools/archive.py"]
+[lucidlint."loft/archive/archive.py"]
 ignore = ["partition"]
 # partition: the GEDCOM serializer: one concern, one state; its methods are the
 # export's steps, no field-disjoint partition.
-[lucidlint."tools/gedcom_document.py"]
+[lucidlint."loft/archive/gedcom_document.py"]
 ignore = ["partition"]
 
 # long-param-list: the sync seams are signature-bound (the server route and
 # test_sync pin them); the (batch_id, page) pair is the PageRef value object
 # still owed (the per-site latent-class on apply_row_adjustments says the same).
-[lucidlint."pipeline/api/sync.py"]
+[lucidlint."loft/pipeline/sync.py"]
 ignore = ["long-param-list"]
 
 # closures: the route closures ARE the FastAPI registration idiom — the DI'd
 # deps are explicit parameters, not hidden state, and a class would fight the
 # decorator model for no structural gain (docs/PLAN/lucidlint-review-log.md
 # §2.5 extended to the surface's registration methods).
-[lucidlint."pipeline/api/server.py"]
+[lucidlint."loft/app/api/server.py"]
 ignore = ["closures"]
 
-[lucidlint."pipeline/evals/eval_scoring.py"]
+[lucidlint."loft/evals/eval_scoring.py"]
 ignore = ["unused"]
 
 # unused: the archive eval (tests/test_attested_edges.py) is its production
 # caller — the tool counts production references only.
-[lucidlint."tools/attestation.py"]
+[lucidlint."loft/archive/attestation.py"]
 ignore = ["unused"]
 
 # fakefs: the exporter tests use a real SQLite file and a real archive tree on

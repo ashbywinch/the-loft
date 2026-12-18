@@ -23,8 +23,10 @@ from pathlib import Path
 
 import pytest
 
-from pipeline.registry import load_batch
-from tools.loft_paths import LoftPaths  # the eval's media gate — the pipeline reads the archive's batch, LoftPaths
+from loft.live.registry import load_batch
+from loft.records.loft_paths import (
+    LoftPaths,  # the eval's media gate — the pipeline reads the archive's batch, LoftPaths
+)
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
 BACK = FIXTURES / "godolphin-1906-back.jpg"
@@ -92,7 +94,7 @@ def test_postcard_groups_two_sides_as_one_document(tmp_path: Path) -> None:
     # the pipeline imports torch (classify) — kept inside the eval so make
     # test's collection never loads the heavy stack
     # lucidlint: ignore inline-import the eval runs the real pipeline — torch loads only here
-    from pipeline.chain import process
+    from loft.pipeline.chain import process
 
     process(BATCH, registry_dir=registry, work_dir=work)
     _assert_contracts(registry)

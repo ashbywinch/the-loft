@@ -6,8 +6,8 @@ shell environment (`THE_LOFT_FAMILY_MEMBERS`).
 
 from __future__ import annotations
 
-from pipeline.api.family import family_members, is_family, malformed_members
-from pipeline.api.session_user import SessionUser
+from loft.app.api.family import family_members, is_family, malformed_members
+from loft.app.api.session_user import SessionUser
 
 
 def test_the_family_list_is_the_configured_accounts() -> None:

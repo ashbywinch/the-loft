@@ -17,8 +17,8 @@ from loft.live.item_row.item_row import ItemRow
 from loft.live.item_row.item_state import ItemState
 from loft.live.projection import Projection
 from loft.live.tables import AssetsTable, ItemAssetsTable, ItemContentTable, ItemRefsTable, ItemsTable
-from tools.dated_fact import DatedFact
-from tools.records import Item
+from loft.records.dated_fact import DatedFact
+from loft.records.records import Item
 
 
 # lucidlint: ignore latent-class one aggregate's read and write halves; the row mapper stays with its tables

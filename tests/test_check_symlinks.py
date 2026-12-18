@@ -11,7 +11,7 @@ import os
 import subprocess
 from pathlib import Path
 
-from tools.check_symlinks import absolute_links, staged_symlinks
+from loft.cli.check_symlinks import absolute_links, staged_symlinks
 
 # A machine's own git config (hooks, `core.symlinks`, signing) must not decide a
 # test: the repository under test is one this file made.

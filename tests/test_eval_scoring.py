@@ -6,8 +6,8 @@ normalized tokens still penalizes reordering and captures write-skip."""
 
 from __future__ import annotations
 
-from pipeline.evals.eval_scoring import score_page
-from pipeline.layout import Layout
+from loft.evals.eval_scoring import score_page
+from loft.pipeline.layout import Layout
 
 
 def _served(*texts: str) -> Layout:

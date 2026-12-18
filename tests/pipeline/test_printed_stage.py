@@ -3,10 +3,10 @@ from pathlib import Path
 
 from PIL import Image
 
-from pipeline.chain import BatchRun
-from pipeline.model.token_usage import TokenUsage
-from pipeline.model.vlm_answer import VlmAnswer
-from pipeline.transcribe.printed import TranscriptRead
+from loft.pipeline.chain import BatchRun
+from loft.pipeline.model.token_usage import TokenUsage
+from loft.pipeline.model.vlm_answer import VlmAnswer
+from loft.pipeline.transcribe.printed import TranscriptRead
 
 
 def _seed(tmp_path: Path) -> BatchRun:
@@ -104,7 +104,7 @@ def test_the_row_pipeline_skips_a_page_already_read_directly(tmp_path: Path) -> 
     applied again — the marker is the page's stage-5 completion."""
     import json
 
-    from pipeline.chain import Classification
+    from loft.pipeline.chain import Classification
 
     run = _seed(tmp_path)
     guess_dir = run.work_dir / "b1" / "ocr-guess"

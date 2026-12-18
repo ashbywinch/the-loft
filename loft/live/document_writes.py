@@ -18,7 +18,7 @@ from loft.live.batch_row import page_id_of
 from loft.live.document_row import DocumentPage, DocumentState, evidence_of
 from loft.live.errors import NotFound
 from loft.live.protocols import BatchStore
-from pipeline.boundary import Boundary
+from loft.records.boundary import Boundary
 
 
 @dataclass(frozen=True)

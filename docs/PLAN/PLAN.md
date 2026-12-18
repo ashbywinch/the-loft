@@ -73,7 +73,7 @@ from fake-data demo to real-archive feature.
 | Sensitive flags | data-only | Slice 5 | field exists; no UI uses it yet |
 | Memory controls (dismiss date/person/memory) | not built | Slice 5 | |
 | Testimony recording (voice / self-record / type) | designed (§19) | Slice 4 | |
-| Browse-side story & fact capture ("Add your memory") | **live** (text — `app/memories.js`, `tools/memory.py`) | Slice 4 | AI-elicited interview; text v1 (audio stays Slice 4) |
+| Browse-side story & fact capture ("Add your memory") | **live** (text — `app/memories.js`, `loft/archive/memory.py`) | Slice 4 | AI-elicited interview; text v1 (audio stays Slice 4) |
 | OCR-assisted transcription | **live** — drafts + the review surface + self-report flags | Slice 4 | drafts via the propose/confirm seam |
 | Semantic search (embeddings) | not built | Slice 4 | |
 | Street-view cards | **stub** | Slice 6 | embed/static images, graceful offline |
@@ -88,7 +88,7 @@ from fake-data demo to real-archive feature.
 | 1 — The capture pipeline, end to end | **Delivered** — real archive (the adopt batches), import, transcription drafts + the review surface, publish |
 | 2 — Phone capture & curation | **Partial** — Google sign-in (`tools/auth.py`, PKCE) and the import review chat (proposed → confirmed) are live; curator mode is still the stub (`app/views/curator.js`); the remote upload path and phone capture sessions are unbuilt |
 | 3 — Show mode for Dad (and gatherings) | **Not started** — no `#/show` route |
-| 4 — Testimony at scale | **Partial** — OCR transcription drafts (+ self-report flags) and the story-capture flow (`app/memories.js`, `tools/memory.py`) are live; voice recording and semantic search (embeddings) are unbuilt |
+| 4 — Testimony at scale | **Partial** — OCR transcription drafts (+ self-report flags) and the story-capture flow (`app/memories.js`, `loft/archive/memory.py`) are live; voice recording and semantic search (embeddings) are unbuilt |
 | 5 — Trust & continuity | **Partial** — the nightly export and backup exist; memory controls and the sensitive-flag UI are unbuilt |
 | 6 — Scale & polish | **Not started** — no service worker, TV mode, or 10k virtualization |
 

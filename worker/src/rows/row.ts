@@ -1,5 +1,6 @@
 /** One row of writing: its words, exact band, text and trust stage. */
 
+import { finiteNumber } from "./numeric";
 import { Rectangle } from "./rectangle";
 import { Word } from "./word";
 
@@ -61,6 +62,10 @@ export class Row {
     if (typeof text !== "string") {
       throw new Error("a row's text is a string");
     }
+    const number = finiteNumber(value.number, "number");
+    if (!Number.isInteger(number)) {
+      throw new Error(`number must be an integer: ${String(value.number)}`);
+    }
     const rawBoxes = value.word_boxes;
     if (!Array.isArray(rawBoxes)) {
       throw new Error("a row's word_boxes must be a list");
@@ -68,7 +73,7 @@ export class Row {
     return new Row({
       id: String(value.id),
       kind: String(value.kind),
-      number: Number(value.number),
+      number,
       wordBoxes: rawBoxes.map((record, index) => {
         try {
           const box = Rectangle.fromDict(record);

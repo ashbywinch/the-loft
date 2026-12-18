@@ -1,4 +1,4 @@
-"""Tests for the loft CLI surface (tools/cli.py): the argument wiring the
+"""Tests for the loft CLI surface (loft/cli/cli.py): the argument wiring the
 subcommands promise, and the database bootstrap that runs without a model or
 the archive."""
 
@@ -10,9 +10,9 @@ from pathlib import Path
 
 import pytest
 
+from loft.cli.cli import build_parser, cmd_work, main
 from loft.live.store import LiveStore
-from tools.cli import build_parser, cmd_work, main
-from tools.loft_paths import LoftPaths
+from loft.records.loft_paths import LoftPaths
 
 
 def test_capture_memory_keeps_its_full_argument_surface() -> None:
@@ -142,7 +142,7 @@ def test_account_commands_are_wired() -> None:
 def test_an_account_can_be_invited_disabled_and_listed_from_the_cli(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    from tools.records import Person
+    from loft.records.records import Person
 
     path = tmp_path / "loft.db"
     assert main(["db", "init", "--path", str(path)]) == 0
@@ -327,7 +327,7 @@ def test_withdraw_a_release_is_wired() -> None:
 def test_withdraw_runs_from_the_cli(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     """The command compensates the change, replays the reads and rewrites the
     old-shape identity tables the readers still parse."""
-    from tools.records import Person
+    from loft.records.records import Person
 
     path = tmp_path / "loft.db"
     store = LiveStore.create(path, app_version="test")
@@ -368,7 +368,7 @@ def test_withdraw_runs_from_the_cli(tmp_path: Path, capsys: pytest.CaptureFixtur
 def test_withdraw_a_release_runs_from_the_cli(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     """The release path: the build id comes from the events, and every change
     that build made is compensated in one change."""
-    from tools.records import Person
+    from loft.records.records import Person
 
     path = tmp_path / "loft.db"
     store = LiveStore.create(path, app_version="test")

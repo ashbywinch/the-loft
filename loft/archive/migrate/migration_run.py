@@ -12,12 +12,14 @@ from loft.archive.import_reviews import ReviewReport
 
 @dataclass(frozen=True)
 class MigrationRun:
-    """What one migration pass did — the four reports and their operations."""
+    """What one migration pass did — the importers' reports, the review-queue
+    operations and the flags."""
 
     identities: IdentityReport
     items: ItemReport
     reviews: ReviewReport
     pipeline: PipelineReport
+    claims: tuple[str, ...] = ()
     dry_run: bool = False
 
     @property
@@ -27,6 +29,7 @@ class MigrationRun:
             + list(self.items.operations)
             + list(self.reviews.operations)
             + list(self.pipeline.operations)
+            + list(self.claims)
         )
 
     @property

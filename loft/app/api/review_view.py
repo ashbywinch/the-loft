@@ -21,6 +21,7 @@ from loft.document.rows.rows import Rows
 from loft.document.stages import PageStatus
 from loft.live.errors import NotFound
 from loft.live.protocols import BatchStore
+from loft.live.review_readiness import page_status
 from loft.pipeline.sync import safe_page_name
 from loft.records.boundary import Boundary
 from loft.records.confirmation import Confirmation
@@ -44,19 +45,7 @@ class ReviewView:
     def page_status(self, batch_id: str, page: str) -> PageStatus:
         """The page's stage status, derived from its rows (the same rule the
         work tree's `BatchReadings.page_status` uses)."""
-        page_id = f"{batch_id}/{page}"
-        reading_state = self.store.pages.reading(page_id)
-        if reading_state is not None:
-            if self.store.pages.adjustment(page_id) is not None:
-                return PageStatus.ROWS_ADJUSTED
-            reading = self.store.pages.reading_blob(page_id)
-            if reading is not None and reading.is_direct():
-                return PageStatus.TRANSCRIPTS_PROPOSED
-            return PageStatus.ROWS_PENDING
-        page_state = self.store.pages.get(page_id)
-        if page_state is not None and page_state.category:
-            return PageStatus.CLASSIFIED
-        return PageStatus.NEW
+        return page_status(self.store, f"{batch_id}/{page}")
 
     def processing(self, batch_id: str) -> dict[str, str]:
         """The pages whose re-read is running or last failed, keyed by page

@@ -18,8 +18,10 @@ import pytest
 from loft.archive.import_claims import import_claims
 from loft.live.claim_row import ClaimOpening, ClaimState
 from loft.live.document_row import DocumentState
+from loft.live.page_row import PageState
 from loft.live.store import LiveStore
 from loft.records.records import Item, Session
+from loft.records.rows_reading import RowsReading
 
 
 @pytest.fixture(params=["sqlite", "memory"])
@@ -68,9 +70,36 @@ def _draft() -> Item:
     )
 
 
+def _page_reading(*, direct: bool) -> RowsReading:
+    lines = [
+        {
+            "index": 0,
+            "text": "one line",
+            "box": [] if direct else [1, 2, 3, 4],
+            "orientation": 0,
+            "box_source": "direct" if direct else "reader",
+            "words": [],
+        }
+    ]
+    return RowsReading(page="p1.jpg", width=100, height=200, lines=lines)
+
+
 def _open_queues(store: Any) -> None:
-    """One open item in each of today's queues."""
+    """One open item in each of today's queues: a ready document, a pending
+    import session and an unfinished memory."""
     with store.change(actor="test") as change:
+        _ = change.pages.save(
+            PageState(
+                page_id="b1/p1.jpg",
+                image_asset_id="b1/p1.jpg",
+                sha256="sha-1",
+                revision=1,
+                rotation=0,
+                category="printed",
+                status="new",
+            ),
+            reading=_page_reading(direct=True),
+        )
         _ = change.documents.save(_document(), ("b1/p1.jpg",))
         _ = change.reviews.save(Session(id="s1", title="An import"))
         _ = change.items.save(_draft())
@@ -144,6 +173,37 @@ def test_the_import_opens_one_claim_per_queue_item_and_repeats_as_a_no_op(store:
     second = import_claims(store, integrity_findings=("page 4's text disagrees with its item",))
     assert second.opened == ()
     assert second.already == report.opened
+
+
+def test_a_document_before_the_row_check_does_not_open_a_claim(store: Any) -> None:
+    """Only documents past the row check are transcription work; a document
+    whose page still carries draft rows is before the gate and must not appear
+    in the remote review pile."""
+    with store.change(actor="test") as change:
+        _ = change.pages.save(
+            PageState(
+                page_id="b1/p1.jpg",
+                image_asset_id="b1/p1.jpg",
+                sha256="sha-1",
+                revision=1,
+                rotation=0,
+                category="handwriting",
+                status="rows_pending",
+            ),
+            reading=_page_reading(direct=False),
+        )
+        _ = change.documents.save(_document(), ("b1/p1.jpg",))
+
+    report = import_claims(store)
+
+    assert report.opened == ()
+    assert store.claims.open_claims() == ()
+
+    with store.change(actor="p-aria") as change:
+        _ = change.pages.correct("b1/p1.jpg", b'{"lines": []}', adjustment_at="2026-01-01T00:00:00+00:00")
+    report = import_claims(store)
+    assert len(report.opened) == 1
+    assert store.claims.counts()["document"] == 1
 
 
 def test_resolving_every_claim_closes_the_queue(store: Any) -> None:

@@ -36,6 +36,20 @@ def _reading(batch_id: str, page: str) -> dict[str, Any] | None:
         relative = f"{batch_id}/ocr-guess/{stem}.{kind}.json"
         if store.exists(relative):
             return json.loads(store.read_available(relative))
+    guess = WORK / batch_id / "ocr-guess"
+    for kind in ("printed", "structured"):
+        if not (guess / f"{stem}.{kind}.json").is_file():
+            continue
+        text_path = guess / f"{stem}.txt"
+        text = text_path.read_text(encoding="utf-8") if text_path.is_file() else ""
+        if text.endswith("\n"):
+            text = text[:-1]
+        return {
+            "lines": [
+                {"index": index, "text": line, "box": [], "orientation": 0, "box_source": "direct", "words": []}
+                for index, line in enumerate(text.splitlines())
+            ]
+        }
     return None
 
 

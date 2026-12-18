@@ -64,3 +64,66 @@ def test_projection_differences_compare_published_json_semantically() -> None:
     assert projection_differences(left, right) == []
     right["index.json"] = '{"items": [{"id": "x", "places": [{"id": "pl-a", "status": "confirmed"}]}]}'
     assert projection_differences(left, right) == ["index.json"]
+
+
+def _migrated_for_parity(tmp_path: Path) -> tuple[Path, LiveStore]:
+    from tests.live.test_migrate import _fixture
+
+    archive, workspace, marker = _fixture(tmp_path)
+    store = LiveStore.create(tmp_path / "loft.db", app_version="test")
+    migrate(store, archive_dir=archive, workspace=workspace, backup_marker=marker)
+    return archive, store
+
+
+def test_parity_passes_when_the_review_state_matches_the_workspace(tmp_path: Path) -> None:
+    from loft.cli.parity import check_parity
+
+    archive, store = _migrated_for_parity(tmp_path)
+    try:
+        assert check_parity(Archive(DiskStore(archive)), store) == 0
+    finally:
+        store.close()
+
+
+def test_parity_catches_a_document_claim_before_the_row_check(tmp_path: Path) -> None:
+    from loft.cli.parity import check_parity
+    from loft.live.claim_row import ClaimOpening
+
+    archive, store = _migrated_for_parity(tmp_path)
+    try:
+        with store.change(actor="test") as change:
+            _ = change.claims.open_claim(
+                ClaimOpening("document", "batch-1/doc-1", "document", "batch-1/doc-1", "disposition", "early")
+            )
+        assert check_parity(Archive(DiskStore(archive)), store) == 1
+    finally:
+        store.close()
+
+
+def test_parity_catches_a_ready_page_the_database_missed(tmp_path: Path) -> None:
+    from loft.cli.parity import check_parity
+
+    archive, store = _migrated_for_parity(tmp_path)
+    try:
+        guess = tmp_path / "workspace" / "work" / "batch-1" / "ocr-guess"
+        (guess / "page-01.row-adjustments.json").write_text('{"lines": []}\n', encoding="utf-8")
+        (guess / "page-01.rows-adjusted.json").write_text('{"rows": []}\n', encoding="utf-8")
+        assert check_parity(Archive(DiskStore(archive)), store) == 1
+    finally:
+        store.close()
+
+
+def test_parity_catches_direct_read_text_the_database_missed(tmp_path: Path) -> None:
+    from loft.cli.parity import check_parity
+
+    archive, store = _migrated_for_parity(tmp_path)
+    try:
+        (tmp_path / "workspace" / "work" / "batch-1" / "classify.json").write_text(
+            json.dumps({"page-01.jpg": {"kind": "printed"}}), encoding="utf-8"
+        )
+        guess = tmp_path / "workspace" / "work" / "batch-1" / "ocr-guess"
+        (guess / "page-01.printed.json").write_text(json.dumps({"page": "page-01.jpg", "chars": 5}), encoding="utf-8")
+        (guess / "page-01.txt").write_text("Hello\n", encoding="utf-8")
+        assert check_parity(Archive(DiskStore(archive)), store) == 1
+    finally:
+        store.close()

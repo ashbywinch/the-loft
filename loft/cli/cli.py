@@ -52,7 +52,7 @@ from loft.archive.operational import (
     OperationalBackup,
     write_continuity,
 )
-from loft.archive.projection import Projection, asset_contents, projection_json, resolved_items
+from loft.archive.projection import Projection, asset_contents, projection_differences, projection_json, resolved_items
 from loft.archive.verify import Gates, Projections, tree_digest
 from loft.live.adopt_writes import AdoptWrites
 from loft.live.build import Repo, app_version
@@ -849,7 +849,7 @@ def cmd_parity(args: argparse.Namespace) -> int:
         assets_from_db = asset_contents(from_db, resolved_items(from_db))
     finally:
         live.close()
-    differing = sorted(name for name in files_from_file if files_from_file[name] != files_from_db.get(name))
+    differing = projection_differences(files_from_file, files_from_db)
     for name in differing:
         print(f"parity: {name} differs")
     asset_diffs = _asset_differences(assets_from_file, assets_from_db)

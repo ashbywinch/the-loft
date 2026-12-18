@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import json
 import shutil
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import asdict, replace
 from datetime import date
 from pathlib import Path
@@ -61,6 +61,34 @@ class DeriveError(RuntimeError):
     """Raised when the archive cannot be derived (missing identity table, …)."""
 
 
+def _embed_content(
+    read_content: Callable[[str, str], str | None],
+    item_id: str,
+    raw: Any,
+    kind: str,
+    assets: list[Any],
+) -> list[Any]:
+    """Embed one primary-content text into *raw* and drop its content asset.
+
+    A file-archive sidecar carries the text through an asset entry; an inline
+    sidecar or the live store carries it as a content blob with no entry."""
+    entry = next((asset for asset in assets if asset.get("kind") == kind), None)
+    if entry is None and raw.get(kind):
+        return assets
+    filename = str(entry["file"]) if entry else f"{kind}.txt"
+    text = read_content(item_id, filename)
+    if text is None and entry is not None:
+        # a sidecar referencing a content file the archive doesn't have is
+        # silent data loss — a partial Drive sync is the realistic trigger
+        # (PRD §7); publish fails loudly instead of shipping a blank text
+        raise DeriveError(f"{item_id}: content file {filename} referenced by its sidecar is missing")
+    if text is not None:
+        raw[kind] = text
+    if entry is not None:
+        return [asset for asset in assets if asset is not entry]
+    return assets
+
+
 # lucidlint: ignore latent-class the source is the injected boundary; these are the engine's steps
 def resolved_items(archive: ProjectionSource) -> list[Item]:
     """Every live item as the projection publishes it: the highest sidecar,
@@ -80,18 +108,7 @@ def resolved_items(archive: ProjectionSource) -> list[Item]:
             raw.pop("chat", None)  # a capture record exists or it doesn't — never an empty field
         assets = list(raw.get("assets") or [])
         for kind in Item.CONTENT_FILES:
-            entry = next((a for a in assets if a.get("kind") == kind), None)
-            if entry is None:
-                continue
-            text = archive.read_content(item_id, entry["file"])
-            if text is None:
-                # a sidecar referencing a content file the archive doesn't
-                # have is silent data loss — a partial Drive sync is the
-                # realistic trigger (PRD §7); publish fails loudly instead
-                # of shipping a blank story/transcription
-                raise DeriveError(f"{item_id}: content file {entry['file']} referenced by its sidecar is missing")
-            raw[kind] = text
-            assets = [a for a in assets if a is not entry]
+            assets = _embed_content(archive.read_content, item_id, raw, kind, assets)
         # the projection's items carry the content fields per type (the app
         # reads them unconditionally — app/views/stories.js, item.js): story
         # everywhere (descriptions on letters/photos/objects), transcription
@@ -362,12 +379,9 @@ def projection_json(archive: ProjectionSource, *, today: date | None = None) -> 
         themes=themes,
     )
     imports = imports_projection(archive)
-    # the imports payload has always carried the archive's supersession
-    # marker (the table is the review's own record, not a published cast);
-    # the other tables' chain stays archive-internal
+    # the table's internal supersession chain is archive metadata; like every
+    # other identity table, the projection publishes the records only
     imports_wire = imports.to_dict()
-    if imports.supersedes:
-        imports_wire["supersedes"] = imports.supersedes
     files: dict[str, str] = {}
     index = ProjectionIndex.build(items, today=today)
     files[ProjectionFiles.INDEX] = json.dumps(index.to_dict(), indent=1, ensure_ascii=False)
@@ -396,6 +410,49 @@ def projection_json(archive: ProjectionSource, *, today: date | None = None) -> 
         ensure_ascii=False,
     )
     return files
+
+
+def _parity_value(value: Any) -> Any:
+    """A JSON value in the form parity compares: empty optional fields and
+    False flags omitted, object key order ignored, list order preserved."""
+    if isinstance(value, dict):
+        out: dict[str, Any] = {}
+        for key, entry in value.items():
+            cleaned = _parity_value(entry)
+            if cleaned is None or cleaned is False or cleaned == "" or cleaned == [] or cleaned == {}:
+                continue
+            out[key] = cleaned
+        return out
+    if isinstance(value, list):
+        return [_parity_value(entry) for entry in value]
+    return value
+
+
+def _parity_document(name: str, text: str) -> Any:
+    """Compare published JSON semantically — the stored shape's omitted
+    defaults, key order and an asserted ref's implicit confirmed status do
+    not change what the reader sees."""
+    data = _parity_value(json.loads(text))
+    if name == ProjectionFiles.INDEX and isinstance(data, dict):
+        for item in data.get("items") or []:
+            for key in ("people", "places", "orgs", "themes", "items"):
+                for ref in item.get(key) or []:
+                    if isinstance(ref, dict):
+                        ref.setdefault("status", "confirmed")
+    return data
+
+
+def projection_differences(left: Mapping[str, str], right: Mapping[str, str]) -> list[str]:
+    """The published files whose JSON differs semantically between two
+    projections — the parity gate's one comparison."""
+    differing: list[str] = []
+    for name in sorted(set(left) | set(right)):
+        if name not in left or name not in right:
+            differing.append(name)
+            continue
+        if _parity_document(name, left[name]) != _parity_document(name, right[name]):
+            differing.append(name)
+    return differing
 
 
 def _remove_dir(path: Path) -> None:

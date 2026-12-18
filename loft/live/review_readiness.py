@@ -33,10 +33,7 @@ def page_status(store: BatchStore, page_id: str) -> PageStatus:
     page = store.pages.get(page_id)
     if page is None:
         return PageStatus.NEW
-    try:
-        stored = PageStatus.of(str(page.status))
-    except ValueError:
-        stored = PageStatus.NEW
+    stored = PageStatus.of(str(page.status))
     if store.pages.adjustment(page_id) is not None:
         return PageStatus.ROWS_ADJUSTED
     reading = store.pages.reading_blob(page_id)

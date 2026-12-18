@@ -35,6 +35,16 @@ CI runs the gate defined in `.github/workflows/ci.yml` (setup, lint-github,
 coverage, verify, the no-PII guard, lucidlint and the evals) — the suites run
 once, inside `make coverage`; never ad-hoc tool commands (see `AGENTS.md`).
 
+### Releases
+
+Releases are tag-driven. Bump `version` in `pyproject.toml` and `package.json`
+together, merge to `main`, then push an annotated tag `v<version>` (for
+example `git tag -a v0.1.0 -m "The Loft v0.1.0" && git push origin v0.1.0`).
+`.github/workflows/release.yml` runs the same CI gate, verifies the tag is on
+`main` and matches both version files, builds a checksummed source archive
+with build provenance, and publishes a GitHub Release with generated notes
+(`.github/release.yml`).
+
 ### Supervised dev server (survives daemon restarts)
 
 `make serve` in a terminal is the normal foreground dev server (Ctrl-C

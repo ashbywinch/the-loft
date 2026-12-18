@@ -78,6 +78,7 @@ Instructions for AI agents working in this repo. Humans can read this too.
 | Code organisation, layers and the persistence boundary (`LiveStore`, `Change`, repositories, the per-table gateways in `loft/live/tables/`, import rules) | `docs/TECHSPEC/08-code-organisation.md` §19 |
 | The one-time migration from the file archive to the database | `docs/TECHSPEC/11-migration.md` |
 | The nightly export/backup/retention run, the systemd timer and the restore drill | `docs/TECHSPEC/07-exports.md` §17.9; `loft/archive/operational/nightly_job.py`; `make install` (the script is `scripts/install-nightly.sh`); `deploy/systemd/` |
+| Cutting a release (semver tag, CI gate, generated notes, checksummed archive, build provenance) | `.github/workflows/release.yml`, `.github/release.yml`; `README.md` ("Releases") |
 | Undoing a bad change — the compensation event, the withdrawal marker, `loft withdraw` | `docs/TECHSPEC/05-schema.md` §18.7; `loft/live/withdrawal/`; `tests/live/test_withdrawal.py` |
 | The human archive — the dated document tree, the scan image leg, the sha/phash re-find | `docs/TECHSPEC/07-exports.md` §18.8; `docs/object-model.md` (the model summary) |
 | Test conventions | `docs/testing-standards.md` |

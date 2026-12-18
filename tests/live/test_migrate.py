@@ -8,10 +8,10 @@ import json
 from pathlib import Path
 from typing import Any
 
-from loft.live.import_identity import import_identities
-from loft.live.migrate import VerificationInputs, migrate, verify
+from loft.archive.import_identity import import_identities
+from loft.archive.migrate import VerificationInputs, migrate, verify
+from loft.archive.verify import Projections, tree_digest
 from loft.live.store import LiveStore
-from loft.live.verify import Projections, tree_digest
 
 
 def _write(path: Path, value: Any) -> None:

@@ -13,8 +13,8 @@ from typing import TYPE_CHECKING
 
 from loft.live.search.search_records import SearchRecords
 from loft.live.tables import ItemsTable
-from tools.records import Item
-from tools.search_documents import (
+from loft.records.records import Item
+from loft.records.search_documents import (
     IdentityNames,
     SearchDocument,
     item_document,

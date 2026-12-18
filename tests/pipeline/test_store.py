@@ -7,8 +7,8 @@ from pathlib import Path
 
 import pytest
 
-from pipeline.store import PipelineStore
-from tools.store import StoreError
+from loft.live.file_store import StoreError
+from loft.live.pipeline_store import PipelineStore
 
 
 def test_writes_are_versioned(tmp_path: Path) -> None:

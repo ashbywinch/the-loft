@@ -6,14 +6,14 @@ from __future__ import annotations
 
 import pytest
 
-from pipeline.api import auth
-from pipeline.api.grant_answer import GrantAnswer
-from pipeline.api.minted_session import MintedSession
-from pipeline.api.session_store import SessionStore
-from pipeline.api.session_user import SessionUser
-from tools.archive import Archive
-from tools.records import validate_identity
-from tools.store import MemoryStore
+from loft.app.api import auth
+from loft.app.api.grant_answer import GrantAnswer
+from loft.app.api.minted_session import MintedSession
+from loft.app.api.session_store import SessionStore
+from loft.app.api.session_user import SessionUser
+from loft.archive.archive import Archive
+from loft.live.file_store import MemoryStore
+from loft.records.records import validate_identity
 
 
 @pytest.fixture(autouse=True)

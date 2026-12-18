@@ -53,7 +53,7 @@ def _the_real_workspace_is_untouched(request: pytest.FixtureRequest) -> Any:
     if "archive" in request.keywords:
         yield
         return
-    from tools.loft_paths import LoftPaths
+    from loft.records.loft_paths import LoftPaths
 
     def snapshot() -> dict[str, set[str]]:
         roots = {"archive": LoftPaths.ARCHIVE_DIR, "registry": LoftPaths.REGISTRY_DIR, "work": LoftPaths.WORK_DIR}

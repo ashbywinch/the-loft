@@ -20,9 +20,9 @@ from loft.live.errors import Conflict, StaleVersion
 from loft.live.items import ContentInput
 from loft.live.page_row import PageState
 from loft.live.store import LiveStore
-from pipeline.rows_reading import RowsReading
-from tools.records import Item, Org, Person, Place, Relationship, Session
-from tools.theme import Theme
+from loft.records.records import Item, Org, Person, Place, Relationship, Session
+from loft.records.rows_reading import RowsReading
+from loft.records.theme import Theme
 
 
 @pytest.fixture(params=["sqlite", "memory"])

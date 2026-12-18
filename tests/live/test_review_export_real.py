@@ -18,12 +18,12 @@ from pathlib import Path
 
 import pytest
 
-from loft.live.compat_reviews import ImportsCompatibility
-from loft.live.import_reviews import import_reviews, sync_reviews
+from loft.archive.archive import Archive
+from loft.archive.compat_reviews import ImportsCompatibility
+from loft.archive.import_reviews import import_reviews, sync_reviews
+from loft.live.file_store import DiskStore
 from loft.live.store import LiveStore
-from tools.archive import Archive
-from tools.loft_paths import LoftPaths
-from tools.store import DiskStore
+from loft.records.loft_paths import LoftPaths
 
 ARCHIVE = LoftPaths.ARCHIVE_DIR
 

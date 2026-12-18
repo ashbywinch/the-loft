@@ -18,14 +18,14 @@ from typing import Any
 
 import pytest
 
+from loft.archive.verify.projections import Projections
 from loft.live.claim_row import ClaimOpening
 from loft.live.errors import Conflict, NotFound
 from loft.live.errors.withdrawal_refused import WithdrawalRefused
 from loft.live.items import ContentInput
 from loft.live.store import LiveStore
-from loft.live.verify.projections import Projections
 from loft.live.withdrawal.field_merge import FieldMerge
-from tools.records import Item, Person
+from loft.records.records import Item, Person
 
 
 @pytest.fixture(params=["sqlite", "memory"])
@@ -291,7 +291,7 @@ def test_the_field_merge_restores_only_what_the_bad_change_touched(
 
 
 def _place(place_id: str = "pl-riverfield", name: str = "Riverfield") -> Any:
-    from tools.records import Place
+    from loft.records.records import Place
 
     return Place.from_dict({"id": place_id, "name": name, "precision": "town"})
 
@@ -311,7 +311,7 @@ def _claim(document_id: str = "b1/doc-1") -> ClaimOpening:
 
 
 def _reading(text: str) -> Any:
-    from pipeline.rows_reading import RowsReading
+    from loft.records.rows_reading import RowsReading
 
     return RowsReading(
         page="p1.jpg",
@@ -323,7 +323,7 @@ def _reading(text: str) -> Any:
 
 def _batch(store: Any, tmp_path: Path) -> None:
     from loft.live.adopt_writes import AdoptWrites
-    from pipeline.batch_record import BatchRecord
+    from loft.records.batch_record import BatchRecord
 
     record = BatchRecord(batch_id="adopt-0001", path=tmp_path / "pile", pages={"p1.jpg": "hash-1"})
     _ = AdoptWrites(store).register(record)
@@ -333,9 +333,9 @@ def _batch(store: Any, tmp_path: Path) -> None:
 
 
 def test_a_withdrawn_read_restores_the_page_and_its_work_files(store: Any, tmp_path: Path) -> None:
-    from loft.live.compat_pages import WorkExport
-    from loft.live.stage_writes import StageWrites
+    from loft.archive.compat_pages import WorkExport
     from loft.live.tables import EventsTable
+    from loft.pipeline.stage_writes import StageWrites
 
     _batch(store, tmp_path)
     work, registry = tmp_path / "work", tmp_path / "registry"
@@ -470,7 +470,7 @@ def test_a_created_document_is_tombstoned(store: Any) -> None:
 
 
 def _edge() -> Any:
-    from tools.records import Relationship
+    from loft.records.records import Relationship
 
     return Relationship.from_dict({"a": "p-meg", "b": "p-aria", "kind": "sibling"})
 
@@ -522,7 +522,7 @@ def test_a_merge_with_later_edits_is_listed_and_refused(store: Any) -> None:
 
 
 def _theme(theme_id: str, title: str, item_ids: list[str]) -> Any:
-    from tools.theme import Theme
+    from loft.records.theme import Theme
 
     return Theme.from_dict({"id": theme_id, "title": title, "items": [{"id": item_id} for item_id in item_ids]})
 
@@ -670,7 +670,7 @@ def test_a_withdrawn_place_create_lists_the_residences_that_name_it(store: Any) 
 
 
 def test_a_withdrawn_item_create_lists_the_theme_and_document_that_point_at_it(store: Any) -> None:
-    from tools.theme import Theme
+    from loft.records.theme import Theme
 
     with store.change(actor="p-keeper") as change:
         change.items.save(_item(), content=_story(), files={"story.txt": b"The words.\n"})

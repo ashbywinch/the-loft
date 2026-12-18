@@ -16,18 +16,18 @@ from typing import Any
 
 import pytest
 
+from loft.archive.archive import Archive
+from loft.archive.compat_documents import BoundariesCompatibility
 from loft.live.adopt_writes import AdoptWrites
-from loft.live.compat_documents import BoundariesCompatibility
 from loft.live.document_writes import DocumentDecision, DocumentWrites
-from loft.live.stage_writes import StageWrites
+from loft.live.file_store import MemoryStore
 from loft.live.store import LiveStore
-from pipeline.api.sync import record_confirmation
-from pipeline.batch_record import BatchRecord
-from pipeline.boundary import Boundary
-from pipeline.confirmation import Confirmation
-from tools.archive import Archive
-from tools.records import Item
-from tools.store import MemoryStore
+from loft.pipeline.stage_writes import StageWrites
+from loft.pipeline.sync import record_confirmation
+from loft.records.batch_record import BatchRecord
+from loft.records.boundary import Boundary
+from loft.records.confirmation import Confirmation
+from loft.records.records import Item
 
 BATCH = "adopt-0001"
 PAGES = {"p1.jpg": "hash-1", "p2.jpg": "hash-2", "p3.jpg": "hash-3"}

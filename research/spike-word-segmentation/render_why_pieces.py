@@ -18,12 +18,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 import numpy as np
 from PIL import Image
 
-from document.colour import Colour
-from document.point import Point
-from pipeline.detect.mark import Components, Ink, Mark
-from pipeline.detect.reader import Writing, artifacts, ink_mask, is_waist, piece_between
-from pipeline.detect.stroke import Stroke
-from pipeline.rows.page_visuals import CaptionSheet, Crop, PagePainter, halo_text, scaled_crop
+from loft.document.colour import Colour
+from loft.document.detect.mark import Components, Ink, Mark
+from loft.document.point import Point
+from loft.document.rows.page_visuals import CaptionSheet, Crop, PagePainter, halo_text, scaled_crop
+from loft.pipeline.detect.reader import Writing, artifacts, ink_mask, is_waist, piece_between
+from loft.pipeline.detect.stroke import Stroke
 
 SCAN = Path("/run/media/ashby/One Touch/Loft/work/adopt-20260813-201004/oriented/page-01.jpg")
 

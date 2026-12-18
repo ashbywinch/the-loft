@@ -1,4 +1,4 @@
-"""Tests for the archive's domain record types (tools/records.py): typed,
+"""Tests for the archive's domain record types (loft/records/records.py): typed,
 validated, serialisable — the same JSON shape the store writes and reads,
 with the invariants the raw-dict tables were missing."""
 
@@ -6,8 +6,8 @@ from __future__ import annotations
 
 import pytest
 
-from tools.asset import Asset
-from tools.records import (
+from loft.records.asset import Asset
+from loft.records.records import (
     Item,
     Org,
     OrgsTable,
@@ -19,7 +19,7 @@ from tools.records import (
     Relationship,
     validate_identity,
 )
-from tools.ref import Ref
+from loft.records.ref import Ref
 
 
 def test_place_rejects_escaping_record_id() -> None:
@@ -658,7 +658,7 @@ def test_the_boolean_field_reader_refuses_a_lookalike() -> None:
     """A flag field is absent, true or false — never a string that looks like
     one, and never 1/0 (a wire that says "yes" or 1 is a data error, and a
     guessed conversion would hide it)."""
-    from tools.records import RecordField
+    from loft.records.records import RecordField
 
     assert RecordField({"flagged": True}, "flagged").boolean() is True
     assert RecordField({"flagged": False}, "flagged").boolean() is False
@@ -671,7 +671,7 @@ def test_the_boolean_field_reader_refuses_a_lookalike() -> None:
 def test_the_attestation_question_is_any_of_the_named_groups() -> None:
     """`names_something` answers one question — does the wire name a record of
     any of the groups the flag attests? — and an empty mention names nothing."""
-    from tools.records import names_something
+    from loft.records.records import names_something
 
     wire = {"people": [{"id": "p-a"}], "places": [], "items": []}
     assert names_something(wire, groups=("people", "items")) is True
@@ -680,7 +680,7 @@ def test_the_attestation_question_is_any_of_the_named_groups() -> None:
 
 
 def test_a_theme_carries_its_status_and_writes_it_only_when_not_confirmed() -> None:
-    from tools.theme import Theme
+    from loft.records.theme import Theme
 
     proposed = Theme.from_dict({"id": "t-boats", "title": "The boats", "status": "proposed"})
     assert proposed.status == "proposed"

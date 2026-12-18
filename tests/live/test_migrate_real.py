@@ -13,10 +13,10 @@ from pathlib import Path
 
 import pytest
 
-from loft.live.migrate import VerificationInputs, migrate, verify
+from loft.archive.migrate import VerificationInputs, migrate, verify
+from loft.archive.verify import tree_digest
 from loft.live.store import LiveStore
-from loft.live.verify import tree_digest
-from tools.loft_paths import LoftPaths
+from loft.records.loft_paths import LoftPaths
 
 ARCHIVE = LoftPaths.ARCHIVE_DIR
 WORKSPACE = LoftPaths.WORKSPACE

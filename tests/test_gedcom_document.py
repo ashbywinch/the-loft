@@ -1,4 +1,4 @@
-"""Tests for the GEDCOM 7.0 export (tools/gedcom_document.py): the one-to-one
+"""Tests for the GEDCOM 7.0 export (loft/archive/gedcom_document.py): the one-to-one
 mapping holds, the output parses under gedcom7's strict ABNF grammar (a
 successful parse IS the standard validation), and the export policy holds —
 nothing unconfirmed leaves the archive (the alignment decision)."""
@@ -10,17 +10,17 @@ from typing import Any
 
 import gedcom7
 
-from document.date_value import DateValue
-from loft.live.compat import CompatibilityExport
-from loft.live.import_identity import sync_from_archive
+from loft.archive.archive import Archive
+from loft.archive.compat import CompatibilityExport
+from loft.archive.gedcom_date import GedcomDate
+from loft.archive.gedcom_document import GedcomDocument
+from loft.archive.gedcom_person import GedcomPerson
+from loft.archive.gedcom_shapes import GedcomShapes
+from loft.archive.import_identity import sync_from_archive
+from loft.document.date_value import DateValue
+from loft.live.file_store import MemoryStore
 from loft.live.store import LiveStore
-from tools.archive import Archive
-from tools.gedcom_date import GedcomDate
-from tools.gedcom_document import GedcomDocument
-from tools.gedcom_person import GedcomPerson
-from tools.gedcom_shapes import GedcomShapes
-from tools.records import ImportsTable, Item, PeopleTable, PlacesTable, ThemesTable
-from tools.store import MemoryStore
+from loft.records.records import ImportsTable, Item, PeopleTable, PlacesTable, ThemesTable
 
 # the archive's own records for the export tests: the confirmed family (mum,
 # dad, kid) plus a proposed stranger, and the town mum lived in
@@ -572,7 +572,7 @@ def test_import_writes_the_folder_and_refuses_double_import(tmp_path) -> None:
     a fresh folder gets an identical structure."""
     import json
 
-    from tools.cli import main
+    from loft.cli.cli import main
 
     f1 = tmp_path / "island-1"
     f2 = tmp_path / "island-2"
@@ -646,7 +646,7 @@ def test_export_four_refusals(tmp_path) -> None:
     writing when the first argument is not an import folder, the
     destination is the import folder or inside it, the destination is an
     existing directory, or an existing file."""
-    from tools.cli import main
+    from loft.cli.cli import main
 
     island = tmp_path / "island"
     main(["gedcom", "import", str(MAXIMAL70), str(island)])
@@ -710,7 +710,7 @@ def test_import_refuses_a_regular_file_target(tmp_path) -> None:
     """A swapped import argument (a bare file as the folder) refuses
     cleanly — never a NotADirectoryError traceback (review-bot finding
     on PR #61)."""
-    from tools.cli import main
+    from loft.cli.cli import main
 
     file_target = tmp_path / "existing.txt"
     file_target.write_text("not a folder", encoding="utf-8")
@@ -722,7 +722,7 @@ def test_export_refuses_a_missing_parent_directory(tmp_path) -> None:
     """A destination whose parent directory does not exist is refused
     cleanly — never a FileNotFoundError traceback (the swapped/mistyped
     path case the refusals guard against; review-bot finding)."""
-    from tools.cli import main
+    from loft.cli.cli import main
 
     island = tmp_path / "island"
     main(["gedcom", "import", str(MAXIMAL70), str(island)])
@@ -756,7 +756,7 @@ def test_existing_folder_target_any_content_is_refused(tmp_path) -> None:
     """The import refusal is 'exists and is non-empty' — an EMPTY existing
     folder is a legal target (the double-import test covers the refusal);
     a folder with any content, even unrelated, is refused."""
-    from tools.cli import main
+    from loft.cli.cli import main
 
     cluttered = tmp_path / "cluttered"
     cluttered.mkdir()
@@ -787,7 +787,7 @@ def test_every_date_value_form_round_trips_through_the_gedcom_adapter() -> None:
     """Spike 33: every DateValue form — exact, year, month, about,
     estimated, calculated, before/after/between, period, phrase and a
     non-Gregorian calendar — goes out as GEDCOM payload and comes back equal."""
-    from document.date_text import date_text
+    from loft.document.date_text import date_text
 
     cases = [
         DateValue.from_legacy("1963-05-14", "exact"),

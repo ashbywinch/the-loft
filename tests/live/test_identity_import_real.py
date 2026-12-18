@@ -13,10 +13,10 @@ from pathlib import Path
 
 import pytest
 
-from loft.live.import_identity import _latest, import_identities
+from loft.archive.import_identity import _latest, import_identities
 from loft.live.store import LiveStore
-from tools.loft_paths import LoftPaths
-from tools.records import OrgsTable, PeopleTable, PlacesTable, ThemesTable
+from loft.records.loft_paths import LoftPaths
+from loft.records.records import OrgsTable, PeopleTable, PlacesTable, ThemesTable
 
 ARCHIVE = LoftPaths.ARCHIVE_DIR
 

@@ -47,7 +47,7 @@ good.
   from the code alone?* ✗ the item sidecar stayed an untyped `dict` whose
   shape lived in PRD §6, TECHSPEC and a worked example while the identity
   records (Person, Place, Org) each got a class. ✓
-  `tools/records.py` — Person/Place/Org/Relationship/Item, every closed
+  `loft/records/records.py` — Person/Place/Org/Relationship/Item, every closed
   vocabulary, one validation seam.
 - **Enforce at the write seam.** A path that persists state validates its
   input against the model before writing — one chokepoint, one rule; a call
@@ -100,7 +100,7 @@ good.
   derivation engine; the committed projection must equal what publish
   produces, enforced by test. Fictional examples use the **Barlow family** —
   Aria, Jack, Meg, Harry, Nora, Lily and Pip Barlow, with Mrs Rosa Quinn,
-  Mallowfield and Riverfield (`tools/fiction.py`) — never a name lifted from
+  Mallowfield and Riverfield (`loft/archive/fiction.py`) — never a name lifted from
   the archive; the same convention covers fixtures, prompts, eval
   inputs and docs, and a named fiction is preferred to a redacted blank.
 - **Never generate testimony.** A story is a person's own words, verbatim —
@@ -191,8 +191,8 @@ good.
   integrity checks, the proposed queue as dicts with no promotion path, dates
   as an ad-hoc string plus a stringly precision — every one a concept that
   existed with no name to carry its invariants. ✓
-  `tools/records.py` (`Person`, `Place`, `Relationship`, `PeopleTable`),
-  `Story`/`Ref`/`Fact` in `tools/memory.py`, `Knowledge` and its member
+  `loft/records/records.py` (`Person`, `Place`, `Relationship`, `PeopleTable`),
+  `Story`/`Ref`/`Fact` in `loft/archive/memory.py`, `Knowledge` and its member
   records. **The default is the class; the raw dict is the smell, not the
   starting point.** One carve-out: the class is where the invariant lives —
   never a second copy in a consumer (a view re-checking what derive already
@@ -235,7 +235,7 @@ good.
   (buttons, chat), all code goes through the single owning module and the
   rules are enforced there — a test double that fails on a violation is the
   enforcement. ✗ every caller writing `store.write_new(…)` directly, or a new
-  button style invented in a view. ✓ `tools/archive.py` (with
+  button style invented in a view. ✓ `loft/archive/archive.py` (with
   `MemoryStore` failing any in-place edit), `docs/UI.md` components
   (`.btn`/`.field`/`.bubble` — never a parallel style), `app/chat.js` for
   chat surfaces.
@@ -271,7 +271,7 @@ good.
 - **Files that other code may read are published write-then-rename.** A
   consumer must never observe a half-written file: every produced file
   (registry records, stage outputs, archive sidecars) is written to a temp
-  sibling, flushed, then renamed — `tools/atomic.py` `atomic_write`, the one
+  sibling, flushed, then renamed — `loft/live/atomic.py` `atomic_write`, the one
   helper, used by the store's `write_new` and by every pipeline component.
   ✗ `write_bytes` straight to the target (a reader can see the
   file mid-write). ✓ temp + `os.replace`; the target appears complete or not
@@ -453,7 +453,7 @@ a check is a wish:
   text, a document that refers to it, a note); a cross-collection rule
   names every surface where the fact can be expressed, or it silently
   misses whole classes.
-- **One operator surface: the `loft` CLI (`tools/cli.py`, wrapper script at
+- **One operator surface: the `loft` CLI (`loft/cli/cli.py`, wrapper script at
   `scripts/loft`). No per-module `__main__` shims.** `loft publish`, `loft
   serve`, `loft create-demo`, `loft capture-document`, `loft gedcom in|out`,
   `loft eval-memory`. The CLI constructs the nouns and calls the methods; a

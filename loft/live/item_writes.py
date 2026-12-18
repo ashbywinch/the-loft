@@ -12,7 +12,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from loft.live.items import ContentInput
-from tools.records import Item
+from loft.records.records import Item
 
 if TYPE_CHECKING:
     from loft.live.protocols import ItemStore

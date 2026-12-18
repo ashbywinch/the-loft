@@ -16,13 +16,13 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 
-from document.page_size import PageSize
-from document.reading_line import ReadingLine
-from document.row_adjustments import RowAdjustments
+from loft.document.page_size import PageSize
+from loft.document.reading_line import ReadingLine
+from loft.document.row_adjustments import RowAdjustments
+from loft.document.rows.rows import Rows
 from loft.live.errors import Conflict, StaleVersion
 from loft.live.outbox.command_request import CommandRequest
-from pipeline.rows.rows import Rows
-from pipeline.rows_reading import RowsReading
+from loft.records.rows_reading import RowsReading
 
 
 @dataclass(frozen=True)

@@ -16,13 +16,13 @@ from pathlib import Path
 
 import pytest
 
-from loft.live.export.archive_view import ArchiveView
-from loft.live.migrate import migrate
+from loft.archive.archive import Archive
+from loft.archive.export.archive_view import ArchiveView
+from loft.archive.migrate import migrate
+from loft.archive.projection import asset_contents, projection_json, resolved_items
+from loft.live.file_store import DiskStore
 from loft.live.store import LiveStore
-from tools.archive import Archive
-from tools.loft_paths import LoftPaths
-from tools.projection import asset_contents, projection_json, resolved_items
-from tools.store import DiskStore
+from loft.records.loft_paths import LoftPaths
 
 
 @pytest.mark.archive

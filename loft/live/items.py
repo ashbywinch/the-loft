@@ -20,7 +20,7 @@ from loft.live.item_row import AssetRecord, ItemAsset, ItemContent, ItemProjecti
 from loft.live.person_row import RowPosition
 from loft.live.repository import Repository
 from loft.live.tables import ItemsTable
-from tools.records import Item, split_content
+from loft.records.records import Item, split_content
 
 if TYPE_CHECKING:
     from loft.live.change import Change

@@ -11,8 +11,17 @@ from pathlib import Path
 import pytest
 from PIL import Image
 
-from document.word import Word
-from pipeline.api.sync import (
+from loft.archive.archive import Archive
+from loft.document.word import Word
+from loft.live.atomic import atomic_write
+from loft.live.file_store import DiskStore
+from loft.live.registry import RegistryError
+from loft.pipeline.detect.reader import Reading
+from loft.pipeline.detection import Detection
+from loft.pipeline.layout import Layout, build_layout
+from loft.pipeline.model.token_usage import TokenUsage
+from loft.pipeline.model.vlm_answer import VlmAnswer
+from loft.pipeline.sync import (
     ConfirmationPayload,
     Outbox,
     demote_stale_jobs,
@@ -24,18 +33,9 @@ from pipeline.api.sync import (
     rotate_page,
     set_page_job,
 )
-from pipeline.boundary import Boundary
-from pipeline.detect.reader import Reading
-from pipeline.detection import Detection
-from pipeline.layout import Layout, build_layout
-from pipeline.model.token_usage import TokenUsage
-from pipeline.model.vlm_answer import VlmAnswer
-from pipeline.registry import RegistryError
-from pipeline.transcribe.printed import TranscriptRead
-from pipeline.transcribe.row_texts import RowRead, RowTexts
-from tools.archive import Archive
-from tools.atomic import atomic_write
-from tools.store import DiskStore
+from loft.pipeline.transcribe.printed import TranscriptRead
+from loft.pipeline.transcribe.row_texts import RowRead, RowTexts
+from loft.records.boundary import Boundary
 
 
 def _confirmation(**overrides: object) -> dict[str, object]:
@@ -218,7 +218,7 @@ def test_draft_payloads_carries_the_layout_revision(tmp_path: Path) -> None:
     at write) so the review surface can DETECT a stale layout — a rebuild
     bumps the revision, and the client refreshes when the payload's
     revision differs from the one it rendered."""
-    from pipeline.store import PipelineStore
+    from loft.live.pipeline_store import PipelineStore
 
     guess = tmp_path / "adopt-0001" / "ocr-guess"
     guess.mkdir(parents=True)
@@ -420,7 +420,7 @@ def test_record_confirmation_rejects_unknown_batch_without_writing(tmp_path: Pat
 def test_safe_page_name_allows_phone_suffixes_and_nested_piles(tmp_path: Path) -> None:
     """Phone export duplicates arrive as "name~2.jpg", and a pile scanned into
     a dated subfolder keeps its relative page name. Traversal stays blocked."""
-    from pipeline.api.sync import safe_page_name
+    from loft.pipeline.sync import safe_page_name
 
     assert safe_page_name("1782635795946-5f7905a9~2.jpg")
     assert safe_page_name("plain-name.jpg")

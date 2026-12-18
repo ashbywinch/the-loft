@@ -8,13 +8,13 @@ from typing import Any, override
 
 import pytest
 
+from loft.app.api.account_mirror import AccountMirror
+from loft.app.api.remote_account import RemoteAccount
+from loft.app.api.remote_accounts import RemoteAccounts, RemoteAccountsError, Transport
+from loft.app.api.remote_response import RemoteResponse
 from loft.live.errors import Conflict, NotFound
 from loft.live.store import LiveStore
-from pipeline.api.account_mirror import AccountMirror
-from pipeline.api.remote_account import RemoteAccount
-from pipeline.api.remote_accounts import RemoteAccounts, RemoteAccountsError, Transport
-from pipeline.api.remote_response import RemoteResponse
-from tools.records import Person
+from loft.records.records import Person
 
 
 class _RemoteFake(RemoteAccounts):

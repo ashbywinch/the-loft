@@ -17,7 +17,7 @@ import pytest
 
 from loft.live.page_row import PageState, RowCheck, RowLink
 from loft.live.store import LiveStore
-from pipeline.rows_reading import RowsReading
+from loft.records.rows_reading import RowsReading
 
 BATCH = "adopt-0001"
 PAGE = "p1.jpg"

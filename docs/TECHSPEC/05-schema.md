@@ -216,7 +216,7 @@ browse queries join on are child tables. There is no generic entity table.
 `between`), `from` / `to` (year, month, day, time) and phrase. The columns
 `date`, `date2` and `date_precision` are derived by the seam for the timeline
 and filters; they are a projection, not the source. `date_text` is the
-display. GEDCOM is an output/import adapter (`tools/gedcom_date.py`), not the
+display. GEDCOM is an output/import adapter (`loft/archive/gedcom_date.py`), not the
 source. The mentions in `date_mentions_json` use the same value.
 
 | Table | Holds |

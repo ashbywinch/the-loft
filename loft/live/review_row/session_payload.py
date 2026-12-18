@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from loft.live.review_row.session_wire import SessionWire
-from tools.records import Session, string_map
+from loft.records.records import Session, string_map
 
 
 @dataclass(frozen=True)

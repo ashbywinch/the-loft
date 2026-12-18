@@ -134,9 +134,26 @@ export class ModelClient implements ModelChatClient, ModelVisionClient {
           body: JSON.stringify(payload),
         });
       } catch (error) {
+        if (attempts < ModelClient.MAX_RETRIES) {
+          attempts += 1;
+          skipCache = true;
+          await this.sleep(1500 * attempts);
+          continue;
+        }
         throw new ModelError(`model API request failed: ${String(error)}`);
       }
-      const bodyText = await response.text();
+      let bodyText: string;
+      try {
+        bodyText = await response.text();
+      } catch (error) {
+        if (attempts < ModelClient.MAX_RETRIES) {
+          attempts += 1;
+          skipCache = true;
+          await this.sleep(1500 * attempts);
+          continue;
+        }
+        throw new ModelError(`model API response could not be read: ${String(error)}`);
+      }
       if (!response.ok) {
         if (ModelClient.RETRYABLE_STATUSES.has(response.status) && attempts < ModelClient.MAX_RETRIES) {
           attempts += 1;

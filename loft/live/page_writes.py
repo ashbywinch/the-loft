@@ -22,7 +22,7 @@ from datetime import UTC, datetime
 from loft.live.job_row import JobClaim, JobState
 from loft.live.page_row import PageState, RowCheck, RowLink, RowTick
 from loft.live.protocols import BatchStore
-from pipeline.rows_reading import RowsReading
+from loft.records.rows_reading import RowsReading
 
 
 class PageWrites:

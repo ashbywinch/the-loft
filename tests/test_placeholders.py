@@ -1,4 +1,4 @@
-"""Tests for the placeholder engine (tools/placeholders/): the stand-in SVG
+"""Tests for the placeholder engine (loft/archive/placeholders/): the stand-in SVG
 for a missing scan is family-agnostic — the shape follows the item's type,
 the label comes from the item's own data (``demo`` for fictional stand-in
 text, else the title). Never from the item's id."""
@@ -9,8 +9,8 @@ from typing import Any
 
 import pytest
 
-from tools.placeholders import PlaceholderAvatar, PlaceholderPhoto, asset_svg
-from tools.records import Item, Person
+from loft.archive.placeholders import PlaceholderAvatar, PlaceholderPhoto, asset_svg
+from loft.records.records import Item, Person
 
 
 def _item(**overrides: Any) -> Item:

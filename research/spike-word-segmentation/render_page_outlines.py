@@ -1,7 +1,7 @@
 """The whole page as the new pipeline reads it: every word and every row, each
 box in its own colour with its number on it.
 
-Both views are drawn by the house numbering renderer (tools/word_numbering.py),
+Both views are drawn by the house numbering renderer (loft/pipeline/word_numbering.py),
 from a pipeline run's own output (boxes.json, words.json) — never hand-copied
 numbers. Numbers are the reading order: top to bottom, left to right.
 Usage: .venv/bin/python research/spike-word-segmentation/render_page_outlines.py
@@ -18,11 +18,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from PIL import Image
 
-from document.rectangle import Rectangle
-from document.words import Words
-from pipeline.rows.page_visuals import CaptionSheet, PagePainter
-from tools.numbering_box import Box
-from tools.word_numbering import render_numbered, unplaced
+from loft.document.rectangle import Rectangle
+from loft.document.rows.page_visuals import CaptionSheet, PagePainter
+from loft.document.words import Words
+from loft.pipeline.numbering_box import Box
+from loft.pipeline.word_numbering import render_numbered, unplaced
 
 SCAN = Path("/run/media/ashby/One Touch/Loft/work/adopt-20260813-201004/oriented/page-01.jpg")
 if not SCAN.exists():

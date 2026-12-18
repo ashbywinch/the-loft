@@ -13,11 +13,11 @@ from pathlib import Path
 import pytest
 from PIL import Image
 
-from document.page_size import PageSize
-from pipeline.detection import Detection
-from pipeline.detection_pass import DetectionPass
-from pipeline.detection_word import DetectionWord
-from pipeline.layout import (
+from loft.document.page_size import PageSize
+from loft.pipeline.detection import Detection
+from loft.pipeline.detection_pass import DetectionPass
+from loft.pipeline.detection_word import DetectionWord
+from loft.pipeline.layout import (
     Layout,
     associate_lines,
     build_layout,
@@ -26,12 +26,12 @@ from pipeline.layout import (
     rotate_detections,
     words,
 )
-from pipeline.layout_line import LayoutLine
-from pipeline.layout_word import LayoutWord
-from pipeline.line_match import LineMatch
-from pipeline.model.orientation_line import OrientationLine
-from pipeline.model.unsure_word import UnsureWord
-from pipeline.unmatched_line import UnmatchedLine
+from loft.pipeline.layout_line import LayoutLine
+from loft.pipeline.layout_word import LayoutWord
+from loft.pipeline.line_match import LineMatch
+from loft.pipeline.model.orientation_line import OrientationLine
+from loft.pipeline.model.unsure_word import UnsureWord
+from loft.pipeline.unmatched_line import UnmatchedLine
 
 
 def _det(box: list[float], text: str, score: float = 0.9) -> Detection:
@@ -291,8 +291,8 @@ class TestWriteLoadLayout:
         layout instead of rendering yesterday's boxes (the architectural
         gap: five copies of a layout, no way to tell which is newest).
         The same path re-run: 1, then 2."""
-        from pipeline.layout import load_layout_store
-        from pipeline.store import PipelineStore
+        from loft.live.pipeline_store import PipelineStore
+        from loft.pipeline.layout import load_layout_store
 
         store = PipelineStore(tmp_path)
         layout = Layout("p1.jpg", 100, 100, [], [])
@@ -339,8 +339,8 @@ class TestWriteLoadLayout:
         # the store path too — the drafts payload's actual consumer
         # (review finding, PR 30: the plain-file assertions left the
         # versioned store's index assignment untested)
-        from pipeline.layout import load_layout_store
-        from pipeline.store import PipelineStore
+        from loft.live.pipeline_store import PipelineStore
+        from loft.pipeline.layout import load_layout_store
 
         store = PipelineStore(tmp_path)
         spath = "b/ocr-guess/p.layout.json"
@@ -364,7 +364,7 @@ def test_validate_layout_rejects_a_boxless_line() -> None:
     run so we can figure out how to fix our pipeline!") — a line without a
     box is an unfinished pipeline result — the page must FAIL loudly at
     the write, never reach the review as a flag-riddled layout."""
-    from tools.gates import validate_layout
+    from loft.pipeline.gates import validate_layout
 
     layout = Layout.from_dict(
         {
@@ -385,7 +385,7 @@ def test_write_store_refuses_a_boxless_line(tmp_path: Path) -> None:
     """The write gate: a layout with a boxless line is
     refused — the pipeline run fails loudly for that page, and the
     reviewer never sees a half-anchored layout."""
-    from pipeline.store import PipelineStore
+    from loft.live.pipeline_store import PipelineStore
 
     store = PipelineStore(tmp_path)
     layout = Layout.from_dict(
@@ -467,7 +467,7 @@ def test_build_layout_uses_the_vlm_boxes_when_present(tmp_path: Path) -> None:
     image px) — the rec association is skipped for them. Without geometry
     the page keeps the old association (2026-08-16: the geometry must come
     from the model that READ the page, not the rec that merges lines)."""
-    from pipeline.layout import build_layout
+    from loft.pipeline.layout import build_layout
 
     vlm_text = "piano-practising facilities. At the\nmoment it looks awfully complicated,"
     layout = build_layout(
@@ -486,7 +486,7 @@ def test_build_layout_uses_the_vlm_boxes_when_present(tmp_path: Path) -> None:
 
 
 def test_build_layout_without_vlm_boxes_keeps_the_association(tmp_path: Path) -> None:
-    from pipeline.layout import build_layout
+    from loft.pipeline.layout import build_layout
 
     vlm_text = "line one\nline two"
     layout = build_layout("p1.jpg", 100, 200, vlm_text, [])
@@ -514,7 +514,7 @@ def test_detections_keeps_the_vlm_text_as_the_anchor(tmp_path: Path) -> None:
 def test_admission_gate_requires_real_text_at_the_orientation() -> None:
     """A line is admitted only when the recognizer read real text:
     confidence AND plausibility — never on box shape alone (VR15)."""
-    from pipeline.layout import is_admissible as admission_gate
+    from loft.pipeline.layout import is_admissible as admission_gate
 
     assert admission_gate("BARLOW HOUSE", 0.93)
     assert not admission_gate("mo", 0.5)  # two letters but low confidence
@@ -525,7 +525,7 @@ def test_admission_gate_requires_real_text_at_the_orientation() -> None:
 def test_remap_box_maps_back_to_the_original_frame() -> None:
     """A 90° pass's rotated-frame box maps back to the original image —
     the top of the rotated frame is the original's right edge."""
-    from pipeline.layout import remap_box
+    from loft.pipeline.layout import remap_box
 
     # 200x100 original; rotated -90° (clockwise, expand) the frame is
     # 100x200. A box at the top of the rotated frame (y=0-20) maps back
@@ -544,7 +544,7 @@ def test_admit_and_remap_keeps_only_real_text() -> None:
     """The recognition-driven admission: real words at the orientation
     are kept and remapped; garbage (single letters, low confidence) is
     rejected — its box is NOT remapped (no claimed geometry)."""
-    from pipeline.layout import admit_and_remap
+    from loft.pipeline.layout import admit_and_remap
 
     dets: list[Detection] = [
         Detection(box=[40, 0, 60, 20], text="BARLOW HOUSE", score=0.93, words=[]),
@@ -566,7 +566,7 @@ def test_multi_layout_words_carry_text_and_flag_weak_lines() -> None:
     words (conf 0.0 — the red doubt + the mark-fine button, VR4). The
     reproduced fault: the combined layout's words were {box, conf} only —
     the postcard's review showed blank lines and no check buttons."""
-    from pipeline.layout import multi_layout
+    from loft.pipeline.layout import multi_layout
 
     layout = multi_layout(
         "p1.jpg",
@@ -612,7 +612,7 @@ def test_multi_layout_orientation_comes_from_the_pass_not_the_report() -> None:
     the per-line rotation must use 270° (so the viewRotation makes the
     text readable). The reproduced fault (2026-08-17): the report's 90°
     made the per-line rotation 180° off, leaving the text unreadable."""
-    from pipeline.layout import multi_layout
+    from loft.pipeline.layout import multi_layout
 
     layout = multi_layout(
         "p1.jpg",
@@ -649,7 +649,7 @@ def test_multi_layout_anchors_the_vlm_text_to_its_own_boxes() -> None:
     the line confident; rec lines no VLM line claims stay as flagged
     extras — and the fragment duplicates of an anchored line drop (the
     dedupe keeps the richer reading)."""
-    from pipeline.layout import multi_layout
+    from loft.pipeline.layout import multi_layout
 
     report_lines = [
         OrientationLine(index=0, box=[100, 50, 300, 100], degrees=0, text="POST CARD"),
@@ -704,7 +704,7 @@ def test_anchor_prefers_the_disjoint_positional_ink_when_the_rec_read_the_line()
     ink wins over the disjoint estimate. The review's dual-pane
     alignment (the line at the image's view) is only as true as the
     boxes."""
-    from pipeline.layout import Anchor
+    from loft.pipeline.layout import Anchor
 
     anchor = Anchor(
         report_line=OrientationLine(
@@ -741,7 +741,7 @@ def test_anchor_disjoint_positional_with_unrelated_reading_keeps_the_report_box(
     displace a good report box — the pre-existing test
     (report_box_anchors_over_a_positional_match) pins the same case at
     the layout level."""
-    from pipeline.layout import Anchor
+    from loft.pipeline.layout import Anchor
 
     anchor = Anchor(
         report_line=OrientationLine(
@@ -774,7 +774,7 @@ def test_anchor_report_box_still_refines_an_agreeing_positional_box() -> None:
     positional ink (the same region), the report box is the per-line
     refinement and wins — the prior behavior stays for the
     normal pages (02-12), where the report's boxes are on the text."""
-    from pipeline.layout import Anchor
+    from loft.pipeline.layout import Anchor
 
     anchor = Anchor(
         report_line=OrientationLine(
@@ -809,7 +809,7 @@ def test_dedupe_drops_fragment_duplicates_by_content() -> None:
     line's is the same text read as a fragment — dropped even when the
     mirror passes' remaps landed its box elsewhere (the box-overlap rule
     alone misses them)."""
-    from pipeline.layout import multi_layout
+    from loft.pipeline.layout import multi_layout
 
     layout = multi_layout(
         "p1.jpg",
@@ -846,7 +846,7 @@ def test_dedupe_never_drops_the_anchored_report_lines() -> None:
     can overlap between DISTINCT lines (2026-08-17: the eval caught
     'POST CARD.' being dropped when the model's 180° box overlapped a
     longer line's box)."""
-    from pipeline.layout import multi_layout
+    from loft.pipeline.layout import multi_layout
 
     layout = multi_layout(
         "p1.jpg",
@@ -869,7 +869,7 @@ def test_multi_layout_uses_the_guess_text_located_by_the_report() -> None:
     the line index) — a partial report degrades only the geometry, never
     the text (the reproduced fault: the report's own transcription varied
     between calls and could drop whole paragraphs)."""
-    from pipeline.layout import multi_layout
+    from loft.pipeline.layout import multi_layout
 
     layout = multi_layout(
         "p1.jpg",
@@ -909,7 +909,7 @@ def test_validate_layout_rejects_bad_boxes() -> None:
     that is degenerate or outside the image must never reach the front
     end — the reviewer must never see wrong boxes. Returns the
     violations; a clean layout passes."""
-    from pipeline.layout import validate_layout
+    from loft.pipeline.layout import validate_layout
 
     good = Layout.from_dict(
         {
@@ -937,7 +937,7 @@ def test_stitch_crop_box_maps_the_crop_local_frame_into_the_page() -> None:
     within a crop's own frame (normalized 0-1000 in the crop); the
     stitch maps that local box into the page by the crop's known
     offset — the page box, exactly."""
-    from pipeline.evals.eval_geometry import CropReading, stitch_crop_box
+    from loft.evals.eval_geometry import CropReading, stitch_crop_box
 
     crop = CropReading(x=500.0, y=700.0, w=400.0, h=300.0, lines=[])
 
@@ -953,7 +953,7 @@ def test_gate_b_calibrates_the_ceiling_by_glyph_size() -> None:
     size, so big print is legitimate while mislabeled normal-height
     rows stay tight. This test pins both the survivors and the
     consciously-flipped assertions."""
-    from tools.gates import text_extent_violation
+    from loft.pipeline.gates import text_extent_violation
 
     # the postcard's message line: 19 chars in a 1539px-tall vertical
     # box, width 169 -> ceiling 287: passes (as before)
@@ -978,7 +978,7 @@ def test_transcription_line_count_plausible() -> None:
     """The collapse detector: conservative — only pages with >= 10
     measured rows are judged (photo captions fragment into more rows
     than real lines)."""
-    from pipeline.detect.ink import transcription_line_count_plausible as plausible
+    from loft.pipeline.detect.ink import transcription_line_count_plausible as plausible
 
     assert not plausible(2, 26)  # the birth-cert collapse
     assert plausible(24, 26)  # a healthy letter
@@ -991,8 +991,8 @@ def test_ink_match_labels_assigns_by_order() -> None:
     """The order-based label matching (user's item 2):
     each row's y-center, as a fraction of the content's span, picks the
     transcription line at the same fraction — the 1:1 case."""
-    from document.rectangle import Rectangle
-    from pipeline.detect.ink import match_labels
+    from loft.document.rectangle import Rectangle
+    from loft.pipeline.detect.ink import match_labels
 
     # three rows evenly spaced down a 900px span
     rows = [
@@ -1008,8 +1008,8 @@ def test_ink_match_labels_handles_merged_rows() -> None:
     """The rec's rows can merge two lines (its det is coarse on
     cursive) — a merged row gets the line at its center, and the
     assignment never collapses to one band."""
-    from document.rectangle import Rectangle
-    from pipeline.detect.ink import match_labels
+    from loft.document.rectangle import Rectangle
+    from loft.pipeline.detect.ink import match_labels
 
     rows = [
         Rectangle(0.0, 0.0, 100.0, 100.0),
@@ -1027,9 +1027,9 @@ def test_ink_match_labels_falls_back_when_the_overlap_is_degenerate() -> None:
     """The schematic full-page boxes (every row matches the same band —
     the letter's read) must fall back to the proportional assignment,
     not label every row with the first line."""
-    from document.rectangle import Rectangle
-    from pipeline.detect.ink import match_labels
-    from pipeline.detect.model_band import ModelBand
+    from loft.document.rectangle import Rectangle
+    from loft.pipeline.detect.ink import match_labels
+    from loft.pipeline.detect.model_band import ModelBand
 
     rows = [
         Rectangle(0.0, 0.0, 100.0, 100.0),
@@ -1048,9 +1048,9 @@ def test_ink_match_labels_falls_back_when_the_overlap_is_degenerate() -> None:
 def test_ink_match_labels_keeps_the_overlap_when_it_is_not_degenerate() -> None:
     """The rotated panel's trustworthy bands (the postcard) keep the
     y-overlap refinement — the proportional is the fallback."""
-    from document.rectangle import Rectangle
-    from pipeline.detect.ink import match_labels
-    from pipeline.detect.model_band import ModelBand
+    from loft.document.rectangle import Rectangle
+    from loft.pipeline.detect.ink import match_labels
+    from loft.pipeline.detect.model_band import ModelBand
 
     rows = [
         Rectangle(0.0, 0.0, 100.0, 100.0),
@@ -1072,8 +1072,8 @@ def test_ink_cluster_rows_splits_side_by_side_pieces() -> None:
     a band - and the union would span the blank middle, tripping the
     text-extent gates. The split at wide x-gaps gives each side its own
     row with a tighter box."""
-    from document.rectangle import Rectangle
-    from pipeline.detect.ink import cluster_rows
+    from loft.document.rectangle import Rectangle
+    from loft.pipeline.detect.ink import cluster_rows
 
     pieces = [
         Rectangle(208.0, 188.0, 241.0, 206.0),
@@ -1091,8 +1091,8 @@ def test_ink_cluster_rows_splits_side_by_side_pieces() -> None:
 def test_ink_cluster_rows_keeps_a_lines_words_together() -> None:
     """The split must NOT break a single line whose words sit close
     together (the normal case) - only the wide gaps split."""
-    from document.rectangle import Rectangle
-    from pipeline.detect.ink import cluster_rows
+    from loft.document.rectangle import Rectangle
+    from loft.pipeline.detect.ink import cluster_rows
 
     pieces = [
         Rectangle(0.0, 0.0, 100.0, 20.0),
@@ -1108,8 +1108,8 @@ def test_ink_cluster_row_thresholds_are_scale_invariant() -> None:
     the same layout at half the scan resolution must cluster the same
     way - the absolute pixel gaps were tuned on one batch and would
     merge every row at a different scale."""
-    from document.rectangle import Rectangle
-    from pipeline.detect.ink import cluster_rows
+    from loft.document.rectangle import Rectangle
+    from loft.pipeline.detect.ink import cluster_rows
 
     def page(scale: float) -> list[Rectangle]:
         out = []
@@ -1133,8 +1133,8 @@ def test_ink_cluster_rows_splits_a_runaway_row() -> None:
     line's extent cannot exceed ~2.5x its own pieces' median height; an
     over-tall row splits at its internal gaps until every part is
     plausible."""
-    from document.rectangle import Rectangle
-    from pipeline.detect.ink import cluster_rows
+    from loft.document.rectangle import Rectangle
+    from loft.pipeline.detect.ink import cluster_rows
 
     # three tight text bands (h=40) at staggered x's, centers 25px
     # apart - every adjacent pair chains under the y-gap threshold,
@@ -1155,8 +1155,8 @@ def test_ink_cluster_rows_keeps_a_tall_but_legitimate_line() -> None:
     """A slanting cursive line with ascenders is ONE row: its extent
     stays within ~2x its pieces' scale. The split must not shred real
     lines - only the implausible ones."""
-    from document.rectangle import Rectangle
-    from pipeline.detect.ink import cluster_rows
+    from loft.document.rectangle import Rectangle
+    from loft.pipeline.detect.ink import cluster_rows
 
     pieces = [
         Rectangle(100.0, 100.0, 300.0, 150.0),  # h=50
@@ -1171,7 +1171,7 @@ def test_multi_layout_orders_zero_first_then_each_next_direction() -> None:
     """The combined layout shows the 0° lines first, then each next
     direction, each line carrying the orientation it was read at (VR15)."""
 
-    from pipeline.layout import multi_layout
+    from loft.pipeline.layout import multi_layout
 
     layout = multi_layout(
         "p1.jpg",
@@ -1198,7 +1198,7 @@ def test_multi_layout_keeps_only_the_best_reading_of_a_region() -> None:
     richest reading — the postcard's vertical text read at 0°, 90° and
     270° (MHOTH vs BARLOW, MALLOWFIELD at IoU 0.97): the wrong-direction
     garbage must not survive next to the real text."""
-    from pipeline.layout import multi_layout
+    from loft.pipeline.layout import multi_layout
 
     layout = multi_layout(
         "p1.jpg",
@@ -1229,7 +1229,7 @@ def test_multi_layout_keeps_only_the_best_reading_of_a_region() -> None:
 def test_load_orientation_hint_needs_two_distinct_directions(tmp_path: Path) -> None:
     """The sidecar is honoured only when it reports at least two distinct
     orientations — a single-direction report keeps the plain path."""
-    from pipeline.layout import load_orientation_hint
+    from loft.pipeline.layout import load_orientation_hint
 
     two = tmp_path / "two.json"
     two.write_text(
@@ -1252,7 +1252,7 @@ def test_orientation_passes_mirror_a_reported_vertical_direction() -> None:
     between the two for the same physical block between calls, and the
     wrong direction leaves the block upside-down (rejected, silently
     missed). The mirror costs one detection run, no model call."""
-    from pipeline.layout import orientation_passes
+    from loft.pipeline.layout import orientation_passes
 
     assert orientation_passes([0, 90]) == [0, 90, 270]
     assert orientation_passes([0, 270]) == [0, 90, 270]
@@ -1264,7 +1264,7 @@ def test_reading_order_sorts_top_to_bottom_then_left_to_right() -> None:
     top-to-bottom; same-y-band blocks keep their input order (the old
     reading-start sort's left-to-right tie-break is subsumed by the
     block clustering — side-by-side blocks are separate clusters)."""
-    from tools.reading import order_lines as order_lines_by_blocks
+    from loft.pipeline.reading import order_lines as order_lines_by_blocks
 
     lines = [
         LayoutLine(index=0, text="", box=[100, 300, 300, 320], orientation=0),
@@ -1279,7 +1279,7 @@ def test_reading_order_180_line_reads_after_the_upright_header() -> None:
     """An upside-down (180°) line's block sorts by its box top — a block
     physically higher reads first; the orientation itself is untouched
     (never rounded)."""
-    from tools.reading import order_lines as order_lines_by_blocks
+    from loft.pipeline.reading import order_lines as order_lines_by_blocks
 
     lines = [
         LayoutLine(index=0, text="", box=[100, 100, 300, 120], orientation=180),
@@ -1294,7 +1294,7 @@ def test_reading_order_handles_exact_near_cardinal_angles() -> None:
     """The clip classifier returns exact angles (88.4, 271.2, 358.7); the
     block order clusters by ink (orientation-independent) and never
     rounds the stored orientation."""
-    from tools.reading import order_lines as order_lines_by_blocks
+    from loft.pipeline.reading import order_lines as order_lines_by_blocks
 
     lines = [
         LayoutLine(index=0, text="", box=[100, 400, 300, 420], orientation=88.4),
@@ -1308,7 +1308,7 @@ def test_reading_order_handles_exact_near_cardinal_angles() -> None:
 def test_reading_order_preserves_line_index() -> None:
     """The ordering reorders the display list but keeps each line's index —
     the review surface keys edits and selections by index."""
-    from tools.reading import order_lines as order_lines_by_blocks
+    from loft.pipeline.reading import order_lines as order_lines_by_blocks
 
     lines = [
         LayoutLine(index=7, text="", box=[100, 300, 300, 320], orientation=0),
@@ -1319,7 +1319,7 @@ def test_reading_order_preserves_line_index() -> None:
 
 
 def test_reading_order_boxless_lines_last_in_input_order() -> None:
-    from tools.reading import order_lines as order_lines_by_blocks
+    from loft.pipeline.reading import order_lines as order_lines_by_blocks
 
     lines = [
         LayoutLine(index=0, text="", box=[100, 300, 300, 320], orientation=0),
@@ -1331,7 +1331,7 @@ def test_reading_order_boxless_lines_last_in_input_order() -> None:
 
 
 def test_reading_order_is_stable_for_equal_starts() -> None:
-    from tools.reading import order_lines as order_lines_by_blocks
+    from loft.pipeline.reading import order_lines as order_lines_by_blocks
 
     lines = [
         LayoutLine(index=0, text="", box=[100, 100, 300, 120], orientation=0),
@@ -1342,7 +1342,7 @@ def test_reading_order_is_stable_for_equal_starts() -> None:
 
 
 def test_reading_order_degenerate_box_does_not_crash() -> None:
-    from tools.reading import order_lines as order_lines_by_blocks
+    from loft.pipeline.reading import order_lines as order_lines_by_blocks
 
     lines = [
         LayoutLine(index=0, text="", box=[100, 300, 300, 320], orientation=0),
@@ -1361,7 +1361,7 @@ def test_validate_layout_orientation_matches_box_aspect() -> None:
     a 88.4° line is vertical-axis and must have a tall box. Fails only on
     the CLEARLY wrong cases (aspect >= 2x against a clearly-opposite
     axis); diagonal angles and near-square boxes pass (lenient)."""
-    from pipeline.layout import validate_layout
+    from loft.pipeline.layout import validate_layout
 
     def _layout(lines):
         return Layout.from_dict({"width": 1000, "height": 1000, "lines": lines})
@@ -1377,7 +1377,7 @@ def test_validate_layout_orientation_matches_box_aspect() -> None:
 
 
 def test_validate_layout_orientation_consistent_cases_pass() -> None:
-    from pipeline.layout import validate_layout
+    from loft.pipeline.layout import validate_layout
 
     def _layout(lines):
         return Layout.from_dict({"width": 1000, "height": 1000, "lines": lines})
@@ -1412,7 +1412,7 @@ def test_validate_layout_text_length_matches_box_extent() -> None:
     a 50px box holding 40 characters is also absurd. The gate is LOOSE —
     only the wildly-out cases (outside ~3-80 px per character) fail, so
     handwriting variance and short fragments never false-positive."""
-    from pipeline.layout import validate_layout
+    from loft.pipeline.layout import validate_layout
 
     def _layout(lines):
         return Layout.from_dict({"width": 1000, "height": 1000, "lines": lines})
@@ -1428,7 +1428,7 @@ def test_validate_layout_text_length_matches_box_extent() -> None:
 
 
 def test_validate_layout_text_length_reasonable_cases_pass() -> None:
-    from pipeline.layout import validate_layout
+    from loft.pipeline.layout import validate_layout
 
     def _layout(lines):
         return Layout.from_dict({"width": 1000, "height": 1000, "lines": lines})
@@ -1467,7 +1467,7 @@ class TestRecognizeExtra:
         recognizer must see the 100x50 (de-rotated) crop, not the tall
         sliver. A fragment is the rec's rotated-frame reading; the
         upright clip is what the model can actually read."""
-        from pipeline.layout import recognize_extra
+        from loft.pipeline.layout import recognize_extra
 
         image = self._png(tmp_path, 100, 100)
         seen: list[Path] = []
@@ -1483,7 +1483,7 @@ class TestRecognizeExtra:
         assert len(seen) == 1
 
     def test_180_flips_the_clip(self, tmp_path) -> None:
-        from pipeline.layout import recognize_extra
+        from loft.pipeline.layout import recognize_extra
 
         image = self._png(tmp_path, 100, 60)
         seen: list[Path] = []
@@ -1500,7 +1500,7 @@ class TestRecognizeExtra:
     def test_empty_recognition_drops_the_line(self, tmp_path) -> None:
         """Gate C: recognition that returns nothing must DROP the line —
         never admit garbage or a blank line with a box."""
-        from pipeline.layout import recognize_extra
+        from loft.pipeline.layout import recognize_extra
 
         image = self._png(tmp_path, 100, 100)
         assert recognize_extra(image, [0, 0, 100, 20], 0, lambda crop: None) is None
@@ -1510,14 +1510,14 @@ class TestRecognizeExtra:
         """Gate C: the recognized text must match the box's proportions
         — 40 characters in a 50px reading axis is impossible; the line
         is dropped (a wildly wrong clip read must not anchor)."""
-        from pipeline.layout import recognize_extra
+        from loft.pipeline.layout import recognize_extra
 
         image = self._png(tmp_path, 100, 100)
         long = "x" * 40
         assert recognize_extra(image, [0, 0, 50, 20], 0, lambda crop: long) is None
 
     def test_out_of_bounds_box_drops_without_calling(self, tmp_path) -> None:
-        from pipeline.layout import recognize_extra
+        from loft.pipeline.layout import recognize_extra
 
         image = self._png(tmp_path, 100, 100)
         called = False
@@ -1534,7 +1534,7 @@ class TestRecognizeExtra:
         """The wire-through: multi_layout's extra lines are replaced by
         the clip-recognized reading; a failed recognition DROPS the
         line entirely — the rec fragment never reaches the review."""
-        from pipeline.layout import multi_layout
+        from loft.pipeline.layout import multi_layout
 
         image = self._png(tmp_path, 200, 200)
         passes = [
@@ -1579,7 +1579,7 @@ def test_multi_layout_trusts_clip_report_degrees_over_the_pass() -> None:
     With ``trust_report_degrees`` (the clip source), the located degrees
     win; without it the full-page report's estimates stay untrusted
     (the 2026-08-17 decision, test above)."""
-    from pipeline.layout import multi_layout
+    from loft.pipeline.layout import multi_layout
 
     layout = multi_layout(
         "p1.jpg",
@@ -1615,7 +1615,7 @@ def test_multi_layout_uses_the_match_box_when_the_report_box_misses_the_ink() ->
     the line. A report box disjoint from the matched detection is an
     estimate, not geometry: the layout must use the rec match's box
     (2026-08-20)."""
-    from pipeline.layout import multi_layout
+    from loft.pipeline.layout import multi_layout
 
     layout = multi_layout(
         "p1.jpg",
@@ -1646,7 +1646,7 @@ def test_multi_layout_rejects_an_inconsistent_report_angle_on_a_wide_box() -> No
     box says horizontal text, so the line's orientation resolves to the
     aspect-consistent 0 (2026-08-20: the clip classifier misread 2 of
     page-03's tiny crops as 90°)."""
-    from pipeline.layout import multi_layout
+    from loft.pipeline.layout import multi_layout
 
     layout = multi_layout(
         "p1.jpg",
@@ -1674,7 +1674,7 @@ def test_multi_layout_extras_force_the_aspect_consistent_orientation() -> None:
     detected during the 90° pass but with a wide (merged) box is
     horizontal text — the pass label is a rotated-frame artifact, the
     line's orientation is 0 (2026-08-20: page-03's refused rebuild)."""
-    from pipeline.layout import multi_layout
+    from loft.pipeline.layout import multi_layout
 
     layout = multi_layout(
         "p1.jpg",
@@ -1702,7 +1702,7 @@ def test_build_layout_leaves_a_wildly_oversized_positional_box_boxless() -> None
     detection box, which refused the whole page at the write gate. The
     absurd box is dropped (the line stays boxless, flagged), never
     assigned — the page stays reviewable."""
-    from pipeline.layout import build_layout
+    from loft.pipeline.layout import build_layout
 
     layout = build_layout(
         "p1.jpg",
@@ -1740,7 +1740,7 @@ def test_multi_layout_report_box_anchors_over_a_positional_match() -> None:
     replaced by the positional boxes). A CONTENT match's box still wins
     when the report box misses the ink (the disjoint case, tested
     above)."""
-    from pipeline.layout import multi_layout
+    from loft.pipeline.layout import multi_layout
 
     layout = multi_layout(
         "p1.jpg",
@@ -1774,7 +1774,7 @@ def test_multi_layout_false_content_match_cannot_override_the_report_box() -> No
     the box plausibly holds the line's text (Gate B's own rule): the
     1341px band for 6 characters is a false match; the report's located
     box anchors instead."""
-    from pipeline.layout import multi_layout
+    from loft.pipeline.layout import multi_layout
 
     layout = multi_layout(
         "p1.jpg",
@@ -1807,7 +1807,7 @@ def test_multi_layout_drops_the_box_when_no_candidate_holds_the_text() -> None:
     boxes are loose for printed graphics), the line goes BOXLESS (flagged)
     rather than anchoring a wildly wrong box that refuses the whole page
     (2026-08-20)."""
-    from pipeline.layout import multi_layout
+    from loft.pipeline.layout import multi_layout
 
     layout = multi_layout(
         "p1.jpg",
@@ -1840,7 +1840,7 @@ def test_build_layout_keeps_the_transcription_order_for_margin_blocks() -> None:
     bounces). The single path keeps the transcription order: the display
     matches the transcription, and the image moves block-by-block (one
     jump), never bouncing."""
-    from pipeline.layout import build_layout
+    from loft.pipeline.layout import build_layout
 
     layout = build_layout(
         "p1.jpg",
@@ -1866,7 +1866,7 @@ def test_multi_layout_keeps_the_physical_reading_order() -> None:
     reading-start sort in the dominant frame still applies — each
     orientation block reads top-to-bottom in its frame position, the
     rotations change once per block, never per line."""
-    from pipeline.layout import multi_layout
+    from loft.pipeline.layout import multi_layout
 
     layout = multi_layout(
         "p1.jpg",
@@ -1906,7 +1906,7 @@ def test_dedupe_regions_survives_boxless_lines() -> None:
     """The boxless anchored lines (the arbitration drops a box when no
     candidate holds the text) must not crash the dedupe: the
     region-overlap check skips lines without a box."""
-    from pipeline.layout import dedupe_regions
+    from loft.pipeline.layout import dedupe_regions
 
     lines = [
         LayoutLine(index=0, text="E    R", box=None, conf=0.0, box_source=LayoutLine.BOX_SOURCE_REPORT_UNCONFIRMED),
@@ -1926,7 +1926,7 @@ def test_multi_layout_keeps_text_order_when_orientations_resolve_single() -> Non
     (the margin blocks read block-by-block, never interleaved); the
     physical sort applies only to genuinely multi-orientation pages
     (the postcard)."""
-    from pipeline.layout import multi_layout
+    from loft.pipeline.layout import multi_layout
 
     layout = multi_layout(
         "p1.jpg",
@@ -1964,7 +1964,7 @@ def test_block_order_reads_each_block_whole() -> None:
     interleave of overlapping blocks (the 0° top and the 90° message
     bounced per line). Within a block, the TRANSCRIPTION order is
     preserved."""
-    from tools.reading import order_lines as order_lines_by_blocks
+    from loft.pipeline.reading import order_lines as order_lines_by_blocks
 
     lines = [
         LayoutLine(index=0, text="POST CARD", box=[1575, 73, 2240, 222], orientation=0),
@@ -1992,7 +1992,7 @@ def test_block_order_keeps_boxless_lines_in_place() -> None:
     """A boxless line has no block — it stays in its transcription
     position (the postcard's stamp lines, boxless after the arbitration,
     read after the address block)."""
-    from tools.reading import order_lines as order_lines_by_blocks
+    from loft.pipeline.reading import order_lines as order_lines_by_blocks
 
     lines = [
         LayoutLine(index=0, text="message line", box=[100, 100, 200, 900], orientation=90),
@@ -2007,7 +2007,7 @@ def test_validate_layout_catches_duplicate_region_claims() -> None:
     two lines the SAME box (the model's message geometry duplicated).
     The same text in one region is the dedupe's job (a fragment);
     different texts in one region is ambiguity the review must see."""
-    from pipeline.layout import validate_layout
+    from loft.pipeline.layout import validate_layout
 
     layout = Layout.from_dict(
         {
@@ -2032,7 +2032,7 @@ def test_drop_inkless_boxes_removes_blank_estimates(tmp_path) -> None:
     anchor (the gates cannot see it: in-bounds, aspect-consistent,
     text-synced). The layout stage checks the ink and drops the box —
     the line stays flagged, the page stays reviewable."""
-    from pipeline.layout import drop_inkless_boxes
+    from loft.pipeline.layout import drop_inkless_boxes
 
     img = Image.new("RGB", (200, 200), (255, 255, 255))
     for x in range(100, 140):
@@ -2054,7 +2054,7 @@ def test_box_overlap_is_intersection_over_the_smaller_box() -> None:
     = 1, disjoint = 0, half-covered = 0.5. An epsilon in the
     denominator must not be the minimum — ``min(a, b, eps)`` divides
     every overlap by 1e-9 and reads any 1px intersection as ~1e12."""
-    from tools.box import overlap as _box_overlap
+    from loft.pipeline.box import overlap as _box_overlap
 
     assert _box_overlap([0, 0, 100, 100], [0, 0, 100, 100]) == 1.0
     assert _box_overlap([0, 0, 100, 100], [200, 200, 300, 300]) == 0.0
@@ -2072,7 +2072,7 @@ def test_drop_conflicting_boxes_keeps_the_confirmed_anchor() -> None:
     anchor's region would refuse the whole page at the serve gate. The
     lower-conf box drops (the line stays flagged); the confirmed anchor
     keeps its region."""
-    from pipeline.layout import drop_conflicting_boxes
+    from loft.pipeline.layout import drop_conflicting_boxes
 
     lines = [
         LayoutLine(index=0, text="P.S. I had a whole Grade 3A", box=[526, 2247, 1044, 2294], conf=1.0),
@@ -2094,7 +2094,7 @@ def test_box_line_count_by_projection() -> None:
     are too small to split it."""
     from PIL import Image, ImageDraw
 
-    from tools.box import text_line_count
+    from loft.pipeline.box import text_line_count
 
     # one line of "writing": a wavy band with internal thin gaps
     im = Image.new("L", (400, 200), 255)
@@ -2114,7 +2114,7 @@ def test_box_line_count_by_projection() -> None:
 def test_empty_box_has_no_lines() -> None:
     from PIL import Image
 
-    from tools.box import text_line_count
+    from loft.pipeline.box import text_line_count
 
     im = Image.new("L", (200, 100), 255)
     assert text_line_count([10, 10, 190, 90], im) == 0
@@ -2128,7 +2128,7 @@ def test_has_ink_sees_pencil_on_photo_paper() -> None:
     level."""
     from PIL import Image, ImageDraw
 
-    from tools.box import has_ink
+    from loft.pipeline.box import has_ink
 
     im = Image.new("L", (300, 100), 220)
     d = ImageDraw.Draw(im)
@@ -2146,8 +2146,8 @@ def test_split_by_bands_divides_a_multi_line_union() -> None:
     too-few-rows into accurate-rows instead of refusing the page."""
     from PIL import Image, ImageDraw
 
-    from document.rectangle import Rectangle
-    from pipeline.detect.ink import split_by_bands
+    from loft.document.rectangle import Rectangle
+    from loft.pipeline.detect.ink import split_by_bands
 
     im = Image.new("L", (400, 200), 255)
     d = ImageDraw.Draw(im)
@@ -2163,8 +2163,8 @@ def test_split_by_bands_divides_a_multi_line_union() -> None:
 def test_split_by_bands_keeps_single_line_boxes_whole() -> None:
     from PIL import Image, ImageDraw
 
-    from document.rectangle import Rectangle
-    from pipeline.detect.ink import split_by_bands
+    from loft.document.rectangle import Rectangle
+    from loft.pipeline.detect.ink import split_by_bands
 
     im = Image.new("L", (400, 200), 255)
     d = ImageDraw.Draw(im)
@@ -2178,7 +2178,7 @@ def test_gate_b_ceiling_scales_with_glyph_size() -> None:
     glyph size, so the ceiling is the box's PERPENDICULAR extent × 1.7
     — big-print rows (90 px/char on the Heinz crest, 'REMINDER', 'POST
     CARD') are also tall, mislabeled normal-height rows stay tight."""
-    from tools.gates import glyph_extent_violation
+    from loft.pipeline.gates import glyph_extent_violation
 
     # big print: tall row, few large characters — legitimately 90px/char
     assert glyph_extent_violation("57 Varieties", [0, 0, 1080, 220], 0) is None
@@ -2189,7 +2189,7 @@ def test_gate_b_ceiling_scales_with_glyph_size() -> None:
 def test_gate_b_density_direction_unchanged() -> None:
     """Too-many-chars-in-a-small-box still fails exactly as before —
     the birth certificates' 67-char labels on tiny rows."""
-    from tools.gates import glyph_extent_violation
+    from loft.pipeline.gates import glyph_extent_violation
 
     assert glyph_extent_violation("x" * 67, [0, 0, 45, 300], 90) is not None
 
@@ -2201,7 +2201,7 @@ def test_selfreport_flags_mark_words_in_the_layout() -> None:
     sure of" promise goes unmet on every served layout. These helpers
     are the missing link: tokenize a line into the layout's word records
     and mark the flagged ones."""
-    from tools.text import flag_line_words, selfreport_by_line
+    from loft.pipeline.text import flag_line_words, selfreport_by_line
 
     words = flag_line_words("No peace eh? Hah !", {"peace"})
     flagged = [w.word for w in words if w.conf == 0.0]
@@ -2228,7 +2228,7 @@ def test_selfreport_flags_match_by_word_content() -> None:
     proportional matching — the numbers drift when the raw text has
     empty lines. The word is the reliable key: match each flagged word
     against the lines that actually contain it."""
-    from tools.text import selfreport_words_by_line
+    from loft.pipeline.text import selfreport_words_by_line
 
     lines = ["No peace eh?", "Have the gen", "So much for your qualms"]
     by_line = selfreport_words_by_line(lines, [UnsureWord(1, "Peace"), UnsureWord(2, "GEN")])

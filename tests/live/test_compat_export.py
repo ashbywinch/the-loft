@@ -14,13 +14,13 @@ from pathlib import Path
 
 import pytest
 
-from loft.live.compat import CompatibilityExport
-from loft.live.import_identity import sync_identities
+from loft.archive.archive import Archive
+from loft.archive.compat import CompatibilityExport
+from loft.archive.import_identity import sync_identities
+from loft.live.file_store import DiskStore, MemoryStore
 from loft.live.store import LiveStore
-from tools.archive import Archive
-from tools.records import Org, OrgsTable, PeopleTable, Person, Place, PlacesTable, Relationship, ThemesTable
-from tools.store import DiskStore, MemoryStore
-from tools.theme import Theme
+from loft.records.records import Org, OrgsTable, PeopleTable, Person, Place, PlacesTable, Relationship, ThemesTable
+from loft.records.theme import Theme
 
 
 def _store(tmp_path: Path) -> LiveStore:

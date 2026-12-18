@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-from pipeline.api.answer_response import AnswerResponse
-from pipeline.api.assess_answer import AssessAnswer
-from pipeline.api.device_poll_answer import DevicePollAnswer
-from pipeline.api.device_poll_reply import DevicePollReply
-from pipeline.api.ok_answer import OkAnswer
-from tools.assessment import Assessment
+from loft.app.api.answer_response import AnswerResponse
+from loft.app.api.assess_answer import AssessAnswer
+from loft.app.api.device_poll_answer import DevicePollAnswer
+from loft.app.api.device_poll_reply import DevicePollReply
+from loft.app.api.ok_answer import OkAnswer
+from loft.archive.assessment import Assessment
 
 
 def test_ok_answer_is_the_bare_acknowledgement() -> None:

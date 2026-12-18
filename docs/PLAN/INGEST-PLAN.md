@@ -5,7 +5,7 @@ Status: agreed direction (user). Mechanics for
 lands with its evals (the flow-per-phase shape of `tests/test_evals.py`),
 and no eval covers another's ground.
 Implementation status: Slice 1 landed (2026-12-02) — the claim model is
-`tools/claims/`, the identification surface walks one claim at a time, and
+`loft/review/`, the identification surface walks one claim at a time, and
 `worker/evals/eval_claims.ts` covers the walk. Slices 2–6 are unbuilt.
 
 ## The object model (the whole shape, built slice by slice)
@@ -60,7 +60,7 @@ after that"): a claim's fan-out — the claims its resolution surfaces —
 is worked immediately after the current claim, before the next
 pre-existing claim. The discovered claims push onto the front of the
 queue (a stack); the seeded document claims follow behind. The existing
-`Session`/`Attempt`/`Message` in `tools/records.py` stays the
+`Session`/`Attempt`/`Message` in `loft/records/records.py` stays the
 transcript; these classes are the flow.
 
 ## Slice 1 — the claim model + identity-first walk
@@ -68,7 +68,7 @@ transcript; these classes are the flow.
 **Landed 2026-12-02.**
 
 - `Claim`/`Evidence`/`Assertion`/`Identification`/`Disposition` live in
-  `tools/claims/` — a package, one class per file (the family's auxiliary
+  `loft/review/` — a package, one class per file (the family's auxiliary
   records are `EntityRef`, `Detail`, and the queue `ClaimQueue`). Slice 1's
   "domain nouns decision" resolved to the package: the claim family is large
   enough to be its own family, and the identification surface is its first

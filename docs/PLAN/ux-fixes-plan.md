@@ -306,7 +306,7 @@ The transcription model (mimo-v2.5) IS the good reader — the transcription rea
   corrected text applied).
 ### Self-report pass parallelised (2026-08-15, user: "all IO bound")
 
-- `tools/selfreport.py` uses `ThreadPoolExecutor` (6 workers) — the VLM API
+- `loft/pipeline/selfreport.py` uses `ThreadPoolExecutor` (6 workers) — the VLM API
   calls are pure IO with no shared state. 12 pages: 88s vs ~30 min sequential.
 - `tools/layout_apply_selfreport.py` — fast post-processing that applies the
   self-report flag source to existing layouts without re-running the detection

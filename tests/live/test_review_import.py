@@ -11,8 +11,8 @@ from typing import Any
 
 import pytest
 
+from loft.archive.import_reviews import import_reviews
 from loft.live.errors import LiveError
-from loft.live.import_reviews import import_reviews
 from loft.live.store import LiveStore
 
 

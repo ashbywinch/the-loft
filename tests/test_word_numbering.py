@@ -1,4 +1,4 @@
-"""The numbered renderer's collision logic (tools/word_numbering.py).
+"""The numbered renderer's collision logic (loft/pipeline/word_numbering.py).
 
 The contract is the plan's: a chip never covers another word's box or another
 chip, the placement order is corner → above → below → left → right → remaining
@@ -12,10 +12,10 @@ from __future__ import annotations
 import numpy as np
 from PIL import Image
 
-from document.colour import Colour
-from tools.chip import Chip
-from tools.numbering_box import Box
-from tools.word_numbering import (
+from loft.document.colour import Colour
+from loft.pipeline.chip import Chip
+from loft.pipeline.numbering_box import Box
+from loft.pipeline.word_numbering import (
     NumberedWords,
     _base_font,
     candidates,
@@ -183,7 +183,7 @@ def test_unplaced_reports_the_ids() -> None:
 
 
 def test_render_numbered_draws_without_error() -> None:
-    from tools.word_numbering import render_numbered
+    from loft.pipeline.word_numbering import render_numbered
 
     page = Image.new("RGB", (400, 300), (250, 250, 250))
     boxes = [Box(50.0, 50.0, 150.0, 100.0), Box(200.0, 180.0, 320.0, 240.0)]

@@ -23,10 +23,10 @@ from pathlib import Path
 
 import pytest
 
-from tools.archive import Archive
-from tools.loft_paths import LoftPaths
-from tools.records import Item
-from tools.store import DiskStore
+from loft.archive.archive import Archive
+from loft.live.file_store import DiskStore
+from loft.records.loft_paths import LoftPaths
+from loft.records.records import Item
 
 REPO = Path(__file__).resolve().parents[1]
 

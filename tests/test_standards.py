@@ -21,17 +21,17 @@ VENDORED: set[str] = set()
 SKIP_DIRS = {".venv", ".git", "node_modules", "lucidlint-dist", "dist", "archive", "__pycache__"}
 
 
-def test_every_tools_module_has_a_docstring() -> None:
+def test_every_loft_module_has_a_docstring() -> None:
     """docs/coding-standards.md: every public module gets a docstring
     stating its contract — a module that can't say what it does is a
     candidate for deletion, not a comment."""
 
     missing = [
-        path.name
-        for path in sorted((REPO / "tools").glob("*.py"))
+        str(path.relative_to(REPO))
+        for path in sorted((REPO / "loft").rglob("*.py"))
         if path.name not in VENDORED and not path.read_text(encoding="utf-8").lstrip().startswith(('"""', "'''"))
     ]
-    assert not missing, f"tools modules missing a docstring: {missing}"
+    assert not missing, f"loft modules missing a docstring: {missing}"
 
 
 def test_no_runtime_dependencies() -> None:

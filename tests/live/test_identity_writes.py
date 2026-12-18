@@ -17,8 +17,8 @@ import pytest
 
 from loft.live.errors import Conflict, NotFound, StaleVersion
 from loft.live.store import LiveStore
-from tools.records import GonePerson, Item, Person, Place, Relationship
-from tools.theme import Theme
+from loft.records.records import GonePerson, Item, Person, Place, Relationship
+from loft.records.theme import Theme
 
 
 @pytest.fixture(params=["sqlite", "memory"])
@@ -389,7 +389,7 @@ def test_the_merge_payload_names_the_record_and_decodes_the_legacy_key() -> None
 
 
 def test_a_place_merge_redirects_the_loser_and_leaves_the_survivor(store: Any) -> None:
-    from loft.live.export.identity_tables import places_table
+    from loft.archive.export.identity_tables import places_table
 
     _seed(store, _place(), _place("pl-marble", "Marble"))
     survivor = store.places.require("pl-marlock")

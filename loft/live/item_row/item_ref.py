@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from tools.dated_fact import DatedFact
+from loft.records.dated_fact import DatedFact
 
 
 @dataclass(frozen=True)

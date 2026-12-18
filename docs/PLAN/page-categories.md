@@ -1,7 +1,7 @@
 # Page categories and document types
 
 Status: **PROPOSED** (user's rulings 2026-11-02 and 2026-12-03). The
-categorisation is a pipeline stage (`document/stages.py`: `classify`, artefact
+categorisation is a pipeline stage (`loft/document/stages.py`: `classify`, artefact
 `classify.json`); this note fixes what it names and what each name implies for
 reading.
 
@@ -60,20 +60,20 @@ text.
 ## What this changes in the pipeline (built 2026-11-02)
 
 1. The classifier's answer is the six categories above; the record is the
-   category alone (`pipeline/page_classifier.py`, `PageClassification`).
+   category alone (`loft/pipeline/page_classifier.py`, `PageClassification`).
 2. The read stage is a route table keyed on the page category — none / direct /
    rows / structured (`read_route`): `process` sends printed pages to
    `printed_pages`, forms to `structured_pages`, handwriting down the row chain,
    and photographs, drawings and postcard picture sides nowhere.
-   the removed OCR path (`pipeline/ocr.py`, the tesseract arbiter and the density route) and the
+   the removed OCR path (`loft/pipeline/ocr.py`, the tesseract arbiter and the density route) and the
    guess stage are gone; orientation is the vision model's own call
-   (`pipeline/orient.py`), and a page's text is its read's text.
+   (`loft/pipeline/orient.py`), and a page's text is its read's text.
 3. A two-direction page (a postcard's message and address) wants per-region
    detection or the human's own lines; the reviewer's drawn lines already
    express "these words are one row", so the human path needs no new machinery.
    Not built yet.
 4. Document types are derived by the grouping scorer
-   (`pipeline/grouping.py`): the model judges boundaries over the pages'
+   (`loft/pipeline/grouping.py`): the model judges boundaries over the pages'
    readings (it never re-reads text), and the scorer weighs that against the
    physical evidence — duplex sides, paper size, page numbers. The category of
    each page feeds it (a photo page joins its document).

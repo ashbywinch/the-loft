@@ -4,7 +4,7 @@ case semantics the fast path relies on.
 
 from __future__ import annotations
 
-from tools.pii_markers import NonFamily, file_offenders
+from loft.archive.pii_markers import NonFamily, file_offenders
 
 
 def test_email_marker_matches_lowercase_text() -> None:

@@ -14,9 +14,9 @@ import numpy as np
 import pytest
 from PIL import Image, ImageDraw
 
-from pipeline.detect.line import Line
-from pipeline.detect.mark import Mark
-from pipeline.detect.reader import Writing, ink_mask, read_page, reading_for_page
+from loft.document.detect.mark import Mark
+from loft.pipeline.detect.line import Line
+from loft.pipeline.detect.reader import Writing, ink_mask, read_page, reading_for_page
 
 PAGE_W, PAGE_H = 900, 1400
 LINE_SPACING = 60
@@ -136,7 +136,7 @@ def test_the_baseline_is_the_row_the_letters_stand_on() -> None:
     """
     import numpy as np
 
-    from pipeline.detect.mark import Ink
+    from loft.document.detect.mark import Ink
 
     baseline = 70
     ys, xs, _span = _letter_ink(baseline)
@@ -154,7 +154,7 @@ def test_the_waistline_is_the_top_of_the_letters_bodies() -> None:
     """
     import numpy as np
 
-    from pipeline.detect.mark import Ink
+    from loft.document.detect.mark import Ink
 
     baseline = 70
     ys, xs, _span = _letter_ink(baseline)
@@ -317,7 +317,7 @@ def test_each_mark_spans_both_lines(page01_marks) -> None:
     """Each side's mark welds the upper word to the lower: the left mark
     covering (1900, 2570) also reaches the upper line (y <= 2540), and so
     does the right mark covering (1975, 2570)."""
-    from pipeline.detect.mark import Components
+    from loft.document.detect.mark import Components
 
     for x, y in ((1900, 2570), (1975, 2570)):
         covering = list(_covering(page01_marks, x, y))
@@ -329,7 +329,7 @@ def test_each_mark_spans_both_lines(page01_marks) -> None:
 def _covering(page01_marks, x: float, y: float) -> set[str]:
     """Ids of small marks covering point (x, y) in page px — the giant
     welded shape 4847 spans the whole block and is excluded by area."""
-    from pipeline.detect.mark import Components
+    from loft.document.detect.mark import Components
 
     found = set()
     for s in page01_marks.values():
@@ -350,8 +350,8 @@ def page01_shapes() -> tuple:
     user-verified one-word cases below pin its outputs, so a change in
     find_marks or fit_lines that moves a case fails loudly here, not
     silently in a sheet."""
-    from pipeline.detect.reader import LineFitter
-    from pipeline.detect.ruler import Ruler, writing_scale
+    from loft.pipeline.detect.reader import LineFitter
+    from loft.pipeline.detect.ruler import Ruler, writing_scale
 
     shapes = [m for m in _fixture_marks()]
     strokes = _fixture_strokes()
@@ -384,7 +384,7 @@ _ONE_WORD_CASES = {
 def test_one_word_is_never_split(page01_shapes, raw_id: str) -> None:
     """A connected word stays one mark: the row-to-line assignment may wobble
     mid-body, but the ink never narrows to a waist there, so no cut is real."""
-    from pipeline.detect.reader import split_shapes
+    from loft.pipeline.detect.reader import split_shapes
 
     by_id, lines, scale = page01_shapes
     got = split_shapes([by_id[raw_id]], lines, scale.unit)
@@ -398,7 +398,7 @@ def page01_writing() -> tuple:
     """The writing as the pipeline finds it — the find_writing fixpoint
     (which strips the rules and underlines) over the mask rebuilt from
     the committed marks' pixels; no scan, no image."""
-    from pipeline.detect.reader import Writing
+    from loft.pipeline.detect.reader import Writing
 
     marks = _fixture_marks()
     mask = _fixture_mask(marks)
@@ -412,7 +412,7 @@ def test_an_underline_does_not_join_words(page01_writing) -> None:
     consider an underline as joining anything.' The ink that arrived as one
     mark holding five words under one underline therefore comes back as
     five separate marks — the underline's ink is out of the raster."""
-    from pipeline.detect.mark import Components
+    from loft.document.detect.mark import Components
 
     marks, _lines, _scale, _stripped = page01_writing
     window = [
@@ -435,8 +435,8 @@ def page01_words() -> list[tuple[float, float, float, float]]:
     """The pipeline's words: the page measured and cut, as (x0, y0, x1, y1)
     in page pixels — the boxes the renders draw. From the committed marks
     (the mask rebuilt from their pixels); no scan, no image."""
-    from pipeline.detect.mark import Components
-    from pipeline.detect.reader import Writing
+    from loft.document.detect.mark import Components
+    from loft.pipeline.detect.reader import Writing
 
     marks = _fixture_marks()
     mask = _fixture_mask(marks)
@@ -497,8 +497,8 @@ def test_the_crossed_out_rows_split_at_the_gap(page01_shapes) -> None:
     line its own box'). The gap rule cuts at the near-empty rows y2730-2734
     between the bands — the boundary lands in the gap, neither row loses its
     ink."""
-    from pipeline.detect.mark import Components
-    from pipeline.detect.reader import split_shapes
+    from loft.document.detect.mark import Components
+    from loft.pipeline.detect.reader import split_shapes
 
     by_id, lines, scale = page01_shapes
     got = split_shapes([by_id["4847"]], lines, scale.unit)
@@ -514,7 +514,7 @@ def test_the_split_pair_is_one_word(page01_shapes) -> None:
     """User, ruling on the zoomed cut rows: raw 5514 is a SINGLE word and
     must not be divided; the contrary reading came from the render boxes
     rather than from the ink."""
-    from pipeline.detect.reader import split_shapes
+    from loft.pipeline.detect.reader import split_shapes
 
     by_id, lines, scale = page01_shapes
     got = split_shapes([by_id["5514"]], lines, scale.unit)
@@ -532,7 +532,7 @@ def test_the_pupil_block_reads_four_words(page01_shapes) -> None:
     mark) splits there — the gap rule cuts at y2558. Raw 2911 welds the word
     on the line above to the word below and that separation is correct (2
     pieces). No rule/underline is claimed in 2875."""
-    from pipeline.detect.reader import split_shapes
+    from loft.pipeline.detect.reader import split_shapes
 
     by_id, lines, scale = page01_shapes
     pupil = split_shapes([by_id["2723"]], lines, scale.unit)
@@ -547,8 +547,8 @@ def test_stacked_pair_stays_two_words(page01_shapes) -> None:
     """User: render 327 (raw 23194's upper piece) sits above a separate
     lower word with clean paper between — the split is correct and the
     pieces must stay two words, never merged."""
-    from pipeline.detect.mark import Components
-    from pipeline.detect.reader import split_shapes
+    from loft.document.detect.mark import Components
+    from loft.pipeline.detect.reader import split_shapes
 
     by_id, lines, scale = page01_shapes
     got = split_shapes([by_id["23194"]], lines, scale.unit)
@@ -560,7 +560,7 @@ def test_the_gapped_marks_keep_their_own_pieces(page01_shapes) -> None:
     """User, ruling against each mark's OWN outlined sheet: raw 22082
     (render 324) is ONE piece; raw 23150 (render 332) is TWO — its cut
     stands."""
-    from pipeline.detect.reader import split_shapes
+    from loft.pipeline.detect.reader import split_shapes
 
     by_id, lines, scale = page01_shapes
     assert len(split_shapes([by_id["22082"]], lines, scale.unit)) == 1, "render 324 (22082) split"
@@ -583,7 +583,7 @@ def test_a_welded_mark_yields_its_words(page01_shapes, raw_id: str) -> None:
     """A mark holding several words comes back as several pieces: the words
     are welded (no clean column gap), so the splitter must find them anyway.
     User rulings."""
-    from pipeline.detect.reader import split_shapes
+    from loft.pipeline.detect.reader import split_shapes
 
     by_id, lines, scale = page01_shapes
     got = split_shapes([by_id[raw_id]], lines, scale.unit)
@@ -597,7 +597,7 @@ def test_a_detached_line_is_a_rule_or_an_underline_and_a_fragment_is_neither(pag
     directly aligned with the words above), 9676's is an underline (it is),
     and 683's bottom fragment, 2875's upper piece and 6475's first piece are
     not lines at all — they stay with their words."""
-    from pipeline.detect.reader import split_shapes
+    from loft.pipeline.detect.reader import split_shapes
 
     by_id, lines, scale = page01_shapes
     pieces = split_shapes(list(by_id.values()), lines, scale.unit)
@@ -660,8 +660,8 @@ def test_a_sparsely_sampled_drag_covers_the_words_between_its_points() -> None:
     """A fast drag is sampled at a few points far apart. The line is the
     segments between the samples, so testing the samples alone would miss the
     words between them."""
-    from document.point import Point
-    from pipeline.detect.reader import covered_by
+    from loft.document.point import Point
+    from loft.pipeline.detect.reader import covered_by
 
     shape = _mark(10, 0, 20, 20)  # half-resolution: page x 20..40, y 0..40
     stroke = [Point(0, 10), Point(80, 10)]  # samples either side of the word

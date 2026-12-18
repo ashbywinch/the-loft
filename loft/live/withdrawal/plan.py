@@ -27,7 +27,7 @@ from loft.live.tables import EventsTable
 from loft.live.withdrawal.compensation import Compensation
 from loft.live.withdrawal.dependents import Dependents
 from loft.live.withdrawal.field_merge import FieldMerge
-from tools.records import Item
+from loft.records.records import Item
 
 
 @dataclass(frozen=True)

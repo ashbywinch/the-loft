@@ -10,10 +10,10 @@ from pathlib import Path
 
 import pytest
 
-from pipeline.classify import classify_pages, run_classify
-from pipeline.model.vlm import VlmError
-from pipeline.page_classification import PageClassification
-from pipeline.page_classifier import PageClassifier
+from loft.pipeline.classify import classify_pages, run_classify
+from loft.pipeline.model.vlm import VlmError
+from loft.pipeline.page_classifier import PageClassifier
+from loft.records.page_classification import PageClassification
 
 # the call's key is a seam like its transport: a unit test must never depend on
 # the environment holding one (CI ran `make coverage` with a secret because of it)

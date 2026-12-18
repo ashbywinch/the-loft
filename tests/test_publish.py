@@ -16,11 +16,11 @@ from pathlib import Path
 
 import pytest
 
-from tools.archive import Archive
-from tools.loft_paths import LoftPaths
-from tools.projection import DeriveError, Projection, projection_json, resolved_items
-from tools.records import Item, Person, Place, validate_identity
-from tools.store import DiskStore
+from loft.archive.archive import Archive
+from loft.archive.projection import DeriveError, Projection, projection_json, resolved_items
+from loft.live.file_store import DiskStore
+from loft.records.loft_paths import LoftPaths
+from loft.records.records import Item, Person, Place, validate_identity
 
 
 def make_archive(root: Path) -> Archive:
@@ -992,7 +992,7 @@ REPO = Path(__file__).resolve().parent.parent
 
 def _latest_sidecar(folder: Path) -> Path | None:
     """The highest-version sidecar — item.json is version 1, item-2.json
-    version 2, … (tools/archive.py's resolution). A lexical sort picks the
+    version 2, … (loft/archive/archive.py's resolution). A lexical sort picks the
     wrong file once item-10.json exists — "item-10" < "item-2" < "item.json"."""
     best: tuple[int, Path] | None = None
     for p in folder.glob("item*.json"):

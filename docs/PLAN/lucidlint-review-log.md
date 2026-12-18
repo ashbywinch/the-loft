@@ -32,7 +32,7 @@ parent, same as links. These three findings are left visible in the gate.
 
 ### 1.2 The `unused` rule counts only cross-file references — in-module usage is missed
 
-`tools/memory.py` `_slug`, `_unique_id`, `_person_of`, `_place_of`,
+`loft/archive/memory.py` `_slug`, `_unique_id`, `_person_of`, `_place_of`,
 `_theme_of`, `_item_of` are all used **within** memory.py (lines 233, 259,
 332-335) yet flagged "defined but never referenced". The RULES.md wording
 ("never referenced from any other prod file") makes in-module helpers
@@ -65,7 +65,7 @@ The 2026-10-17 note called this a tool bug from v0.5.0 probes. Upstream
 [#46](https://github.com/ashbywinch/lucidlint/issues/46) closed on 2026-11-04,
 before 0.7.1 shipped, and 0.10.0 no longer fires on the dataclass `to_dict`
 form the note described. The current trigger, reduced from the real
-`document/word.py:138` site on 0.10.0:
+`loft/document/word.py:138` site on 0.10.0:
 
 | variant | shape | result |
 |---|---|---|
@@ -150,9 +150,9 @@ record types read as copies:
 - `tools/tool_error.py` (`{"error": …}`) and `tools/tool_note.py`
   (`{"note": …}`) — 100% similar, different wire keys and different domain
   meaning (a refusal vs a dead end);
-- `document/point.py` (`x, y`) and `document/span.py` (`start, end`) — 100%
+- `loft/document/point.py` (`x, y`) and `loft/document/span.py` (`start, end`) — 100%
   similar, different quantities (a position vs an axis extent);
-- `document/span.py` and `pipeline/detect/u_span.py` — 100% similar, page
+- `loft/document/span.py` and `loft/pipeline/detect/u_span.py` — 100% similar, page
   pixels vs a line's own `u` units.
 
 This is the shape the repo's record doctrine deliberately produces after the
@@ -187,11 +187,11 @@ The first full-repo run config-ignored this family on the argument that the
 object model already made the domain records classes. That argument was too
 broad: ~600 findings were records with NO name at all (a session record, a
 projection item, a layout detection, a drawn line, a `{date, precision}` pair,
-the whole of `document/schemas.py`'s TypedDict bag). The user's ruling:
+the whole of `loft/document/schemas.py`'s TypedDict bag). The user's ruling:
 rewriting per the rule IS the point — one class per type, in a file named
 after the class, its wire format owned by the class (`from_dict`/`to_dict`).
-The refactor landed across `document/`, `pipeline/`, `tools/` and `research/`
-(`document/schemas.py` dissolved; ~150 new record modules).
+The refactor landed across `loft/document/`, `loft/pipeline/`, `tools/` and `research/`
+(`loft/document/schemas.py` dissolved; ~150 new record modules).
 
 On 0.10.0 the trigger is not the old "tool bug" claim: it is a constant-key
 literal whose keys are not all members of the enclosing class (§1.5, re-judged
@@ -237,7 +237,7 @@ The tool's list collides with the house vocabulary.
   FastAPI route-registration idiom; the DI'd dependencies are explicit
   parameters, not hidden state. A class would fight the framework's
   decorator model for no structural gain. Suppressed with reason.
-- **`pipeline/api/server.py` — `closures`, scoped config (2026-11-28, the
+- **`loft/app/api/server.py` — `closures`, scoped config (2026-11-28, the
   surface split)**: after `build_app` was split into `_Routes`' registration
   methods, the route closures are still the FastAPI idiom, so the same
   judgement applies to each method. Thirteen identical per-site whys tripped
@@ -347,7 +347,7 @@ imported `demo_data`, etc. The cycles: projection.py imports
 `CONTENT_FILES` from archive.py; demo_data.py imports `Archive` +
 `split_content` from archive.py. The standard says cycles are fixed by
 restructuring, never lazy imports. Moved `CONTENT_FILES`,
-`CONTENT_CAPTIONS` and `split_content` into tools/records.py (the object
+`CONTENT_CAPTIONS` and `split_content` into loft/records/records.py (the object
 model — "every closed vocabulary lives here"), switched demo_data's
 `Archive` reference to TYPE_CHECKING-only, and moved all of archive.py's
 imports to the top. All 27 inline-import findings across 8 files cleared
@@ -420,7 +420,7 @@ AND the suppression is reported stale (proven by A/B experiments). The
 document_capture, layout, pii_markers; the in-module helpers in memory.py
 that the rule's cross-file-only counting misses) therefore cannot be
 suppressed per-function. The eval modules' entry points are config-ignored
-(`tools/eval_memory.py`, `tools/eval_review.py`) — the module IS the
+(`loft/evals/eval_memory.py`, `tools/eval_review.py`) — the module IS the
 test-driven harness, so cross-file reference counting is structurally
 inapplicable. The rest stay visible warns (never gating).
 
@@ -482,7 +482,7 @@ keyword-izing) was done by hand. The blockers, in order hit:
 
 3. **With the correct flat flags, the seam detection returns nothing.** Even
    with the repo's `fix_engine.py` copied in and libcst installed:
-   `--fix-kind extract-method --fix-file tools/gedcom_document.py
+   `--fix-kind extract-method --fix-file loft/archive/gedcom_document.py
    --fix-line 131` → "fix: nothing to change" for a function at CC 68. The
    v0.1.0 orchestrator's command contract (what it passes to the fix
    engine) does not match the newer `fix_engine.py` from the repo — no
@@ -788,7 +788,7 @@ walks, all deterministic, and all would have fired unprompted.
 
 ## 2026-11-02 — why the artefact-layout duplication went unflagged
 
-The session centralised the stage layout (one `pipeline/artefacts.py`) after
+The session centralised the stage layout (one `loft/pipeline/artefacts.py`) after
 finding `ocr-guess/...` and `oriented/...` spelled in eight modules, with two
 predicates for "has this page been read?" that disagreed. Lucidlint did not
 suggest it, and the reason is structural:
@@ -836,12 +836,12 @@ against the coding standards rather than waved through:
   §19.4 names one collection that owns both halves on purpose: the write half
   must be unreachable outside a `Change`, and splitting it would let a caller
   hold the writer without the transaction. Same judgment as
-  `loft/live/store.py` (`partition`) and `tools/gedcom_document.py`.
+  `loft/live/store.py` (`partition`) and `loft/archive/gedcom_document.py`.
 - **`loft/live/person_row.py` — `data-clump`.** `(connection, person_id)` is
   the row's address in `read_row`, `delete_row` and `_residences`. A key type
   would wrap a connection handle and be unwrapped at each SQL call; the
   module *is* the row mapping, so the pair has one home already.
-- **`tools/archive.py` — `long-param-list`.** `decide_identification`'s six
+- **`loft/archive/archive.py` — `long-param-list`.** `decide_identification`'s six
   parameters are the determination's own fields (`item, kind, record,
   decision, basis, actor`); the signature is pinned by the old suite and the
   server route, and grouping it would churn the oracle the port must not
@@ -880,7 +880,7 @@ applied: the state goes into the class.
 - **The family is a package.** One file per class, named after it
   (`paper.py`, `photo.py`, `object.py`, `avatar.py`) plus `asset_svg.py`,
   re-exported from `__init__.py` so the family's import path is unchanged —
-  the coding-standards' package rule, the same layout `document/` uses.
+  the coding-standards' package rule, the same layout `loft/document/` uses.
 - **Judged and left: `standard` pairs `PlaceholderPhoto.svg` with
   `PlaceholderAvatar.svg` at 100%.** Both bodies are "build the caption
   element, return the SVG template"; the frames, coordinates, font sizes and
@@ -899,7 +899,7 @@ Six findings, each judged on its own merits rather than by family:
   one home, `_refusal(status_code, refusal)`; a route reads
   `_refusal(404, f"no person {person_id}")`, and a raised error refuses with
   its own message.
-- **`latent-class` (tools/records.py) — fixed.** The three `ItemFlag`
+- **`latent-class` (loft/records/records.py) — fixed.** The three `ItemFlag`
   instances were module-level objects describing the item's own vocabulary.
   They are `Item.CLARIFICATION` / `Item.REFLECTION` / `Item.EVIDENCE` now,
   read by `Item.from_dict` — the same fold the stage vocabulary got
@@ -909,7 +909,7 @@ Six findings, each judged on its own merits rather than by family:
   `TypedDict` — a wire shape cannot own a method. The key's own record does:
   `DiagnosticKey.of(diagnostic)`, where the None-safety lives beside the
   fields it normalises.
-- **`latent-class` (pipeline/rows/page_visuals.py) — judged, partially
+- **`latent-class` (loft/document/rows/page_visuals.py) — judged, partially
   fixed.** The palette's real defect was not where the constants live but
   that `audit_geometry` **re-typed the waistline and baseline colours as
   literals** while `draw_word_lines` painted them from the constants: change
@@ -983,11 +983,11 @@ parse slices or max-selections. Fixed:
 - **`loft/live/path_overlap.py` (`paths_overlap`)** — the same three-term check
   stood in `Export._check_out` and `OperationalBackup._check_out`: is the
   destination the live tree, inside it, or around it? One function, both callers.
-- **`pipeline/adopt.py` (`_beats`)** — the max-selection tie-break, twice in the
+- **`loft/pipeline/adopt.py` (`_beats`)** — the max-selection tie-break, twice in the
   same method.
-- **`document/boxes.py` (`_is_polygon`)** — "a non-empty list of [x, y] points",
+- **`loft/document/boxes.py` (`_is_polygon`)** — "a non-empty list of [x, y] points",
   which the error message already spelled out.
-- **`tools/archive.py` (`_escapes`)** — a bare filename that could leave its
+- **`loft/archive/archive.py` (`_escapes`)** — a bare filename that could leave its
   directory (the content-path guard).
 - **the ISO date parse — delegated, and given one home.** The parts were
   hand-sliced in three places (`GedcomDate.payload`, `GedcomDate._iso`, and the
@@ -996,7 +996,7 @@ parse slices or max-selections. Fixed:
   states, in one place — `DateValue.parts` — and both the GEDCOM payload this
   repo exports and the `DateValue` the rows store read it. An impossible date
   has no parts, never a guessed number. The date *concept* (precision,
-  qualifier, range) is GEDCOM's and the repo already owns it (`tools/gedcom_date.py`);
+  qualifier, range) is GEDCOM's and the repo already owns it (`loft/archive/gedcom_date.py`);
   `ged4py` parses 5.5.1 payloads but cannot generate, and we export, so it would
   replace half a seam. The hand-rolled part was the ISO form parse, not the model.
 
@@ -1019,11 +1019,11 @@ is what this tranche contributes.
 
 **Fixed (3):**
 
-- **`pipeline/transcribe/printed.py`** — the printed and the form read were the
+- **`loft/pipeline/transcribe/printed.py`** — the printed and the form read were the
   same two functions twice (the prompt note, then the vision call); `_prompt(note)`
   and `_read(image, prompt, model)` are the shape, and the two page kinds keep
   their own public entry points and their own instructions.
-- **`pipeline/identify/identifier.py`** — `_person`/`_place` were "the model's
+- **`loft/pipeline/identify/identifier.py`** — `_person`/`_place` were "the model's
   match, a standing record, or a minted proposal", twice;
   `_matched_or_minted(mention, record, prefix, **stated)` is that rule, and each
   kind still states its own field (`relation` / `note`).
@@ -1037,7 +1037,7 @@ The file's row builders are one line each over the wire dict; the class needs
 the collaborator split that finding implies (write vs verify), and that is its
 own PR, not a merge of two static methods.
 
-**Next tranche — `tools/archive.py`, 11 pairs.** `propose_/promote_/reject_/
+**Next tranche — `loft/archive/archive.py`, 11 pairs.** `propose_/promote_/reject_/
 dismiss_` × person/place, the two `_resolve_*_proposal` with their nested
 `apply`, and `_with_people`/`_with_places` are 100% twins over two record types.
 One private implementation per verb with the record type as the parameter; the
@@ -1054,10 +1054,10 @@ keeps the row) — behaviour review, not a mechanical merge.
   tables and record types (also #150).
 - **`from_list` (4)** — each record validates its own list; the shared part is
   the loop over a list of wire dicts.
-- **`with_record`/`with_session`, `resolved` ×2 (`tools/records.py`)** — the same
+- **`with_record`/`with_session`, `resolved` ×2 (`loft/records/records.py`)** — the same
   "keep this record, carry its version" rule over two table families; the
   parameter would be the record class plus a field name.
-- **`cmd_export`/`cmd_backup`, `_migrate_command`/`_serve_command` (`tools/cli.py`)**
+- **`cmd_export`/`cmd_backup`, `_migrate_command`/`_serve_command` (`loft/cli/cli.py`)**
   — parallel verbs over different operations (#152's wiring class); the shared
   part is the store-open/verify scaffolding whose summary line and error class
   differ.
@@ -1075,7 +1075,7 @@ keeps the row) — behaviour review, not a mechanical merge.
 
 ### 2026-11-30 — the archive's person/place verbs: eight pairs merged, `bind_*` left
 
-The eleven twins in `tools/archive.py`, reviewed one at a time for behaviour,
+The eleven twins in `loft/archive/archive.py`, reviewed one at a time for behaviour,
 not shape:
 
 - **`propose_person`/`propose_place`** — the live half differs only in the
@@ -1106,19 +1106,19 @@ structure), leave" — and against #152's list.
 
 **Fixed (4 findings, 3 shapes):**
 
-- **`tools/records.py` — the flag checks ask one question.** A clarification, a
+- **`loft/records/records.py` — the flag checks ask one question.** A clarification, a
   reflection and evidence each had to name what they attest (`people or items`,
   `people or places`, the three), spelled out as `raw.get(a) or raw.get(b)`.
   `names_something(raw, *, groups=(...))` is that question, and the item's three
   checks call it (the groups are keywords: a swapped pair of group names would
   be a silent bug the rule then caught).
-- **`tools/records.py` — `sensitive`/`identified`.** Two identical
+- **`loft/records/records.py` — `sensitive`/`identified`.** Two identical
   "absent-or-boolean" blocks became `RecordField(raw, key).boolean()`, the field
   reader extended by the check both fields need.
 - **`loft/live/item_row/item_projection.py`** — three optional columns were
   copied one by one before a loop that did the same for four more; all seven are
   the loop's list.
-- **`tools/archive.py`** — the record-under-review read branched person/place to
+- **`loft/archive/archive.py`** — the record-under-review read branched person/place to
   fetch a table and call `record()`; `refs_key` was already computed, so one
   branch does it (the `isinstance` says which tables have the lookup, and `None`
   is the missing table).
@@ -1171,7 +1171,7 @@ became a record is `ContentVersion` (below).
 
 ### Dead markers — removed (they suppressed nothing)
 
-- **`pipeline/api/server.py` closures** at the old `_drop_from_projection`
+- **`loft/app/api/server.py` closures** at the old `_drop_from_projection`
   line. It sat at module level, above an unrelated function, and the module's
   `closures` config entry carries the policy. Removing it produced no finding.
 - **`tools/review.py` long-param-list** above `class Investigation`. The class
@@ -1191,47 +1191,47 @@ re-scanning.
   compares it, not a table's columns.
 - **`loft/live/people/people.py`** now cites TECHSPEC/08 §19.6 (a repository on
   `Change`), the statement the two halves implement.
-- **`pipeline/api/sync.py`** names the `(batch_id, page)` pair the five page
+- **`loft/pipeline/sync.py`** names the `(batch_id, page)` pair the five page
   functions pass together, the 40-call-site seam, and `PageRef` as its own
   refactor; `document_readiness` names the boundary's page order.
-- **`pipeline/chain.py`** names the test-seam wrapper and its six test callers.
-- **`pipeline/model/vlm.py`** says the variant ladder records each failure and
+- **`loft/pipeline/chain.py`** names the test-seam wrapper and its six test callers.
+- **`loft/pipeline/model/vlm.py`** says the variant ladder records each failure and
   re-raises the last when every rung fails.
 - **The broad-except class** is `auth.py` ×3, `walk_review.py` and `vlm.py` ×2.
 
 ### Fixed in code (marker removed or narrowed)
 
-- **`loft/live/compat_items.py` `_content_files`** returned
+- **`loft/archive/compat_items.py` `_content_files`** returned
   `list[tuple[str, str]]`; it now returns the exporter's own
   `ContentVersion(filename, sha)` NamedTuple. The marker that covered the
   return is gone; the `contents` map stays a dict with a marker, because it is
   the item event's content map, not a record.
-- **Dead code the config ignores hid:** `pipeline/model/cache_file.py`
-  (`CacheFile`) — no reference anywhere; `pipeline/model/vlm.py`
+- **Dead code the config ignores hid:** `loft/pipeline/model/cache_file.py`
+  (`CacheFile`) — no reference anywhere; `loft/pipeline/model/vlm.py`
   `line_orientation_degrees`, `ANGLE_PROMPT` and the now-unused `re` import;
-  `tools/box.py` `orientation_from_aspect` — dead after the layout refactor.
+  `loft/pipeline/box.py` `orientation_from_aspect` — dead after the layout refactor.
 - **The attested-edge eval** carried a second copy of the production patterns
   and resolver, with fewer patterns, and its skip condition looked for
   `people.json` while the archive stores `people-N.json`, so it never ran. It
   now calls `tools.attestation.attested_edge_gaps` over `Person`/`Relationship`
   records and globs `people*.json`; `make verify` runs it against the live
-  archive. The config's `unused` entry for `tools/attestation.py` states why
+  archive. The config's `unused` entry for `loft/archive/attestation.py` states why
   the production-only reference count cannot see that caller.
 - **Config entries removed:** `tools/eval_review.py` (moved to
-  `pipeline/evals/eval_review.py`), `pipeline/detect/box.py` and
-  `pipeline/model/vlm_cache.py` (deleted modules),
-  `pipeline/evals/spike_vlm_contract.py` (now a package), `loft/live/people.py`
+  `loft/evals/eval_review.py`), `loft/pipeline/detect/box.py` and
+  `loft/pipeline/model/vlm_cache.py` (deleted modules),
+  `loft/evals/spike_vlm_contract.py` (now a package), `loft/live/people.py`
   (now a package), and entries that hid zero findings: `loft/live/store.py`
-  `partition`, `pipeline/evals/eval_band_size.py` `god-class`,
-  `pipeline/evals/walk_review.py` `unused`, `pipeline/detect/mark.py` /
-  `pipeline/rows/rows.py` / `pipeline/transcribe/transcripts.py` /
-  `pipeline/chain.py` / `tools/memory.py` / `tools/records.py` `unused`,
-  `tools/archive.py` `unused`/`god-class`/`long-param-list`,
-  `tools/gedcom_document.py` `god-class`/`long-param-list`,
-  `pipeline/detect/reader.py` `unused`/`god-class`, and `loft/live/pages.py`
+  `partition`, `loft/evals/eval_band_size.py` `god-class`,
+  `loft/evals/walk_review.py` `unused`, `loft/document/detect/mark.py` /
+  `loft/document/rows/rows.py` / `loft/pipeline/transcribe/transcripts.py` /
+  `loft/pipeline/chain.py` / `loft/archive/memory.py` / `loft/records/records.py` `unused`,
+  `loft/archive/archive.py` `unused`/`god-class`/`long-param-list`,
+  `loft/archive/gedcom_document.py` `god-class`/`long-param-list`,
+  `loft/pipeline/detect/reader.py` `unused`/`god-class`, and `loft/live/pages.py`
   `feature-envy`. The one-off archive/page cases keep their per-site why.
-  `[tools/archive.py]` and `[tools/gedcom_document.py]` now ignore only
-  `partition`; `[pipeline/detect/reader.py]` only `partition`.
+  `[loft/archive/archive.py]` and `[loft/archive/gedcom_document.py]` now ignore only
+  `partition`; `[loft/pipeline/detect/reader.py]` only `partition`.
 - **The `class-module` global ignore** stays: its message displays as
   `standard` (#160), so the census is the only place its 20 findings are
   visible; the domain-noun file names are the standards' stated exception.
@@ -1318,7 +1318,7 @@ name") is false when the call site names the record; filed as #164.
 
 ## 2026-11-30 — the route answers name their shape
 
-The 10 `record-shape` markers in `pipeline/api/server.py` read against the
+The 10 `record-shape` markers in `loft/app/api/server.py` read against the
 code. The trigger is the **signature**, not the body: a route annotated
 `-> dict[str, Any]` (or a union with it) whose value is an answer record's
 wire. A reduced probe on 0.10.0 confirms it — `def f() -> dict[str, Any]:
@@ -1439,7 +1439,7 @@ The internal seams that passed records as dicts, read against their callers.
 
 - **The counts reports** (`import_items._counts`, `BatchPlan.counts`,
   `PlannedReview.counts`, `verification._expected_counts`, and the reports'
-  `counts` fields) are CLI output, not persisted: `tools/cli.py` sorts and
+  `counts` fields) are CLI output, not persisted: `loft/cli/cli.py` sorts and
   prints them, and the import reports have different key sets. The standard's
   "don't let output format drive the domain model" applies. The export's
   `Counts` is a record because it is persisted in the manifest and verified
@@ -1482,8 +1482,8 @@ The internal seams that passed records as dicts, read against their callers.
   (validated before it is recorded), `draft_payloads` returns the composed
   drafts the review surface reads, and the rotate journal's `from` is the
   keyword alias (#143).
-- **The archive's sidecar/identity wires**: `tools/archive.py`'s item
-  sidecars and `tools/records.py`'s identity basis/tombstone literals are
+- **The archive's sidecar/identity wires**: `loft/archive/archive.py`'s item
+  sidecars and `loft/records/records.py`'s identity basis/tombstone literals are
   passed to `Item.from_dict`/the identity validators, which name the result;
   the item event's content map is keyed by content kind (#163).
 - **The operational backup's row wires** (`vocabulary.json`,

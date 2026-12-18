@@ -9,8 +9,8 @@ from loft.live.review_row.review_decision_row import ReviewDecisionRow
 from loft.live.review_row.review_message_row import ReviewMessageRow
 from loft.live.review_row.review_rows import ReviewRows
 from loft.live.review_row.review_session_row import ReviewSessionRow
-from tools.decision_basis import DecisionBasis
-from tools.records import Session
+from loft.records.decision_basis import DecisionBasis
+from loft.records.records import Session
 
 
 class ReviewRow:

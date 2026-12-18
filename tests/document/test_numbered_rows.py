@@ -18,13 +18,13 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageDraw
 
-from document.colour import Colour
-from document.numbered_rows import NumberedRows
-from document.page_size import PageSize
-from document.rectangle import Rectangle
-from document.row import Row
-from pipeline.rows.rows import Rows
-from pipeline.transcribe.transcripts import drawn_lines, words_from
+from loft.document.colour import Colour
+from loft.document.numbered_rows import NumberedRows
+from loft.document.page_size import PageSize
+from loft.document.rectangle import Rectangle
+from loft.document.row import Row
+from loft.document.rows.rows import Rows
+from loft.pipeline.transcribe.transcripts import drawn_lines, words_from
 
 PILL_GAP = NumberedRows.PILL_INSET
 PILL_POINTER = NumberedRows.PILL_POINTER
@@ -106,7 +106,7 @@ def test_a_row_with_no_room_either_side_goes_to_the_margin() -> None:
 
 
 def _word(x0: float, y0: float, x1: float, y1: float):
-    from document.word import Word
+    from loft.document.word import Word
 
     return Word(x0, y0, x1, y1)
 
@@ -222,7 +222,7 @@ def test_the_chip_paints_the_colour_its_rows_band_shows() -> None:
     away — "they don't actually match" (user). The paper here is cream, not
     white: a chip that recomputes the wash instead of sampling the band comes
     out ~20 units off on paper, and this is the check that catches it."""
-    from pipeline.rows.render import render_rows
+    from loft.document.rows.render import render_rows
 
     paper = (247, 243, 232)
     rows = [
@@ -286,7 +286,7 @@ def test_the_chip_ignores_ink_under_the_row() -> None:
     page-01, 31 of 41 rows have an ink-dark pixel at a sampled point, and row 11
     — one word box, its centre on a stroke — had its chip painted ink. This
     draws the writing SOLID BLACK and demands the same chip either way."""
-    from pipeline.rows.render import render_rows
+    from loft.document.rows.render import render_rows
 
     paper = (247, 243, 232)
     boxes = [_word(100, 100, 400, 140)]

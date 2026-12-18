@@ -9,8 +9,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from document.stages import PageStatus
-from pipeline.api.sync import BatchReadings, pages_pending
+from loft.document.stages import PageStatus
+from loft.pipeline.sync import BatchReadings, pages_pending
 
 PAGE = "p1.jpg"
 

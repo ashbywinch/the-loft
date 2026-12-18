@@ -35,8 +35,8 @@ Instructions for AI agents working in this repo. Humans can read this too.
 | Product requirements, scope, personas | `docs/PRD/PRD.md` |
 | Architecture, stack, data model, decisions | `docs/TECHSPEC.md` (the index; components in `docs/TECHSPEC/`) |
 | The remote API — resource endpoints, pagination, idempotency, the outbox mapping | `docs/TECHSPEC/04-live-system.md` §17.5.1–17.6.2 |
-| The remote Worker (Google OAuth, D1 accounts, internal account routes) and the laptop mirror | `worker/` (`worker/src/remote_app.ts`, `worker/wrangler.toml`); `schema/d1.sql`; `pipeline/api/account_mirror.py`; `docs/TECHSPEC/00-deployments.md` ("The remote backend app", "Authentication") |
-| The remote read model (Snapshot, R2 release publisher, Worker release serving) | `loft/live/export/snapshot.py`, `release_publisher.py`, `r2_store.py`; `worker/src/release_store.ts`; `loft publish-read-model`; `docs/TECHSPEC/00-deployments.md` §The read model |
+| The remote Worker (Google OAuth, D1 accounts, internal account routes) and the laptop mirror | `worker/` (`worker/src/remote_app.ts`, `worker/wrangler.toml`); `schema/d1.sql`; `loft/app/api/account_mirror.py`; `docs/TECHSPEC/00-deployments.md` ("The remote backend app", "Authentication") |
+| The remote read model (Snapshot, R2 release publisher, Worker release serving) | `loft/archive/export/snapshot.py`, `release_publisher.py`, `r2_store.py`; `worker/src/release_store.ts`; `loft publish-read-model`; `docs/TECHSPEC/00-deployments.md` §The read model |
 | Pipeline stages, stage completion (the live row), and per-page recovery (`make pipeline ARGS="process\|review\|printed <batch>"`) | `docs/TECHSPEC/03-import-and-pipeline.md` §16.14.2 |
 | Layout / geometry experiments ledger (the ink work's measured findings) | `docs/PLAN/geometry-experiments-log.md` |
 | Serving the app — foreground `make serve`; the supervised hub spec that survives daemon restarts | `README.md` (Quick Start → "Supervised dev server") |
@@ -45,16 +45,16 @@ Instructions for AI agents working in this repo. Humans can read this too.
 | Acting on lucidlint findings (fix-engine workflow, baseline, per-file checks) | `skill://lucidlint-workflow`; the repo's findings log at `docs/PLAN/lucidlint-review-log.md` |
 | The layout requirements (VR19–24) | `docs/TECHSPEC/03-import-and-pipeline.md` §16.17; `docs/PRD/TRANSCRIPTION-REVIEW-PRD.md` VR19 |
 | The kinds of writing (body, interjection, marginalia, note) and the interjection's point | `docs/PRD/TRANSCRIPTION-REVIEW-PRD.md` ("The kinds of writing", "The interjection's point"); `docs/TECHSPEC/03-import-and-pipeline.md` §16.18 |
-| The reader — how a page's writing is found and boxed, and its acceptance check | `docs/box-detection.md`; `pipeline/detect/reader.py`, and the check `Rows.validate` in `pipeline/rows/rows.py` |
-| The per-word detection internals (ink → connected marks, baseline/waistline measurement, the streak-rule drop) | `pipeline/detect/mark.py` (`find_marks`, `baseline_row`, `waistline_row`); the page ruler `pipeline/detect/ruler.py`; pinned by `tests/pipeline/test_reader.py` |
+| The reader — how a page's writing is found and boxed, and its acceptance check | `docs/box-detection.md`; `loft/pipeline/detect/reader.py`, and the check `Rows.validate` in `loft/document/rows/rows.py` |
+| The per-word detection internals (ink → connected marks, baseline/waistline measurement, the streak-rule drop) | `loft/document/detect/mark.py` (`find_marks`, `baseline_row`, `waistline_row`); the page ruler `loft/pipeline/detect/ruler.py`; pinned by `tests/pipeline/test_reader.py` |
 | Showing the user a visual artifact (renders, maps, zooms, case sheets) | `.omp/skills/show-the-user/SKILL.md` — existing tooling only, LAN URL, self-check before presenting |
 | The segment/box review & edit UX (user stories, the box-issue taxonomy, the corner rulings) | `docs/PLAN/segment-review-stories.md` |
 | The row review's phone surface (the purpose, the two colour layers, the draw→redraw loop; PROPOSED) | `docs/PLAN/row-review-ux.md` |
 | The page categories (photograph, writing printed/handwritten, postcard face, form, drawing) and what each implies for the read | `docs/PLAN/page-categories.md` |
-| What a batch still needs, and the stage that completes it (the reconciler, the watch, the resync, `loft work --plan/--batch`) | `pipeline/stage_table.py` (the stage order and each stage's gap check), `pipeline/reconcile.py` (`Reconciler: plan + run`), `pipeline/worker.py` (`Worker.watch`); `docs/TECHSPEC/03-import-and-pipeline.md` §16.14.2 |
-| The derivative path layout — the oriented and view images | `pipeline/artefacts.py` (`BatchArtefacts`); the guard test is `tests/test_architecture.py` |
-| Which model is used where, and the Cloudflare AI Gateway endpoint | `pipeline/model/config.py` (`CHAT_MODEL`, `BOUNDARY_MODEL`) |
-| How a drawn row line corrects a page (replace a covered row; claim only the words the line runs along; leave the rest) | `docs/PLAN/row-correction-rule.md`; `pipeline/rows/rows.py` (`_Claims`) |
+| What a batch still needs, and the stage that completes it (the reconciler, the watch, the resync, `loft work --plan/--batch`) | `loft/pipeline/stage_table.py` (the stage order and each stage's gap check), `loft/pipeline/reconcile.py` (`Reconciler: plan + run`), `loft/pipeline/worker.py` (`Worker.watch`); `docs/TECHSPEC/03-import-and-pipeline.md` §16.14.2 |
+| The derivative path layout — the oriented and view images | `loft/pipeline/artefacts.py` (`BatchArtefacts`); the guard test is `tests/test_architecture.py` |
+| Which model is used where, and the Cloudflare AI Gateway endpoint | `loft/pipeline/model/config.py` (`CHAT_MODEL`, `BOUNDARY_MODEL`) |
+| How a drawn row line corrects a page (replace a covered row; claim only the words the line runs along; leave the rest) | `docs/PLAN/row-correction-rule.md`; `loft/document/rows/rows.py` (`_Claims`) |
 |Interview/observation instruments|`docs/DISCOVERY.md`, private session records|
 | The story-capture flow spec ("Add your memory") | `docs/PRD/MEMORIES.md` |
 | The artifact-import flow spec + its rules (A–S) | `docs/PRD/IMPORT-PRD.md` — the ingest-side planning spec: `docs/PRD/INGEST-PRD.md` |
@@ -77,7 +77,7 @@ Instructions for AI agents working in this repo. Humans can read this too.
 | Code conventions | `docs/coding-standards.md` |
 | Code organisation, layers and the persistence boundary (`LiveStore`, `Change`, repositories, the per-table gateways in `loft/live/tables/`, import rules) | `docs/TECHSPEC/08-code-organisation.md` §19 |
 | The one-time migration from the file archive to the database | `docs/TECHSPEC/11-migration.md` |
-| The nightly export/backup/retention run, the systemd timer and the restore drill | `docs/TECHSPEC/07-exports.md` §17.9; `loft/live/operational/nightly_job.py`; `make install` (the script is `scripts/install-nightly.sh`); `deploy/systemd/` |
+| The nightly export/backup/retention run, the systemd timer and the restore drill | `docs/TECHSPEC/07-exports.md` §17.9; `loft/archive/operational/nightly_job.py`; `make install` (the script is `scripts/install-nightly.sh`); `deploy/systemd/` |
 | Undoing a bad change — the compensation event, the withdrawal marker, `loft withdraw` | `docs/TECHSPEC/05-schema.md` §18.7; `loft/live/withdrawal/`; `tests/live/test_withdrawal.py` |
 | The human archive — the dated document tree, the scan image leg, the sha/phash re-find | `docs/TECHSPEC/07-exports.md` §18.8; `docs/object-model.md` (the model summary) |
 | Test conventions | `docs/testing-standards.md` |
@@ -89,7 +89,7 @@ Instructions for AI agents working in this repo. Humans can read this too.
 | UX spec — the PRD's UX answers + the journeys to usability-test | `docs/UX.md` |
 | Real content (people, relationships, items, story text) | the live DB; the export is `archive/` (the dated document tree + the scan image leg); the repo is data-free. `./scripts/loft publish` regenerates `app/data` for local serve |
 | Where an artefact lives (the archive's legs: identities, items, sessions) | `docs/TECHSPEC/07-exports.md` |
-| Fictional content for examples and fake instances | `tools/fiction.py` — the Barlow family (Aria, Jack, Meg, Harry, Nora, Lily, Pip; Mrs Rosa Quinn) and Mallowfield/Riverfield; never real names |
+| Fictional content for examples and fake instances | `loft/archive/fiction.py` — the Barlow family (Aria, Jack, Meg, Harry, Nora, Lily, Pip; Mrs Rosa Quinn) and Mallowfield/Riverfield; never real names |
 
 Read the relevant doc before changing behavior. **Before any code change, read `docs/coding-standards.md` — it is the standing contract for how code is written here, not a reference to consult when in doubt.** **Before any documentation change, read `docs/writing-documentation.md`.** **Before writing or editing any prompt, read `skill://prompt-craft`** — a prompt is an instruction an agent acts on, and the prompt modules carry no history lessons (`docs/writing-documentation.md` § "No history lessons"). The PRD's §10 principles are
 product law: the app arranges evidence, never interprets it; no censorship by

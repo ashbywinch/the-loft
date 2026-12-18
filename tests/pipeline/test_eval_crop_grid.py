@@ -17,14 +17,14 @@ from typing import Any
 import pytest
 from PIL import Image
 
-from pipeline.evals.eval_crop_grid import DEFAULT_VISION_OPTIONS, CropRead, PageCropRun, ReadFailure, read_crop, run
-from pipeline.evals.eval_geometry import CropReading
-from pipeline.layout import Layout
-from pipeline.layout_line import LayoutLine
-from pipeline.model.ai_client import AIClient
-from pipeline.model.config import ModelConfig
-from pipeline.model.vlm import VlmError, VlmOptions
-from pipeline.store import PipelineStore
+from loft.evals.eval_crop_grid import DEFAULT_VISION_OPTIONS, CropRead, PageCropRun, ReadFailure, read_crop, run
+from loft.evals.eval_geometry import CropReading
+from loft.live.pipeline_store import PipelineStore
+from loft.pipeline.layout import Layout
+from loft.pipeline.layout_line import LayoutLine
+from loft.pipeline.model.ai_client import AIClient
+from loft.pipeline.model.config import ModelConfig
+from loft.pipeline.model.vlm import VlmError, VlmOptions
 
 # a vertical crop reading: the box is taller than wide (a postcard's message),
 # which is what sends the crop to the rotated re-read

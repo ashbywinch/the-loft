@@ -22,13 +22,13 @@ from pathlib import Path
 
 import pytest
 
-from loft.live.compat import CompatibilityExport
-from loft.live.import_identity import import_identities
+from loft.archive.archive import Archive
+from loft.archive.compat import CompatibilityExport
+from loft.archive.import_identity import import_identities
+from loft.live.file_store import DiskStore
 from loft.live.store import LiveStore
-from tools.archive import Archive
-from tools.loft_paths import LoftPaths
-from tools.records import Person, Place
-from tools.store import DiskStore
+from loft.records.loft_paths import LoftPaths
+from loft.records.records import Person, Place
 
 ARCHIVE = LoftPaths.ARCHIVE_DIR
 

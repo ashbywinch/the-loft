@@ -12,9 +12,9 @@ import json
 
 import pytest
 
-from pipeline.evals.eval_scoring import score_page
-from pipeline.layout import Layout
-from tools.loft_paths import LoftPaths
+from loft.evals.eval_scoring import score_page
+from loft.pipeline.layout import Layout
+from loft.records.loft_paths import LoftPaths
 
 REFS = LoftPaths.WORK_DIR / "eval-htr" / "reference-lines.json"
 FLOOR = 0.55  # under the measured 0.68 — headroom for honest refusals

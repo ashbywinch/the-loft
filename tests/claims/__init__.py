@@ -1,1 +1,1 @@
-"""Tests for the review's claim model (`tools/claims/`)."""
+"""Tests for the review's claim model (`loft/review/`)."""

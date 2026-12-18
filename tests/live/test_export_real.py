@@ -15,12 +15,12 @@ from pathlib import Path
 
 import pytest
 
-from loft.live.export import HumanArchive
-from loft.live.migrate import migrate
-from loft.live.operational import OperationalBackup
+from loft.archive.export import HumanArchive
+from loft.archive.migrate import migrate
+from loft.archive.operational import OperationalBackup
+from loft.archive.verify import Projections, tree_digest
 from loft.live.store import LiveStore
-from loft.live.verify import Projections, tree_digest
-from tools.loft_paths import LoftPaths
+from loft.records.loft_paths import LoftPaths
 
 ARCHIVE = LoftPaths.ARCHIVE_DIR
 WORKSPACE = LoftPaths.WORKSPACE

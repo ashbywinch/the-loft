@@ -15,11 +15,11 @@ from typing import Any
 
 import pytest
 
+from loft.archive.import_claims import import_claims
 from loft.live.claim_row import ClaimOpening, ClaimState
 from loft.live.document_row import DocumentState
-from loft.live.import_claims import import_claims
 from loft.live.store import LiveStore
-from tools.records import Item, Session
+from loft.records.records import Item, Session
 
 
 @pytest.fixture(params=["sqlite", "memory"])

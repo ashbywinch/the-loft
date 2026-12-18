@@ -5,13 +5,13 @@ This is the plan only: the object model agreed first, then the typed
 scaffold, the missing surfaces, and the sequencing.
 
 **Status:** the rows foundation landed — the
-row library (`pipeline/rows/rows.py`), the per-stage typed schema loaders
-(`document/schemas.py`), the fixture (`tests/fixtures/page01-rows-gold/`),
+row library (`loft/document/rows/rows.py`), the per-stage typed schema loaders
+(`loft/document/schemas.py`), the fixture (`tests/fixtures/page01-rows-gold/`),
 and step 2's `Rows.from_words` (PR #64). Step 1 landed with it: the stage
-vocabulary (`document/stages.py` — the model's home per the layout below),
+vocabulary (`loft/document/stages.py` — the model's home per the layout below),
 the page statuses it names, and the Document artefact's contract
-(`document/schemas.py`'s `Document`/`DocumentLine`). The identity
-artefacts owed nothing: `tools/records.py` already carries their typed
+(`loft/document/schemas.py`'s `Document`/`DocumentLine`). The identity
+artefacts owed nothing: `loft/records/records.py` already carries their typed
 records and tables (`Person`, `Place`, `Org`, `Relationship`,
 `validate_identity`). Of the rest, step 4's drawing UI is mostly landed
 (PR #64); steps 3, 5 and 6 (the UR3 scan pickup, the portal, the stage-8
@@ -23,15 +23,15 @@ The object model names the objects; this names where the code lives.
 
 **Agreed placement, three homes:**
 
-1. **The document model lives in `document/`.** The records themselves —
+1. **The document model lives in `loft/document/`.** The records themselves —
    `Word`, `Row`, `Trace`, `Mark`, the geometry (`Rectangle`), `Transcript`,
    `RowTranscript` — each owning its invariants, with the typed loaders of
-   their wire shapes (`document/schemas.py`) beside them. A developer reads
+   their wire shapes (`loft/document/schemas.py`) beside them. A developer reads
    the model from the folder's listing alone.
-2. **The pipeline functionality lives in `pipeline/`** — particularly as it
+2. **The pipeline functionality lives in `loft/pipeline/`** — particularly as it
    is surfaced to the app. The chain driver, the store, the stage machinery
    (detection, rows, rendering, transcription), the model client, and the
-   API the app talks to (`pipeline/api/server.py`, `pipeline/api/sync.py`). The
+   API the app talks to (`loft/app/api/server.py`, `loft/pipeline/sync.py`). The
    pipeline is not a `tools/` item.
 3. **`tools/` is only for separate small command-line utilities.** The
    TECHSPEC-§12 list: thumbnails, index/archive rebuilds, archive checks,
@@ -40,24 +40,24 @@ The object model names the objects; this names where the code lives.
 
 **Folder size rule:** a folder that has grown too big for a human to read its
 list of files is split further — the pipeline splits into stage-group
-subpackages (`pipeline/detect/`, `pipeline/rows/`, `pipeline/transcribe/`,
-`pipeline/model/`, `pipeline/api/`, `pipeline/evals/`, and the chain driver +
-store at the `pipeline/` top), and its evals live under `pipeline/evals/`
+subpackages (`loft/pipeline/detect/`, `loft/document/rows/`, `loft/pipeline/transcribe/`,
+`loft/pipeline/model/`, `loft/app/api/`, `loft/evals/`, and the chain driver +
+store at the `loft/pipeline/` top), and its evals live under `loft/evals/`
 because evaluation is the chain's, not the tools drawer's.
 
 ### The move (mechanical, seams unchanged)
 
 | today | goes to |
 |---|---|
-| `tools/row.py` `tools/word.py` `tools/rectangle.py` `tools/trace.py` `tools/schemas.py` | `document/` — the model and its typed loaders |
-| `tools/pipeline.py` `tools/pipeline_store.py` `tools/registry.py` | `pipeline/` — the chain, its store, its registry |
-| `tools/reader.py` `tools/mark.py` `tools/ink.py` `tools/line.py` `tools/ruler.py` | `pipeline/detect/` |
-| `tools/rows.py` `tools/render.py` `tools/boxjig.py` `tools/page_visuals.py` | `pipeline/rows/` (boxjig folds into the traces validation as planned) |
-| `tools/transcripts.py` | `pipeline/transcribe/` |
-| `tools/vlm.py` `tools/vlm_cache.py` `tools/ai_client.py` | `pipeline/model/` |
-| `tools/ocr.py` `tools/classify.py` `tools/grouping.py` `tools/htr.py` `tools/layout*.py` | `pipeline/` — the per-stage model steps |
-| `tools/server.py` `tools/sync.py` `tools/auth.py` | `pipeline/api/` — the app's window |
-| `tools/eval_*.py` (the chain's) | `pipeline/evals/` |
+| `tools/row.py` `tools/word.py` `tools/rectangle.py` `tools/trace.py` `tools/schemas.py` | `loft/document/` — the model and its typed loaders |
+| `tools/pipeline.py` `tools/pipeline_store.py` `tools/registry.py` | `loft/pipeline/` — the chain, its store, its registry |
+| `tools/reader.py` `tools/mark.py` `tools/ink.py` `tools/line.py` `tools/ruler.py` | `loft/pipeline/detect/` |
+| `tools/rows.py` `tools/render.py` `tools/boxjig.py` `tools/page_visuals.py` | `loft/document/rows/` (boxjig folds into the traces validation as planned) |
+| `tools/transcripts.py` | `loft/pipeline/transcribe/` |
+| `tools/vlm.py` `tools/vlm_cache.py` `tools/ai_client.py` | `loft/pipeline/model/` |
+| `tools/ocr.py` `tools/classify.py` `tools/grouping.py` `tools/htr.py` `tools/layout*.py` | `loft/pipeline/` — the per-stage model steps |
+| `tools/server.py` `tools/sync.py` `tools/auth.py` | `loft/app/api/` — the app's window |
+| `tools/eval_*.py` (the chain's) | `loft/evals/` |
 
 `tools/` keeps only the small CLI utilities (archive stores, projection,
 `atomic`, `attestation`, `gates`, `loft_paths`, `pii_markers`, the
@@ -80,11 +80,11 @@ object:
 | 5 | Rows agreed | **Row** (the same object) | built from the traces; no separate step |
 | 6 | Proposed transcripts | **Document** — the transcript as line-based text with its boxes | draft state: the draft Document artifact — one schema for the Document, draft is a state, not a second type |
 | 7 | Agreed transcripts | **Document** (the same object) | agreed state: `ocr-confirmed/<doc>.txt` + the registry record |
-| 8 | Identities | **Person, Relationship, Place, Theme, Org** + mention-links | `IDENTITY_TABLES` in `tools/archive.py` |
+| 8 | Identities | **Person, Relationship, Place, Theme, Org** + mention-links | `IDENTITY_TABLES` in `loft/archive/archive.py` |
 
 Actors (reader, pipeline, server, page_visuals) are tools over these
 objects. The drawn-lines invariants (the A1–A7 checks that the traces
-and the boxes agree — currently `pipeline/boxjig.py`) are an ACTION of the
+and the boxes agree — currently `loft/pipeline/boxjig.py`) are an ACTION of the
 row layer, not a noun: the plan folds them into the row object's
 validation (`Rows.validate(traces)`) and renames the file away; a "jig"
 is not domain vocabulary and appears nowhere in the model.
@@ -171,7 +171,7 @@ portal's "Check the rows" queue — → `rows_adjusted` once the person's
 check is recorded (drawn lines, or the decision that none are needed).
 
 - The machine stages are run by the WORKER (a separate process — the
-  batch processor built on `pipeline/chain.py`), not by the web server.
+  batch processor built on `loft/pipeline/chain.py`), not by the web server.
 - The worker advances each page through the stages, writing each stage's
   artifact through its typed schema (atomic write-then-rename per the
   atomic-write rule), and stops at `rows_pending` — nothing human-looping
@@ -189,7 +189,7 @@ Two processes, clearly separated:
 
 - **The worker** — the batch processor (stages 1–6 machine steps). It
   never serves HTTP and never reads the user's input directly.
-- **The API server** (`pipeline/api/server.py`) — the front's only window: it
+- **The API server** (`loft/app/api/server.py`) — the front's only window: it
   reads the registry/archive (the portal items, the drafts) and accepts
   the user's writes (row adjustments, transcript confirmations,
   identifications), recording them through the typed seams. The row
@@ -210,11 +210,11 @@ Two processes, clearly separated:
 - **The front end** (the app) — reads the portal via the API and POSTs
   the user's decisions via the API; it holds no pipeline state.
 
-**The read stage transcribes the rows** (2026-10-07). `pipeline/chain.py`'s
+**The read stage transcribes the rows** (2026-10-07). `loft/pipeline/chain.py`'s
 `_read_pages` used to fill each row's text from the page guess's `.txt`, split
 into lines and indexed onto the rows in order — which put a sentence one row out
 wherever the rows and the text's lines ran differently. The rows' text now comes
-from `pipeline/transcribe/transcripts.py` (`Transcriber.transcribe`): the page's rows are
+from `loft/pipeline/transcribe/transcripts.py` (`Transcriber.transcribe`): the page's rows are
 numbered (one chip per row, at the end of the line it belongs to, in that row's
 own colour over its tinted band), the page goes to the model as short bands that
 each carry exactly their own rows, and any row the bands leave blank or doubled
@@ -226,9 +226,9 @@ returns nothing writes no `rows.json` at all: the marker rule, an artifact that
 looks done but is empty being worse than a page to re-run.
 
 Vocabulary, because two things are easy to confuse here: the DETECTOR reads a
-page — `pipeline/detect/reader.py`'s `Reading` is the fitted lines and split words that
+page — `loft/pipeline/detect/reader.py`'s `Reading` is the fitted lines and split words that
 `words.json` holds. A TRANSCRIPT is what a model says the writing says: one
-page's `Transcript` (`document/transcript.py`), each of its rows a
+page's `Transcript` (`loft/document/transcript.py`), each of its rows a
 `RowTranscript` (the rows it covers, its text, its kind, its injection target).
 
 **The bands are sized by height, and the height is measured** (2026-10-07).
@@ -236,7 +236,7 @@ page's `Transcript` (`document/transcript.py`), each of its rows a
 count now comes from the writing's own height and the tallest band the model
 reads at full resolution (`MAX_BAND_HEIGHT` = 856px) — the fewest bands that
 leave none taller than that, with a cut only where the rows leave a gap. The
-measurement (`pipeline/eval_band_size.py`, one production call per band) found two
+measurement (`loft/pipeline/eval_band_size.py`, one production call per band) found two
 separate effects: the whole writing on one image (2360px) lost the **bottom
 eight** row numbers — resolution, which is what bands are for — while a band's
 call can also come back **empty** at any size (the same 1286px bands read 41/41
@@ -269,8 +269,8 @@ sequenceDiagram
 
 ## Sequencing
 
-1. `document/stages.py` — the stage enum (object, artefact, human flag) +
-   the Document artefact's schema (`document/schemas.py`) + the page
+1. `loft/document/stages.py` — the stage enum (object, artefact, human flag) +
+   the Document artefact's schema (`loft/document/schemas.py`) + the page
    statuses aligned to the vocabulary. No behaviour change — the typed
    scaffold. **Landed.**
 2. `Rows.from_words` naming (the classmethod on the object) — a rename,
@@ -282,7 +282,7 @@ sequenceDiagram
    fixes wrong rows; the adjustments are already typed).
 5. The portal (hub extension + home's three doors).
 6. Stage 8 identification flow (depends on the portal routing).
-   **Landed (2026-10-29)** — the pass (`worker/src/identify/`, originally `pipeline/identify/`), the
+   **Landed (2026-10-29)** — the pass (`worker/src/identify/`, originally `loft/pipeline/identify/`), the
    confirmation seam and the `#/identify/<item>` surface; WORK-PLAN §1.6
    records what remains (relationships/themes/orgs).
 
@@ -300,7 +300,7 @@ technology out of that folder).
 A developer opening the repo without context must be able to name the
 stages, their objects, and their artefacts:
 
-- One stage vocabulary in code (`document/stages.py`) naming the stages UR1
+- One stage vocabulary in code (`loft/document/stages.py`) naming the stages UR1
   numbers 0–8, each with its object, its artefact, the contracts that carry
   it, and whether it needs human input.
 - The object model is authoritative: Mark, Word, Row, Trace, Document,

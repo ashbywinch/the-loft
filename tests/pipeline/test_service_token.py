@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from pipeline.api.service_token import ServiceToken
+from loft.app.api.service_token import ServiceToken
 
 
 def test_the_service_token_authorizes_only_the_matching_bearer() -> None:

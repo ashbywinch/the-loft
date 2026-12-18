@@ -13,17 +13,17 @@ from pathlib import Path
 
 import pytest
 
-from loft.live.export import DateTree, ExportError, HumanArchive, date_text
+from loft.archive.export import DateTree, ExportError, HumanArchive, date_text
+from loft.archive.migrate import migrate
+from loft.archive.operational import BackupError, OperationalBackup
+from loft.archive.verify import Projections, tree_digest
 from loft.live.identity_map import date_value
 from loft.live.items import ContentInput
-from loft.live.migrate import migrate
-from loft.live.operational import BackupError, OperationalBackup
 from loft.live.store import LiveStore
 from loft.live.tables import EventsTable
-from loft.live.verify import Projections, tree_digest
+from loft.records.loft_paths import LoftPaths
+from loft.records.records import Item, Relationship
 from tests.live.test_migrate import _fixture
-from tools.loft_paths import LoftPaths
-from tools.records import Item, Relationship
 
 
 def _migrated(tmp_path: Path) -> tuple[LiveStore, Path, Path, Path]:
@@ -261,7 +261,7 @@ def test_the_manifests_are_content_addressed_not_clock_addressed(tmp_path: Path)
 
 
 def _add_proposed_person(store: LiveStore) -> None:
-    from tools.records import Person
+    from loft.records.records import Person
 
     with store.change(actor="import") as change:
         change.people.save(Person.from_dict({"id": "p-2", "name": "Proposed Person", "status": "proposed"}))
@@ -269,7 +269,7 @@ def _add_proposed_person(store: LiveStore) -> None:
 
 def _add_thinking_session(store: LiveStore) -> str:
     """One import-review session whose assistant message carries reasoning."""
-    from tools.records import Session
+    from loft.records.records import Session
 
     session = Session.from_dict(
         {

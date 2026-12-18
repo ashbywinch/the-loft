@@ -318,6 +318,7 @@ envelope; the command is the internal outbox row the Worker writes.
 | `PUT /api/pages/{page_id}/row-texts` | `{texts: {ordinal: text}}` | `page.row_texts` |
 | `PUT /api/pages/{page_id}/correction` | `{lines: [...]}` | `page.correction` |
 | `PUT /api/pages/{page_id}/ticks` | `{ticks: [{ordinal, checked}]}` | `page.ticks` |
+| `POST /api/pages/{page_id}/reread-requests` | `{lines: [...]}` | `page.reread` |
 | `PUT /api/documents/{document_id}/review` | `{outcome: confirmed\|rejected\|deferred, note?}` | `document.review` |
 | `DELETE /api/documents/{document_id}/review` | — | `document.reopen` |
 | `PATCH /api/items/{item_id}/refs/{ref_id}` | `{decision: attested\|pending\|delete, basis, confidence}` | `identity.decide` |
@@ -346,13 +347,27 @@ it, the command is a no-op and marked applied. The apply writes the rotated
 derivative, then one transaction updates the page and the row set (rotation
 and boxes); the text re-read follows. The rule is `03` §16.16.
 
+`POST /api/pages/{page_id}/reread-requests` is the state-plus-model write:
+the publisher must have released the page's reading (with its words) and view
+image. The request carries the reviewer's drawn row lines and `If-Match`; the
+Worker builds the corrected rows with the shared TS row-adjust engine, reads
+the one published view image (`media/<sha>`) and calls the VLM with the
+corrected row bands, then queues `page.reread` with `{lines, texts}` and
+`base_version` = the published page revision. No original is read or served.
+The command apply is one base-guarded change on the laptop: it rebuilds the
+rows with `Rows.adjust` from its own words, checks the texts cover rows
+`1..N` exactly, and records the drawn-lines blob and the new reading
+(`box_source: rows-adjusted`, `corrected` = the blob's sha, rows `human`) in
+the same transaction — a stale command parks and leaves a later human
+correction untouched.
+
 **Headers and responses.**
 
 - `Idempotency-Key: <uuid>` on every write. A retry with the same key
   returns the first result; it never writes a second command.
 - `If-Match: "<version>"` on a state write. The Worker compares it with the
   published entity version (the page's `revision` for a page's row texts,
-  correction or ticks); a mismatch is `412 Precondition Failed`.
+  correction, ticks or remote re-read); a mismatch is `412 Precondition Failed`.
 - `202 Accepted` plus `Location: /api/operations/{id}`. The laptop applies
   asynchronously; `GET /api/operations/{id}` reports `pending`, `applied` or
   `parked`, with the reason. The request never waits for the laptop.
@@ -415,20 +430,28 @@ The Worker runs the model-driven flows while the laptop is off:
 
 | Flow | Context | Result |
 |---|---|---|
-| **Import-review chat** | the conversation + the published facts (objects, transcripts, identity tables); a read-only tool set (get person/place/item, search, get document/transcript) | messages and decisions, queued as commands |
+| **Import-review chat** | the conversation + the published facts (objects, transcripts, identity tables); a read-only tool set (get person/place/item, search, get loft/document/transcript) | messages and decisions, queued as commands |
 | **Memory-capture chat** | the narrator's page, the current draft, the published facts | messages and the memory draft/save, queued |
 | **Identify** | the document's transcript + the published identity tables; no scan | proposed people/places, queued |
-| **Remote re-read** | the reviewer's drawn lines + the published words; the view image; the row boxes | the corrected rows' text, queued |
+| **Remote re-read** | the reviewer's drawn lines + the published reading words; the view image; the corrected row bands | the corrected rows' text, queued as `page.reread` |
 
 **Identify reads the transcript.** The scan is not sent; the transcript is
 the evidence.
 
-**The remote re-read.** The app sends the drawn lines and the published
-words; the shared TS row-adjust module (the same rules as `Rows.adjust`)
-builds the corrected rows; the app crops the row bands from the view image;
-the Worker calls the VLM for the rows; the result queues for the laptop. The
-initial row generation and transcription stay on the laptop; only the re-read
-of an already-published page runs on the Worker.
+**The remote re-read.** The app sends the drawn lines (`POST
+/api/pages/{page_id}/reread-requests`, `Idempotency-Key` and `If-Match`);
+the Worker reads the page's published reading (width, height and words) from
+the current release, applies the drawn lines with the shared TS row-adjust
+module (the same rules as `Rows.adjust`) to build the corrected rows, and
+reads the one published view image from R2 `media/<sha>` — the same image
+`/img/<sha>` serves. One multimodal call carries the view image and the
+corrected row bands (normalized 0–1000) and returns the per-row text. The
+result queues a `page.reread` command (`{lines, texts}`) for the laptop; the
+laptop rebuilds the rows with the domain `Rows.adjust` over its own words,
+re-validates the text coverage and applies the correction and reading in one
+base-guarded change. The initial row generation and transcription stay on
+the laptop; only the re-read of an already-published page runs on the Worker.
+No original is requested, read or served by the route.
 
 **The facts are the last published release.** The Worker sees the current
 dated release, not the live DB; the UI shows `published_at`. The
@@ -439,9 +462,10 @@ reviewer checks rows on. The one-page comparison (view vs original, per-row
 text) is the gate; if the view is not good enough, the page waits for the
 laptop. There is no second, higher-resolution review tier.
 
-**The prompts and engine.** The review and identification prompt text, tool
-loop and identification resolution live once in TypeScript on the Worker:
-`worker/src/review/`, `worker/src/identify/`, and their prompt JSON files.
+**The prompts and engine.** The review, identification and remote re-read
+prompt text, tool loop, identification resolution and row re-read live once
+in TypeScript on the Worker: `worker/src/review/`, `worker/src/identify/`,
+`worker/src/reread/`, and their prompt JSON files.
 The one static front end calls the Worker's chat/identify routes directly
 wherever it is served; there is no local front end implementation, local
 runtime, bridge or second engine. The laptop's Python service is only the

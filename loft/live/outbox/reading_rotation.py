@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from typing import Any
 
-from document.rectangle import Rectangle
-from pipeline.rows_reading import RowsReading
+from loft.document.rectangle import Rectangle
+from loft.records.rows_reading import RowsReading
 
 
 def rotate_reading(reading: RowsReading, steps: int) -> RowsReading:

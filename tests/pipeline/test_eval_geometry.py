@@ -13,10 +13,10 @@ from __future__ import annotations
 
 import pytest
 
-from pipeline.evals.eval_geometry import measure, synthetic_letter, synthetic_postcard
-from pipeline.layout import Layout
-from tools.gates import validate_layout
-from tools.text import normalize
+from loft.evals.eval_geometry import measure, synthetic_letter, synthetic_postcard
+from loft.pipeline.gates import validate_layout
+from loft.pipeline.layout import Layout
+from loft.pipeline.text import normalize
 
 pytestmark = pytest.mark.eval
 

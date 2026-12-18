@@ -115,7 +115,7 @@ makes it from the previous:
   not interleaved.
 - **`DocumentFacts`** — the document's title, date and precision: the facts an
   item cannot exist without, and only the reviewer knows them
-  (`document/document_facts.py`). One record and one wire shape (`title`,
+  (`loft/document/document_facts.py`). One record and one wire shape (`title`,
   `date`, `date_precision`) — the page approval, the document confirmation, the
   boundary record and the drafts payload all read it, so a fact is stated once.
 - **Page references are stable and verified**: a document references its
@@ -172,7 +172,7 @@ the drawn lines. Rows carry no verdicts.
 
 ## The review's claims
 
-The review's unit of work is the **`Claim`** (`tools/claims/claim.py`): one
+The review's unit of work is the **`Claim`** (`loft/review/claim.py`): one
 assertion a document or the family makes that the archive might hold, the
 **`Evidence`** that makes it exist, and the phase it has reached — identity →
 disposition → population → closed. `next_question()` is the walk's one rule
@@ -195,10 +195,10 @@ surface the copy for each phase so the conversation's wording has one owner.
 - **`Disposition`** is the family's decision — attested / estimated / pending
   / excluded, a guess carrying their words as its basis. **`Detail`** is one
   remembered thing, attributed and dated.
-- **`ClaimQueue`** (`tools/claims/queue.py`) is the conversation: the current
+- **`ClaimQueue`** (`loft/review/queue.py`) is the conversation: the current
   claim first, the seeded document claims behind it, and a claim's fan-out
   pushed to the front (depth-first). The transcript type stays
-  `Session`/`Attempt`/`Message` (`tools/records.py`).
+  `Session`/`Attempt`/`Message` (`loft/records/records.py`).
 
 ## The scan, the page and the document
 
@@ -223,7 +223,7 @@ person↔item ("owned"), theme↔item (curated), and any other pair — the
 confirmed | rejected` — with `basis_json` holding the basis and confidence;
 the review responses map through `05` §18.2 and `estimated` is a display. No `Entities` collection class: the
 collections are per type and the **`Records`** class exposes them
-(people, places, orgs, items, themes); `tools/memory.py`'s `Knowledge`
+(people, places, orgs, items, themes); `loft/archive/memory.py`'s `Knowledge`
 is not a second view. The record classes move into a `loft/records/` package, one
 class per file named after the class. `ReviewChat` reads a `Memory` or
 a `Document` with the raw projection as its facts context (through
@@ -282,13 +282,13 @@ Keep list (true nouns, no change): `Colour`, `CropWindow`, `SplitCase`,
 
 ## Settled — the word/row model: one implementation
 
-One implementation: the `document/` package's `Page`, `Word`, `Row`,
+One implementation: the `loft/document/` package's `Page`, `Word`, `Row`,
 `Verdict` and `Rectangle`, one class per file. `tools/boxrows.py` is
 retired. The local-smallness step (`_split_by_size`) stays.
 
 ## Settled — the word/row model's home: a `Document` package
 
-The document-side model is the `document/` package, one class per file:
+The document-side model is the `loft/document/` package, one class per file:
 `Page`, `Word`, `Row`, `Verdict`, `Rectangle`, and `Document`. The
 `Document` class owns the grouping (a page opens a document at a
 greeting, closes it at a sign-off); the review confirms it.

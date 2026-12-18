@@ -15,8 +15,8 @@ from loft.live.identity.merge import Merge, MergePayload, merge_record
 from loft.live.identity_map import BasisKinds, basis_after, renders_estimated
 from loft.live.repository import Repository
 from loft.live.tables import PeopleTable
-from tools.gone_person import GonePerson
-from tools.records import Person
+from loft.records.gone_person import GonePerson
+from loft.records.records import Person
 
 if TYPE_CHECKING:
     from loft.live.change import Change

@@ -117,8 +117,8 @@ out. The procedure is in `docs/TECHSPEC/07-exports.md` §17.9.
 ## Layout
 
 - `app/` — the web app (vanilla ES modules; screens land with the prototype)
-- `document/` — the document model (the records and their typed loaders);
-- `pipeline/` — the ingest chain, its detect/rows/transcribe/model/api stage groups, and its evals;
+- `loft/document/` — the document model (the records and their typed loaders);
+- `loft/pipeline/` — the ingest chain, its detect/rows/transcribe/model/api stage groups, and its evals;
 - `tools/` — small command-line utilities: the archive object model (`archive`, `store`, `records`,
   `derive`), the publish pipeline (`publish`), the story assessor
   (`elicitation`), the import scripts (`import_*`), GEDCOM export/import

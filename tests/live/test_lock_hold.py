@@ -12,15 +12,15 @@ import sqlite3
 from pathlib import Path
 from typing import override
 
+from loft.archive.operational import OperationalBackup
 from loft.live.adopt_writes import AdoptWrites
 from loft.live.lock_probe import lock_held
-from loft.live.operational import OperationalBackup
-from loft.live.stage_writes import StageWrites
 from loft.live.store import LiveStore
-from pipeline.batch_record import BatchRecord
-from pipeline.chain import BatchRun
-from pipeline.page_classification import PageClassification
-from tools.records import Person
+from loft.pipeline.chain import BatchRun
+from loft.pipeline.stage_writes import StageWrites
+from loft.records.batch_record import BatchRecord
+from loft.records.page_classification import PageClassification
+from loft.records.records import Person
 
 
 def test_the_change_lock_is_released_when_a_model_call_runs(tmp_path: Path) -> None:

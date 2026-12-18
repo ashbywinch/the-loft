@@ -16,7 +16,7 @@ from loft.live.identity.json_column import json_column
 from loft.live.identity.kind import Kind
 from loft.live.person_row import RowPosition
 from loft.live.tables import RelationshipsTable
-from tools.records import Relationship
+from loft.records.records import Relationship
 
 
 def relationship_id(record: Relationship) -> str:

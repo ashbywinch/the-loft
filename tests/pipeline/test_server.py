@@ -19,21 +19,21 @@ from typing import Any, override
 import pytest
 from PIL import Image
 
+from loft.app.api import auth
+from loft.app.api.account_mirror import AccountMirror
+from loft.app.api.remote_account import RemoteAccount
+from loft.app.api.remote_accounts import RemoteAccounts
+from loft.app.api.server import ServerConfig, create_server
+from loft.app.api.session_user import SessionUser
+from loft.archive.archive import Archive
+from loft.archive.import_identity import sync_from_archive
 from loft.live.claim_row import ClaimOpening
-from loft.live.import_identity import sync_from_archive
+from loft.live.file_store import ImmutableStoreError, MemoryStore
+from loft.live.registry import load_batch
 from loft.live.store import LiveStore
-from pipeline.api import auth
-from pipeline.api.account_mirror import AccountMirror
-from pipeline.api.remote_account import RemoteAccount
-from pipeline.api.remote_accounts import RemoteAccounts
-from pipeline.api.server import ServerConfig, create_server
-from pipeline.api.session_user import SessionUser
-from pipeline.api.sync import Outbox
-from pipeline.identification import Identification
-from pipeline.registry import load_batch
-from tools.archive import Archive
-from tools.records import Person, Place, validate_identity
-from tools.store import ImmutableStoreError, MemoryStore
+from loft.pipeline.identification import Identification
+from loft.pipeline.sync import Outbox
+from loft.records.records import Person, Place, validate_identity
 
 
 def make_app_data(tmp_path: Path) -> Path:
@@ -103,7 +103,7 @@ class ServerFixture:
         # the identity seam: the archive's people carry the
         # verified Google accounts; the capture API resolves the narrator
         # from the session, never from the client
-        from tools.archive import Archive
+        from loft.archive.archive import Archive
 
         self.archive = Archive(store)
         self.archive.save_identity(
@@ -161,8 +161,8 @@ class ServerFixture:
         else:
             raise RuntimeError("uvicorn did not bind a port")
         # a signed-in session for the capture API — the verified Google account
-        from pipeline.api import auth
-        from pipeline.api.session_user import SessionUser
+        from loft.app.api import auth
+        from loft.app.api.session_user import SessionUser
 
         user = SessionUser("alex@example.com", "Alex Hale", "")
         self.cookie = f"{auth.GoogleOAuth.COOKIE_NAME}={auth.session_cookie(user)}"
@@ -517,7 +517,7 @@ def test_delete_tombstones_a_draft_and_drops_it_from_the_projection(server: Serv
     assert del_body["ok"] is True
 
     # the sidecar chain grew a tombstone — the newest version says deleted
-    from tools.archive import Archive
+    from loft.archive.archive import Archive
 
     arc = Archive(server.store)
     versions = arc._sidecar_versions(story_id)
@@ -616,7 +616,7 @@ def test_a_live_account_must_be_invited_and_resolves_to_its_person(
     import json as _json
     import logging
 
-    from tools.records import Person
+    from loft.records.records import Person
 
     live = live_server.live
     assert live is not None
@@ -778,7 +778,7 @@ def test_a_cross_site_write_without_the_token_is_refused(server: ServerFixture) 
 def test_a_write_over_the_body_cap_is_refused(server: ServerFixture) -> None:
     """The cap answers from the declared length before any body bytes are
     read or buffered."""
-    from pipeline.api.server import _Routes
+    from loft.app.api.server import _Routes
 
     token = auth.csrf_token_from_cookie(server.cookie)
     assert token is not None
@@ -800,7 +800,7 @@ def test_a_write_over_the_body_cap_is_refused(server: ServerFixture) -> None:
 def test_a_chunked_write_is_capped_and_a_small_one_is_handled(server: ServerFixture) -> None:
     """`Transfer-Encoding: chunked` has no Content-Length; the middleware
     enforces the cap on the streamed bytes and hands a small body downstream."""
-    from pipeline.api.server import _Routes
+    from loft.app.api.server import _Routes
 
     token = auth.csrf_token_from_cookie(server.cookie)
     assert token is not None
@@ -870,7 +870,7 @@ def test_a_chunked_write_is_capped_and_a_small_one_is_handled(server: ServerFixt
 
 
 def test_the_sign_in_endpoint_is_rate_limited(server: ServerFixture) -> None:
-    from pipeline.api.rate_limiter import RateLimiter
+    from loft.app.api.rate_limiter import RateLimiter
 
     for _ in range(RateLimiter.MAX_REQUESTS):
         status, _ = server.get("/api/auth/login")
@@ -1955,7 +1955,7 @@ def test_serve_app_factory_builds_from_the_environment(tmp_path: Path) -> None:
     app_data = make_app_data(tmp_path)
     (tmp_path / "archive").mkdir()
 
-    from tools.cli import serve_app
+    from loft.cli.cli import serve_app
 
     app = serve_app(
         _env={
@@ -1975,8 +1975,8 @@ def test_sync_rotate_accepts_the_desired_zero(server: ServerFixture) -> None:
 
     from PIL import Image
 
-    from pipeline.detection import Detection
-    from pipeline.layout import build_layout
+    from loft.pipeline.detection import Detection
+    from loft.pipeline.layout import build_layout
 
     _seed_sync_batch(server)
     oriented = server.work_dir / "adopt-0001" / "oriented"
@@ -2005,9 +2005,9 @@ def test_sync_reread_retries_a_failed_re_read_without_reorienting(tmp_path: Path
 
     from PIL import Image
 
-    from pipeline.api.sync import page_job_state, set_page_job
-    from pipeline.detection import Detection
-    from pipeline.layout import build_layout
+    from loft.pipeline.detection import Detection
+    from loft.pipeline.layout import build_layout
+    from loft.pipeline.sync import page_job_state, set_page_job
 
     fixture = ServerFixture(make_app_data(tmp_path), MemoryStore(), _reprocess=lambda b, p: None)
     _seed_sync_batch(fixture)
@@ -2081,8 +2081,8 @@ def _seed_live_row_page(fixture: ServerFixture) -> None:
     from loft.live.adopt_writes import batch_state_of, scans_of
     from loft.live.document_writes import DocumentWrites
     from loft.live.page_row import PageState
-    from pipeline.boundary import Boundary
-    from pipeline.rows_reading import RowsReading
+    from loft.records.boundary import Boundary
+    from loft.records.rows_reading import RowsReading
 
     _seed_row_page(fixture)
     live = fixture.live
@@ -2150,8 +2150,8 @@ def test_a_live_row_adjustment_on_a_page_outside_the_store_is_a_conflict(live_se
 
 def _other_cookie() -> str:
     """The fixture's second family account."""
-    from pipeline.api import auth
-    from pipeline.api.session_user import SessionUser
+    from loft.app.api import auth
+    from loft.app.api.session_user import SessionUser
 
     return f"{auth.GoogleOAuth.COOKIE_NAME}={auth.session_cookie(SessionUser('other@example.com', 'Other', ''))}"
 
@@ -2259,9 +2259,9 @@ def test_live_review_routes_read_the_rows_not_the_work_tree(live_server: ServerF
     from loft.live.document_writes import DocumentWrites
     from loft.live.page_row import PageState
     from loft.live.page_writes import PageWrites
-    from pipeline.batch_record import BatchRecord
-    from pipeline.boundary import Boundary
-    from pipeline.rows_reading import RowsReading
+    from loft.records.batch_record import BatchRecord
+    from loft.records.boundary import Boundary
+    from loft.records.rows_reading import RowsReading
 
     live = live_server.live
     assert live is not None
@@ -2469,8 +2469,8 @@ def test_a_categorised_page_that_no_later_stage_has_touched_is_classified(server
     )
     (server.work_dir / "adopt-0001" / "ocr-guess" / "p1.rows.json").unlink()  # no reading: nothing later ran
     (server.work_dir / "adopt-0001" / "ocr-guess" / "p1.words.json").unlink()
-    from document.stages import PageStatus
-    from pipeline.api.sync import BatchReadings
+    from loft.document.stages import PageStatus
+    from loft.pipeline.sync import BatchReadings
 
     readings = BatchReadings(server.work_dir, "adopt-0001")
     assert readings.page_status("p1.jpg") is PageStatus.CLASSIFIED

@@ -197,7 +197,7 @@ change cannot move a judgement.
 
 **Never retry through a response cache.** A cached completion replays the
 failure. The model client sends the gateway's cache-bypass header on a retry
-and on a measurement (`AIClient(fresh=True)`, `pipeline/model/http_headers.py`);
+and on a measurement (`AIClient(fresh=True)`, `loft/pipeline/model/http_headers.py`);
 a run whose log shows a cache hit is not a measurement.
 
 ## Gates

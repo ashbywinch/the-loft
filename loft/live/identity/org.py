@@ -11,7 +11,7 @@ from loft.live.identity.json_column import json_column
 from loft.live.identity.kind import Kind
 from loft.live.person_row import RowPosition
 from loft.live.tables import OrgsTable
-from tools.records import Org
+from loft.records.records import Org
 
 
 def _values(org: Org, position: RowPosition) -> tuple[Any, ...]:

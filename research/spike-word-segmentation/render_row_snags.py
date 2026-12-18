@@ -14,13 +14,13 @@ from pathlib import Path
 
 from PIL import Image
 
-from document.page_size import PageSize
-from document.rectangle import Rectangle
-from document.word import Word
-from pipeline.rows.page_visuals import CaptionSheet, PagePainter
-from pipeline.rows.rows import MapView, Row, Rows, render_map
-from tools.numbering_box import Box
-from tools.word_numbering import numbered_order
+from loft.document.page_size import PageSize
+from loft.document.rectangle import Rectangle
+from loft.document.rows.page_visuals import CaptionSheet, PagePainter
+from loft.document.rows.rows import MapView, Row, Rows, render_map
+from loft.document.word import Word
+from loft.pipeline.numbering_box import Box
+from loft.pipeline.word_numbering import numbered_order
 
 SCAN = Path("/run/media/ashby/One Touch/Loft/work/adopt-20260813-201004/oriented/page-01.jpg")
 

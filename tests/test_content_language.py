@@ -12,7 +12,7 @@ from typing import Any
 
 import pytest
 
-from tools.loft_paths import LoftPaths
+from loft.records.loft_paths import LoftPaths
 
 REPO = Path(__file__).resolve().parent.parent
 
@@ -39,7 +39,7 @@ FILES = [
 
 def _latest(paths: list[Path]) -> Path:
     """The highest-version file — item.json is version 1, item-2.json version
-    2, … (mirrors tools/archive.py's resolution)."""
+    2, … (mirrors loft/archive/archive.py's resolution)."""
     best: tuple[int, Path] | None = None
     for p in paths:
         m = re.search(r"(\d+)\.json$", p.name)

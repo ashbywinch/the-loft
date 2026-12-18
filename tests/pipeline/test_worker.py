@@ -25,12 +25,12 @@ from watchfiles import Change
 from loft.live.adopt_writes import AdoptWrites
 from loft.live.job_row import JobState
 from loft.live.protocols import JobSurface
+from loft.live.registry import RegistryError, load_batch
 from loft.live.store import LiveStore
-from pipeline.batch_record import BatchRecord
-from pipeline.reconcile import Plan, Reconciler
-from pipeline.registry import RegistryError, load_batch
-from pipeline.worker import Worker
-from tools.loft_paths import LoftPaths
+from loft.pipeline.reconcile import Plan, Reconciler
+from loft.pipeline.worker import Worker
+from loft.records.batch_record import BatchRecord
+from loft.records.loft_paths import LoftPaths
 
 
 def _pile(scan_area: Path, name: str = "scan-20261027-1200", pages: int = 2) -> Path:

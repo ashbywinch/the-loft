@@ -30,7 +30,7 @@ from loft.live.tables import (
     SearchTable,
     SyncStateTable,
 )
-from tools.search_documents import SearchDocument, query_terms
+from loft.records.search_documents import SearchDocument, query_terms
 
 if TYPE_CHECKING:
     from loft.live.store import LiveStore

@@ -18,15 +18,15 @@ from typing import Any, override
 
 import pytest
 
-from loft.live.export.archive_view import ArchiveView
+from loft.archive.archive import Archive
+from loft.archive.export.archive_view import ArchiveView
+from loft.archive.projection import projection_json
+from loft.live.file_store import DiskStore
 from loft.live.items import ContentInput
 from loft.live.search import SearchSource
 from loft.live.store import LiveStore
-from tools.archive import Archive
-from tools.projection import projection_json
-from tools.records import Item, Person, Place
-from tools.store import DiskStore
-from tools.theme import Theme
+from loft.records.records import Item, Person, Place
+from loft.records.theme import Theme
 
 PEOPLE = (
     Person.from_dict({"id": "p-aria", "name": "Aria Barlow", "aliases": ["Gran"], "bio": "Wrote weekly letters."}),

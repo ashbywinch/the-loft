@@ -21,12 +21,12 @@ from collections.abc import Mapping
 from dataclasses import replace
 from pathlib import Path
 
-from document.stages import PageStatus
+from loft.document.stages import PageStatus
 from loft.live.batch_row import BatchState, ScanState, page_id_of
 from loft.live.page_row import PageState
 from loft.live.protocols import BatchStore
-from pipeline.batch_record import BatchRecord
-from pipeline.registry import list_batches
+from loft.live.registry import list_batches
+from loft.records.batch_record import BatchRecord
 
 
 class AdoptWrites:

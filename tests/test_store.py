@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from tools.store import DiskStore, ImmutableStoreError, MemoryStore, StoreError
+from loft.live.file_store import DiskStore, ImmutableStoreError, MemoryStore, StoreError
 
 
 def test_memory_store_writes_new_files() -> None:
@@ -72,7 +72,7 @@ def test_atomic_write_publishes_the_umask_derived_mode(tmp_path: Path) -> None:
     # with concurrent writers (review, 2026-08-15: a zeroed process umask
     # publishes 0o666 in an intimate archive). The kernel-umask mode at
     # creation is both.
-    from tools.atomic import atomic_write
+    from loft.live.atomic import atomic_write
 
     target = tmp_path / "a.json"
     atomic_write(target, "v1")
@@ -87,7 +87,7 @@ def test_atomic_write_flushes_the_directory_entry(tmp_path: Path) -> None:
     when its directory is fsynced — the rename's own flush. On a platform
     that cannot open a directory this raises rather than publishing a file
     whose durability it cannot promise."""
-    from tools.atomic import _fsync_directory, atomic_write
+    from loft.live.atomic import _fsync_directory, atomic_write
 
     atomic_write(tmp_path / "a.json", "v1")
     _fsync_directory(tmp_path)  # the call atomic_write makes after the rename

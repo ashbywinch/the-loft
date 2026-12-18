@@ -25,9 +25,9 @@ from typing import Any
 
 import pytest
 
-from tools.attestation import attested_edge_gaps
-from tools.loft_paths import LoftPaths
-from tools.records import Person, Relationship
+from loft.archive.attestation import attested_edge_gaps
+from loft.records.loft_paths import LoftPaths
+from loft.records.records import Person, Relationship
 
 
 def _latest(paths: list[Path]) -> Path:

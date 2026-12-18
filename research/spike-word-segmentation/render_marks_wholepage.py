@@ -20,13 +20,13 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from PIL import Image
 
-from document.colour import Colour
-from document.rectangle import Rectangle
-from pipeline.detect.mark import Components, find_marks
-from pipeline.detect.reader import artifacts, ink_mask
-from pipeline.rows.page_visuals import PagePainter
-from tools.numbering_box import Box
-from tools.word_numbering import draw_numbering, number_words, place_numbering
+from loft.document.colour import Colour
+from loft.document.detect.mark import Components, find_marks
+from loft.document.rectangle import Rectangle
+from loft.document.rows.page_visuals import PagePainter
+from loft.pipeline.detect.reader import artifacts, ink_mask
+from loft.pipeline.numbering_box import Box
+from loft.pipeline.word_numbering import draw_numbering, number_words, place_numbering
 
 SCAN = Path("/run/media/ashby/One Touch/Loft/work/adopt-20260813-201004/oriented/page-01.jpg")
 if not SCAN.exists():

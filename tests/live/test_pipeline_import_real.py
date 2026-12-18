@@ -15,13 +15,13 @@ from typing import Any
 
 import pytest
 
-from loft.live.import_identity import import_identities
-from loft.live.import_items import import_items
-from loft.live.import_pipeline import import_pipeline
+from loft.archive.import_identity import import_identities
+from loft.archive.import_items import import_items
+from loft.archive.import_pipeline import import_pipeline
+from loft.live.pipeline_store import PipelineStore
+from loft.live.registry import list_batches
 from loft.live.store import LiveStore
-from pipeline.registry import list_batches
-from pipeline.store import PipelineStore
-from tools.loft_paths import LoftPaths
+from loft.records.loft_paths import LoftPaths
 
 WORKSPACE = LoftPaths.WORKSPACE
 REGISTRY = LoftPaths.REGISTRY_DIR

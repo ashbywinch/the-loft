@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from tools.fold import fold
+from loft.records.fold import fold
 
 
 def test_fold_lowercases_and_strips_diacritics() -> None:

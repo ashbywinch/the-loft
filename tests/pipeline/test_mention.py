@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import pytest
 
-from pipeline.mention import Mention
+from loft.pipeline.mention import Mention
 
 
 def test_a_mention_round_trips_its_wire_record() -> None:

@@ -1,5 +1,6 @@
 /** One word on the page: its rectangle and its measurements. */
 
+import { finiteNumber, optionalFiniteNumber } from "./numeric";
 import { Rectangle } from "./rectangle";
 
 export interface WordMeasurements {
@@ -78,16 +79,23 @@ export class Word {
         throw new Error(`word record missing [${missing.sort().join(", ")}] — not a raw word record`);
       }
     }
-    const baseline = value.baseline;
-    const waistline = value.waistline;
-    const line = value.line;
+    const line = optionalFiniteNumber(value.line, "line");
+    if (line !== null && !Number.isInteger(line)) {
+      throw new Error(`line must be an integer: ${String(value.line)}`);
+    }
     const fontSize = value.font_size;
-    return new Word(Number(value.x0), Number(value.y0), Number(value.x1), Number(value.y1), {
-      baseline: baseline === null || baseline === undefined ? null : Number(baseline),
-      waistline: waistline === null || waistline === undefined ? null : Number(waistline),
-      line: line === null || line === undefined ? null : Number(line),
-      fontSize: fontSize === undefined || fontSize === null ? 0 : Number(fontSize),
-    });
+    return new Word(
+      finiteNumber(value.x0, "x0"),
+      finiteNumber(value.y0, "y0"),
+      finiteNumber(value.x1, "x1"),
+      finiteNumber(value.y1, "y1"),
+      {
+        baseline: optionalFiniteNumber(value.baseline, "baseline"),
+        waistline: optionalFiniteNumber(value.waistline, "waistline"),
+        line,
+        fontSize: fontSize === undefined || fontSize === null ? 0 : finiteNumber(fontSize, "font_size"),
+      },
+    );
   }
 
   toDict(): Record<string, unknown> {

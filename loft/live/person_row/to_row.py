@@ -6,7 +6,7 @@ import json
 from typing import Any
 
 from loft.live.person_row.row_position import RowPosition
-from tools.records import Person
+from loft.records.records import Person
 
 
 def to_row(person: Person, position: RowPosition) -> tuple[Any, ...]:

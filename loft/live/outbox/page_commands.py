@@ -7,12 +7,12 @@ from dataclasses import replace
 from datetime import UTC, datetime
 from typing import Any
 
-from document.row_adjustments import RowAdjustments
+from loft.document.row_adjustments import RowAdjustments
 from loft.live.errors import Conflict, StaleVersion
 from loft.live.outbox.command_request import CommandRequest
 from loft.live.outbox.reading_rotation import rotate_reading
 from loft.live.page_row import PageState, RowCheck
-from pipeline.rows_reading import RowsReading
+from loft.records.rows_reading import RowsReading
 
 ROTATIONS = frozenset({0, 90, 180, 270})
 

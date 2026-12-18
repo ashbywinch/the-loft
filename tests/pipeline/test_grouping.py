@@ -9,9 +9,9 @@ from __future__ import annotations
 
 import pytest
 
-from document.page_size import PageSize
-from pipeline.grouping import GroupingScorer, first_page_number, score_boundaries
-from pipeline.page_flag import PageFlag
+from loft.document.page_size import PageSize
+from loft.pipeline.grouping import GroupingScorer, first_page_number, score_boundaries
+from loft.records.page_flag import PageFlag
 
 
 def _kinds(*entries: tuple[str, str]) -> dict[str, str]:

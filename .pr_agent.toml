@@ -48,7 +48,7 @@ repo_context_files = [
 [pr_reviewer]
 # A push reviews the commits since the last review (`/review -i`, set below),
 # not the whole diff again. Coverage is proved by the gate's comment rule
-# (pipeline/evals/check_review_posted.py): a guide naming the head sha, a guide
+# (loft/evals/check_review_posted.py): a guide naming the head sha, a guide
 # posted or edited after this run started, the bot's own "Incremental Review
 # Skipped" (nothing changed since the last review), or a human /skip. The
 # comment is the signal, not the check run: the pinned action publishes a check

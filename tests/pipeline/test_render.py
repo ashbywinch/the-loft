@@ -13,12 +13,12 @@ import numpy as np
 import pytest
 from PIL import Image
 
-from document.point import Point
-from document.rectangle import Rectangle
-from document.row import Row
-from document.word import Word
-from pipeline.detect.mark import WordGeometry
-from pipeline.rows.render import render_rows
+from loft.document.detect.mark import WordGeometry
+from loft.document.point import Point
+from loft.document.rectangle import Rectangle
+from loft.document.row import Row
+from loft.document.rows.render import render_rows
+from loft.document.word import Word
 
 SPACING = 67.6
 
@@ -36,7 +36,7 @@ def test_rendered_waistline_is_above_the_baseline() -> None:
     """The reviewer caught the swap: green (waistline) must sit ABOVE red
     (baseline) on the page - a property of the DRAWN lines, checked by the
     library's own audit, not by eyes."""
-    from pipeline.rows.page_visuals import PagePainter, audit_geometry, measure_words
+    from loft.document.rows.page_visuals import PagePainter, audit_geometry, measure_words
 
     page = _painted_page()
     boxes = [(60.0, 100.0, 160.0, 140.0)]
@@ -52,8 +52,8 @@ def test_rendered_waistline_is_above_the_baseline() -> None:
 
 
 def test_an_overridden_line_draws_where_told() -> None:
-    from pipeline.detect.mark import WordGeometry
-    from pipeline.rows.page_visuals import PagePainter, audit_geometry
+    from loft.document.detect.mark import WordGeometry
+    from loft.document.rows.page_visuals import PagePainter, audit_geometry
 
     page = _painted_page()
     boxes = [(60.0, 100.0, 160.0, 140.0)]
@@ -92,7 +92,7 @@ def _detector_scaled(letter: dict) -> tuple[Image.Image, list, list, float]:
     """The letter at the detector's scale: ink canvas, words and strokes
     all divided by SCALE — the coordinate space of the committed marks,
     so the drawing pins run on the fixture without the scan."""
-    from pipeline.detect.mark import Components
+    from loft.document.detect.mark import Components
 
     canvas = _fixture_ink_canvas()
     scale = float(Components.SCALE)
@@ -106,7 +106,7 @@ def test_the_row16_tail_drawing_is_pinned(letter: dict) -> None:
     carry the third-from-the-end's lines (3106/3121 — 1553/1560.5 at the
     detector scale). The drawing must keep producing exactly that, over the
     committed marks' ink."""
-    from pipeline.rows.page_visuals import FocusStrip, PagePainter, audit_geometry
+    from loft.document.rows.page_visuals import FocusStrip, PagePainter, audit_geometry
 
     canvas, words, strokes, scale = _detector_scaled(letter)
     overrides: dict[int, WordGeometry | None] = {
@@ -143,7 +143,7 @@ def test_the_row18_group_drawing_is_pinned(letter: dict) -> None:
     ('Opera') reading its own letters. The left word, the right-hand word and
     the refusal are exactly auditable; the middle pair sit cheek-by-jowl so
     their drawn spans merge - the audit records the caveat."""
-    from pipeline.rows.page_visuals import FocusStrip, PagePainter, audit_geometry
+    from loft.document.rows.page_visuals import FocusStrip, PagePainter, audit_geometry
 
     canvas, words, strokes, scale = _detector_scaled(letter)
     overrides: dict[int, WordGeometry | None] = {
@@ -187,7 +187,7 @@ def test_the_underline_welded_word_draws_its_own_crown() -> None:
     import numpy as np
     from PIL import Image, ImageDraw
 
-    from pipeline.detect.mark import Ink
+    from loft.document.detect.mark import Ink
 
     image = Image.new("L", (300, 200), 255)
     ImageDraw.Draw(image).rectangle((40, 60, 140, 100), fill=0)  # the letters
@@ -202,7 +202,7 @@ def test_the_underline_welded_word_draws_its_own_crown() -> None:
 
 
 def test_a_refused_word_draws_no_lines() -> None:
-    from pipeline.rows.page_visuals import PagePainter, audit_geometry
+    from loft.document.rows.page_visuals import PagePainter, audit_geometry
 
     page = _painted_page()
     boxes = [(60.0, 100.0, 160.0, 140.0)]
@@ -286,7 +286,7 @@ def test_numbers_sit_in_the_gutter_never_over_the_writing() -> None:
 
 def test_contiguous_runs_groups_only_adjacent_rows() -> None:
     """Dropped rows become bands: adjacent rows merge, a gap starts a band."""
-    from pipeline.rows.page_visuals import contiguous_runs
+    from loft.document.rows.page_visuals import contiguous_runs
 
     assert contiguous_runs([3, 1, 2, 7, 8]) == [[1, 2, 3], [7, 8]]
     assert contiguous_runs([]) == []
@@ -294,7 +294,7 @@ def test_contiguous_runs_groups_only_adjacent_rows() -> None:
 
 def test_captioned_sheet_offsets_the_crop_by_the_bar() -> None:
     """The caption bar's height is the contract: the crop starts below it."""
-    from pipeline.rows.page_visuals import CaptionSheet
+    from loft.document.rows.page_visuals import CaptionSheet
 
     crop = Image.new("RGB", (100, 60), (250, 250, 245))
     caption = CaptionSheet.captioned_sheet(crop, ["one", "two", "three"])
@@ -308,7 +308,7 @@ def test_dashed_hline_marks_the_cut_row() -> None:
     """A cut row reads as red dashes on the row, paper between them."""
     from PIL import ImageDraw
 
-    from pipeline.rows.page_visuals import DashRule, dashed_hline
+    from loft.document.rows.page_visuals import DashRule, dashed_hline
 
     sheet = Image.new("RGB", (100, 40), (255, 255, 255))
     draw = ImageDraw.Draw(sheet, "RGBA")
@@ -321,7 +321,7 @@ def test_labeled_box_outlines_and_labels() -> None:
     """A piece box: the outline in the owner's colour, readable inside."""
     from PIL import ImageDraw
 
-    from pipeline.rows.page_visuals import Colour, LabeledBox, halo_text, labeled_box
+    from loft.document.rows.page_visuals import Colour, LabeledBox, halo_text, labeled_box
 
     sheet = Image.new("RGB", (100, 60), (255, 255, 255))
     draw = ImageDraw.Draw(sheet, "RGBA")
@@ -334,7 +334,7 @@ def test_labeled_box_outlines_and_labels() -> None:
 
 def test_stacked_sheets_keep_narrow_widths_with_a_gap() -> None:
     """Sheets under the review width stack unscaled with a white gap."""
-    from pipeline.rows.page_visuals import stack_sheets
+    from loft.document.rows.page_visuals import stack_sheets
 
     red = Image.new("RGB", (100, 40), (230, 50, 50))
     blue = Image.new("RGB", (60, 30), (50, 50, 230))
@@ -347,7 +347,7 @@ def test_stacked_sheets_keep_narrow_widths_with_a_gap() -> None:
 
 def test_stacked_sheets_downscale_to_the_review_width() -> None:
     """A sheet wider than the review width shrinks to it; narrow ones stay."""
-    from pipeline.rows.page_visuals import stack_sheets
+    from loft.document.rows.page_visuals import stack_sheets
 
     wide = Image.new("RGB", (1600, 800), (230, 50, 50))
     narrow = Image.new("RGB", (500, 200), (50, 50, 230))
@@ -363,7 +363,7 @@ def test_review_image_is_a_fraction_of_the_png() -> None:
 
     import numpy as np
 
-    from pipeline.rows.page_visuals import PagePainter
+    from loft.document.rows.page_visuals import PagePainter
 
     rng = np.random.default_rng(7)
     sheet = Image.fromarray(rng.integers(180, 256, (400, 900, 3), dtype=np.uint8))
@@ -378,7 +378,7 @@ def test_review_image_never_upscales() -> None:
     """A small sheet keeps its pixels: no blur from pointless scaling."""
     import io
 
-    from pipeline.rows.page_visuals import PagePainter
+    from loft.document.rows.page_visuals import PagePainter
 
     sheet = Image.new("RGB", (400, 200), (250, 250, 245))
     assert Image.open(io.BytesIO(PagePainter.review_image(sheet))).size == (400, 200)
@@ -387,7 +387,7 @@ def test_review_image_never_upscales() -> None:
 def test_split_sheet_draws_raw_pieces_cuts_and_drops() -> None:
     """The case sheet shows what the splitter did: raw outline, one piece
     box, one cut row, one dropped band — all from the caller's data."""
-    from pipeline.rows.page_visuals import Crop, SplitCase, split_sheet
+    from loft.document.rows.page_visuals import Crop, SplitCase, split_sheet
 
     page = Image.new("RGB", (200, 200), (250, 250, 245))
     sheet = split_sheet(

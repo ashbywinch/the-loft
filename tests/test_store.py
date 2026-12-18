@@ -3,10 +3,12 @@
 
 from __future__ import annotations
 
+import stat
 from pathlib import Path
 
 import pytest
 
+from loft.live.atomic import atomic_write
 from loft.live.file_store import DiskStore, ImmutableStoreError, MemoryStore, StoreError
 
 
@@ -80,6 +82,15 @@ def test_atomic_write_publishes_the_umask_derived_mode(tmp_path: Path) -> None:
     assert mode == 0o666 & ~_current_umask()
     assert mode != 0o600  # never owner-only
     assert mode != 0o666  # and never world-writable
+
+
+def test_atomic_write_preserves_an_explicit_mode(tmp_path: Path) -> None:
+    target = tmp_path / ".env"
+    target.write_text("SECRET=1\n", encoding="utf-8")
+    target.chmod(0o600)
+    atomic_write(target, "SECRET=1\nLOFT_READ_DB=1\n", mode=stat.S_IMODE(target.stat().st_mode))
+    assert target.read_text(encoding="utf-8") == "SECRET=1\nLOFT_READ_DB=1\n"
+    assert stat.S_IMODE(target.stat().st_mode) == 0o600
 
 
 def test_atomic_write_flushes_the_directory_entry(tmp_path: Path) -> None:

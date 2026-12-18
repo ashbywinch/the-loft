@@ -31,9 +31,27 @@ rewrites `people.json`/`places.json`/`orgs.json`/`themes.json`, the versioned
 readers see the same tree. Without a database the server prints that writes stay on the file path
 (the rollback).
 
+The B7 read flip (the server reads and publishes from the live database) is one
+command on the laptop: stop the server and worker, then run
+`./scripts/cutover.sh`. It verifies the schema and gates, rebuilds the live
+projections, proves parity, writes and verifies the nightly backup, publishes
+`app/data` from the database, sets `LOFT_READ_DB=1` in `.env`, and freezes the
+old-shape archive tree read-only. The remaining restart and walk are in
+`docs/PLAN/rewrite-flip-runbook.md`.
+
 CI runs the gate defined in `.github/workflows/ci.yml` (setup, lint-github,
 coverage, verify, the no-PII guard, lucidlint and the evals) — the suites run
 once, inside `make coverage`; never ad-hoc tool commands (see `AGENTS.md`).
+
+### Releases
+
+Releases are tag-driven. Bump `version` in `pyproject.toml` and `package.json`
+together, merge to `main`, then push an annotated tag `v<version>` (for
+example `git tag -a v0.1.0 -m "The Loft v0.1.0" && git push origin v0.1.0`).
+`.github/workflows/release.yml` runs the same CI gate, verifies the tag is on
+`main` and matches both version files, builds a checksummed source archive
+with build provenance, and publishes a GitHub Release with generated notes
+(`.github/release.yml`).
 
 ### Supervised dev server (survives daemon restarts)
 

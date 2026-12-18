@@ -17,7 +17,9 @@ import pytest
 
 from loft.archive.archive import Archive
 from loft.archive.compat_items import ItemCompatibility
+from loft.archive.export.archive_view import ArchiveView
 from loft.archive.import_items import ImportSources, sync_items
+from loft.archive.projection import resolved_items
 from loft.live.file_store import MemoryStore
 from loft.live.item_writes import ItemWrites
 from loft.live.store import LiveStore
@@ -225,3 +227,22 @@ def test_a_re_import_of_the_exported_items_is_a_no_op(host: tuple[Any, Archive])
         assert sync_items(ImportSources(fresh, archive)).operations == ()
     finally:
         fresh.close()
+
+
+def test_the_live_projection_keeps_place_ref_people_and_inline_story(host: tuple[Any, Archive]) -> None:
+    """The DB row projection preserves the per-place people list and a story
+    split to its content blob, so the database's published item equals the
+    file archive's (B7's parity gate)."""
+    live, archive = host
+    raw = _item().to_dict()
+    raw["places"] = [{"id": "pl-home", "status": "confirmed", "people": ["p-mum", "p-dad"]}]
+    raw["story"] = "We took the dinghy out."
+    archive.save_item(Item.from_dict(raw))
+    from_db = resolved_items(ArchiveView(live, archive))
+    from_file = resolved_items(archive)
+    assert (
+        from_db[0].to_dict()["places"]
+        == from_file[0].to_dict()["places"]
+        == [{"id": "pl-home", "status": "confirmed", "people": ["p-mum", "p-dad"]}]
+    )
+    assert from_db[0].to_dict()["story"] == from_file[0].to_dict()["story"] == "We took the dinghy out."

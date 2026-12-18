@@ -15,6 +15,7 @@ from loft.live.item_row.item_content import ItemContent
 from loft.live.item_row.item_ref import ItemRef
 from loft.live.item_row.item_row import ItemRow
 from loft.live.item_row.item_state import ItemState
+from loft.live.item_row.ref_extras import RefExtras
 from loft.live.projection import Projection
 from loft.live.tables import AssetsTable, ItemAssetsTable, ItemContentTable, ItemRefsTable, ItemsTable
 from loft.records.dated_fact import DatedFact
@@ -44,6 +45,7 @@ class ItemProjection(Projection[Item, ItemsTable]):
         if row is None:
             return None
         raw: dict[str, Any] = json.loads(row["extra_json"] or "{}")
+        ref_extras = RefExtras.from_dict(raw.pop(ItemRow.REF_EXTRAS, {}))
         raw["id"] = row["item_id"]
         raw["type"] = row["type"]
         raw["title"] = row["title"]
@@ -66,7 +68,10 @@ class ItemProjection(Projection[Item, ItemsTable]):
                 if ref.kind != kind:
                     continue
                 # lucidlint: ignore record-shape the get row wire; the keys are the table's columns
-                entry: dict[str, Any] = {"id": ref.ref_id, "status": ref.status}
+                entry: dict[str, Any] = {}
+                ref_extras.add_to(plural, ref.ref_id, entry)
+                entry["id"] = ref.ref_id
+                entry["status"] = ref.status
                 if ref.date is not None:
                     entry["date"] = ref.date.to_dict()
                 matching.append(entry)

@@ -1,6 +1,8 @@
 name: CI
 on:
   push:
+    branches: ['**']
+  workflow_call:
   workflow_dispatch:
 concurrency:
   group: ${{ github.ref }}

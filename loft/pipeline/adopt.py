@@ -122,18 +122,35 @@ class _Adoption:
         )
 
     def match_fingerprint(self) -> AdoptionResult | None:
-        """An exact fingerprint match: already-registered (same path) or
+        """An exact fingerprint match: already-registered (same path, or a
+        nested directory already covered by the parent's page map) or
         re-associated — the folder moved and its content matched an existing
         record (R4: reorganising costs us work, never data)."""
         for entry in self._existing_records():
             if entry.record.fingerprint != self.fingerprint:
                 continue
-            if entry.record.path == self.folder:
+            if entry.record.path == self.folder or self._covered_by(entry.record):
                 return AdoptionResult(entry.path, "already-registered")
             entry.record.re_home(self.folder)  # re-association: the folder moved
             self._save(entry)
             return AdoptionResult(entry.path, "re-associated")
         return None
+
+    def _covered_by(self, record: BatchRecord) -> bool:
+        """Whether this folder is a nested subdirectory whose pages the
+        parent record already holds under its relative page keys."""
+        folder = self.folder.resolve()
+        root = record.path.resolve()
+        if folder == root or not folder.is_relative_to(root):
+            return False
+        prefix = folder.relative_to(root).as_posix()
+        return record.pages == {f"{prefix}/{page}": sha for page, sha in self.pages.items()}
+
+    def _inside_record_path(self, record: BatchRecord) -> bool:
+        """Whether this folder is a strict descendant of the record's path."""
+        folder = self.folder.resolve()
+        root = record.path.resolve()
+        return folder != root and folder.is_relative_to(root)
 
     def find_same_pile(self) -> PileCandidate | None:
         """The content-changed candidate: a path-matching record is the same
@@ -152,6 +169,8 @@ class _Adoption:
 
         best: PileCandidate | None = None
         for entry in self._existing_records():
+            if self._inside_record_path(entry.record):
+                continue
             if str(entry.record.path.resolve()) != resolved_folder:
                 continue
             overlap = _overlap(entry.record)
@@ -160,6 +179,8 @@ class _Adoption:
         if best is None:  # moved AND changed — only a large overlap is the same pile
             for entry in self._existing_records():
                 record = entry.record
+                if self._inside_record_path(record):
+                    continue
                 overlap = _overlap(record)
                 record_fp = set(record.fingerprint)
                 same_pile = overlap >= max(1, len(fp_set) // 2) and overlap >= max(1, len(record_fp) // 2)

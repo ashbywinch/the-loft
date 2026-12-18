@@ -262,6 +262,56 @@ def test_a_rebuild_replays_the_pipeline(tmp_path: Path) -> None:
         store.close()
 
 
+def test_a_direct_read_imports_its_text_as_the_page_reading(tmp_path: Path) -> None:
+    """A printed/form page has no rows.json: its marker and .txt are the
+    reading, imported with direct provenance so the review has the page's text
+    and the page is past the row check."""
+    root = tmp_path / "workspace"
+    folder = tmp_path / "pile"
+    folder.mkdir()
+    _write(
+        root / "registry" / "batch-1.json",
+        {
+            "batch_id": "batch-1",
+            "path": str(folder),
+            "label": "A printed pile",
+            "source": "external",
+            "status": "review",
+            "arrived_at": "2026-01-01T00:00:00+00:00",
+            "started_at": "",
+            "started_pid": 0,
+            "started_host": "",
+            "pages": {"page-01.jpg": "sha-01"},
+            "fingerprint": ["sha-01"],
+            "boundaries": [{"pages": ["page-01.jpg"], "greeting": "Dear Customers,", "signoff": None}],
+        },
+    )
+    _write(
+        root / "work" / "batch-1" / "classify.json",
+        {"page-01.jpg": {"kind": "printed"}},
+    )
+    text = "Line one\n\nLine three"
+    guess = root / "work" / "batch-1" / "ocr-guess"
+    _write(guess / "page-01.printed.json", {"page": "page-01.jpg", "chars": len(text)})
+    (guess / "page-01.txt").write_text(text + "\n", encoding="utf-8")
+    marker = root / "backup.json"
+    marker.write_text(json.dumps({"verified": True}), encoding="utf-8")
+    store = LiveStore.create(tmp_path / "loft.db", app_version="test")
+    try:
+        report = import_pipeline(store, root, backup_marker=marker)
+        assert report.counts["readings"] == 1
+        assert report.counts["rows"] == 3
+        page = store.pages.require("batch-1/page-01.jpg")
+        assert page.status == "transcripts_proposed"
+        reading = store.pages.reading_blob("batch-1/page-01.jpg")
+        assert reading is not None and reading.is_direct()
+        assert [line["text"] for line in reading.lines] == ["Line one", "", "Line three"]
+        assert [row.text for row in store.pages.rows("batch-1/page-01.jpg")] == ["Line one", "", "Line three"]
+        assert all(line["box_source"] == "direct" for line in reading.lines)
+    finally:
+        store.close()
+
+
 def test_the_import_refuses_without_a_verified_marker(tmp_path: Path) -> None:
     root = tmp_path / "workspace"
     _workspace(root)

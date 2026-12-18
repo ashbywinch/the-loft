@@ -90,4 +90,12 @@ jobs:
         # SECURITY: python3 -I (isolated) keeps the checkout off sys.path —
         # a repo-root json.py/urllib.py/sitecustomize.py must not shadow the
         # script's stdlib imports and run code with GITHUB_TOKEN.
-        run: python3 -I loft/evals/check_review_posted.py
+        # The gate checks out the default branch, so during the layout move
+        # main may still hold the script at its old path; once this lands, the
+        # new path wins and the fallback is gone on the next main push.
+        run: |
+          if [ -f loft/evals/check_review_posted.py ]; then
+            python3 -I loft/evals/check_review_posted.py
+          else
+            python3 -I pipeline/evals/check_review_posted.py
+          fi

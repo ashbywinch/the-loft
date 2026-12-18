@@ -96,7 +96,7 @@ test: setup lint typecheck
 	@$(NPM) run test
 
 coverage: setup lint typecheck
-	@$(PYTHON) -m pytest --cov=tools --cov-report=term-missing --cov-report=xml
+	@$(PYTHON) -m pytest --cov=loft --cov-report=term-missing --cov-report=xml
 	@$(NPM) run coverage
 
 # Anything that hits the model goes through scripts/model-env.sh: it loads the

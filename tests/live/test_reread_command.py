@@ -16,11 +16,11 @@ from typing import Any
 
 import pytest
 
+from loft.document.rows.rows import Rows
 from loft.live.outbox import CommandRequest
 from loft.live.page_row import PageState
 from loft.live.store import LiveStore
-from pipeline.rows.rows import Rows
-from pipeline.rows_reading import RowsReading
+from loft.records.rows_reading import RowsReading
 
 PARITY = json.loads((Path(__file__).parent.parent / "fixtures" / "row-adjust-parity.json").read_text(encoding="utf-8"))
 PAGE_ID = "b1/p1.jpg"

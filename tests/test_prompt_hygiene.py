@@ -24,9 +24,9 @@ def test_no_prompt_module_carries_a_dated_lesson() -> None:
     the VLM client."""
     repo = Path(__file__).parent.parent
     prompt_modules = (
-        "tools/memory.py",
-        "pipeline/model/vlm.py",
-        "pipeline/transcribe/transcripts.py",
+        "loft/archive/memory.py",
+        "loft/pipeline/model/vlm.py",
+        "loft/pipeline/transcribe/transcripts.py",
         "worker/src/review/prompt_text.json",
         "worker/src/identify/identifier_prompt.json",
         "worker/src/reread/reread_prompt.json",

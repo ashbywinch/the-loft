@@ -10,10 +10,10 @@ from __future__ import annotations
 
 import json
 
-from document.interjection_point import InterjectionPoint
-from document.transcript import Transcript
-from pipeline.transcribe.row_texts import RowTexts
-from pipeline.transcribe.transcription_report import TranscriptionReport
+from loft.document.interjection_point import InterjectionPoint
+from loft.document.transcript import Transcript
+from loft.pipeline.transcribe.row_texts import RowTexts
+from loft.pipeline.transcribe.transcription_report import TranscriptionReport
 
 
 def _transcript(*segments: dict) -> Transcript:

@@ -78,7 +78,7 @@ from loft.live.tables import (
     WithdrawalsTable,
 )
 from loft.live.withdrawal import Withdrawal, Withdrawals
-from tools.records import Person
+from loft.records.records import Person
 
 
 # lucidlint: ignore latent-class TECHSPEC §19.3 the one facade; a rebuild and its reads share the connection

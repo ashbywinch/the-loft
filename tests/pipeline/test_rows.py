@@ -16,15 +16,15 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from document.boxes import Boxes
-from document.page_size import PageSize
-from document.rectangle import Rectangle
-from document.row import Row
-from document.row_adjustments import RowAdjustments
-from document.traces import Traces
-from document.word import Word
-from document.words import Words
-from pipeline.rows.rows import Rows
+from loft.document.boxes import Boxes
+from loft.document.page_size import PageSize
+from loft.document.rectangle import Rectangle
+from loft.document.row import Row
+from loft.document.row_adjustments import RowAdjustments
+from loft.document.rows.rows import Rows
+from loft.document.traces import Traces
+from loft.document.word import Word
+from loft.document.words import Words
 
 FIXTURE = Path(__file__).parent.parent / "fixtures" / "page01-rows-gold"
 PARITY = Path(__file__).parent.parent / "fixtures" / "row-adjust-parity.json"

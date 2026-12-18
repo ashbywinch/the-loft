@@ -1,4 +1,4 @@
-"""Schema v1 of the VLM segment answer (pipeline/evals/spike_vlm_contract.py).
+"""Schema v1 of the VLM segment answer (loft/evals/spike_vlm_contract.py).
 
 The contract, pinned: types are closed; word ids stay in the render universe
 and unique within a segment; an injection REQUIRES its point and everything
@@ -12,7 +12,7 @@ from typing import Any
 
 import pytest
 
-from pipeline.evals.spike_vlm_contract import (
+from loft.evals.spike_vlm_contract import (
     SYSTEM_PROMPT,
     ContractError,
     Segment,

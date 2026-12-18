@@ -14,15 +14,15 @@ from pathlib import Path
 
 import pytest
 
-from loft.live.import_identity import import_identities
-from loft.live.import_reviews import import_reviews
+from loft.archive.archive import Archive
+from loft.archive.import_identity import import_identities
+from loft.archive.import_reviews import import_reviews
+from loft.live.file_store import DiskStore
 from loft.live.review_map import decision_disposition
 from loft.live.store import LiveStore
-from tools.archive import Archive
-from tools.decision_basis import DecisionBasis
-from tools.loft_paths import LoftPaths
-from tools.records import ImportsTable, Session
-from tools.store import DiskStore
+from loft.records.decision_basis import DecisionBasis
+from loft.records.loft_paths import LoftPaths
+from loft.records.records import ImportsTable, Session
 
 ARCHIVE = LoftPaths.ARCHIVE_DIR
 

@@ -9,7 +9,7 @@ from loft.live.item_row.item_asset import ItemAsset
 from loft.live.item_row.item_content import ItemContent
 from loft.live.item_row.item_ref import ItemRef
 from loft.live.person_row import RowPosition
-from tools.records import Item
+from loft.records.records import Item
 
 
 @dataclass(frozen=True)

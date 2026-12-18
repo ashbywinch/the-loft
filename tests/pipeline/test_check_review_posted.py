@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import pytest
 
-from pipeline.evals import check_review_posted as gate
+from loft.evals import check_review_posted as gate
 
 _SHA = "44d47e01e09a7e4992d2760b0e86d87fc7d48d7c"
 _RUN_STARTED = "2026-08-22T12:41:46Z"

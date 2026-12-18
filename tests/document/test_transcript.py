@@ -12,7 +12,7 @@ import json
 
 import pytest
 
-from document.transcript import Transcript, TranscriptError, strip_code_fence
+from loft.document.transcript import Transcript, TranscriptError, strip_code_fence
 
 
 def _answer(*segments: dict) -> str:
@@ -152,9 +152,9 @@ def test_the_rows_are_numbered_where_the_number_cannot_be_mistaken() -> None:
     chip has no free spot refuses the render rather than going unnumbered."""
     from PIL import Image
 
-    from document.numbered_rows import NumberedRows
-    from document.rectangle import Rectangle
-    from document.row import Row
+    from loft.document.numbered_rows import NumberedRows
+    from loft.document.rectangle import Rectangle
+    from loft.document.row import Row
 
     page = Image.new("RGB", (400, 300), (250, 250, 245))
     rows = [

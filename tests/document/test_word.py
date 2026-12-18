@@ -7,8 +7,8 @@ a delegation that changed either would change the archive's bytes.
 
 from __future__ import annotations
 
-from document.rectangle import Rectangle
-from document.word import Word, WordMeasurements
+from loft.document.rectangle import Rectangle
+from loft.document.word import Word, WordMeasurements
 
 
 def test_a_word_serialises_the_box_then_its_measures_in_order() -> None:

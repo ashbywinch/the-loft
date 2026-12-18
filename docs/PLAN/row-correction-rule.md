@@ -1,6 +1,6 @@
 # Row correction — how a drawn line edits a mostly-right page
 
-Status: **LANDED** (`pipeline/rows/rows.py`, `document/rectangle.py`). The
+Status: **LANDED** (`loft/document/rows/rows.py`, `loft/document/rectangle.py`). The
 screen that draws the lines is `docs/PLAN/row-review-ux.md`.
 
 ## The problem this fixes
@@ -114,6 +114,6 @@ disambiguation, so the same probe claims the row's own words and no others.
 
 ## Files
 
-- `pipeline/rows/rows.py` — `_Claims` (claim, replace, discount, apportion).
-- `document/rectangle.py` — `Rectangle.distance_to_segment`,
+- `loft/document/rows/rows.py` — `_Claims` (claim, replace, discount, apportion).
+- `loft/document/rectangle.py` — `Rectangle.distance_to_segment`,
   `Rectangle.distance_to_point`, `point_segment_distance`.

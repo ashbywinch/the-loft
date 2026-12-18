@@ -217,10 +217,10 @@ blob.
   `surfaces`, and the standalone `evals`): `persistence` may depend only on
   `domain`, `domain` may not depend on `persistence` or `surfaces`, and no
   surface imports an eval harness. Until the `loft/` move (REWRITE-PLAN E1),
-  the domain's records live where they were written — `document/`, and the
-  record/vocabulary and pure path modules in `pipeline/` and `tools/` — so the
+  the domain's records live where they were written — `loft/document/`, and the
+  record/vocabulary and pure path modules in `loft/pipeline/` and `tools/` — so the
   test names that interim home and the move only relocates it. A coverage test
-  asserts every production module under `document/`, `pipeline/`, `tools/`,
+  asserts every production module under `loft/document/`, `loft/pipeline/`, `tools/`,
   `loft/` and `scripts/` belongs to exactly one layer; `tests/` and `research/`
   are outside the production layers. A new file defaults to a surface, and a
   new domain record is a deliberate declaration. `sqlite3` appears only under
@@ -230,14 +230,14 @@ blob.
 
 | Today | Target |
 |---|---|
-| `tools/archive.py` (the file store's facade) | `loft/records/` — the entities and the `Records` aggregate; `loft/archive/` — the exporter and importer |
-| `tools/store.py`, `tools/atomic.py` | `loft/live/content.py` (content-addressed blobs) and the exporter's atomic writes |
-| `pipeline/api/server.py` | `loft/app/` surfaces; they call `LiveStore`, never SQL |
-| `pipeline/api/sync.py` | `loft/pipeline/sync.py` — the sync agent; it applies commands through the service's local API |
-| `pipeline/worker.py` | `loft/pipeline/worker.py`; it writes through the service's local API |
-| `pipeline/registry.py`, `pipeline/store.py` | the `batches`/`scans` projections and the content store (`loft/live/`); the old work files are read once by the migration, then gone |
-| `pipeline/artefacts.py` | `loft/pipeline/artefacts.py` — the derivative path layout (oriented image, view image); not state |
-| `tools/records.py` | `loft/records/` entities (one class per file) |
+| `loft/archive/archive.py` (the file store's facade) | `loft/records/` — the entities and the `Records` aggregate; `loft/archive/` — the exporter and importer |
+| `tools/store.py`, `loft/live/atomic.py` | `loft/live/content.py` (content-addressed blobs) and the exporter's atomic writes |
+| `loft/app/api/server.py` | `loft/app/` surfaces; they call `LiveStore`, never SQL |
+| `loft/pipeline/sync.py` | `loft/pipeline/sync.py` — the sync agent; it applies commands through the service's local API |
+| `loft/pipeline/worker.py` | `loft/pipeline/worker.py`; it writes through the service's local API |
+| `loft/pipeline/registry.py`, `loft/pipeline/store.py` | the `batches`/`scans` projections and the content store (`loft/live/`); the old work files are read once by the migration, then gone |
+| `loft/pipeline/artefacts.py` | `loft/pipeline/artefacts.py` — the derivative path layout (oriented image, view image); not state |
+| `loft/records/records.py` | `loft/records/` entities (one class per file) |
 | `worker/src/review/` (D7) | the Worker model engine — one TS implementation; the Python review/identify engine is deleted |
-| `document/` | `loft/document/` |
+| `loft/document/` | `loft/document/` |
 | `tests/test_architecture.py` | the new import rules above |

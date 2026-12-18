@@ -15,12 +15,12 @@ from typing import Any
 
 import pytest
 
-from loft.live.compat_reviews import ImportsCompatibility
+from loft.archive.archive import Archive
+from loft.archive.compat_reviews import ImportsCompatibility
+from loft.live.file_store import MemoryStore
 from loft.live.review_writes import ReviewWrites
 from loft.live.store import LiveStore
-from tools.archive import Archive
-from tools.records import Person, ReviewDecision, Session
-from tools.store import MemoryStore
+from loft.records.records import Person, ReviewDecision, Session
 
 
 @pytest.fixture(params=["sqlite", "memory"])

@@ -20,8 +20,8 @@ from pathlib import Path
 
 import pytest
 
-from tools.loft_paths import LoftPaths
-from tools.pii_markers import family_markers, file_offenders
+from loft.archive.pii_markers import family_markers, file_offenders
+from loft.records.loft_paths import LoftPaths
 
 REPO = Path(__file__).resolve().parent.parent
 
@@ -49,7 +49,7 @@ def test_no_family_pii_in_tracked_files() -> None:
 
     offenders: list[str] = []
     for name in tracked:
-        if name in ("tools/pii_markers.py", "tests/test_pii_markers.py"):
+        if name in ("loft/archive/pii_markers.py", "tests/test_pii_markers.py"):
             continue  # the guard and its own contract: they name marker literals by design
         path = REPO / name
         if not path.exists():

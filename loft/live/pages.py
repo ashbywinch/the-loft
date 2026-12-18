@@ -13,7 +13,7 @@ import sqlite3
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any
 
-from document.stages import PageStatus
+from loft.document.stages import PageStatus
 from loft.live.content import ContentStore
 from loft.live.errors import Conflict, NotFound, StaleVersion
 from loft.live.page_row import (
@@ -29,7 +29,7 @@ from loft.live.page_row import (
 )
 from loft.live.person_row import RowPosition
 from loft.live.repository import Repository
-from pipeline.rows_reading import RowsReading
+from loft.records.rows_reading import RowsReading
 
 if TYPE_CHECKING:
     from loft.live.change import Change

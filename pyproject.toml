@@ -34,7 +34,7 @@ requires = ["setuptools>=64.0"]
 build-backend = "setuptools.build_meta"
 
 [tool.setuptools.packages.find]
-include = ["loft*", "tools*"]
+include = ["loft*"]
 
 [tool.ruff]
 # py313, NOT py314: the py314 target follows the PEP 758 draft and strips
@@ -62,7 +62,7 @@ testpaths = ["tests"]
 addopts = "-m 'not eval and not archive'"
 markers = [
     "eval: hits the real model API (and tesseract) — run with `pytest -m eval` (make evals), never in make test",
-    "eval_memory: the memory-capture evals (tools/eval_memory.py)",
+    "eval_memory: the memory-capture evals (loft/evals/eval_memory.py)",
     "archive: the archive-quality data checks and the memory evals (which read the archive's projection) — run with `pytest -m archive` (make verify), skipped in CI (no archive in the checkout)",
 ]
 

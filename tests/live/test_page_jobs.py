@@ -17,10 +17,10 @@ from unittest import mock
 
 import pytest
 
-from loft.live.compat_pages import PageCompatibility
+from loft.archive.compat_pages import PageCompatibility
 from loft.live.page_writes import PageWrites
 from loft.live.store import LiveStore
-from pipeline.api.sync import set_page_job
+from loft.pipeline.sync import set_page_job
 
 BATCH = "adopt-0001"
 PAGE = "p1.jpg"
@@ -146,8 +146,8 @@ def test_a_stamp_without_an_offset_is_unreadable_not_local_time() -> None:
     the writer that produced it)."""
     from datetime import UTC, datetime
 
-    from loft.live.compat_pages.page_compatibility import _recorded_at
+    from loft.archive.compat_pages.page_compatibility import _recorded_at
 
     assert _recorded_at("2026-01-01T00:00:00+00:00") == datetime(2026, 1, 1, tzinfo=UTC).timestamp()
-    with mock.patch("loft.live.compat_pages.page_compatibility.time.time", return_value=1234.5):
+    with mock.patch("loft.archive.compat_pages.page_compatibility.time.time", return_value=1234.5):
         assert _recorded_at("2026-01-01T00:00:00") == 1234.5  # the unreadable fallback: now

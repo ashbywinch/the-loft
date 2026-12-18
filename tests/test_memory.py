@@ -10,12 +10,11 @@ from typing import Any
 
 import pytest
 
-from tools.anchor import Anchor
-from tools.assessment import Assessment
-from tools.assessment_fact import AssessmentFact
-from tools.dated_fact import DatedFact
-from tools.extraction import Extraction
-from tools.memory import (
+from loft.archive.anchor import Anchor
+from loft.archive.assessment import Assessment
+from loft.archive.assessment_fact import AssessmentFact
+from loft.archive.extraction import Extraction
+from loft.archive.memory import (
     BuiltStory,
     ElicitationError,
     Knowledge,
@@ -25,8 +24,9 @@ from tools.memory import (
     assess,
     build_story,
 )
-from tools.parsed_phrase import asserted_date
-from tools.records import Person
+from loft.archive.parsed_phrase import asserted_date
+from loft.records.dated_fact import DatedFact
+from loft.records.records import Person
 
 PEOPLE = [
     {"id": "p-mum", "name": "Nora Hale", "aliases": ["Mum", "Mummy", "Nora"]},
@@ -777,8 +777,8 @@ def test_story_sidecar_serializes_typed_refs() -> None:
     """The Story domain object carries typed Ref links and serializes to
     the sidecar shape the archive writes (docs/coding-standards.md: a
     group's members are their own types)."""
-    from tools.memory import Story
-    from tools.ref import Ref
+    from loft.archive.memory import Story
+    from loft.records.ref import Ref
 
     story = Story(
         story_id="story-x",
@@ -1034,7 +1034,7 @@ def test_build_story_kinship_term_stays_proposed_not_reused() -> None:
 def test_fact_round_trip_and_validation() -> None:
     """A stated fact is a typed, serialisable record — kind and status are
     closed, and the sidecar shape round-trips exactly (2026-08-05)."""
-    from tools.memory import Fact
+    from loft.archive.memory import Fact
 
     raw = {
         "kind": "dob",
@@ -1142,7 +1142,7 @@ def test_build_story_ids_are_unique() -> None:
 def test_resolve_pending_facts_asks_the_model_and_validates_with_the_parser() -> None:
     """A typed date answer (kind + verbatim text, value null) is asserted by
     the model and validated by the library — never a hand-rolled parser."""
-    from tools.memory import resolve_pending_facts
+    from loft.archive.memory import resolve_pending_facts
 
     class Interpreter:
         def chat(self, system: str, user: str) -> str:
@@ -1157,7 +1157,7 @@ def test_resolve_pending_facts_asks_the_model_and_validates_with_the_parser() ->
 
 
 def test_resolve_pending_facts_keeps_unparseable_answers_null_for_a_person() -> None:
-    from tools.memory import resolve_pending_facts
+    from loft.archive.memory import resolve_pending_facts
 
     class Interpreter:
         def chat(self, system: str, user: str) -> str:
@@ -1172,7 +1172,7 @@ def test_resolve_pending_facts_keeps_unparseable_answers_null_for_a_person() -> 
 
 
 def test_resolve_pending_facts_offline_save_keeps_the_fact_pending() -> None:
-    from tools.memory import resolve_pending_facts
+    from loft.archive.memory import resolve_pending_facts
 
     facts = [
         {"kind": "dob", "entity": None, "text": "31 July 1979", "value": None, "precision": None},
@@ -1181,7 +1181,7 @@ def test_resolve_pending_facts_offline_save_keeps_the_fact_pending() -> None:
 
 
 def test_resolve_pending_facts_ignores_a_model_value_the_parser_rejects() -> None:
-    from tools.memory import resolve_pending_facts
+    from loft.archive.memory import resolve_pending_facts
 
     class Interpreter:
         def chat(self, system: str, user: str) -> str:

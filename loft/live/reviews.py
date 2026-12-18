@@ -27,7 +27,7 @@ from loft.live.review_row import (
     session_with_thinking,
 )
 from loft.live.tables import EventsTable, ReviewSessionsTable
-from tools.records import Session
+from loft.records.records import Session
 
 if TYPE_CHECKING:
     from loft.live.change import Change

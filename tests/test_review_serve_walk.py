@@ -13,8 +13,8 @@ import json
 
 import pytest
 
-from pipeline.layout import Layout, validate_layout
-from tools.loft_paths import LoftPaths
+from loft.pipeline.layout import Layout, validate_layout
+from loft.records.loft_paths import LoftPaths
 
 
 @pytest.mark.archive
@@ -63,7 +63,7 @@ def test_serve_walk_boxes_carry_ink_and_single_lines() -> None:
     the ones walk_review's sheets would show as wrong."""
     from PIL import Image
 
-    from tools.box import has_ink, text_line_count
+    from loft.pipeline.box import has_ink, text_line_count
 
     offenders: list[str] = []
     checked = 0

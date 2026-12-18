@@ -2,7 +2,7 @@
 
 Status: **LANDED (2026-11-02)**. The screen is `app/views/rows.js`
 (`#/rows/<batch>/<doc>/<page>`), the tints ride the drafts payload
-(`tints[page]`, built by `row_tints` in `pipeline/rows/render.py`), and the
+(`tints[page]`, built by `row_tints` in `loft/document/rows/render.py`), and the
 old row tools left the transcription surface. It was designed and walked as a
 local mockup first (not in the repo: it serves a real page and its OCR words);
 the mockup painted `RowTint` records in SVG and carried no colour or band code
@@ -13,9 +13,9 @@ machine's rows are tinted in **different colours**, so the two layers and the
 rows themselves are distinguishable. Clicking a drawn line removes it again.
 
 Inputs: the reviewer's statement of purpose (below, verbatim); the existing
-multicoloured row code (`pipeline/rows/render.py`, `pipeline/rows/rows.py`);
-the correction seam (`pipeline/api/sync.py:apply_row_adjustments`, the
-`row-adjustments` route at `pipeline/api/server.py:818`); the review surface
+multicoloured row code (`loft/document/rows/render.py`, `loft/document/rows/rows.py`);
+the correction seam (`loft/pipeline/sync.py:apply_row_adjustments`, the
+`row-adjustments` route at `loft/app/api/server.py:818`); the review surface
 as it is today (`app/views/review.js`, `app/styles.css`); `docs/UI.md`;
 `docs/ux-standards.md` (P2, P5, P8, P13, P16, P17); the real page
 `adopt-20260813-201004/oriented/page-01.jpg` with its reading
@@ -77,11 +77,11 @@ reusable without a raster copy:
 
 | Rule | Where it lives now |
 |---|---|
-| a row's colour (a distinct hue per row, golden-ratio spacing, alpha 55) | `pipeline/rows/render.py:RenderStyle.colour` |
-| the band joining two adjacent words | `document/rectangle.py:join_band` (moved beside the geometry it belongs to) |
-| a row's tint geometry — its words' boxes and their joins | `document/row.py:Row.tint_rects` |
-| one row's tint as data: colour + rectangles, wire `{"colour": [r, g, b, a], "rects": [{x0, y0, x1, y1}, …]}` | `document/row_tint.py:RowTint` |
-| the pixels | `pipeline/rows/render.py:tint_row` — draws `RowTint.of(row, colour)` |
+| a row's colour (a distinct hue per row, golden-ratio spacing, alpha 55) | `loft/document/rows/render.py:RenderStyle.colour` |
+| the band joining two adjacent words | `loft/document/rectangle.py:join_band` (moved beside the geometry it belongs to) |
+| a row's tint geometry — its words' boxes and their joins | `loft/document/row.py:Row.tint_rects` |
+| one row's tint as data: colour + rectangles, wire `{"colour": [r, g, b, a], "rects": [{x0, y0, x1, y1}, …]}` | `loft/document/row_tint.py:RowTint` |
+| the pixels | `loft/document/rows/render.py:tint_row` — draws `RowTint.of(row, colour)` |
 
 So the pipeline paints `RowTint`'s rectangles into its overlays, and the review
 screen draws **the same rectangles** as SVG: one path per row, the rectangles
@@ -237,13 +237,13 @@ Each step is shippable on its own; nothing below changes `Rows.adjust`,
 
 | Where | Change |
 |---|---|
-| `document/rectangle.py` | **+** `join_band(left, right)` — moved here from `render.py`, beside the geometry it joins |
-| `document/row.py` | **+** `Row.tint_rects()` — the words' boxes in x order, then the band joining each neighbouring pair |
-| `document/row_tint.py` (new) | **+** `RowTint(colour, rects)` with `of(row, colour)`, `to_dict` (`{"colour": [r, g, b, a], "rects": […]}`) and `from_dict` — one row's tint as data, the wire the app draws |
-| `pipeline/rows/render.py` | `tint_row(draw, row, colour)` draws `RowTint.of(row, colour).rects`; the local `join_band` goes (imported from `document.rectangle`); `render_rows` and `render_map` call the new signature |
+| `loft/document/rectangle.py` | **+** `join_band(left, right)` — moved here from `render.py`, beside the geometry it joins |
+| `loft/document/row.py` | **+** `Row.tint_rects()` — the words' boxes in x order, then the band joining each neighbouring pair |
+| `loft/document/row_tint.py` (new) | **+** `RowTint(colour, rects)` with `of(row, colour)`, `to_dict` (`{"colour": [r, g, b, a], "rects": […]}`) and `from_dict` — one row's tint as data, the wire the app draws |
+| `loft/document/rows/render.py` | `tint_row(draw, row, colour)` draws `RowTint.of(row, colour).rects`; the local `join_band` goes (imported from `document.rectangle`); `render_rows` and `render_map` call the new signature |
 | `tests/document/test_row_tint.py` (new) | `tint_rects` = words + joins in order (a single word is its own tint); the record round-trips; `render_rows` paints exactly the record's rectangles at the record's colour |
 
-### 5.2 `pipeline/api/sync.py`
+### 5.2 `loft/pipeline/sync.py`
 
 | Where | Change |
 |---|---|
@@ -336,8 +336,8 @@ components.
   (pinned by `tests/document/test_row_tint.py`).
 - The row screen's DOM has no `.rv-rownum`, no `.rv-txpane`, no
   `.rv-rowtools`, no `.rv-lb`; `grep -rn "rv-rownum\|rv-rowtools\|rv-rotate\|rv-zoom" app/` returns nothing.
-- No image route: `grep -rn "rows.png\|row_overlay" app/ pipeline/` returns nothing; the app's row layer is SVG built from the payload's tint records.
-- `app/` and `pipeline/` diffs are exactly the rows in §5.
+- No image route: `grep -rn "rows.png\|row_overlay" app/ loft/pipeline/` returns nothing; the app's row layer is SVG built from the payload's tint records.
+- `app/` and `loft/pipeline/` diffs are exactly the rows in §5.
 
 ---
 

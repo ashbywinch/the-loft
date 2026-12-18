@@ -35,7 +35,7 @@ boxes → the user's scan area (their folders — adopted by hash, §16.13)
 
 - **Sheet flow:** the letters are in **stacks** and feed continuously — one letter is not one scan job, and there are **no separator sheets**. The letters carry their own structure: a letter's first page holds the address block, the date and the salutation ("as from: 31 Pinewood Court… Wed 12th Jan. '77… Chère mamie"), and continuation pages are often numbered. Boundaries are therefore a **review pass, not a detection problem**: import concatenates every job in the inbox into one ordered page sequence, walks it letter by letter, and the worksheet prompt confirms where each letter ends — the reviewer has the physical letter in hand, and the structure makes the pass easy. Duplex; sheet order = reading order (page-01 = sheet 1 front, page-02 = sheet 1 back, …). The 50-sheet ADF caps a single feed at ~10–12 letters, so a stack feeds as several sub-jobs — job boundaries are irrelevant. A vision-read boundary *proposal* can join later via the ML seam (Slice 4); the review pass is the Slice 1 mechanism. **No envelopes** in this collection — the letter carries its own address and date (`INTERVIEW.md` addendum) — so envelope-first does not apply here; the ritual still supports it for other families.
 - **Image spec:** 300 DPI colour, JPEG quality ~88. Calibrated on real scans (§16.8): handwritten ink on white compresses to ~1 MB/page — colour is ~3× grayscale and still fits the disk; the view image is budgeted against R2's 10 GB.
-- **Scan command:** `make scan-docs ARGS="--label …"` / `make scan-photos ARGS="--label …"` → the user's scan area (`tools/loft_paths.py` `USER_SCAN_AREA` — `<…>/scans/<batch-id>/<batch-id>-NN.jpg`, 300 DPI colour, JPEG q88, label in the `batches` row) via `tools/scan.py`; the FF-680W is added to the user SANE config (`~/.config/sane/airscan.conf`) by IP because mDNS discovery on the BT Smart Hub is unreliable, and the airscan backend is enabled in the user `dll.conf` (the Ubuntu package ships it disabled). The scanner answers direct eSCL jobs even when discovery/status checks fail — the phone app's "Not Ready but scans work" is that behaviour.
+- **Scan command:** `make scan-docs ARGS="--label …"` / `make scan-photos ARGS="--label …"` → the user's scan area (`loft/records/loft_paths.py` `USER_SCAN_AREA` — `<…>/scans/<batch-id>/<batch-id>-NN.jpg`, 300 DPI colour, JPEG q88, label in the `batches` row) via `loft/cli/scan.py`; the FF-680W is added to the user SANE config (`~/.config/sane/airscan.conf`) by IP because mDNS discovery on the BT Smart Hub is unreliable, and the airscan backend is enabled in the user `dll.conf` (the Ubuntu package ships it disabled). The scanner answers direct eSCL jobs even when discovery/status checks fail — the phone app's "Not Ready but scans work" is that behaviour.
 - **Odd sizes:** phone scan app → export per-letter page JPEGs into a job folder → the same pipeline.
 
 ### 16.3 The scan, adopt and pipeline commands
@@ -64,7 +64,7 @@ boxes → the user's scan area (their folders — adopted by hash, §16.13)
 
 ### 16.4 The resolution seam (import doing real work)
 
-- **The identity tables are the live store's.** `people`, `places`, `orgs`, `themes` and `relationships` are the source; the projection and the export write `people.json`, `places.json` and `relationships.json`; `app/people.js` renders their aliases, and the shared engine (`tools/projection.py`) carries the matcher. `tools/resolve-mentions` runs the same matcher over transcriptions and address lines and writes proposed refs through the service — one alias source, three consumers (reader links, import proposals, publish regeneration).
+- **The identity tables are the live store's.** `people`, `places`, `orgs`, `themes` and `relationships` are the source; the projection and the export write `people.json`, `places.json` and `relationships.json`; `app/people.js` renders their aliases, and the shared engine (`loft/archive/projection.py`) carries the matcher. `tools/resolve-mentions` runs the same matcher over transcriptions and address lines and writes proposed refs through the service — one alias source, three consumers (reader links, import proposals, publish regeneration).
 - **Place records carry `aliases` too**; the reader hyperlinks place mentions exactly like people mentions — a mention without a record stays plain text (F7).
 - Mentions without a record stay verbatim text (PRD F7): nothing is linked, the suggestion sits in the queue.
 - **Worked-example finding:** the real letter salutes "Chère mamie" — Fern's aliases lack `mamie`; alias content is the reviewer's call (the dataset), flagged in the private worked-example review. Initialisms ("BF") are deliberately not auto-resolved — too noisy; they go to the queue as manual proposals.
@@ -237,7 +237,7 @@ Loft/
   release/                        the staged R2 release (transient; uploaded then discarded)
 ```
 
-Paths: `tools/loft_paths.py` — `USER_SCAN_AREA` (`scans/`), `WORKSPACE`
+Paths: `loft/records/loft_paths.py` — `USER_SCAN_AREA` (`scans/`), `WORKSPACE`
 (`Loft/`), `CONTENT_DIR`, `DERIVATIVES_DIR`, `ARCHIVE_DIR` (the export
 root), `BACKUP_DIR`, `RELEASE_DIR`. There is no `registry/` and no `work/`:
 the batch, its scans, its pages, the readings and the grouping are rows. The
@@ -282,7 +282,7 @@ auto-merge.
 **Write-then-rename everywhere a file is written.** No component publishes
 a file a reader could see half-written: every produced file (a derivative,
 an export file, a backup file) is written to a temp sibling, flushed,
-then renamed — `tools/atomic.py` `atomic_write`, the one helper. The live
+then renamed — `loft/live/atomic.py` `atomic_write`, the one helper. The live
 store's writes are transactions, not renames; the content store verifies
 each blob's sha before it is referenced.
 
@@ -297,7 +297,7 @@ runnable, resumable, and replaceable.
 
 | Component | Input → Output | Status effect |
 |---|---|---|
-| `capture` (tools/scan.py) | scanner → pages in the user area + `batches`/`scans` rows (label, hashes) | `pending` |
+| `capture` (loft/cli/scan.py) | scanner → pages in the user area + `batches`/`scans` rows (label, hashes) | `pending` |
 | `adopt` | an external/preexisting folder → `batches`/`scans` rows (register-in-place) | `pending` |
 | `classify` | raw pages → `pages.category` — each page's CATEGORY: photograph, printed, handwriting, postcard face, form, drawing (one vision call per page) | `importing` |
 | `orient` | the pages with writing → `pages.rotation` + `derivatives/oriented/` (the vision model names each page's rotation) | `importing` |
@@ -329,7 +329,7 @@ is the ink reader's (§16.17).
 
 **Orientation (Rule J, mechanism).** The `orient` stage asks the vision model
 which clockwise rotation makes each page's writing upright
-(`pipeline/orient.py`), records it in `pages.rotation`, and writes the
+(`loft/pipeline/orient.py`), records it in `pages.rotation`, and writes the
 oriented derivative. One small call per
 page, thinking off. That is the page's **initial** rotation; the reading runs
 on the oriented image. The reviewer's ↻ is authoritative (§16.16): it sets the
@@ -337,7 +337,7 @@ page's recorded rotation and the page is re-read on the corrected image. A
 re-read always uses the recorded rotation; nothing else re-orients the page.
 
 **The transcription backend (decided).** Every page's text comes from the
-**vision-language model** (`pipeline/model/vlm.py`): one call per page for
+**vision-language model** (`loft/pipeline/model/vlm.py`): one call per page for
 printed text, one call per band of rows for handwriting, one structured call for a form.
 The evidence on the family's own pages: near-perfect pure-cursive and
 mixed-layout transcription (page-03's callout box, postmark, address and
@@ -397,7 +397,7 @@ review without a reading is a stage failure.
 two-sided item).** The group stage's model groups TEXT pages only by
 greeting/sign-off boundaries, so a photo page (the picture side of a
 postcard) can never join its document. The grouping scorer
-(`pipeline/grouping.py`) replaces the model's text-only
+(`loft/pipeline/grouping.py`) replaces the model's text-only
 grouping with a full-sequence pass over ALL pages (photos included), in
 scan order. The evidence hierarchy, priority-ordered:
 
@@ -414,7 +414,7 @@ scan order. The evidence hierarchy, priority-ordered:
    "1" starts one.
 4. **The model's greeting/sign-off flags:** the fallback for text pages.
 
-The transcription review's drafts route (`pipeline/server.py`) filters out
+The transcription review's drafts route (`loft/pipeline/server.py`) filters out
 photo-only documents and shows only the TEXT pages of each document
 (the picture side stays in the structure for the future people/places
 identification flow, but the review never pages through a photo).
@@ -459,13 +459,13 @@ make pipeline ARGS="review <batch>"         # the confirmation gate
 sweeps; `printed <batch>` re-reads a printed or structured pile directly
 (idempotent per page); `review <batch>` is the human gate.
 
-**The worker owns the machine stages** (`pipeline/worker.py`, `loft work`).
+**The worker owns the machine stages** (`loft/pipeline/worker.py`, `loft work`).
 A batch is work while a stage's row is missing — not while its status says
-so. `pipeline/stage_table.py` owns the stage order and each stage's gap
+so. `loft/pipeline/stage_table.py` owns the stage order and each stage's gap
 check, read through the service: `classify` (`pages.category` absent),
 `orient` (the row pages' rotation or derivative absent), `read` (no
 non-empty `readings`), `group` (no grouped `documents`).
-`pipeline/reconcile.py` (`Reconciler`) runs exactly those, in order, after
+`loft/pipeline/reconcile.py` (`Reconciler`) runs exactly those, in order, after
 re-planning on the new categories once `classify` has run; it journals each
 stage's outcome as a `jobs` row and logs the reason and the duration.
 Nothing is retried: a failure is journalled and raised, and the batch waits
@@ -477,9 +477,9 @@ command or a drawn-line correction marks the batch `pending`; the next
 resync picks it up — the correction's latency is the resync interval, not a
 person. `loft work` is one resync, `loft work --plan` prints each batch's gap
 and runs nothing, `loft work --batch <id>` reconciles one.
-`pipeline/artefacts.py` is the one place the derivative path layout is
+`loft/pipeline/artefacts.py` is the one place the derivative path layout is
 written (guarded by `tests/test_architecture.py`), and
-`pipeline/model/config.py` names every model and the Cloudflare AI Gateway
+`loft/pipeline/model/config.py` names every model and the Cloudflare AI Gateway
 endpoint.
 
 A page's status is the projection of its rows (`pages.status`); it is
@@ -699,8 +699,8 @@ the precision its evidence supports, with one wire shape (`facts`) and one
 validator — the page approval, the document confirmation, the boundary record
 and the drafts payload all read it. A fact is therefore added in one place;
 the archive's date forms and the precision vocabulary are the domain's
-(`document/date_form.py`), and the same fixture
-(`document/fixtures/dates.json`) is read by the app's tests and the server's,
+(`loft/document/date_form.py`), and the same fixture
+(`loft/document/fixtures/dates.json`) is read by the app's tests and the server's,
 so the two languages cannot drift. A round-trip test carries a confirmation's
 facts to the boundary record and back out of the payload.
 
@@ -926,9 +926,9 @@ line off the writing's slope; a row off the page.
 the old names; the target names are the row set, and `page_rows` is its query
 view.
 
-**Where it lives.** `pipeline/detect/reader.py` (`reading_for_page`),
-`pipeline/rows/rows.py` (`Rows.from_words`, `Rows.adjust`, `Rows.validate`),
-`pipeline/transcribe/transcripts.py` (`Transcriber`), `pipeline/chain.py`
+**Where it lives.** `loft/pipeline/detect/reader.py` (`reading_for_page`),
+`loft/document/rows/rows.py` (`Rows.from_words`, `Rows.adjust`, `Rows.validate`),
+`loft/pipeline/transcribe/transcripts.py` (`Transcriber`), `loft/pipeline/chain.py`
 (`read_pages`, `_read_corrected`). The review surface reads the reading; the
 API's row-adjustments route applies the same builder.
 
@@ -959,7 +959,7 @@ link.
 
 **The model's answer.** The read prompt asks, for every interjection, for the
 target row and the words immediately before the point, quoted from that row's
-own text. `document/row_transcript.py` is the wire: `rows`, `type`,
+own text. `loft/document/row_transcript.py` is the wire: `rows`, `type`,
 `transcript`, `interjection_after` (the target row) and
 `interjection_after_text` (the quoted words; absent when the model cannot place
 the point). The reader resolves the quote against the target row's text:
@@ -969,7 +969,7 @@ ambiguous match keeps the target row and leaves the offset unset for the
 reviewer.
 
 **Where the kind and point live.** The reading's line record carries them
-(`document/reading_line.py`: `kind`, `interjection`), so a work-tree rollback
+(`loft/document/reading_line.py`: `kind`, `interjection`), so a work-tree rollback
 serves the same answer as the live store; `reading_rows` projects the kind as
 `page_rows.kind` (`loft/live/page_row/`). The drafts payload does not yet carry
 a line's kind and point to the app, and `page_row_links` has no writer: both are
@@ -997,7 +997,7 @@ state is visible at rest: dashed for proposed, solid for confirmed.
 body rows in reading order, each interjection spliced after its point's word
 (several at one point in ordinal order); marginalia and notes follow the body in
 page and line order, each on its own line. The structured `Document`
-(`document/document.py`: `DocumentLine.kind`, `DocumentLine.interjection`)
+(`loft/document/document.py`: `DocumentLine.kind`, `DocumentLine.interjection`)
 keeps every line's kind and point; the item's transcription is the assembled
 text. A page with an unset point is not confirmed as settled (VR21): the surface
 names it and offers to place it or reclassify the line.
@@ -1010,12 +1010,12 @@ kind and point. It never defaults to body and never drops the point.
 `page_row_links.insertion_row` to `interjection_row` and
 `DocumentLine.injection_after` to `DocumentLine.interjection`.
 
-**Where it lives.** `document/row_transcript.py` (the answer's wire),
-`document/interjection_point.py` (the point's record and its state invariant),
-`document/transcript/point_after.py` (the quote resolved to an offset),
-`pipeline/transcribe/row_texts.py` (the read per row, the point resolved once),
-`document/reading_line.py` (the reading's line record), `document/document.py`
-(the Document's lines), `pipeline/transcribe/transcripts.py` (`Transcriber`),
-`pipeline/chain.py` (`read_pages`), `pipeline/api/sync.py` (`draft_payloads`),
+**Where it lives.** `loft/document/row_transcript.py` (the answer's wire),
+`loft/document/interjection_point.py` (the point's record and its state invariant),
+`loft/document/transcript/point_after.py` (the quote resolved to an offset),
+`loft/pipeline/transcribe/row_texts.py` (the read per row, the point resolved once),
+`loft/document/reading_line.py` (the reading's line record), `loft/document/document.py`
+(the Document's lines), `loft/pipeline/transcribe/transcripts.py` (`Transcriber`),
+`loft/pipeline/chain.py` (`read_pages`), `loft/pipeline/sync.py` (`draft_payloads`),
 `loft/live/page_row/` (`page_rows`, `page_row_links`), `app/views/review.js`
 (the surface).

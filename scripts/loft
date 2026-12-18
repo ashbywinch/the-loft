@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The loft CLI wrapper — the one operator surface (tools/cli.py).
+# The loft CLI wrapper — the one operator surface (loft/cli/cli.py).
 # `loft publish`, `loft serve`, `loft create-demo`, `loft capture-document`,
 # `loft capture-memory`, `loft gedcom in|out`, `loft eval-memory`.
 #
@@ -13,4 +13,4 @@ if [ -f .env ]; then
   source .env
   set +a
 fi
-exec uv run python -m tools.cli "$@"
+exec uv run python -m loft.cli.cli "$@"

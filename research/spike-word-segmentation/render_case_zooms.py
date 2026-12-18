@@ -16,10 +16,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from PIL import Image
 
-from document.words import Words
-from pipeline.rows.page_visuals import CaptionSheet, PagePainter
-from tools.numbering_box import Box
-from tools.word_numbering import number_words, render_numbered, unplaced
+from loft.document.rows.page_visuals import CaptionSheet, PagePainter
+from loft.document.words import Words
+from loft.pipeline.numbering_box import Box
+from loft.pipeline.word_numbering import number_words, render_numbered, unplaced
 
 SCAN = Path("/run/media/ashby/One Touch/Loft/work/adopt-20260813-201004/oriented/page-01.jpg")
 DATA = Path("/tmp/newpipe")

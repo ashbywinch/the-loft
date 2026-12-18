@@ -10,11 +10,11 @@ from typing import Any
 
 import pytest
 
+from loft.live.file_store import MemoryStore
 from loft.live.page_row import PageState
 from loft.live.store import LiveStore
-from pipeline.rows_reading import RowsReading
+from loft.records.rows_reading import RowsReading
 from tests.pipeline.test_server import ServerFixture, make_app_data
-from tools.store import MemoryStore
 
 PAGE_ID = "b1/p1.jpg"
 TOKEN = "service-secret"

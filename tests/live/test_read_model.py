@@ -10,23 +10,23 @@ from typing import override
 import pytest
 from PIL import Image
 
+from loft.archive.export.media_source import MediaSource
+from loft.archive.export.r2_config import R2Config
+from loft.archive.export.r2_store import R2Store
+from loft.archive.export.r2_store_error import R2StoreError
+from loft.archive.export.release_publisher import ReleasePublisher
+from loft.archive.export.s3_response import S3Response
+from loft.archive.export.snapshot import Snapshot
+from loft.archive.export.view_images import ViewImages
 from loft.live.batch_row import BatchState, ScanState
 from loft.live.claim_row import ClaimOpening
 from loft.live.document_row import DocumentState
-from loft.live.export.media_source import MediaSource
-from loft.live.export.r2_config import R2Config
-from loft.live.export.r2_store import R2Store
-from loft.live.export.r2_store_error import R2StoreError
-from loft.live.export.release_publisher import ReleasePublisher
-from loft.live.export.s3_response import S3Response
-from loft.live.export.snapshot import Snapshot
-from loft.live.export.view_images import ViewImages
 from loft.live.items import ContentInput
 from loft.live.lock_probe import lock_held
 from loft.live.page_row import PageState, RowCheck, RowLink
 from loft.live.store import LiveStore
-from pipeline.rows_reading import RowsReading
-from tools.records import Item, Person, Place, Theme
+from loft.records.records import Item, Person, Place, Theme
+from loft.records.rows_reading import RowsReading
 
 BATCH = "b1"
 PAGE_ID = f"{BATCH}/p1.jpg"

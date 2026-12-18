@@ -11,8 +11,8 @@ import random
 
 import pytest
 
-from pipeline.detect.mark import Mark
-from pipeline.detect.ruler import Ruler, writing_scale
+from loft.document.detect.mark import Mark
+from loft.pipeline.detect.ruler import Ruler, writing_scale
 
 
 def _marks(heights: list[float]) -> list[Mark]:

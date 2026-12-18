@@ -19,12 +19,12 @@ from pathlib import Path
 
 import pytest
 
-from loft.live.compat_pages import PageCompatibility
+from loft.archive.compat_pages import PageCompatibility
 from loft.live.page_row import PageState
 from loft.live.page_writes import PageWrites
 from loft.live.store import LiveStore
-from pipeline.rows_reading import RowsReading
-from tools.loft_paths import LoftPaths
+from loft.records.loft_paths import LoftPaths
+from loft.records.rows_reading import RowsReading
 
 BATCH = "adopt-20260813-201004"
 PAGES = ("page-01", "page-02")

@@ -20,20 +20,20 @@ from pathlib import Path
 
 from PIL import Image
 
-from document.page_size import PageSize
-from document.rectangle import Rectangle
-from document.row import Row
-from document.row_adjustments import RowAdjustments
-from document.word import Word
-from document.words import Words
-from pipeline.detect.reader import reading_for_page
-from pipeline.layout_line import LayoutLine
-from pipeline.rows.page_visuals import CaptionSheet, PagePainter, stack_sheets
-from pipeline.rows.render import render_rows
-from pipeline.rows.row_score import RowScore
-from pipeline.rows.row_set import RowSet
-from pipeline.rows.rows import Rows
-from pipeline.transcribe.transcripts import drawn_lines, words_from
+from loft.document.page_size import PageSize
+from loft.document.rectangle import Rectangle
+from loft.document.row import Row
+from loft.document.row_adjustments import RowAdjustments
+from loft.document.rows.page_visuals import CaptionSheet, PagePainter, stack_sheets
+from loft.document.rows.render import render_rows
+from loft.document.rows.row_score import RowScore
+from loft.document.rows.row_set import RowSet
+from loft.document.rows.rows import Rows
+from loft.document.word import Word
+from loft.document.words import Words
+from loft.pipeline.detect.reader import reading_for_page
+from loft.pipeline.layout_line import LayoutLine
+from loft.pipeline.transcribe.transcripts import drawn_lines, words_from
 
 FIXTURE = Path("tests/fixtures/page01-rows-gold")
 BOXES = Path("tests/fixtures/page01-wordseg/boxes.json")

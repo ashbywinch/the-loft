@@ -430,7 +430,7 @@ The Worker runs the model-driven flows while the laptop is off:
 
 | Flow | Context | Result |
 |---|---|---|
-| **Import-review chat** | the conversation + the published facts (objects, transcripts, identity tables); a read-only tool set (get person/place/item, search, get document/transcript) | messages and decisions, queued as commands |
+| **Import-review chat** | the conversation + the published facts (objects, transcripts, identity tables); a read-only tool set (get person/place/item, search, get loft/document/transcript) | messages and decisions, queued as commands |
 | **Memory-capture chat** | the narrator's page, the current draft, the published facts | messages and the memory draft/save, queued |
 | **Identify** | the document's transcript + the published identity tables; no scan | proposed people/places, queued |
 | **Remote re-read** | the reviewer's drawn lines + the published reading words; the view image; the corrected row bands | the corrected rows' text, queued as `page.reread` |

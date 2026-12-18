@@ -10,17 +10,17 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageDraw
 
-from document.interjection_point import InterjectionPoint
-from document.page_size import PageSize
-from document.rectangle import Rectangle
-from document.row import Row
-from document.row_transcript import RowTranscript
-from document.word import Word
-from pipeline.model.token_usage import TokenUsage
-from pipeline.model.vlm import VlmOptions
-from pipeline.model.vlm_answer import VlmAnswer
-from pipeline.transcribe.transcription_report import TranscriptionReport
-from pipeline.transcribe.transcripts import Transcriber, _AlonePage, row_transcripts, transcribe
+from loft.document.interjection_point import InterjectionPoint
+from loft.document.page_size import PageSize
+from loft.document.rectangle import Rectangle
+from loft.document.row import Row
+from loft.document.row_transcript import RowTranscript
+from loft.document.word import Word
+from loft.pipeline.model.token_usage import TokenUsage
+from loft.pipeline.model.vlm import VlmOptions
+from loft.pipeline.model.vlm_answer import VlmAnswer
+from loft.pipeline.transcribe.transcription_report import TranscriptionReport
+from loft.pipeline.transcribe.transcripts import Transcriber, _AlonePage, row_transcripts, transcribe
 
 PAGE = PageSize(2544, 4642)
 PAPER = (247, 243, 232)
@@ -304,7 +304,7 @@ def test_a_row_read_alone_replaces_the_bands_doubled_reading() -> None:
     transcript carries the crop's text, one segment, with the band's kind."""
     from types import SimpleNamespace
 
-    from pipeline.transcribe.transcripts import RowTranscript, Transcriber
+    from loft.pipeline.transcribe.transcripts import RowTranscript, Transcriber
 
     transcriber = Transcriber.__new__(Transcriber)
     object.__setattr__(transcriber, "rows", [SimpleNamespace(number=1), SimpleNamespace(number=2)])
@@ -326,7 +326,7 @@ def test_a_row_named_by_two_bands_is_read_once() -> None:
     line on the page, not two."""
     from types import SimpleNamespace
 
-    from pipeline.transcribe.transcripts import RowTranscript, Transcriber
+    from loft.pipeline.transcribe.transcripts import RowTranscript, Transcriber
 
     transcriber = Transcriber.__new__(Transcriber)
     object.__setattr__(transcriber, "rows", [SimpleNamespace(number=1)])

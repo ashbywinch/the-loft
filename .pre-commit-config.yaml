@@ -14,7 +14,7 @@ repos:
     hooks:
       - id: absolute-symlinks
         name: no staged symlink with an absolute target
-        entry: python3 tools/check_symlinks.py
+        entry: python3 loft/cli/check_symlinks.py
         language: system
         pass_filenames: false  # the index is the subject, not the filenames
         always_run: true

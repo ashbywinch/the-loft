@@ -5,7 +5,7 @@ from __future__ import annotations
 from loft.live.review_map.decision_bases import DecisionBases
 from loft.live.review_map.mapped_basis import MappedBasis
 from loft.live.review_map.mapped_decision import MappedDecision
-from tools.decision_basis import DecisionBasis
+from loft.records.decision_basis import DecisionBasis
 
 
 def decision_disposition(decision: str, basis: DecisionBasis | None = None) -> MappedDecision:

@@ -6,7 +6,7 @@ from dataclasses import replace
 from typing import Any
 
 from loft.live.review_row.review_row import ReviewRow
-from tools.records import Session
+from loft.records.records import Session
 
 
 def session_with_thinking(session: Session, thinking: dict[str, str], content: Any) -> Session:

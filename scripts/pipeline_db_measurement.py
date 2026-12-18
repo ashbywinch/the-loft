@@ -16,16 +16,16 @@ import time
 from pathlib import Path
 from typing import Any, override
 
-from document.reading_line import ReadingLine
-from document.word import Word
+from loft.archive.operational import OperationalBackup
+from loft.document.reading_line import ReadingLine
+from loft.document.word import Word
 from loft.live.adopt_writes import AdoptWrites
 from loft.live.lock_probe import lock_held
-from loft.live.operational import OperationalBackup
 from loft.live.page_writes import PageWrites
 from loft.live.store import LiveStore
 from loft.live.tables import ContentTable, EventsTable, PageRowsTable, Tables
-from pipeline.batch_record import BatchRecord
-from pipeline.rows_reading import RowsReading
+from loft.records.batch_record import BatchRecord
+from loft.records.rows_reading import RowsReading
 
 
 class _ProbingBackup(OperationalBackup):

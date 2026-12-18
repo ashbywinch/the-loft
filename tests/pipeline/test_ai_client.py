@@ -16,10 +16,10 @@ from typing import Any
 
 import pytest
 
-from pipeline.model.ai_client import AIClient, AIClientError, find_api_key, json_object
-from pipeline.model.chat_message import ChatMessage
-from pipeline.model.chat_request import ChatRequest
-from pipeline.model.reasoning import Reasoning
+from loft.pipeline.model.ai_client import AIClient, AIClientError, find_api_key, json_object
+from loft.pipeline.model.chat_message import ChatMessage
+from loft.pipeline.model.chat_request import ChatRequest
+from loft.pipeline.model.reasoning import Reasoning
 
 
 class FakeResponse:
@@ -180,7 +180,7 @@ def test_a_thinking_reply_carries_its_reasoning_and_no_warning(caplog: pytest.Lo
         [FakeResponse(gateway_response('{"ok": true}', reasoning="I weighed the lead.", reasoning_tokens=12))]
     )
     client = AIClient(model="deepseek/deepseek-v4-flash", api_key="k", urlopen=urlopen)
-    with caplog.at_level(logging.WARNING, logger="pipeline.model.ai_client"):
+    with caplog.at_level(logging.WARNING, logger="loft.pipeline.model.ai_client"):
         assert client.chat("s", "u", reasoning=True) == '{"ok": true}'
     assert client.last_reasoning == "I weighed the lead."
     assert "no reasoning" not in caplog.text
@@ -194,7 +194,7 @@ def test_a_thinking_reply_with_no_reasoning_is_reported(caplog: pytest.LogCaptur
     length (never the reasoning text itself, which is family content)."""
     urlopen, _ = make_fake_urlopen([FakeResponse(gateway_response('{"ok": true}', reasoning=None, reasoning_tokens=0))])
     client = AIClient(model="deepseek/deepseek-v4-flash", api_key="k", urlopen=urlopen)
-    with caplog.at_level(logging.WARNING, logger="pipeline.model.ai_client"):
+    with caplog.at_level(logging.WARNING, logger="loft.pipeline.model.ai_client"):
         assert client.chat("s", "u", reasoning=True) == '{"ok": true}'
     assert client.last_reasoning == ""
     assert "deepseek/deepseek-v4-flash" in caplog.text
@@ -353,7 +353,7 @@ def test_chat_retries_an_empty_completion(caplog: pytest.LogCaptureFixture) -> N
         ]
     )
     client = AIClient(api_key="k", urlopen=urlopen, _sleep=sleeps.append, max_retries=2)
-    with caplog.at_level(logging.WARNING, logger="pipeline.model.ai_client"):
+    with caplog.at_level(logging.WARNING, logger="loft.pipeline.model.ai_client"):
         assert client.chat("s", "u") == '{"ok": true}'
     assert len(calls) == 3, "the empty completions were returned instead of retried"
     assert sleeps == [2.0, 4.0]
@@ -588,7 +588,7 @@ def test_a_cached_empty_completion_is_named_in_the_retry_log(caplog: pytest.LogC
         [FakeResponse(empty, {"cf-aig-cache-status": "HIT"}), FakeResponse(good, {"cf-aig-cache-status": "MISS"})]
     )
     client = AIClient(api_key="k", urlopen=urlopen, _sleep=lambda _s: None)
-    with caplog.at_level(logging.WARNING, logger="pipeline.model.ai_client"):
+    with caplog.at_level(logging.WARNING, logger="loft.pipeline.model.ai_client"):
         client.chat("s", "u")
     assert "gateway_cache=HIT" in caplog.text
 

@@ -68,9 +68,9 @@ install: setup
 
 # ruff's scope: every Python package in the tree. The pre-commit hooks check
 # these dirs; a narrower local target lets a file here fail the hook while
-# `make lint` said it was fine (measured: loft/ and pipeline/ were never linted
+# `make lint` said it was fine (measured: loft/ and loft/pipeline/ were never linted
 # locally, so the first commit touching them was refused by the hook).
-PY_DIRS := loft/ pipeline/ tools/ tests/ scripts/
+PY_DIRS := loft/ tests/ scripts/
 
 lint: setup
 	@$(RUFF) check $(PY_DIRS)
@@ -185,7 +185,7 @@ no-pii: setup
 	@$(PYTHON) -m pytest -m archive tests/test_no_pii_in_repo.py -q
 
 eval-changed: setup
-	@MARKERS=$$($(PYTHON) tools/affected_evals.py); \
+	@MARKERS=$$($(PYTHON) -m loft.evals.affected_evals); \
 	WORKER_CHANGED=$$( { git diff --name-only; git diff --cached --name-only; git diff --name-only origin/main 2>/dev/null || true; } | grep -E '^(worker/src/(review|identify)/|worker/src/(review_api|prompt_text|model_client|json_object)\.ts|worker/evals/)' | sort -u || true); \
 	if [ -n "$$WORKER_CHANGED" ]; then \
 		echo "running the Worker review/identify evals"; \
@@ -204,22 +204,22 @@ format: setup
 	@$(NPM) run format
 
 scan-docs: setup
-	@$(PYTHON) tools/scan.py docs $(ARGS)
+	@$(PYTHON) -m loft.cli.scan docs $(ARGS)
 
 scan-photos: setup
-	@$(PYTHON) tools/scan.py photos $(ARGS)
+	@$(PYTHON) -m loft.cli.scan photos $(ARGS)
 
 adopt: setup
-	@$(PYTHON) tools/adopt.py $(ARGS)
+	@$(PYTHON) -m loft.pipeline.adopt $(ARGS)
 
 ingest: setup
-	@$(PYTHON) -m pipeline.chain process $(ARGS)
+	@$(PYTHON) -m loft.pipeline.chain process $(ARGS)
 
 confirm: setup
-	@$(PYTHON) -m pipeline.chain review $(ARGS)
+	@$(PYTHON) -m loft.pipeline.chain review $(ARGS)
 
 pipeline: setup
-	@$(PYTHON) -m pipeline.chain $(ARGS)
+	@$(PYTHON) -m loft.pipeline.chain $(ARGS)
 clean:
 	@rm -rf .venv node_modules htmlcov/ app/coverage/
 	@rm -f .coverage coverage.xml

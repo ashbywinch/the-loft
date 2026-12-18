@@ -16,16 +16,16 @@ from typing import Any
 
 import pytest
 
-from document.row_adjustments import RowAdjustments
-from loft.live.compat_pages import PageCompatibility, PageExportError
+from loft.archive.archive import Archive
+from loft.archive.compat_pages import PageCompatibility, PageExportError
+from loft.document.row_adjustments import RowAdjustments
 from loft.live.errors import NotFound
+from loft.live.file_store import MemoryStore
 from loft.live.page_row import PageState, RowCheck, RowLink, RowTick
 from loft.live.page_writes import PageWrites
 from loft.live.store import LiveStore
-from pipeline.api.sync import BatchReadings, apply_row_adjustments
-from pipeline.rows_reading import RowsReading
-from tools.archive import Archive
-from tools.store import MemoryStore
+from loft.pipeline.sync import BatchReadings, apply_row_adjustments
+from loft.records.rows_reading import RowsReading
 
 BATCH = "adopt-0001"
 PAGE = "p1.jpg"
@@ -301,7 +301,7 @@ def test_the_rotation_writes_the_same_reading_and_words_as_the_old_path(store: A
     where the old writer carried the read stage's."""
     from PIL import Image
 
-    from pipeline.api.sync import rotate_page
+    from loft.pipeline.sync import rotate_page
 
     old_dir = tmp_path / "old"
     new_dir = tmp_path / "new"

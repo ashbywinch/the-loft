@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import pytest
 
-from tools.claims import Assertion, Detail, Disposition, EntityRef, Evidence, Identification
-from tools.decision_basis import DecisionBasis
+from loft.records.decision_basis import DecisionBasis
+from loft.review import Assertion, Detail, Disposition, EntityRef, Evidence, Identification
 
 
 def test_an_entity_reference_is_a_kind_an_id_and_a_name() -> None:

@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from pipeline.adopt import AdoptionError, register_adopted
+from loft.pipeline.adopt import AdoptionError, register_adopted
 
 
 def _pile(tmp_path: Path, name: str = "pile") -> Path:
@@ -96,7 +96,7 @@ def test_register_adopted_updates_a_changed_pile_not_duplicates_it(tmp_path: Pat
 def test_page_files_lists_images_recursively(tmp_path: Path) -> None:
     from PIL import Image
 
-    from pipeline.adopt import _Adoption
+    from loft.pipeline.adopt import _Adoption
 
     folder = tmp_path / "pile"
     (folder / "sub").mkdir(parents=True)
@@ -113,10 +113,10 @@ def test_register_adopted_preserves_confirmed_content_on_change(tmp_path: Path) 
     them cleared — the change is flagged for a manual review."""
     from PIL import Image
 
-    from pipeline.api.sync import record_confirmation
-    from pipeline.boundary import Boundary
-    from tools.archive import Archive
-    from tools.store import DiskStore
+    from loft.archive.archive import Archive
+    from loft.live.file_store import DiskStore
+    from loft.pipeline.sync import record_confirmation
+    from loft.records.boundary import Boundary
 
     folder = _pile(tmp_path)
     registry = tmp_path / "registry"

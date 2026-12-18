@@ -19,6 +19,7 @@ from collections.abc import Mapping
 from dataclasses import replace
 from datetime import UTC, datetime
 
+from loft.document.stages import PageStatus
 from loft.live.job_row import JobClaim, JobState
 from loft.live.page_row import PageState, RowCheck, RowLink, RowTick
 from loft.live.protocols import BatchStore
@@ -97,7 +98,10 @@ class PageWrites:
             saved: list[PageState] = []
             for page_id, category in sorted(changed.items()):
                 current = change.pages.require(page_id)
-                saved.append(change.pages.save(replace(current, category=category), base=current.revision))
+                updated = replace(current, category=category)
+                if PageStatus.of(current.status) is PageStatus.NEW:
+                    updated = replace(updated, status=PageStatus.CLASSIFIED.value)
+                saved.append(change.pages.save(updated, base=current.revision))
             return tuple(saved)
 
     def orient(self, rotations: Mapping[str, int], *, actor: str) -> tuple[PageState, ...]:
@@ -117,16 +121,24 @@ class PageWrites:
             saved: list[PageState] = []
             for page_id, rotation in sorted(changed.items()):
                 current = change.pages.require(page_id)
-                saved.append(change.pages.save(replace(current, rotation=rotation), base=current.revision))
+                updated = replace(current, rotation=rotation)
+                if PageStatus.of(current.status) in (PageStatus.NEW, PageStatus.CLASSIFIED):
+                    updated = replace(updated, status=PageStatus.ORIENTED.value)
+                saved.append(change.pages.save(updated, base=current.revision))
             return tuple(saved)
 
     def read(self, page_id: str, reading: RowsReading, *, actor: str) -> PageState:
         """Record the page's reading — one change: its blob, its rows and the
         page's revision. The store sets the blob's rotation and revision from
         the page; the corrected sha travels with the blob."""
+        status = PageStatus.TRANSCRIPTS_PROPOSED if reading.is_direct() else PageStatus.ROWS_PENDING
         with self.store.change(actor=actor, note=f"read {page_id}") as change:
             current = change.pages.require(page_id)
-            return change.pages.save(current, reading=reading, base=current.revision)
+            return change.pages.save(
+                replace(current, status=status.value),
+                reading=reading,
+                base=current.revision,
+            )
 
     def start_job(self, page_id: str, kind: str, *, actor: str) -> JobState:
         """Open one running job for the page — one change, the actor's lease."""

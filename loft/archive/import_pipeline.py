@@ -17,6 +17,9 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from PIL import Image
+
+from loft.document.reading_line import ReadingLine
 from loft.document.word import Word
 from loft.document.words import Words
 from loft.live.backup import check_marker
@@ -27,6 +30,7 @@ from loft.live.page_row import PageRow, PageState, reading_rows
 from loft.live.pipeline_store import PipelineStore
 from loft.live.registry import list_batches
 from loft.live.store import LiveStore
+from loft.pipeline.artefacts import BatchArtefacts
 from loft.pipeline.sync import BatchReadings
 from loft.records.batch_record import BatchRecord
 from loft.records.loft_paths import LoftPaths
@@ -165,19 +169,89 @@ def _revision(reading: RowsReading | None) -> int:
 class WorkPage:
     """One page's work-tree files: its reading, words, orientation, correction."""
 
-    def __init__(self, work_dir: Path, batch_id: str, page: str) -> None:
+    def __init__(self, work_dir: Path, batch_id: str, page: str, *, folder: Path | None = None) -> None:
         self.work_dir: Path = work_dir
         self.batch_id: str = batch_id
         self.page: str = page
+        self.folder: Path | None = folder
         self.store: PipelineStore = PipelineStore(work_dir)
 
+    def direct_marker(self) -> Path | None:
+        """The page's direct-read marker (printed or structured), when it was
+        read in one call — the old tree's receipt for a page with no rows."""
+        artefacts = BatchArtefacts(self.work_dir, self.batch_id)
+        for kind in ("printed", "structured"):
+            path = artefacts.marker(self.page, kind)
+            if path.is_file():
+                return path
+        return None
+
+    def direct_reading(self, rotation: int) -> RowsReading:
+        """A direct read's text as the reading the live store keeps.
+
+        The old printed/structured writer left the text in `<stem>.txt` beside
+        its marker; the live reading has one line per line of that text with
+        `box_source="direct"`, and the page's image dimensions when the scan is
+        reachable. This is the same shape `BatchRun._direct_read` writes, so
+        the review shows the text instead of an empty document."""
+        marker = self.direct_marker()
+        assert marker is not None
+        text_path = BatchArtefacts(self.work_dir, self.batch_id).text(self.page)
+        if text_path.is_file():
+            text = text_path.read_text(encoding="utf-8")
+        else:
+            try:
+                raw = json.loads(marker.read_text(encoding="utf-8"))
+            except (ValueError, OSError) as error:
+                raise PipelineImportError(f"{marker} is unreadable: {error}") from error
+            text = str(raw.get("answer") or "")
+        if text.endswith("\n"):
+            text = text[:-1]
+        width, height = 0, 0
+        if self.folder is not None:
+            image_path = self.folder / self.page
+            if image_path.is_file():
+                with Image.open(image_path) as image:
+                    width, height = image.size
+        lines = [
+            ReadingLine(
+                index=index,
+                text=line,
+                box=[],
+                orientation=0,
+                box_source=RowsReading.DIRECT_BOX_SOURCE,
+                words=[],
+            ).to_dict()
+            for index, line in enumerate(text.splitlines())
+        ]
+        return RowsReading(
+            page=self.page,
+            width=width,
+            height=height,
+            rotation=rotation,
+            lines=lines,
+        )
+
     def reading(self) -> RowsReading | None:
+        marker = self.direct_marker()
+        if marker is not None:
+            return self.direct_reading(self._file_rotation())
         stem = Path(self.page).stem
         for kind in (PipelineImport.ROW_READING, PipelineImport.LAYOUT_READING):
             raw = _latest_json(self.store, f"{self.batch_id}/ocr-guess/{stem}.{kind}.json")
             if raw is not None:
                 return RowsReading.from_dict(raw)
         return None
+
+    def _file_rotation(self) -> int:
+        path = self.work_dir / self.batch_id / "oriented" / "rotations.json"
+        if not path.is_file():
+            return 0
+        try:
+            entry = json.loads(path.read_text(encoding="utf-8")).get(self.page) or {}
+        except (ValueError, OSError) as error:
+            raise PipelineImportError(f"{path} is unreadable: {error}") from error
+        return int(entry.get("degrees") or 0)
 
     def words(self) -> tuple[Word, ...]:
         raw = _latest_json(self.store, f"{self.batch_id}/ocr-guess/{Path(self.page).stem}.{Words.FILE}")
@@ -273,7 +347,9 @@ def _plan_batch(record: BatchRecord, store: LiveStore, work_dir: Path) -> BatchP
     classify = _latest_json(work, f"{record.batch_id}/classify.json") or {}
     readings = BatchReadings(work_dir, record.batch_id)
     pages = tuple(
-        WorkPage(work_dir, record.batch_id, page).plan(batch, record.pages[page], ordinal, classify, readings)
+        WorkPage(work_dir, record.batch_id, page, folder=record.path).plan(
+            batch, record.pages[page], ordinal, classify, readings
+        )
         for ordinal, page in enumerate(sorted(record.pages))
     )
     return BatchPlan(

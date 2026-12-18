@@ -43,7 +43,10 @@ jobs:
           npm ci --no-audit --no-fund
           make app-build
           stage="$(mktemp -d)"
-          cp -R app/index.html app/styles.css app/dist app/vendor "$stage/"
+          cp -R app/styles.css app/dist app/vendor "$stage"/
+          boot_hash="$(sha256sum app/dist/boot.js | cut -c1-12)"
+          sed "s|\\./dist/boot\\.js|./dist/boot.js?v=${boot_hash}|g" app/index.html > "$stage/index.html"
+          cp app/_headers "$stage/_headers"
           npx --yes wrangler@4.173.1 pages deploy "$stage" \
             --project-name the-loft --branch main --commit-dirty=true
 

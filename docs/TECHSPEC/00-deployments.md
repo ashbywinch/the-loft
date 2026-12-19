@@ -33,7 +33,14 @@ republishes the read model when it returns.
 
 The Worker's code is `worker/`; `worker/wrangler.toml` carries the `DB` binding,
 the `ARCHIVE` R2 bucket binding, the `loft.blueumbrella.net` routes and the
-deploy steps, and `schema/d1.sql` is its DDL. The static app deploys to the
+deploy steps, and `schema/d1.sql` is its DDL. Remote code deploys through the
+protected `.github/workflows/deploy-remote.yml` workflow (`workflow_dispatch`
+on `main`, also called by release tags): one gate, one built/staged Pages
+artifact, Pages and Worker deploy, then smoke. `scripts/deploy-app.sh` deploys
+that staged artifact and refuses a local run unless the owner's explicit
+break-glass override and manually supplied credentials are present; there is
+no ordinary laptop deploy path. The read model remains a separate gated
+`loft publish-read-model` operation because CI has no live database. The static app deploys to the
 Cloudflare Pages project `the-loft` with `scripts/deploy-app.sh`; the Worker
 routes cover `/api/*`, `/auth/*`, `/internal/*`, `/img/*` and `/health`, and
 Pages serves the app shell for the other paths on the hostname. Its secrets are

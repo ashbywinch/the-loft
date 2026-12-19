@@ -18,10 +18,11 @@ from loft.archive.export.media_source import MediaSource
 from loft.archive.export.read_model_file import ReadModelFile
 from loft.archive.operational.last_verified import Continuity
 from loft.archive.projection import projection_json
+from loft.document.document import Document
 from loft.live.claim_row import ClaimState
 from loft.live.file_store import MemoryStore
 from loft.live.review_batches import batch_reviews
-from loft.live.review_readiness import page_status
+from loft.live.review_readiness import is_ready, page_status
 from loft.live.store import LiveStore
 from loft.live.tables import EventsTable
 
@@ -125,7 +126,12 @@ class Snapshot:
                 page_id = str(scan.page_id)
                 name = page_id.split("/", 1)[1] if page_id.startswith(f"{batch_id}/") else page_id
                 page = store.pages.get(page_id)
-                page_wire = None if page is None else {**page.to_dict(), "status": page_status(store, page_id).value}
+                status = None if page is None else page_status(store, page_id)
+                page_wire = (
+                    None
+                    if page is None or status is None
+                    else {**page.to_dict(), "status": status.value, "ready": is_ready(status)}
+                )
                 # lucidlint: ignore record-shape one page entry in batches.json is the release wire
                 entry: dict[str, Any] = {
                     "scan": scan.to_dict(),
@@ -160,25 +166,34 @@ class Snapshot:
     @classmethod
     def _review(cls, store: LiveStore) -> dict[str, bytes]:
         claims = store.claims.open_claims()
-        document_ids = cls._open_document_ids(claims)
+        open_ids = cls._open_document_ids(claims)
+        # Every draft-status document is readable by the review surface (a batch
+        # before the row check has waiting documents, not just claim-backed
+        # ones); only the open claims are the queue index.
+        file_ids = list(open_ids)
+        for review in batch_reviews(store):
+            for document in store.documents.for_batch(review.batch_id):
+                if document.status == Document.DRAFT and document.document_id not in file_ids:
+                    file_ids.append(document.document_id)
         documents: list[dict[str, Any]] = []
         open_documents: dict[str, list[str]] = {}
         files: dict[str, bytes] = {}
-        for document_id in document_ids:
+        for document_id in file_ids:
             document = store.documents.get(document_id)
             if document is None:
                 continue
-            # lucidlint: ignore record-shape the review-index document summary is the release wire
-            documents.append(
-                {
-                    "document_id": document.document_id,
-                    "batch_id": document.batch_id,
-                    "doc_index": document.doc_index,
-                    "title": document.title,
-                    "status": document.status,
-                }
-            )
-            open_documents.setdefault(document.batch_id, []).append(document.document_id)
+            if document_id in open_ids:
+                # lucidlint: ignore record-shape the review-index document summary is the release wire
+                documents.append(
+                    {
+                        "document_id": document.document_id,
+                        "batch_id": document.batch_id,
+                        "doc_index": document.doc_index,
+                        "title": document.title,
+                        "status": document.status,
+                    }
+                )
+                open_documents.setdefault(document.batch_id, []).append(document.document_id)
             doc_claims = [
                 claim
                 for claim in claims
@@ -228,7 +243,8 @@ class Snapshot:
         if adjustment_state is not None:
             adjustment = dict(adjustment_state.to_dict())
             adjustment["drawn"] = json.loads(store.content.get(adjustment_state.sha256).decode("utf-8"))
-        page_wire = {**page.to_dict(), "status": page_status(store, page_id).value}
+        status = page_status(store, page_id)
+        page_wire = {**page.to_dict(), "status": status.value, "ready": is_ready(status)}
         # lucidlint: ignore record-shape one review page's payload is the release wire
         return {
             "page": page_wire,
@@ -267,7 +283,12 @@ class Snapshot:
         for claim in store.claims.open_claims():
             if claim.evidence_sha:
                 shas.add(claim.evidence_sha)
-        for document_id in cls._open_document_ids(store.claims.open_claims()):
+        document_ids = list(cls._open_document_ids(store.claims.open_claims()))
+        for batch in store.batches.all():
+            for document in store.documents.for_batch(batch.batch_id):
+                if document.status == Document.DRAFT and document.document_id not in document_ids:
+                    document_ids.append(document.document_id)
+        for document_id in document_ids:
             document = store.documents.get(document_id)
             if document is not None and document.text_sha:
                 shas.add(document.text_sha)

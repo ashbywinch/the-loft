@@ -1,0 +1,122 @@
+name: Deploy remote
+
+# The single button for remote code deployment: one gate, one build artifact,
+# Cloudflare Pages and Worker deploy, then the rendered/boot smoke. Release
+# tags call this same workflow so there is one deployment path.
+
+on:
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-remote-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  guard:
+    if: ${{ github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Refuse a manual deploy from a non-main ref
+        run: |
+          echo "::error::deploy-remote must be dispatched from refs/heads/main (got ${GITHUB_REF})" >&2
+          exit 1
+
+  gate:
+    needs: guard
+    uses: ./.github/workflows/ci.yml
+    secrets: inherit
+
+  build:
+    needs: gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22.x
+          cache: npm
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+      - name: Build the static app once
+        run: make app-build
+      - name: Stage the Pages artifact
+        run: scripts/stage-app.sh pages
+      - uses: actions/upload-artifact@v4
+        with:
+          name: remote-app-${{ github.sha }}
+          path: pages/
+          if-no-files-found: error
+
+  deploy-pages:
+    needs: build
+    runs-on: ubuntu-latest
+    environment: remote-production
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22.x
+      - uses: actions/download-artifact@v4
+        with:
+          name: remote-app-${{ github.sha }}
+          path: pages
+      - name: Install the pinned Wrangler CLI
+        run: npm install --global wrangler@4.173.1
+      - name: Deploy the staged static app to Cloudflare Pages
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_PAGES_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          LOFT_STAGE_DIR: ${{ github.workspace }}/pages
+        run: scripts/deploy-app.sh
+
+  deploy-worker:
+    needs: build
+    runs-on: ubuntu-latest
+    environment: remote-production
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22.x
+      - name: Install the pinned Wrangler CLI
+        run: npm install --global wrangler@4.173.1
+      - name: Deploy the remote Worker
+        working-directory: worker
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_WORKERS_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: wrangler deploy
+
+  smoke:
+    needs: [deploy-pages, deploy-worker]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Smoke-test the deployed remote
+        run: |
+          set -euo pipefail
+          for attempt in $(seq 1 12); do
+            health="$(curl -fsS https://loft.blueumbrella.net/health 2>/dev/null || true)"
+            home_status="$(curl -sS -o /dev/null -w '%{http_code}' https://loft.blueumbrella.net/ 2>/dev/null || true)"
+            review_status="$(curl -sS -o /dev/null -w '%{http_code}' https://loft.blueumbrella.net/api/review 2>/dev/null || true)"
+            boot="$(curl -fsS https://loft.blueumbrella.net/ 2>/dev/null | grep -o 'dist/boot-[0-9a-f]\{12\}\.js' | head -1 || true)"
+            boot_status=""
+            if [ -n "$boot" ]; then
+              boot_status="$(curl -sS -o /dev/null -w '%{http_code}' "https://loft.blueumbrella.net/${boot}" 2>/dev/null || true)"
+            fi
+            if [ "$health" = '{"ok":true}' ] && [ "$home_status" = "200" ] && [ "$review_status" = "401" ] && [ "$boot_status" = "200" ]; then
+              echo "remote smoke passed on attempt $attempt (${boot})"
+              exit 0
+            fi
+            echo "remote smoke not ready (attempt $attempt): health=$health home=$home_status review=$review_status boot=${boot:-missing}/$boot_status"
+            sleep 5
+          done
+          echo "remote smoke failed after retries" >&2
+          exit 1

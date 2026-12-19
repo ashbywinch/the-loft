@@ -22,7 +22,7 @@ from loft.document.stages import PageStatus
 from loft.live.errors import NotFound
 from loft.live.protocols import BatchStore
 from loft.live.review_batches import batch_reviews, document_boundary, document_page_names
-from loft.live.review_readiness import page_status
+from loft.live.review_readiness import is_ready, page_status
 from loft.pipeline.sync import safe_page_name
 from loft.records.page_text import text_of_lines
 
@@ -166,11 +166,7 @@ class ReviewView:
             if not texts:
                 continue
             text_pages = [p for p in document.get("pages", []) if p in texts]
-            pages_ready = [
-                p
-                for p in text_pages
-                if self.page_status(batch_id, p) in (PageStatus.ROWS_ADJUSTED, PageStatus.TRANSCRIPTS_PROPOSED)
-            ]
+            pages_ready = [p for p in text_pages if is_ready(self.page_status(batch_id, p))]
             ticks: dict[str, dict[str, str]] = {}
             links: dict[str, list[dict[str, Any]]] = {}
             for page in text_pages:

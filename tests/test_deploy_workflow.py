@@ -18,9 +18,13 @@ def test_deploy_workflow_is_the_single_manual_and_release_path() -> None:
     raw = (ROOT / ".github" / "workflows" / "deploy-remote.yml").read_text(encoding="utf-8")
     assert "  workflow_dispatch:" in raw and "  workflow_call:" in raw
     jobs = deploy["jobs"]
-    assert jobs["gate"]["uses"] == "./.github/workflows/ci.yml"
-    assert "guard" in jobs["gate"]["needs"]
-    assert "gate" in jobs["build"]["needs"]
+    assert "gate" not in jobs
+    assert "guard" in jobs["verify"]["needs"]
+    assert "verify" in jobs["build"]["needs"]
+    verify_steps = jobs["verify"]["steps"]
+    verify_run = "\n".join(str(step.get("run", "")) for step in verify_steps)
+    assert "build-and-test" in verify_run and "check-runs" in verify_run
+    assert "ci.yml" not in raw
     assert "build" in jobs["deploy-pages"]["needs"]
     assert "build" in jobs["deploy-worker"]["needs"]
     assert set(jobs["smoke"]["needs"]) == {"deploy-pages", "deploy-worker"}

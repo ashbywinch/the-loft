@@ -36,9 +36,11 @@ the `ARCHIVE` R2 bucket binding, the `loft.blueumbrella.net` routes and the
 deploy steps, and `schema/d1.sql` is its DDL. Remote code deploys through the
 protected `.github/workflows/deploy-remote.yml` workflow (`workflow_dispatch`
 on `main`, also called by release tags): verify the exact commit is on `main`
-with a successful `build-and-test` check run and a CI-run Pages artifact,
-download that artifact, deploy Pages and Worker, then smoke. No deploy step
-re-runs the test suite or rebuilds the Pages app. `scripts/deploy-app.sh` deploys
+with a successful `build-and-test` check run and CI-run Pages/Worker artifacts,
+download those artifacts, deploy Pages and the prebuilt Worker (`--no-bundle`),
+then smoke. No deploy step re-runs the test suite or rebuilds either app.
+`scripts/build-worker-artifact.sh` builds the Worker bundle once in CI;
+`scripts/deploy-app.sh` deploys
 that staged artifact and refuses a local run unless the owner's explicit
 break-glass override and manually supplied credentials are present; there is
 no ordinary laptop deploy path. The read model remains a separate gated

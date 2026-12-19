@@ -100,14 +100,18 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 22.x
+      - name: Download the tested Worker bundle for this exact commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run download "${{ needs.verify.outputs.run_id }}" --repo "${{ github.repository }}" --name "remote-worker-${{ github.sha }}" --dir worker-bundle
       - name: Install the pinned Wrangler CLI
         run: npm install --global wrangler@4.173.1
-      - name: Deploy the remote Worker
+      - name: Deploy the prebuilt remote Worker
         working-directory: worker
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_WORKERS_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: wrangler deploy
+        run: wrangler deploy ../worker-bundle/index.js --config wrangler.toml --no-bundle
 
   smoke:
     needs: [deploy-pages, deploy-worker]

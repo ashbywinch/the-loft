@@ -206,8 +206,10 @@ in the archive-marked acceptance tests.
   must not rerun the test suite. CI stages and uploads the Pages artifact under
   the tested commit's SHA. A `verify` job checks that the exact SHA is on
   `main`, has a completed successful `build-and-test` check run, and has the
-  successful CI run carrying that artifact; deploy jobs download that artifact
-  by run id and deploy it. No deploy step rebuilds or retests the Pages app.
+  successful CI run carrying both artifacts; deploy jobs download the staged
+  Pages app and the `wrangler deploy --dry-run --outdir` Worker bundle by run
+  id and deploy them (the Worker with `--no-bundle`). No deploy step rebuilds
+  or retests either app.
 - **Deploy.** `deploy-pages` and `deploy-worker` run in a protected GitHub
   environment on a `main` commit, with concurrency locked, least-privilege
   Cloudflare tokens only in that environment. `scripts/deploy-app.sh` is used

@@ -108,6 +108,29 @@ describe("the read-model release served by the Worker", () => {
     expect(await served.text()).toBe(newIndex);
   });
 
+  it("reports the live release on the service-token internal route", async () => {
+    const test = setup();
+    const anonymous = await call(test.app, "/internal/release");
+    expect(anonymous.status).toBe(401);
+    const wrong = await call(test.app, "/internal/release", { bearer: "wrong" });
+    expect(wrong.status).toBe(401);
+    const missing = await call(test.app, "/internal/release", { bearer: "service-token" });
+    expect(missing.status).toBe(404);
+
+    const release = "20261215T110000000000Z";
+    test.bucket.seed(
+      `releases/${release}/manifest.json`,
+      manifestFor(release, 9, "2026-12-15T11:00:00.000Z", { "index.json": "{}" }),
+    );
+    const current = await call(test.app, "/internal/release", { bearer: "service-token" });
+    expect(current.status).toBe(200);
+    expect(await current.json()).toEqual({
+      release,
+      seq: 9,
+      published_at: "2026-12-15T11:00:00.000Z",
+    });
+  });
+
   it("exposes the LAN auth aliases for the static app and logs out through /api/auth/logout", async () => {
     const test = setup();
     const login = await call(test.app, "/api/auth/login");

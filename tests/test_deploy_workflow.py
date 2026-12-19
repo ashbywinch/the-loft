@@ -1,0 +1,67 @@
+"""One protected CI path deploys remote code, and deployment is gate-first."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import yaml
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+def _workflow(name: str) -> dict:
+    return yaml.safe_load((ROOT / ".github" / "workflows" / name).read_text(encoding="utf-8"))
+
+
+def test_deploy_workflow_is_the_single_manual_and_release_path() -> None:
+    deploy = _workflow("deploy-remote.yml")
+    raw = (ROOT / ".github" / "workflows" / "deploy-remote.yml").read_text(encoding="utf-8")
+    assert "  workflow_dispatch:" in raw and "  workflow_call:" in raw
+    jobs = deploy["jobs"]
+    assert jobs["gate"]["uses"] == "./.github/workflows/ci.yml"
+    assert "guard" in jobs["gate"]["needs"]
+    assert "gate" in jobs["build"]["needs"]
+    assert "build" in jobs["deploy-pages"]["needs"]
+    assert "build" in jobs["deploy-worker"]["needs"]
+    assert set(jobs["smoke"]["needs"]) == {"deploy-pages", "deploy-worker"}
+    guard = jobs["guard"]
+    assert "if" not in guard
+    assert any("non-main" in str(step.get("name", "")) for step in guard["steps"])
+    release = _workflow("release.yml")
+    assert release["jobs"]["deploy"]["uses"] == "./.github/workflows/deploy-remote.yml"
+    assert "publish" in release["jobs"]
+
+
+def test_the_static_app_is_built_once_and_deployed_from_the_artifact() -> None:
+    deploy = _workflow("deploy-remote.yml")
+    build_steps = deploy["jobs"]["build"]["steps"]
+    assert any(step.get("uses") == "actions/upload-artifact@v4" for step in build_steps)
+    pages_steps = deploy["jobs"]["deploy-pages"]["steps"]
+    assert any(step.get("uses") == "actions/download-artifact@v4" for step in pages_steps)
+    deploy_name = "Deploy the staged static app to Cloudflare Pages"
+    deploy_step = next(step for step in pages_steps if step.get("name") == deploy_name)
+    assert deploy_step["run"] == "scripts/deploy-app.sh"
+    assert "LOFT_STAGE_DIR" in deploy_step["env"]
+    # The deploy job does not rebuild the app.
+    assert not any("app-build" in str(step.get("run", "")) for step in pages_steps)
+
+
+def test_only_the_deploy_workflow_issues_production_deploy_commands() -> None:
+    for path in sorted((ROOT / ".github" / "workflows").glob("*.yml")):
+        text = path.read_text(encoding="utf-8")
+        if path.name in ("deploy-remote.yml", "release.yml"):
+            continue
+        assert "wrangler deploy" not in text and "wrangler pages deploy" not in text, path.name
+        assert "scripts/deploy-app.sh" not in text, path.name
+    deploy = (ROOT / ".github" / "workflows" / "deploy-remote.yml").read_text(encoding="utf-8")
+    assert "wrangler deploy" in deploy and "scripts/deploy-app.sh" in deploy
+
+
+def test_local_deploy_requires_an_explicit_owner_break_glass() -> None:
+    script = (ROOT / "scripts" / "deploy-app.sh").read_text(encoding="utf-8")
+    assert "GITHUB_ACTIONS" in script
+    assert "LOFT_BREAK_GLASS_DEPLOY" in script
+    assert "manually supplied CLOUDFLARE_API_TOKEN" in script
+    assert "LOFT_STAGE_DIR" in script
+    stage = (ROOT / "scripts" / "stage-app.sh").read_text(encoding="utf-8")
+    assert "boot-${boot_hash}.js" in stage and "app/_headers" in stage

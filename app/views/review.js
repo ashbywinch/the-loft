@@ -27,7 +27,7 @@ import { csrfFetch } from "../csrf.js";
 import { dateFromParts, dateLabel, dateParts, precisionFor, validDateValue } from "../date.js";
 import { navigate } from "../router.js";
 import { gateScreen } from "../gate.js";
-import { documentsToIdentify, drafts as draftItems, isMine, me, pendingImports, proposedPeople } from "../data.js";
+import { documentsToIdentify, drafts as draftItems, me, pendingImports, proposedPeople } from "../data.js";
 import {
   loadRemoteBatch,
   loadRemoteReview,
@@ -864,209 +864,52 @@ function hubBatchSections(batches) {
   };
 }
 
-/** The remote review's hub: open claims and their documents from the release,
- *  with the caller's pending commands shown beside them. */
-async function renderRemoteBatchList(main, state) {
-  main.replaceChildren(reviewTopbar(), el("div", { class: "rv-note" }, "Loading the work…"));
-  let review;
-  try {
-    const loaded = await loadRemoteReview();
-    if (loaded.unauthorized) return signedOut(main);
-    review = loaded.review;
-  } catch (error) {
-    renderError(main, `Could not load the review work (${error.message}).`, "home", () =>
-      renderRemoteBatchList(main, state),
-    );
-    return;
-  }
-  const documents = Array.isArray(review?.documents) ? review.documents : [];
-  const batches = Array.isArray(review?.batches) ? review.batches : [];
-  const labels = new Map(batches.map((batch) => [batch.batch_id, batch.label || batch.batch_id]));
-  const pending = documents.filter(pendingClosed);
-  const open = documents.filter((doc) => !pendingClosed(doc));
-  const sections = hubBatchSections(batches);
-  main.replaceChildren(reviewTopbar());
-  const queue = claimsNote({ counts: review?.counts });
-  if (queue) main.append(queue);
-  if (!open.length && !pending.length && !sections.toCheck.length && !sections.beforeGate.length) {
-    if (queue) main.append(el("div", { class: "rv-note" }, "No transcriptions are waiting for review."));
-    else renderError(main, "No review work waiting — everything is confirmed.");
-    return;
-  }
-  if (sections.toCheck.length) {
-    main.append(el("h2", { class: "rv-section-title" }, "Check the rows — pages the machine has read"));
-    const list = el("div", { class: "rv-list" });
-    for (const batch of sections.toCheck) {
-      const count = batch.pages_pending.length;
-      const first = batch.pages_pending[0];
-      const docIndex = (batch.boundaries || []).findIndex((boundary) => (boundary.pages || []).includes(first));
-      const pageIndex = (batch.boundaries?.[docIndex]?.pages || []).indexOf(first);
-      const card = el(
-        "button",
-        {
-          class: "rv-card",
-          onclick: () => {
-            sessionStorage.removeItem(ROWS_ORIGIN_KEY);
-            if (docIndex >= 0 && pageIndex >= 0) navigate(`#/rows/${batch.batch_id}/${docIndex}/${pageIndex}`);
-            else navigate(`review/${batch.batch_id}`);
-          },
-        },
-        [
-          el("div", { class: "rv-card-main" }, [
-            el("div", { class: "rv-card-title" }, batch.label || batch.batch_id),
-            el("div", { class: "rv-card-sub" }, `${count} page${count === 1 ? "" : "s"} to check`),
-          ]),
-          el("span", { class: "rv-chip" }, "Rows to check"),
-        ],
-      );
-      list.append(card);
-    }
-    main.append(list);
-  }
-  if (open.length) {
-    main.append(
-      el("h2", { class: "rv-section-title" }, "Transcriptions — check the machine's reading of scanned pages"),
-    );
-    const list = el("div", { class: "rv-list" });
-    const ordered = [...open].sort(
-      (a, b) =>
-        String(a.batch_id).localeCompare(String(b.batch_id)) || Number(a.doc_index || 0) - Number(b.doc_index || 0),
-    );
-    for (const doc of ordered) {
-      const batchId = String(doc.batch_id || "");
-      const batchDocs = open
-        .filter((entry) => String(entry.batch_id) === batchId)
-        .sort((a, b) => Number(a.doc_index || 0) - Number(b.doc_index || 0));
-      const index = Math.max(
-        0,
-        batchDocs.findIndex((entry) => entry.document_id === doc.document_id),
-      );
-      const title = doc.title || `Document ${doc.doc_index || index + 1}`;
-      const note = doc.pending?.length ? pendingLabel(doc) : "";
-      const sub = `${labels.get(batchId) || batchId}${note ? ` · ${note}` : ""}`;
-      const card = el("button", { class: "rv-card", onclick: () => navigate(`review/${batchId}/${index}/0`) }, [
-        el("div", { class: "rv-card-main" }, [
-          el("div", { class: "rv-card-title" }, title),
-          el("div", { class: "rv-card-sub" }, sub),
-        ]),
-        el("span", { class: "rv-chip" }, doc.pending?.length ? "Pending" : "Awaiting review"),
-      ]);
-      list.append(card);
-    }
-    main.append(list);
-  }
-  if (sections.beforeGate.length) {
-    main.append(el("h2", { class: "rv-section-title" }, "Before the row check — pages not yet read as rows"));
-    const list = el("div", { class: "rv-list" });
-    for (const batch of sections.beforeGate) {
-      const boundaries = (batch.boundaries || []).length;
-      const pages = Object.keys(batch.pages || {}).length;
-      const card = el("button", { class: "rv-card", onclick: () => navigate(`review/${batch.batch_id}`) }, [
-        el("div", { class: "rv-card-main" }, [
-          el("div", { class: "rv-card-title" }, batch.label || batch.batch_id),
-          el(
-            "div",
-            { class: "rv-card-sub" },
-            `${boundaries} documents · ${pages} pages — no page has passed the row check`,
-          ),
-        ]),
-        el("span", { class: "rv-chip" }, "Before the row check"),
-      ]);
-      list.append(card);
-    }
-    main.append(list);
-  }
-  if (pending.length) {
-    main.append(el("h2", { class: "rv-section-title" }, "Pending changes — waiting for the laptop"));
-    const list = el("div", { class: "rv-list" });
-    for (const doc of pending) {
-      const title = doc.title || `Document ${doc.doc_index || ""}`;
-      list.append(
-        el("div", { class: "rv-card" }, [
-          el("div", { class: "rv-card-main" }, [
-            el("div", { class: "rv-card-title" }, title),
-            el("div", { class: "rv-card-sub" }, pendingLabel(doc)),
-          ]),
-          el("span", { class: "rv-chip" }, "Pending"),
-        ]),
-      );
-    }
-    main.append(list);
-  }
+/** The review hub's one model — the sections, queue and local sections in
+ *  the shape the single hub renderer consumes. Both transports build this
+ *  model and call the same renderer; only the loaders differ. */
+function hubModel({ batches, counts, state, pending = [] }) {
+  return {
+    sections: hubBatchSections(batches || []),
+    counts: counts ?? {},
+    pending,
+    imports: state ? pendingImports(state) : [],
+    proposed: state ? proposedPeople(state).length : 0,
+    identify: state ? documentsToIdentify(state) : [],
+    drafts: state ? draftItems(state.items) : [],
+    signedIn: state ? me(state) : null,
+  };
 }
 
-async function renderBatchList(main, state) {
-  if (state?.remote) return renderRemoteBatchList(main, state);
-  // Paint the frame synchronously: the batch list reads the registry and
-  // work files, and a slow/offline connection must not leave a blank page.
-  main.replaceChildren(reviewTopbar(), el("div", { class: "rv-note" }, "Loading the work…"));
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), BATCH_TIMEOUT_MS);
-  let batches;
-  try {
-    const res = await fetch("/api/sync/batches", {
-      headers: { Accept: "application/json" },
-      signal: controller.signal,
-    });
-    if (res.status === 401) return signedOut(main);
-    if (!res.ok) {
-      // Surface the server's remedy, not an internal status code — an
-      // unmounted workspace must say so (the review work is not "none").
-      let detail = "";
-      try {
-        const body = await res.json();
-        detail = String(body.detail || body.error || "");
-      } catch {
-        // a non-JSON failure still falls back to the status line below
-      }
-      throw new Error(detail || `batches (${res.status})`);
-    }
-    batches = (await res.json()).batches;
-  } catch (error) {
-    const message = controller.signal.aborted
-      ? "The work list took too long to load. Check the connection and try again."
-      : `Could not load the batches (${error.message}).`;
-    renderError(main, message, "home", () => renderBatchList(main, state));
-    return;
-  } finally {
-    clearTimeout(timer);
-  }
-  main.replaceChildren();
-  // a batch with nothing left to review (all boundaries confirmed, or the
-  // registry says so) does not belong on the review hub; the empty message
-  // appears only when there is no review work anywhere — state is always the
-  // app state object, so `!state` never fires
-  // The transcription review is the stage AFTER the row check: only a batch
-  // whose documents have all their pages checked is reviewable words. A batch
-  // with boundaries but none ready is waiting on the row check (its pages may
-  // predate the reader entirely — the strip-era piles), so it is named as
-  // such, never offered as transcription work.
-  const sections = hubBatchSections(batches);
-  const toCheck = sections.toCheck;
-  const open = sections.open;
-  const beforeGate = sections.beforeGate;
-  const toIdentify = state ? documentsToIdentify(state) : [];
-  const hasWork =
-    toCheck.length > 0 ||
-    open.length > 0 ||
-    beforeGate.length > 0 ||
-    toIdentify.length > 0 ||
-    (state && (pendingImports(state).length > 0 || draftItems(state.items).length > 0));
-  if (!hasWork) {
+function hubHasWork(model) {
+  return (
+    model.sections.toCheck.length > 0 ||
+    model.sections.open.length > 0 ||
+    model.sections.beforeGate.length > 0 ||
+    model.pending.length > 0 ||
+    model.imports.length > 0 ||
+    model.identify.length > 0 ||
+    model.drafts.length > 0
+  );
+}
+
+/** The one review hub renderer. The LAN and remote branches only load their
+ *  model; sections, cards, counts, labels, empty states and link targets are
+ *  this function alone. */
+function renderReviewHub(main, model) {
+  if (!hubHasWork(model)) {
     renderError(main, "No review work waiting — everything is confirmed.");
     return;
   }
-  main.append(reviewTopbar());
-  const queue = claimsNote(await claimsSummary());
+  main.replaceChildren(reviewTopbar());
+  const queue = claimsNote({ counts: model.counts });
   if (queue) main.append(queue);
+  const { toCheck, open, beforeGate } = model.sections;
 
   if (toCheck.length) {
     main.append(el("h2", { class: "rv-section-title" }, "Check the rows — pages the machine has read"));
     const list = el("div", { class: "rv-list" });
     for (const batch of toCheck) {
       const count = batch.pages_pending.length;
-      // the card opens the first page still waiting — the row screen works
-      // one page at a time (docs/PLAN/row-review-ux.md)
       const first = batch.pages_pending[0];
       const docIndex = (batch.boundaries || []).findIndex((boundary) => (boundary.pages || []).includes(first));
       const pageIndex = (batch.boundaries?.[docIndex]?.pages || []).indexOf(first);
@@ -1118,9 +961,6 @@ async function renderBatchList(main, state) {
     main.append(list);
   }
 
-  // Batches whose documents sit before the row check: nothing to review as
-  // words yet — the pages need their rows checked (or, when they predate the
-  // reader, re-reading) before the transcription queue can hold them.
   if (beforeGate.length) {
     main.append(el("h2", { class: "rv-section-title" }, "Before the row check — pages not yet read as rows"));
     const list = el("div", { class: "rv-list" });
@@ -1143,38 +983,31 @@ async function renderBatchList(main, state) {
     main.append(list);
   }
 
-  // Import sessions — identity extraction from documents (a document, etc.)
-  if (state) {
-    const pending = pendingImports(state);
-    if (pending.length) {
-      const count = proposedPeople(state).length;
-      const note =
-        count === 1
-          ? "1 person from the import is waiting to be confirmed — the tree shows only confirmed family."
-          : `${count} people from the import are waiting to be confirmed — the tree shows only confirmed family.`;
-      main.append(el("h2", { class: "rv-section-title" }, "Import sessions — confirm who belongs in the family tree"));
-      const list = el("div", { class: "rv-list" });
-      pending.forEach((session) => {
-        const card = el("button", { class: "rv-card", onclick: () => navigate(`import/${session.id}`) }, [
-          el("div", { class: "rv-card-main" }, [
-            el("div", { class: "rv-card-title" }, session.title || "Import session"),
-            el("div", { class: "rv-card-sub" }, note),
-          ]),
-          el("span", { class: "rv-chip" }, "Awaiting review"),
-        ]);
-        list.append(card);
-      });
-      main.append(list);
-    }
+  if (model.imports.length) {
+    const count = model.proposed;
+    const note =
+      count === 1
+        ? "1 person from the import is waiting to be confirmed — the tree shows only confirmed family."
+        : `${count} people from the import are waiting to be confirmed — the tree shows only confirmed family.`;
+    main.append(el("h2", { class: "rv-section-title" }, "Import sessions — confirm who belongs in the family tree"));
+    const list = el("div", { class: "rv-list" });
+    model.imports.forEach((session) => {
+      const card = el("button", { class: "rv-card", onclick: () => navigate(`import/${session.id}`) }, [
+        el("div", { class: "rv-card-main" }, [
+          el("div", { class: "rv-card-title" }, session.title || "Import session"),
+          el("div", { class: "rv-card-sub" }, note),
+        ]),
+        el("span", { class: "rv-chip" }, "Awaiting review"),
+      ]);
+      list.append(card);
+    });
+    main.append(list);
   }
 
-  // Identify people/places — an agreed document's mentions (stage 8). A
-  // document the pass has not read is listed here too: opening it runs the
-  // pass once.
-  if (toIdentify.length) {
+  if (model.identify.length) {
     main.append(el("h2", { class: "rv-section-title" }, "Identify people/places — the names a document carries"));
     const list = el("div", { class: "rv-list" });
-    for (const item of toIdentify) {
+    for (const item of model.identify) {
       const refs = [...(item.people ?? []), ...(item.places ?? [])];
       const proposed = refs.filter((ref) => ref.status === "proposed").length;
       const sub = item.identified
@@ -1192,29 +1025,109 @@ async function renderBatchList(main, state) {
     main.append(list);
   }
 
-  // Drafts — unfinished stories are review work too
-  if (state) {
-    const allDrafts = draftItems(state.items);
-    const signedIn = me(state);
-    const shown = signedIn ? allDrafts.filter((d) => isMine(d, state)) : allDrafts;
-    if (shown.length) {
-      const label = signedIn ? "Your unfinished stories" : "Unfinished stories";
-      main.append(el("h2", { class: "rv-section-title" }, `${label} — pick up where you left off`));
-      const list = el("div", { class: "rv-list" });
-      shown.forEach((d) => {
-        const title = d.title || d.text?.slice(0, 60) || "Untitled";
-        const card = el("button", { class: "rv-card", onclick: () => navigate(`/item/${d.id}`) }, [
+  const shown = model.signedIn
+    ? model.drafts.filter((d) => d.told_by && d.told_by === model.signedIn.person)
+    : model.drafts;
+  if (shown.length) {
+    const label = model.signedIn ? "Your unfinished stories" : "Unfinished stories";
+    main.append(el("h2", { class: "rv-section-title" }, `${label} — pick up where you left off`));
+    const list = el("div", { class: "rv-list" });
+    shown.forEach((d) => {
+      const title = d.title || d.text?.slice(0, 60) || "Untitled";
+      const card = el("button", { class: "rv-card", onclick: () => navigate(`/item/${d.id}`) }, [
+        el("div", { class: "rv-card-main" }, [
+          el("div", { class: "rv-card-title" }, title),
+          el("div", { class: "rv-card-sub" }, "Click to continue this story"),
+        ]),
+        el("span", { class: "rv-chip" }, "Draft"),
+      ]);
+      list.append(card);
+    });
+    main.append(list);
+  }
+
+  if (model.pending.length) {
+    main.append(el("h2", { class: "rv-section-title" }, "Pending changes — waiting for the laptop"));
+    const list = el("div", { class: "rv-list" });
+    for (const doc of model.pending) {
+      const title = doc.title || `Document ${doc.doc_index || ""}`;
+      list.append(
+        el("div", { class: "rv-card" }, [
           el("div", { class: "rv-card-main" }, [
             el("div", { class: "rv-card-title" }, title),
-            el("div", { class: "rv-card-sub" }, "Click to continue this story"),
+            el("div", { class: "rv-card-sub" }, pendingLabel(doc)),
           ]),
-          el("span", { class: "rv-chip" }, "Draft"),
-        ]);
-        list.append(card);
-      });
-      main.append(list);
+          el("span", { class: "rv-chip" }, "Pending"),
+        ]),
+      );
     }
+    main.append(list);
   }
+}
+
+async function loadLocalHubModel(state) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), BATCH_TIMEOUT_MS);
+  try {
+    const res = await fetch("/api/sync/batches", {
+      headers: { Accept: "application/json" },
+      signal: controller.signal,
+    });
+    if (res.status === 401) return { unauthorized: true };
+    if (!res.ok) {
+      let detail = "";
+      try {
+        const body = await res.json();
+        detail = String(body.detail || body.error || "");
+      } catch {
+        // a non-JSON failure still falls back to the status line below
+      }
+      throw new Error(detail || `batches (${res.status})`);
+    }
+    const batches = (await res.json()).batches;
+    const claims = await claimsSummary();
+    return { model: hubModel({ batches, counts: claims?.counts, state }) };
+  } catch (error) {
+    if (controller.signal.aborted) {
+      throw new Error("The work list took too long to load. Check the connection and try again.", { cause: error });
+    }
+    throw error;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function loadRemoteHubModel(state) {
+  const loaded = await loadRemoteReview();
+  if (loaded.unauthorized) return { unauthorized: true };
+  const review = loaded.review;
+  const pending = (Array.isArray(review?.documents) ? review.documents : []).filter(pendingClosed);
+  return {
+    model: hubModel({
+      batches: Array.isArray(review?.batches) ? review.batches : [],
+      counts: review?.counts,
+      state,
+      pending,
+    }),
+  };
+}
+
+async function renderBatchList(main, state) {
+  // Paint the frame synchronously: the hub reads the store/files and a slow
+  // connection must never leave a blank page.
+  main.replaceChildren(reviewTopbar(), el("div", { class: "rv-note" }, "Loading the work…"));
+  let loaded;
+  try {
+    loaded = state?.remote ? await loadRemoteHubModel(state) : await loadLocalHubModel(state);
+  } catch (error) {
+    const message = state?.remote
+      ? `Could not load the review work (${error.message}).`
+      : `Could not load the batches (${error.message}).`;
+    renderError(main, message, "home", () => renderBatchList(main, state));
+    return;
+  }
+  if (loaded.unauthorized) return signedOut(main);
+  renderReviewHub(main, loaded.model);
 }
 
 /** The batch's document cards — the wireframe's VIEW 1 with real data. */

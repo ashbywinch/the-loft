@@ -66,12 +66,14 @@ async function loadRemoteRelease() {
     throw new Error(await problemDetail(releaseRes, `loadData: /api/release -> ${releaseRes.status}`));
   }
   const release = await releaseRes.json();
-  const [itemPage, peoplePage, placesPage, themesPage] = await Promise.all([
+  const [itemPage, peoplePage, placesPage, themesPage, importsRes] = await Promise.all([
     fetchCollection("/api/items"),
     fetchCollection("/api/people"),
     fetchCollection("/api/places"),
     fetchCollection("/api/themes"),
+    fetch("/api/release/imports.json", { cache: "no-cache", headers: { Accept: "application/json" } }),
   ]);
+  const imports = importsRes.ok ? ((await importsRes.json()).imports ?? []) : [];
   const items = itemPage.items;
   const transcripts = {};
   for (const item of items) {
@@ -83,7 +85,7 @@ async function loadRemoteRelease() {
     places: placesPage.items,
     themes: themesPage.items,
     relationships: peoplePage.relationships ?? [],
-    imports: [],
+    imports,
     transcripts,
     continuity: release.continuity ?? null,
     byId: new Map(items.map((item) => [item.id, item])),

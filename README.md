@@ -53,6 +53,16 @@ example `git tag -a v0.1.0 -m "The Loft v0.1.0" && git push origin v0.1.0`).
 with build provenance, and publishes a GitHub Release with generated notes
 (`.github/release.yml`).
 
+Remote code deployment is the protected **Deploy remote**
+(`.github/workflows/deploy-remote.yml`) workflow: dispatch it on `main` for
+the single-click gate → build-once → Pages/Worker deploy → smoke path; tags
+call the same workflow. `scripts/deploy-app.sh` refuses local runs unless the
+owner supplies the documented break-glass environment and credentials;
+ordinary deployment is CI-only. The read model's data publish stays the
+separate `publish-read-model` laptop operation; it verifies uploaded bytes and
+the Worker's live release before trimming the previous release, and discards
+the candidate on failure.
+
 ### Supervised dev server (survives daemon restarts)
 
 `make serve` in a terminal is the normal foreground dev server (Ctrl-C

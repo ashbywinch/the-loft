@@ -411,6 +411,17 @@ export class RemoteApp {
     if (!bearerAuthorizes(request.headers.get("Authorization"), this.config.workerServiceToken)) {
       return problemResponse(401, "Unauthorized", "a valid service token is required");
     }
+    if (url.pathname === "/internal/release" && method === "GET") {
+      const release = await this.releases.current();
+      if (!release) {
+        return problemResponse(404, "Not Found", "no read-model release has been published");
+      }
+      return jsonResponse({
+        release: release.manifest.release,
+        seq: release.manifest.seq,
+        published_at: release.manifest.published_at,
+      });
+    }
     if (url.pathname === "/internal/outbox" && method === "GET") {
       return this.outboxSince(url);
     }

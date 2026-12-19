@@ -58,7 +58,9 @@ Remote code deployment is the protected **Deploy remote**
 the single-click gate → build-once → Pages/Worker deploy → smoke path; tags
 call the same workflow. `scripts/deploy-app.sh` refuses local runs unless the
 owner supplies the documented break-glass environment and credentials;
-ordinary deployment is CI-only. The read model's data publish stays the
+ordinary deployment is CI-only; pinned Wrangler is provisioned by
+`make install-wrangler` into `.tools/wrangler`, and deploy scripts only ship
+CI-tested artifacts. The read model's data publish stays the
 separate `publish-read-model` laptop operation; it verifies uploaded bytes and
 the Worker's live release before trimming the previous release, and discards
 the candidate on failure.

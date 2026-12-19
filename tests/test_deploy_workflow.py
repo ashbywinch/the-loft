@@ -46,7 +46,8 @@ def test_the_static_app_is_built_once_and_deployed_from_the_artifact() -> None:
     assert "remote-app-${{ github.sha }}" in upload_names
     assert "remote-worker-${{ github.sha }}" in upload_names
     assert any("scripts/stage-app.sh" in str(step.get("run", "")) for step in ci_steps)
-    assert any("scripts/build-worker-artifact.sh" in str(step.get("run", "")) for step in ci_steps)
+    assert any("make build-worker-artifact" in str(step.get("run", "")) for step in ci_steps)
+    assert "npm install --global" not in (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
     deploy = _workflow("deploy-remote.yml")
     pages_steps = deploy["jobs"]["deploy-pages"]["steps"]
     download = next(step for step in pages_steps if "gh run download" in str(step.get("run", "")))
@@ -59,13 +60,18 @@ def test_the_static_app_is_built_once_and_deployed_from_the_artifact() -> None:
     worker_download = next(step for step in worker_steps if "gh run download" in str(step.get("run", "")))
     assert "remote-worker-${{ github.sha }}" in worker_download["run"]
     worker_deploy = next(step for step in worker_steps if step.get("name") == "Deploy the prebuilt remote Worker")
-    assert "--no-bundle" in worker_deploy["run"] and "worker-bundle/index.js" in worker_deploy["run"]
+    assert worker_deploy["run"] == "scripts/deploy-worker.sh"
+    worker_script = (ROOT / "scripts" / "deploy-worker.sh").read_text(encoding="utf-8")
+    assert "--no-bundle" in worker_script and "worker-bundle/index.js" in worker_script
+    for name in ("ci.yml", "deploy-remote.yml"):
+        text = (ROOT / ".github" / "workflows" / name).read_text(encoding="utf-8")
+        assert "npm install --global" not in text, name
     # The deploy jobs do not rebuild or retest either app.
     all_deploy_runs = "\n".join(
         str(step.get("run", "")) for job in deploy["jobs"].values() for step in job.get("steps", [])
     )
     assert "app-build" not in all_deploy_runs and "coverage" not in all_deploy_runs
-    assert "--no-bundle" in all_deploy_runs
+    assert "scripts/deploy-worker.sh" in all_deploy_runs
 
 
 def test_only_the_deploy_workflow_issues_production_deploy_commands() -> None:
@@ -76,7 +82,8 @@ def test_only_the_deploy_workflow_issues_production_deploy_commands() -> None:
         assert "wrangler deploy" not in text and "wrangler pages deploy" not in text, path.name
         assert "scripts/deploy-app.sh" not in text, path.name
     deploy = (ROOT / ".github" / "workflows" / "deploy-remote.yml").read_text(encoding="utf-8")
-    assert "wrangler deploy" in deploy and "scripts/deploy-app.sh" in deploy
+    assert "scripts/deploy-app.sh" in deploy and "scripts/deploy-worker.sh" in deploy
+    assert "wrangler deploy" not in deploy and "wrangler pages deploy" not in deploy
 
 
 def test_local_deploy_requires_an_explicit_owner_break_glass() -> None:
@@ -89,3 +96,7 @@ def test_local_deploy_requires_an_explicit_owner_break_glass() -> None:
     assert "boot-${boot_hash}.js" in stage and "app/_headers" in stage
     worker = (ROOT / "scripts" / "build-worker-artifact.sh").read_text(encoding="utf-8")
     assert "deploy --dry-run --outdir" in worker and "index.js" in worker
+    worker_deploy = (ROOT / "scripts" / "deploy-worker.sh").read_text(encoding="utf-8")
+    assert "LOFT_BREAK_GLASS_DEPLOY" in worker_deploy and "manually supplied CLOUDFLARE_API_TOKEN" in worker_deploy
+    makefile = (ROOT / "Makefile").read_text(encoding="utf-8")
+    assert "install-wrangler:" in makefile and "build-worker-artifact: install-wrangler" in makefile

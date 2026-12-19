@@ -13,7 +13,7 @@
 SHELL := /bin/bash
 .SHELLFLAGS := -eu -o pipefail -c
 
-.PHONY: help setup install app-build serve lint lint-github typecheck typecheck-update-baseline test coverage format clean eval evals eval-changed verify no-pii scan-docs scan-photos adopt ingest confirm
+.PHONY: help setup install app-build install-wrangler build-worker-artifact serve lint lint-github typecheck typecheck-update-baseline test coverage format clean eval evals eval-changed verify no-pii scan-docs scan-photos adopt ingest confirm
 
 PYTHON := .venv/bin/python
 RUFF := .venv/bin/ruff
@@ -56,6 +56,26 @@ setup:
 
 app-build:
 	@$(NPM) run build
+
+# The deploy artifacts' one tool: pinned Wrangler, provisioned into the project
+# beside .venv by a make target (never an install step in ci.yml).
+WRANGLER_VERSION ?= 4.173.1
+WRANGLER_TOOLS := .tools/wrangler
+WRANGLER := $(abspath $(WRANGLER_TOOLS)/node_modules/.bin/wrangler)
+
+install-wrangler:
+	@if [ -x "$(WRANGLER)" ] && [ "$$(cat $(WRANGLER_TOOLS)/.version 2>/dev/null)" = "$(WRANGLER_VERSION)" ]; then \
+		echo "== wrangler v$(WRANGLER_VERSION) (installed, pin-matched) =="; \
+	else \
+		echo "== wrangler: provisioning pinned v$(WRANGLER_VERSION) into $(WRANGLER_TOOLS) =="; \
+		rm -rf "$(WRANGLER_TOOLS)"; \
+		mkdir -p "$(WRANGLER_TOOLS)"; \
+		$(NPM) install --prefix "$(WRANGLER_TOOLS)" --no-save --no-audit --no-fund "wrangler@$(WRANGLER_VERSION)"; \
+		echo "$(WRANGLER_VERSION)" > "$(WRANGLER_TOOLS)/.version"; \
+	fi
+
+build-worker-artifact: install-wrangler
+	@WRANGLER="$(WRANGLER)" scripts/build-worker-artifact.sh worker-bundle
 
 serve: setup
 	@set -a; [ -f .env ] && . ./.env; set +a; ./scripts/loft serve --host 0.0.0.0 --port 8000 --reload

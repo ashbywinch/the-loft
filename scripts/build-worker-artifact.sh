@@ -17,9 +17,17 @@ case "$out" in
     *) out="$repo/$out" ;;
 esac
 
-wrangler_bin="${WRANGLER:-wrangler}"
+local_wrangler="$repo/.tools/wrangler/node_modules/.bin/wrangler"
+wrangler_bin="${WRANGLER:-}"
+if [ -z "$wrangler_bin" ]; then
+    if [ -x "$local_wrangler" ]; then
+        wrangler_bin="$local_wrangler"
+    else
+        wrangler_bin="wrangler"
+    fi
+fi
 if ! command -v "$wrangler_bin" >/dev/null 2>&1; then
-    echo "build-worker: wrangler not found — install it or set WRANGLER" >&2
+    echo "build-worker: wrangler not found — run make install-wrangler" >&2
     exit 1
 fi
 

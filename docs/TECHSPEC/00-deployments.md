@@ -39,8 +39,10 @@ on `main`, also called by release tags): verify the exact commit is on `main`
 with a successful `build-and-test` check run and CI-run Pages/Worker artifacts,
 download those artifacts, deploy Pages and the prebuilt Worker (`--no-bundle`),
 then smoke. No deploy step re-runs the test suite or rebuilds either app.
-`scripts/build-worker-artifact.sh` builds the Worker bundle once in CI;
-`scripts/deploy-app.sh` deploys
+`make build-worker-artifact` (provisioning pinned Wrangler through
+`make install-wrangler` into `.tools/wrangler`) builds the Worker bundle once
+in CI; `scripts/deploy-worker.sh` refuses local bypasses and deploys the
+prebuilt bundle; `scripts/deploy-app.sh` deploys
 that staged artifact and refuses a local run unless the owner's explicit
 break-glass override and manually supplied credentials are present; there is
 no ordinary laptop deploy path. The read model remains a separate gated

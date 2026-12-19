@@ -47,10 +47,8 @@ jobs:
       - run: make verify # the archive-quality data checks — the gate keeps them; they skip in CI (no archive in the checkout) and run locally
       - name: Stage the deployable static app
         run: scripts/stage-app.sh pages
-      - name: Install the pinned Wrangler CLI for the Worker artifact
-        run: npm install --global wrangler@4.173.1
       - name: Build the deployable Worker bundle
-        run: scripts/build-worker-artifact.sh worker-bundle
+        run: make build-worker-artifact
       - name: Keep the deployable static app for the deploy workflow
         uses: actions/upload-artifact@v4
         with:

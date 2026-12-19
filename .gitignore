@@ -9,6 +9,9 @@
 .env.local
 *.keystore
 
+# project-local tools provisioned by make targets (wrangler, etc.)
+.tools/
+
 # deps
 .venv
 venv/

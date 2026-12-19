@@ -81,8 +81,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh run download "${{ needs.verify.outputs.run_id }}" --repo "${{ github.repository }}" --name "remote-app-${{ github.sha }}" --dir pages
-      - name: Install the pinned Wrangler CLI
-        run: npm install --global wrangler@4.173.1
+      - name: Provision the pinned Wrangler CLI
+        run: make install-wrangler
       - name: Deploy the staged static app to Cloudflare Pages
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_PAGES_API_TOKEN }}
@@ -104,14 +104,13 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh run download "${{ needs.verify.outputs.run_id }}" --repo "${{ github.repository }}" --name "remote-worker-${{ github.sha }}" --dir worker-bundle
-      - name: Install the pinned Wrangler CLI
-        run: npm install --global wrangler@4.173.1
+      - name: Provision the pinned Wrangler CLI
+        run: make install-wrangler
       - name: Deploy the prebuilt remote Worker
-        working-directory: worker
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_WORKERS_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: wrangler deploy ../worker-bundle/index.js --config wrangler.toml --no-bundle
+        run: scripts/deploy-worker.sh
 
   smoke:
     needs: [deploy-pages, deploy-worker]

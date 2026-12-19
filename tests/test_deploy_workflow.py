@@ -20,13 +20,14 @@ def test_deploy_workflow_is_the_single_manual_and_release_path() -> None:
     jobs = deploy["jobs"]
     assert "gate" not in jobs
     assert "guard" in jobs["verify"]["needs"]
-    assert "verify" in jobs["build"]["needs"]
+    assert "build" not in jobs
     verify_steps = jobs["verify"]["steps"]
     verify_run = "\n".join(str(step.get("run", "")) for step in verify_steps)
     assert "build-and-test" in verify_run and "check-runs" in verify_run
-    assert "ci.yml" not in raw
-    assert "build" in jobs["deploy-pages"]["needs"]
-    assert "build" in jobs["deploy-worker"]["needs"]
+    assert "actions/workflows/ci.yml/runs" in verify_run
+    assert "ci.yml" not in raw or "actions/workflows/ci.yml" in raw
+    assert "verify" in jobs["deploy-pages"]["needs"]
+    assert "verify" in jobs["deploy-worker"]["needs"]
     assert set(jobs["smoke"]["needs"]) == {"deploy-pages", "deploy-worker"}
     guard = jobs["guard"]
     assert "if" not in guard
@@ -37,17 +38,23 @@ def test_deploy_workflow_is_the_single_manual_and_release_path() -> None:
 
 
 def test_the_static_app_is_built_once_and_deployed_from_the_artifact() -> None:
+    ci = _workflow("ci.yml")
+    ci_steps = ci["jobs"]["build-and-test"]["steps"]
+    assert any(step.get("uses") == "actions/upload-artifact@v4" for step in ci_steps)
+    assert any("scripts/stage-app.sh" in str(step.get("run", "")) for step in ci_steps)
     deploy = _workflow("deploy-remote.yml")
-    build_steps = deploy["jobs"]["build"]["steps"]
-    assert any(step.get("uses") == "actions/upload-artifact@v4" for step in build_steps)
     pages_steps = deploy["jobs"]["deploy-pages"]["steps"]
-    assert any(step.get("uses") == "actions/download-artifact@v4" for step in pages_steps)
+    download = next(step for step in pages_steps if "gh run download" in str(step.get("run", "")))
+    assert "remote-app-${{ github.sha }}" in download["run"]
     deploy_name = "Deploy the staged static app to Cloudflare Pages"
     deploy_step = next(step for step in pages_steps if step.get("name") == deploy_name)
     assert deploy_step["run"] == "scripts/deploy-app.sh"
     assert "LOFT_STAGE_DIR" in deploy_step["env"]
-    # The deploy job does not rebuild the app.
-    assert not any("app-build" in str(step.get("run", "")) for step in pages_steps)
+    # The deploy job does not rebuild or retest the app.
+    all_deploy_runs = "\n".join(
+        str(step.get("run", "")) for job in deploy["jobs"].values() for step in job.get("steps", [])
+    )
+    assert "app-build" not in all_deploy_runs and "coverage" not in all_deploy_runs
 
 
 def test_only_the_deploy_workflow_issues_production_deploy_commands() -> None:

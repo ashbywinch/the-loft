@@ -201,13 +201,13 @@ in the archive-marked acceptance tests.
   tag release workflow. Manual dispatch runs only checks + remote code deploy;
   it never creates a GitHub Release. Release tags call the same reusable
   workflow before publishing assets.
-- **Verify the tested commit, then build once.** A commit reaches `main` only
-  through the required `build-and-test` gate, so deployment/release must not
-  rerun the test suite. A `verify` job checks that the exact SHA is on `main`
-  and already has a completed successful `build-and-test` check run; `build`
-  then produces one immutable artifact containing the staged Pages app and
-  bundled Worker (`wrangler deploy --dry-run --outdir`); deploy jobs consume
-  that artifact and record its digest. No deploy step rebuilds or retests.
+- **Verify the tested commit, then deploy its artifact.** A commit reaches
+  `main` only through the required `build-and-test` gate, so deployment/release
+  must not rerun the test suite. CI stages and uploads the Pages artifact under
+  the tested commit's SHA. A `verify` job checks that the exact SHA is on
+  `main`, has a completed successful `build-and-test` check run, and has the
+  successful CI run carrying that artifact; deploy jobs download that artifact
+  by run id and deploy it. No deploy step rebuilds or retests the Pages app.
 - **Deploy.** `deploy-pages` and `deploy-worker` run in a protected GitHub
   environment on a `main` commit, with concurrency locked, least-privilege
   Cloudflare tokens only in that environment. `scripts/deploy-app.sh` is used

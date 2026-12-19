@@ -11,6 +11,7 @@ on:
 permissions:
   contents: read
   checks: read
+  actions: read
 
 concurrency:
   group: deploy-remote-${{ github.ref }}
@@ -32,8 +33,11 @@ jobs:
   verify:
     needs: guard
     runs-on: ubuntu-latest
+    outputs:
+      run_id: ${{ steps.verify_commit.outputs.run_id }}
     steps:
       - name: Verify the exact commit is on main and already passed the required gate
+        id: verify_commit
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
@@ -54,32 +58,17 @@ jobs:
             echo "::error::${SHA} has no completed successful build-and-test check run" >&2
             exit 1
           fi
-          echo "commit ${SHA} is on main and passed build-and-test (check run ${passed})"
-
-  build:
-    needs: verify
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 22.x
-          cache: npm
-      - name: Install dependencies
-        run: npm ci --no-audit --no-fund
-      - name: Build the static app once
-        run: make app-build
-      - name: Stage the Pages artifact
-        run: scripts/stage-app.sh pages
-      - uses: actions/upload-artifact@v4
-        with:
-          name: remote-app-${{ github.sha }}
-          path: pages/
-          if-no-files-found: error
+          run_id=$(gh api "repos/${REPO}/actions/workflows/ci.yml/runs?head_sha=${SHA}&status=success&per_page=20" \
+            --jq '.workflow_runs[] | select(.event == "push" or .event == "workflow_dispatch") | .id' | head -1)
+          if [ -z "$run_id" ]; then
+            echo "::error::${SHA} has no successful CI run carrying the deployable artifact" >&2
+            exit 1
+          fi
+          echo "run_id=${run_id}" >> "$GITHUB_OUTPUT"
+          echo "commit ${SHA} is on main and passed build-and-test (check run ${passed}, CI run ${run_id})"
 
   deploy-pages:
-    needs: build
+    needs: verify
     runs-on: ubuntu-latest
     environment: remote-production
     timeout-minutes: 15
@@ -88,10 +77,10 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 22.x
-      - uses: actions/download-artifact@v4
-        with:
-          name: remote-app-${{ github.sha }}
-          path: pages
+      - name: Download the tested CI artifact for this exact commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run download "${{ needs.verify.outputs.run_id }}" --repo "${{ github.repository }}" --name "remote-app-${{ github.sha }}" --dir pages
       - name: Install the pinned Wrangler CLI
         run: npm install --global wrangler@4.173.1
       - name: Deploy the staged static app to Cloudflare Pages
@@ -102,7 +91,7 @@ jobs:
         run: scripts/deploy-app.sh
 
   deploy-worker:
-    needs: build
+    needs: verify
     runs-on: ubuntu-latest
     environment: remote-production
     timeout-minutes: 15

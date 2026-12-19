@@ -45,6 +45,14 @@ jobs:
         # a step that needs no secret must not be handed one
         run: make coverage # the gate: lint + typecheck + both suites ONCE, instrumented — never make test plus make coverage, which runs them twice
       - run: make verify # the archive-quality data checks — the gate keeps them; they skip in CI (no archive in the checkout) and run locally
+      - name: Stage the deployable static app
+        run: scripts/stage-app.sh pages
+      - name: Keep the deployable static app for the deploy workflow
+        uses: actions/upload-artifact@v4
+        with:
+          name: remote-app-${{ github.sha }}
+          path: pages/
+          if-no-files-found: error
       - name: No family PII in the repository
         # The marker list is the PII_MARKERS secret (a JSON array or one per
         # line): CI has no archive, so without it the guard could only skip.

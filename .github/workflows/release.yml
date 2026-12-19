@@ -3,8 +3,9 @@ name: Release
 # Tag-driven releases: merge to main, bump the version in pyproject.toml and
 # package.json together, then push an annotated v<version> tag. This workflow
 # runs the same gate as CI on the tag, verifies the tag is on main and matches
-# both version files, builds a checksummed source archive with build
-# provenance, and publishes a GitHub Release only after every check passes.
+# both version files, deploys the static app to Cloudflare Pages and the
+# Worker, smoke-tests the deployed host, then builds a checksummed source
+# archive with build provenance and publishes the GitHub Release.
 
 on:
   push:
@@ -23,8 +24,71 @@ jobs:
     uses: ./.github/workflows/ci.yml
     secrets: inherit
 
-  publish:
+  deploy-app:
     needs: gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22.x
+          cache: npm
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+      - name: Install the pinned Wrangler CLI
+        run: npm install --global wrangler@4.173.1
+      - name: Deploy the static app to Cloudflare Pages
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_PAGES_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: scripts/deploy-app.sh
+
+  deploy-worker:
+    needs: gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22.x
+          cache: npm
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+      - name: Install the pinned Wrangler CLI
+        run: npm install --global wrangler@4.173.1
+      - name: Deploy the remote Worker
+        working-directory: worker
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_WORKERS_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: wrangler deploy
+
+  smoke:
+    needs: [deploy-app, deploy-worker]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Smoke-test the deployed remote
+        run: |
+          set -euo pipefail
+          for attempt in $(seq 1 12); do
+            health="$(curl -fsS https://loft.blueumbrella.net/health 2>/dev/null || true)"
+            home_status="$(curl -sS -o /dev/null -w '%{http_code}' https://loft.blueumbrella.net/ 2>/dev/null || true)"
+            review_status="$(curl -sS -o /dev/null -w '%{http_code}' https://loft.blueumbrella.net/api/review 2>/dev/null || true)"
+            if [ "$health" = '{"ok":true}' ] && [ "$home_status" = "200" ] && [ "$review_status" = "401" ]; then
+              echo "remote smoke passed on attempt $attempt"
+              exit 0
+            fi
+            echo "remote smoke not ready (attempt $attempt): health=$health home=$home_status review=$review_status"
+            sleep 5
+          done
+          echo "remote smoke failed after retries" >&2
+          exit 1
+
+  publish:
+    needs: [gate, smoke]
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:

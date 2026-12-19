@@ -20,6 +20,11 @@ make app-build
 
 stage="$(mktemp -d)"
 trap 'rm -rf "$stage"' EXIT
-cp -R app/index.html app/styles.css app/dist app/vendor "$stage"/
+cp -R app/styles.css app/dist app/vendor "$stage"/
+boot_hash="$(sha256sum app/dist/boot.js | cut -c1-12)"
+boot_name="boot-${boot_hash}.js"
+mv "$stage/dist/boot.js" "$stage/dist/${boot_name}"
+sed "s|\./dist/boot\.js|./dist/${boot_name}|g" app/index.html > "$stage/index.html"
+cp app/_headers "$stage/_headers"
 
 "$wrangler_bin" pages deploy "$stage" --project-name the-loft --branch main --commit-dirty=true

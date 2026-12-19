@@ -111,6 +111,69 @@ describe("the remote review hub", () => {
     expect(main.querySelectorAll(".rv-card--button, button.rv-card").length).toBeGreaterThan(0);
   });
 
+  it("shows row checks and before-row-check batches like the local review hub", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        response(
+          reviewResponse({
+            counts: { import: 0, document: 1, memory: 0, integrity: 0 },
+            batches: [
+              {
+                batch_id: "rows",
+                label: "Rows pile",
+                status: "review",
+                pages_pending: ["p1.jpg"],
+                documents_ready: [],
+                documents_partial: [],
+                boundaries: [{ pages: ["p1.jpg"], greeting: null, signoff: null }],
+                documents: [],
+              },
+              {
+                batch_id: "ready",
+                label: "Ready pile",
+                status: "review",
+                pages_pending: [],
+                documents_ready: [0],
+                documents_partial: [],
+                boundaries: [{ pages: ["p1.jpg"], greeting: null, signoff: null }],
+                documents: ["ready/doc-1"],
+              },
+              {
+                batch_id: "gate",
+                label: "Gate pile",
+                status: "review",
+                pages_pending: [],
+                documents_ready: [],
+                documents_partial: [],
+                boundaries: [{ pages: ["p1.jpg"], greeting: null, signoff: null }],
+                documents: [],
+              },
+            ],
+            documents: [
+              {
+                document_id: "ready/doc-1",
+                batch_id: "ready",
+                doc_index: 1,
+                title: "A letter",
+                status: "review",
+              },
+            ],
+          }),
+        ),
+      ),
+    );
+    const main = document.createElement("main");
+    render(main, { name: "review" }, { remote: true, me: { person: "p-aria" }, items: [], people: [] });
+    await flushAsync();
+    expect(main.textContent).toContain("Check the rows — pages the machine has read");
+    expect(main.textContent).toContain("Rows pile");
+    expect(main.textContent).toContain("1 page to check");
+    expect(main.textContent).toContain("Transcriptions — check the machine's reading of scanned pages");
+    expect(main.textContent).toContain("Before the row check — pages not yet read as rows");
+    expect(main.textContent).toContain("Gate pile");
+  });
+
   it("shows a confirmed pending document under pending changes instead of open work", async () => {
     vi.stubGlobal(
       "fetch",

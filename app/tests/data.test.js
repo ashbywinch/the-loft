@@ -64,7 +64,7 @@ describe("the remote release data base", () => {
           }),
         };
       }
-      if (url === "/api/release/imports.json") {
+      if (url === "/api/imports") {
         return {
           ok: true,
           status: 200,
@@ -115,7 +115,7 @@ describe("the remote release data base", () => {
       "/api/people?limit=500",
       "/api/places?limit=500",
       "/api/themes?limit=500",
-      "/api/release/imports.json",
+      "/api/imports",
       "/api/search?limit=500",
     ]);
   });

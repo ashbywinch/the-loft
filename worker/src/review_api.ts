@@ -1,7 +1,7 @@
 /** The remote review model work: import-review chat and identify on the Worker, logged in D1. */
 
 import { Account } from "./account";
-import { CommandStore } from "./command_store";
+import { CommandStore, PendingCommand } from "./command_store";
 import { Identifier, Knowledge, IdentificationError } from "./identify";
 import { jsonResponse, parseJsonBody, problemResponse } from "./http";
 import { Logger } from "./logger";
@@ -15,12 +15,16 @@ import {
   ReviewMessage,
   ReviewPerson,
   ReviewVerdict,
+  confirmationMessage,
   investigate,
   JsonObjectError,
   reviewMessage,
 } from "./review";
+import { ImportReviewView } from "./review/import_review_view";
 
 type JsonObject = Record<string, unknown>;
+
+const IMPORT_DECISIONS = new Set(["attested", "estimated", "pending", "delete"]);
 
 function decodeSegment(encoded: string): string | null {
   try {
@@ -66,6 +70,24 @@ export class ReviewApi {
       } catch (error) {
         this.logger.error(`review chat: ${String(error)}`);
         return problemResponse(502, "Bad Gateway", "the review message could not be handled");
+      }
+    }
+    const startMatch = /^\/api\/review-sessions\/([^/]+)\/start$/.exec(path);
+    if (startMatch) {
+      try {
+        return await this.startReview(account, startMatch[1]);
+      } catch (error) {
+        this.logger.error(`review start: ${String(error)}`);
+        return problemResponse(502, "Bad Gateway", "the review walk could not be started");
+      }
+    }
+    const decisionMatch = /^\/api\/review-sessions\/([^/]+)\/decisions$/.exec(path);
+    if (decisionMatch) {
+      try {
+        return await this.decideReview(request, account, decisionMatch[1]);
+      } catch (error) {
+        this.logger.error(`review decision: ${String(error)}`);
+        return problemResponse(502, "Bad Gateway", "the review decision could not be handled");
       }
     }
     const identifyMatch = /^\/api\/items\/([^/]+)\/identify-requests$/.exec(path);
@@ -154,6 +176,10 @@ export class ReviewApi {
     if (typeof text !== "string" || !text.trim()) {
       return problemResponse(400, "Bad Request", "text is required");
     }
+    const stagedRole = parsed.value.role;
+    if (stagedRole !== undefined && stagedRole !== "user" && stagedRole !== "assistant") {
+      return problemResponse(400, "Bad Request", "role must be user or assistant");
+    }
     const existing = await this.messages.findByRequestKey(account.account_id, key);
     if (existing) {
       const assistant = await this.existingReply(sessionId, existing);
@@ -165,6 +191,21 @@ export class ReviewApi {
       subject_kind: typeof parsed.value.subject_kind === "string" ? parsed.value.subject_kind : undefined,
       subject_id: typeof parsed.value.subject_id === "string" ? parsed.value.subject_id : null,
     });
+    if (stagedRole === "user" || stagedRole === "assistant") {
+      const row = await this.messages.appendMessage({
+        session_id: sessionId,
+        role: stagedRole,
+        actor_account_id: stagedRole === "assistant" ? null : account.account_id,
+        text,
+        request_key: key,
+        created_at: now,
+      });
+      await this.messages.touchSession(sessionId, now);
+      return jsonResponse(
+        { ok: true, session_id: sessionId, message: this.publicRow(row), assistant: null, reply: null },
+        200,
+      );
+    }
     const personId =
       typeof parsed.value.person_id === "string" && parsed.value.person_id.trim()
         ? parsed.value.person_id.trim()
@@ -238,6 +279,172 @@ export class ReviewApi {
     });
     await this.messages.touchSession(sessionId, this.nowIso());
     return this.responseFor(sessionId, userRow, assistantRow, verdict);
+  }
+
+  private async startReview(account: Account, encodedSession: string): Promise<Response> {
+    const sessionId = decodeSegment(encodedSession);
+    if (!sessionId) {
+      return problemResponse(400, "Bad Request", "invalid review session id");
+    }
+    const release = await this.currentRelease();
+    const imports = release instanceof Response ? {} : asObject(await this.readJson(release, "imports.json"));
+    const releaseSession = asArray(imports.imports)
+      .filter(isJsonObject)
+      .find((session) => session.id === sessionId);
+    const d1Session = await this.messages.session(sessionId);
+    if (!releaseSession && !d1Session) {
+      return problemResponse(404, "Not Found", `no import session ${sessionId}`);
+    }
+    if (release instanceof Response) {
+      return release;
+    }
+    const d1Rows = await this.messages.messages(sessionId, 0);
+    const attempts = asArray(releaseSession?.attempts).filter(isJsonObject);
+    const latest = attempts.length ? attempts[attempts.length - 1] : null;
+    const releaseMessages = attempts.flatMap((attempt) => asArray(attempt.messages).filter(isJsonObject));
+    const pendingRows = d1Rows.filter((row) => row.ordinal > releaseMessages.length);
+    const latestFinished = latest
+      ? asArray(latest.decisions)
+          .filter(isJsonObject)
+          .some((decision) => decision.last === true)
+      : false;
+    const baseLines = latestFinished
+      ? []
+      : asArray(latest?.messages ?? latest?.transcript)
+          .filter(isJsonObject)
+          .map((message) => String(message.text ?? ""));
+    return jsonResponse(
+      {
+        ok: true,
+        messages: [...baseLines, ...pendingRows.map((row) => row.text)],
+      },
+      200,
+    );
+  }
+
+  private async decideReview(request: Request, account: Account, encodedSession: string): Promise<Response> {
+    const sessionId = decodeSegment(encodedSession);
+    if (!sessionId) {
+      return problemResponse(400, "Bad Request", "invalid review session id");
+    }
+    const key = (request.headers.get("Idempotency-Key") ?? "").trim();
+    if (!key || key.length > 200) {
+      return problemResponse(400, "Bad Request", "Idempotency-Key header is required");
+    }
+    const parsed = await parseJsonBody(request);
+    if (!parsed.ok) {
+      return problemResponse(parsed.status, parsed.status === 413 ? "Payload Too Large" : "Bad Request", parsed.detail);
+    }
+    const personId = parsed.value.person_id;
+    if (typeof personId !== "string" || !personId.trim()) {
+      return problemResponse(400, "Bad Request", "person_id is required");
+    }
+    const decision = parsed.value.decision;
+    if (typeof decision !== "string" || !IMPORT_DECISIONS.has(decision)) {
+      return problemResponse(422, "Unprocessable Entity", "decision must be attested, estimated, pending or delete");
+    }
+    const basis = parsed.value.basis;
+    if (basis !== undefined && basis !== null && !isJsonObject(basis)) {
+      return problemResponse(422, "Unprocessable Entity", "basis must be an object");
+    }
+    if (decision === "estimated") {
+      if (!isJsonObject(basis) || typeof basis.text !== "string" || !basis.text.trim()) {
+        return problemResponse(422, "Unprocessable Entity", "estimated needs a basis with the family's words");
+      }
+    }
+    const normalizedBasis = isJsonObject(basis) ? (JSON.parse(JSON.stringify(basis)) as JsonObject) : null;
+    const release = await this.currentRelease();
+    if (release instanceof Response) {
+      return release;
+    }
+    const imports = asObject(await this.readJson(release, "imports.json"));
+    const sessions = asArray(imports.imports).filter(isJsonObject);
+    const releaseSession = sessions.find((session) => session.id === sessionId);
+    const d1Session = await this.messages.session(sessionId);
+    if (!releaseSession && !d1Session) {
+      return problemResponse(404, "Not Found", `no import session ${sessionId}`);
+    }
+    const peopleFile = asObject(await this.readJson(release, "people.json"));
+    const rawPeople = asArray(peopleFile.people).filter(isJsonObject);
+    const now = this.nowIso();
+    const when = now.slice(0, 10);
+    const existing = await this.commands.findByIdempotencyKey(account.account_id, key);
+    const pending = await this.commands.pendingForAccount(account.account_id);
+    const usablePending = existing ? pending.filter((command) => command.command_id !== existing.command_id) : pending;
+    const payload: JsonObject = {
+      session_id: sessionId,
+      person_id: personId.trim(),
+      decision,
+      when,
+    };
+    if (normalizedBasis) {
+      payload.basis = normalizedBasis;
+    }
+    const commandPayload = existing ? existing.payload : payload;
+    const projection = (commands: typeof pending): ImportReviewView =>
+      new ImportReviewView({ people: rawPeople, sessions, pending: commands });
+    const pre = projection(usablePending);
+    const synthetic: PendingCommand = {
+      command_id: existing?.command_id ?? "pending-review-decision",
+      kind: "review.decide",
+      target_kind: "person",
+      target_id: personId.trim(),
+      payload: commandPayload,
+    };
+    const post = projection([...usablePending, synthetic]);
+    const prePerson = pre.person(personId.trim());
+    const postPerson = post.person(personId.trim());
+    const entity =
+      decision === "delete" ? (prePerson ? { id: personId.trim(), gone: true } : null) : (postPerson ?? null);
+    const name = typeof prePerson?.name === "string" && prePerson.name ? prePerson.name : personId.trim();
+    const basisForMessage =
+      isJsonObject(commandPayload.basis) && typeof commandPayload.basis.text === "string"
+        ? { text: commandPayload.basis.text }
+        : null;
+    const message = confirmationMessage(name, decision, basisForMessage);
+    const responseExtra = { person: entity, message, pending: post.pendingPeople() };
+    if (existing) {
+      return this.accepted(existing.command_id, {
+        operation: existing.command_id,
+        status: existing.outcome,
+        reason: existing.reason,
+        received_at: existing.received_at,
+        applied_at: existing.applied_at,
+        ...responseExtra,
+      });
+    }
+    const record = await this.commands.create({
+      actor_account_id: account.account_id,
+      idempotency_key: key,
+      kind: "review.decide",
+      target_kind: "person",
+      target_id: personId.trim(),
+      payload: commandPayload,
+      base_version: null,
+      received_at: now,
+    });
+    await this.messages.ensureSession(sessionId, account.account_id, now, {
+      kind: "import-review",
+      subject_kind: "batch",
+      subject_id: null,
+    });
+    await this.messages.appendMessage({
+      session_id: sessionId,
+      role: "assistant",
+      actor_account_id: null,
+      text: message,
+      request_key: null,
+      created_at: now,
+    });
+    await this.messages.touchSession(sessionId, now);
+    return this.accepted(record.command_id, {
+      operation: record.command_id,
+      status: record.outcome,
+      reason: record.reason,
+      received_at: record.received_at,
+      applied_at: record.applied_at,
+      ...responseExtra,
+    });
   }
 
   private async reviewContext(

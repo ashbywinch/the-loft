@@ -48,7 +48,7 @@ function manifestFor(files: Record<string, unknown>): string {
   });
 }
 
-function seedRelease(test: Harness): void {
+function seedRelease(test: Harness, extra: Record<string, unknown> = {}): void {
   const files: Record<string, unknown> = {
     "index.json": {
       generated: "2026-12-16",
@@ -95,6 +95,7 @@ function seedRelease(test: Harness): void {
     "places.json": { places: [] },
     "themes.json": { themes: [] },
     "search.json": { documents: [] },
+    ...extra,
   };
   for (const [path, value] of Object.entries(files)) {
     test.bucket.seed(`releases/${RELEASE}/${path}`, JSON.stringify(value));
@@ -698,5 +699,246 @@ describe("the Worker identify request", () => {
       message: "Done — Mallowfield is not recorded after all.",
       pending: 0,
     });
+  });
+});
+
+const IMPORT_SESSION = {
+  imports: [
+    {
+      id: "import-documents",
+      kind: "import-review",
+      title: "The document import",
+      status: "pending",
+      current: null,
+      attempts: [],
+    },
+  ],
+};
+
+describe("the remote import review", () => {
+  it("records the walk, runs the review investigation and projects the decision for the caller only", async () => {
+    const { test, calls, replies } = modelHarness();
+    seedRelease(test, { "imports.json": IMPORT_SESSION });
+    const aria = await signedIn(test, "aria@example.com", "acct-aria");
+    const other = await signedIn(test, "other@example.com", "acct-other");
+
+    const started = await call(test.app, "/api/review-sessions/import-documents/start", {
+      method: "POST",
+      cookie: aria,
+    });
+    expect(started.status).toBe(200);
+    expect(await started.json()).toEqual({ ok: true, messages: [] });
+
+    const recorded = await call(test.app, "/api/review-sessions/import-documents/messages", {
+      method: "POST",
+      cookie: aria,
+      headers: { "Idempotency-Key": "key-claim" },
+      json: {
+        role: "assistant",
+        kind: "import-review",
+        subject_kind: "batch",
+        text: "Next: Walter Whitlock. Does that fit what you remember?",
+      },
+    });
+    expect(recorded.status).toBe(200);
+    expect(await recorded.json()).toMatchObject({
+      ok: true,
+      message: {
+        role: "assistant",
+        text: "Next: Walter Whitlock. Does that fit what you remember?",
+      },
+    });
+
+    replies.push(
+      JSON.stringify({
+        relevant: "true",
+        contradiction: { found: "false", detail: "" },
+        confidence: "think_so",
+        note: "fine",
+        findings: [],
+        question: "What makes you think so?",
+      }),
+    );
+    const chat = await call(test.app, "/api/review-sessions/import-documents/messages", {
+      method: "POST",
+      cookie: aria,
+      headers: { "Idempotency-Key": "key-text" },
+      json: {
+        person_id: "p-walter",
+        kind: "import-review",
+        subject_kind: "batch",
+        text: "I think Walter died in the war.",
+      },
+    });
+    expect(chat.status).toBe(200);
+    expect(await chat.json()).toMatchObject({
+      ok: true,
+      reply: "What makes you think so?",
+      relevant: "true",
+      confidence: "think_so",
+      question: "What makes you think so?",
+    });
+    expect(calls).toHaveLength(1);
+
+    const resumed = await call(test.app, "/api/review-sessions/import-documents/start", {
+      method: "POST",
+      cookie: aria,
+    });
+    expect(await resumed.json()).toEqual({
+      ok: true,
+      messages: [
+        "Next: Walter Whitlock. Does that fit what you remember?",
+        "I think Walter died in the war.",
+        "What makes you think so?",
+      ],
+    });
+
+    const decided = await call(test.app, "/api/review-sessions/import-documents/decisions", {
+      method: "POST",
+      cookie: aria,
+      headers: { "Idempotency-Key": "key-decide" },
+      json: { person_id: "p-walter", decision: "attested" },
+    });
+    expect(decided.status).toBe(202);
+    const decidedBody = (await decided.json()) as {
+      person: Record<string, unknown>;
+      message: string;
+      pending: number;
+      operation: string;
+    };
+    expect(decidedBody).toMatchObject({
+      person: { id: "p-walter", name: "Walter Whitlock" },
+      message: "Done — Walter Whitlock joins the tree as a fact.",
+      pending: 0,
+    });
+    expect(decidedBody.person.status).toBeUndefined();
+
+    const command = await test.db
+      .prepare("SELECT kind, target_kind, target_id, payload_json FROM commands WHERE idempotency_key = ?")
+      .bind("key-decide")
+      .first<Record<string, unknown>>();
+    expect(command).toMatchObject({
+      kind: "review.decide",
+      target_kind: "person",
+      target_id: "p-walter",
+    });
+    expect(JSON.parse(String(command?.payload_json))).toMatchObject({
+      session_id: "import-documents",
+      person_id: "p-walter",
+      decision: "attested",
+    });
+
+    const messages = await call(test.app, "/api/review-sessions/import-documents/messages", { cookie: aria });
+    const messageRows = (await messages.json()) as { messages: Array<Record<string, unknown>> };
+    expect(messageRows.messages.at(-1)).toMatchObject({
+      role: "assistant",
+      text: "Done — Walter Whitlock joins the tree as a fact.",
+    });
+
+    const ariaPeople = await call(test.app, "/api/people?limit=500", { cookie: aria });
+    const ariaPerson = (await ariaPeople.json()) as { items: Array<Record<string, unknown>> };
+    const ariaWalter = ariaPerson.items.find((person) => person.id === "p-walter");
+    expect(ariaWalter?.status).toBeUndefined();
+    const otherPeople = await call(test.app, "/api/people?limit=500", { cookie: other });
+    const otherPerson = (await otherPeople.json()) as { items: Array<Record<string, unknown>> };
+    expect(otherPerson.items.find((person) => person.id === "p-walter")?.status).toBe("proposed");
+
+    const ariaImports = await call(test.app, "/api/imports", { cookie: aria });
+    const ariaSessions = (await ariaImports.json()) as { imports: Array<Record<string, unknown>> };
+    expect(ariaSessions.imports[0]).toMatchObject({
+      id: "import-documents",
+      status: "reviewed",
+      current: null,
+      attempts: [
+        {
+          decisions: [
+            {
+              person_id: "p-walter",
+              decision: "attested",
+              last: true,
+            },
+          ],
+        },
+      ],
+    });
+    const otherImports = await call(test.app, "/api/imports/import-documents", { cookie: other });
+    expect(await otherImports.json()).toMatchObject({
+      id: "import-documents",
+      status: "pending",
+      attempts: [],
+    });
+  });
+
+  it("queues an estimated review decision with the family's words and validates the request", async () => {
+    const test = setup();
+    seedRelease(test, { "imports.json": IMPORT_SESSION });
+    const aria = await signedIn(test, "aria@example.com", "acct-aria");
+    const basis = { text: "Mum told me so", by: "Aria", when: "2026-12-19" };
+    const decided = await call(test.app, "/api/review-sessions/import-documents/decisions", {
+      method: "POST",
+      cookie: aria,
+      headers: { "Idempotency-Key": "key-estimate" },
+      json: { person_id: "p-walter", decision: "estimated", basis },
+    });
+    expect(decided.status).toBe(202);
+    const decidedBody = (await decided.json()) as {
+      operation: string;
+      person: Record<string, unknown>;
+      message: string;
+      pending: number;
+    };
+    expect(decidedBody).toMatchObject({
+      person: { id: "p-walter", status: "estimated", basis },
+      message: "Done — I've recorded Walter Whitlock as a guess: 'Mum told me so'.",
+      pending: 0,
+    });
+
+    const people = await call(test.app, "/api/people/p-walter", { cookie: aria });
+    expect(await people.json()).toMatchObject({ id: "p-walter", status: "estimated", basis });
+
+    const retry = await call(test.app, "/api/review-sessions/import-documents/decisions", {
+      method: "POST",
+      cookie: aria,
+      headers: { "Idempotency-Key": "key-estimate" },
+      json: { person_id: "p-walter", decision: "estimated", basis },
+    });
+    expect(retry.status).toBe(202);
+    expect(((await retry.json()) as { operation: string }).operation).toBe(decidedBody.operation);
+    const commands = await test.db
+      .prepare("SELECT COUNT(*) AS count FROM commands WHERE kind = 'review.decide'")
+      .first<{ count: number }>();
+    expect(commands?.count).toBe(1);
+    const messages = await test.db
+      .prepare("SELECT COUNT(*) AS count FROM messages WHERE role = 'assistant'")
+      .first<{ count: number }>();
+    expect(messages?.count).toBe(1);
+
+    const missingBasis = await call(test.app, "/api/review-sessions/import-documents/decisions", {
+      method: "POST",
+      cookie: aria,
+      headers: { "Idempotency-Key": "key-bad-basis" },
+      json: { person_id: "p-walter", decision: "estimated" },
+    });
+    expect(missingBasis.status).toBe(422);
+    const badDecision = await call(test.app, "/api/review-sessions/import-documents/decisions", {
+      method: "POST",
+      cookie: aria,
+      headers: { "Idempotency-Key": "key-bad-decision" },
+      json: { person_id: "p-walter", decision: "maybe" },
+    });
+    expect(badDecision.status).toBe(422);
+    const missingKey = await call(test.app, "/api/review-sessions/import-documents/decisions", {
+      method: "POST",
+      cookie: aria,
+      json: { person_id: "p-walter", decision: "attested" },
+    });
+    expect(missingKey.status).toBe(400);
+    const missingSession = await call(test.app, "/api/review-sessions/no-such-session/decisions", {
+      method: "POST",
+      cookie: aria,
+      headers: { "Idempotency-Key": "key-missing-session" },
+      json: { person_id: "p-walter", decision: "attested" },
+    });
+    expect(missingSession.status).toBe(404);
   });
 });

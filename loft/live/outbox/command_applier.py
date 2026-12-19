@@ -15,6 +15,7 @@ from loft.live.outbox.document_commands import DocumentCommands
 from loft.live.outbox.item_commands import ItemCommands
 from loft.live.outbox.page_commands import PageCommands
 from loft.live.outbox.reread_command import RereadCommand
+from loft.live.outbox.review_commands import ReviewCommands
 from loft.live.tables import EventsTable
 
 
@@ -80,6 +81,8 @@ class CommandApplier:
             ItemCommands(change, request).run()
         elif request.kind in ("document.review", "document.reopen"):
             DocumentCommands(change, request).run()
+        elif request.kind == "review.decide":
+            ReviewCommands(change, request).run()
         else:
             raise ValueError(f"unknown command kind: {request.kind!r}")
 

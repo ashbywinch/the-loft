@@ -3,7 +3,7 @@
 #
 # Usage: scripts/deploy-app.sh
 # Requires CLOUDFLARE_API_TOKEN with Pages edit permission and a `wrangler`
-# executable (set WRANGLER to override the one on PATH).
+# executable provisioned by `make install-wrangler` (set WRANGLER to override).
 #
 # Normal deployment is CI-only: the protected deploy-remote workflow builds
 # once and passes its staged directory in LOFT_STAGE_DIR. A local invocation
@@ -28,9 +28,17 @@ fi
 repo="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$repo"
 
-wrangler_bin="${WRANGLER:-wrangler}"
+local_wrangler="$repo/.tools/wrangler/node_modules/.bin/wrangler"
+wrangler_bin="${WRANGLER:-}"
+if [ -z "$wrangler_bin" ]; then
+    if [ -x "$local_wrangler" ]; then
+        wrangler_bin="$local_wrangler"
+    else
+        wrangler_bin="wrangler"
+    fi
+fi
 if ! command -v "$wrangler_bin" >/dev/null 2>&1; then
-    echo "deploy-app: wrangler not found — install it or set WRANGLER" >&2
+    echo "deploy-app: wrangler not found — run make install-wrangler" >&2
     exit 1
 fi
 

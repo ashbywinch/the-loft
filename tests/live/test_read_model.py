@@ -552,7 +552,11 @@ def test_remote_release_verification_checks_the_live_manifest_release() -> None:
     assert seen == [
         (
             "https://loft.example/internal/release",
-            {"Authorization": "Bearer token-1", "Accept": "application/json"},
+            {
+                "Authorization": "Bearer token-1",
+                "Accept": "application/json",
+                "User-Agent": "the-loft-publisher",
+            },
         )
     ]
     with pytest.raises(R2StoreError, match="expected 'r-new'"):

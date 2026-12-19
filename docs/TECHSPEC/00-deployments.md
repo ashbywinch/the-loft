@@ -35,8 +35,14 @@ The Worker's code is `worker/`; `worker/wrangler.toml` carries the `DB` binding,
 the `ARCHIVE` R2 bucket binding, the `loft.blueumbrella.net` routes and the
 deploy steps, and `schema/d1.sql` is its DDL. Remote code deploys through the
 protected `.github/workflows/deploy-remote.yml` workflow (`workflow_dispatch`
-on `main`, also called by release tags): one gate, one built/staged Pages
-artifact, Pages and Worker deploy, then smoke. `scripts/deploy-app.sh` deploys
+on `main`, also called by release tags): verify the exact commit is on `main`
+with a successful `build-and-test` check run and CI-run Pages/Worker artifacts,
+download those artifacts, deploy Pages and the prebuilt Worker (`--no-bundle`),
+then smoke. No deploy step re-runs the test suite or rebuilds either app.
+`make build-worker-artifact` (provisioning pinned Wrangler through
+`make install-wrangler` into `.tools/wrangler`) builds the Worker bundle once
+in CI; `scripts/deploy-worker.sh` refuses local bypasses and deploys the
+prebuilt bundle; `scripts/deploy-app.sh` deploys
 that staged artifact and refuses a local run unless the owner's explicit
 break-glass override and manually supplied credentials are present; there is
 no ordinary laptop deploy path. The read model remains a separate gated

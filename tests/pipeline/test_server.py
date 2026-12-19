@@ -2750,6 +2750,73 @@ def _record_identification(server: ServerFixture, item_id: str) -> None:
     server.archive.record_identification(Identification(item_id=item_id, people=(fern,), places=(place,)))
 
 
+class IdentifyChat:
+    """The model seam — a document's people and places, counted so a re-read
+    is visible."""
+
+    def __init__(self) -> None:
+        self.calls = 0
+
+    def chat(self, system: str, user: str, *, reasoning: bool = False) -> str:
+        self.calls += 1
+        return json.dumps(
+            {
+                "people": [{"name": "Fern", "match": "p-fern", "quote": "Dear Fern"}],
+                "places": [{"name": "Mallowfield", "match": None, "quote": "we swam at Mallowfield"}],
+            }
+        )
+
+
+def test_identify_reads_the_document_once_and_proposes_its_entities(server: ServerFixture) -> None:
+    chat = IdentifyChat()
+    server2 = ServerFixture(server.data_dir, server.store, client=chat)
+    try:
+        item_id = _seed_document(server2)
+        status, body = server2.post(f"/api/identify/document/{item_id}", {})
+        assert status == 200, body
+        # the standing record is untouched (confirmed); the document's ref is
+        # the proposal, and the new place is a proposed record
+        assert [p["id"] for p in body["people"]] == ["p-fern"]
+        assert [(p["id"], p["status"]) for p in body["places"]] == [("pl-mallowfield", "proposed")]
+        assert [ref["id"] for ref in body["item"]["people"]] == ["p-fern"]
+        assert [(ref["id"], ref["status"]) for ref in body["item"]["people"]] == [("p-fern", "proposed")]
+        assert [(ref["id"], ref["status"]) for ref in body["item"]["places"]] == [("pl-mallowfield", "proposed")]
+        assert body["pending"] == 2
+        # the review walks claims, one per open mention, identity first, with
+        # the document's own sentence as the evidence
+        assert [claim["questions"]["identity"] for claim in body["claims"]] == ["Who is Fern?", "What is Mallowfield?"]
+        assert {claim["source"]["quote"] for claim in body["claims"]} == {"Dear Fern, we swam at Mallowfield."}
+        assert body["claims"][0]["questions"]["disposition"] == (
+            "Should Fern be recorded? The document says: “Dear Fern, we swam at Mallowfield.”"
+        )
+        # the document is read once: a second visit answers without a model call
+        status, again = server2.post(f"/api/identify/document/{item_id}", {})
+        assert status == 200
+        assert again["item"]["places"] == body["item"]["places"]
+        assert again["claims"] == body["claims"]
+        assert chat.calls == 1
+    finally:
+        server2.close()
+
+
+def test_identify_needs_the_ai(server: ServerFixture) -> None:
+    item_id = _seed_document(server)
+    status, body = server.post(f"/api/identify/document/{item_id}", {})
+    assert status == 503
+    assert "AI" in body["error"]
+
+
+def test_identify_requires_a_session(server: ServerFixture) -> None:
+    item_id = _seed_document(server)
+    status, _ = server.post(f"/api/identify/document/{item_id}", {}, cookie="")
+    assert status == 401
+
+
+def test_identify_unknown_document_404s(server: ServerFixture) -> None:
+    status, _ = server.post("/api/identify/document/doc-1970-01-01", {})
+    assert status == 404
+
+
 def test_identify_decide_lands_in_the_identity_table(server: ServerFixture) -> None:
     server2 = ServerFixture(server.data_dir, server.store)
     try:

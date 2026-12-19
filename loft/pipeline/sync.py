@@ -27,8 +27,9 @@ from typing import Any, NamedTuple
 from PIL import Image, ImageOps
 
 from loft.app.api.row_correction import RowCorrection
-from loft.archive.archive import Archive
+from loft.archive.archive import Archive, ArchiveError
 from loft.archive.compat_documents import BoundariesCompatibility
+from loft.archive.memory import ChatClient, Knowledge
 from loft.document.document import Document
 from loft.document.document_facts import DocumentFacts
 from loft.document.page_size import PageSize
@@ -49,6 +50,8 @@ from loft.live.file_store import DiskStore  # noqa: F401 — the architecture te
 from loft.live.pipeline_store import PipelineStore
 from loft.live.registry import RegistryError, load_batch, record_path, set_status
 from loft.pipeline.artefacts import BatchArtefacts
+from loft.pipeline.identification import Identification
+from loft.pipeline.identify import identify
 from loft.pipeline.layout import (
     Layout,
     build_layout,
@@ -503,6 +506,34 @@ def agreed_text(archive: Archive, item: Item) -> str:
     if asset is None:
         return ""
     return archive.read_content(item.id, asset.file) or ""
+
+
+def identify_document(
+    item_id: str,
+    *,
+    archive: Archive,
+    client: ChatClient,
+    knowledge: Knowledge,
+) -> Identification:
+    """The stage-7 pass for one agreed document: the model reads the
+    transcription, every named person and place lands as a ref on the item
+    (existing links kept, new ones proposed) and — when the archive does not
+    already hold the record — as a proposed record in its identity table; the
+    item's ``identified`` flag ends the pass. The proposals stage 8 reviews
+    are the result.
+
+    Raises ArchiveError for an unknown item or one with no transcription;
+    the caller decides whether the pass may run again (a read item must
+    never be re-read and its settled entities re-proposed)."""
+    item = archive.get_item(item_id)
+    if item is None:
+        raise ArchiveError(f"no item {item_id}")
+    text = agreed_text(archive, item)
+    if not text.strip():
+        raise ArchiveError(f"{item_id} has no transcription to identify")
+    identification = identify(client, item=item, text=text, knowledge=knowledge)
+    archive.record_identification(identification)
+    return identification
 
 
 # the review seam's functions all take the page's two path segments

@@ -57,8 +57,11 @@ setup:
 app-build:
 	@$(NPM) run build
 
+# PORT lets the Paseo workspace service bind the port Paseo assigns
+# (paseo.json); a plain `make serve` stays on 8000.
+PORT ?= 8000
 serve: setup
-	@set -a; [ -f .env ] && . ./.env; set +a; ./scripts/loft serve --host 0.0.0.0 --port 8000 --reload
+	@set -a; [ -f .env ] && . ./.env; set +a; ./scripts/loft serve --host 0.0.0.0 --port $(PORT) --reload
 
 # Install the nightly export/backup timer for this checkout (a user systemd
 # unit; `Persistent=true` catches up a missed run on the next boot/login).

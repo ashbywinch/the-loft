@@ -33,7 +33,14 @@ republishes the read model when it returns.
 
 The Worker's code is `worker/`; `worker/wrangler.toml` carries the `DB` binding,
 the `ARCHIVE` R2 bucket binding, the `loft.blueumbrella.net` routes and the
-deploy steps, and `schema/d1.sql` is its DDL. The static app deploys to the
+deploy steps, and `schema/d1.sql` is its DDL. Remote code deploys through the
+protected `.github/workflows/deploy-remote.yml` workflow (`workflow_dispatch`
+on `main`, also called by release tags): one gate, one built/staged Pages
+artifact, Pages and Worker deploy, then smoke. `scripts/deploy-app.sh` deploys
+that staged artifact and refuses a local run unless the owner's explicit
+break-glass override and manually supplied credentials are present; there is
+no ordinary laptop deploy path. The read model remains a separate gated
+`loft publish-read-model` operation because CI has no live database. The static app deploys to the
 Cloudflare Pages project `the-loft` with `scripts/deploy-app.sh`; the Worker
 routes cover `/api/*`, `/auth/*`, `/internal/*`, `/img/*` and `/health`, and
 Pages serves the app shell for the other paths on the hostname. Its secrets are
@@ -61,8 +68,12 @@ The remote app's data is published to **R2**, served through **one origin**:
   is not a release. The Worker lists the folders and reads the newest through
   a binding; the app never talks to R2 directly.
 - A partial upload never goes live: it has no manifest, so the previous
-  release stays current. Once the manifest lands, the old folder is deleted.
-  A rollback is a republish from the DB.
+  release stays current. The publisher reads every uploaded release file back
+  before writing the manifest, then calls the Worker's service-token
+  `/internal/release` check; only when the Worker serves the candidate release
+  does it trim the old folder. A failed upload or verification discards the
+  candidate so the previous release stays current. A rollback is a republish
+  from the DB.
 - **Images are global and content-addressed**, `media/<sha>`, not per
   release; a publish uploads only the shas that are new. The Worker serves
   `/img/<sha>` with `Cache-Control: public, max-age=31536000, immutable` and

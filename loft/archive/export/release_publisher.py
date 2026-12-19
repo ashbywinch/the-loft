@@ -10,6 +10,7 @@ from typing import Any, ClassVar
 from loft.archive.export.media_entry import MediaEntry
 from loft.archive.export.object_store import ObjectStore
 from loft.archive.export.publish_report import PublishReport
+from loft.archive.export.r2_store_error import R2StoreError
 from loft.archive.export.read_model_file import ReadModelFile
 from loft.archive.export.release_manifest import ReleaseManifest
 from loft.archive.export.snapshot import Snapshot
@@ -40,8 +41,19 @@ class ReleasePublisher:
         self._clock: Callable[[], datetime] = clock or (lambda: datetime.now(UTC))
         self.view_images: ViewImages | None = view_images
 
-    def publish(self, store: LiveStore, *, release: str | None = None) -> PublishReport:
-        """Snapshot the DB under its lock, upload outside it, manifest last, trim old."""
+    def publish(
+        self,
+        store: LiveStore,
+        *,
+        release: str | None = None,
+        verify: Callable[[str], None] | None = None,
+    ) -> PublishReport:
+        """Snapshot the DB under its lock, upload and verify files, manifest
+        last, verify the live release, then trim the old release.
+
+        ``verify`` runs after the manifest lands and before any older release
+        is trimmed. If it raises, the candidate manifest and files are removed
+        so the previous release stays current."""
         now = self._clock().astimezone(UTC)
         release_id = release or now.strftime("%Y%m%dT%H%M%S%fZ")
         snapshot = Snapshot.capture(store, now=now)
@@ -73,6 +85,9 @@ class ReleasePublisher:
                 continue
             self.objects.put(key, file.body, content_type=file.content_type)
             uploaded += 1
+        for file in files:
+            if self.objects.get(prefix + file.path) != file.body:
+                raise R2StoreError(f"R2 object {prefix + file.path} did not read back as uploaded")
         manifest = ReleaseManifest.build(
             release=release_id,
             seq=snapshot.seq,
@@ -87,6 +102,12 @@ class ReleasePublisher:
             uploaded += 1
         else:
             reused += 1
+        if verify is not None:
+            try:
+                verify(release_id)
+            except BaseException:
+                self._discard(prefix)
+                raise
         deleted = self._trim(release_id)
         return PublishReport(
             release=release_id,
@@ -110,6 +131,13 @@ class ReleasePublisher:
             media[image.sha256] = entry.to_dict()
         # lucidlint: ignore record-shape the media.json envelope is the release wire
         return _json_bytes({"pages": pages, "assets": assets, "media": media})
+
+    def _discard(self, prefix: str) -> None:
+        """Remove an unverified candidate release so the previous one stays live."""
+        manifest_key = prefix + self.MANIFEST
+        self.objects.delete(manifest_key)
+        for key in self.objects.list(prefix):
+            self.objects.delete(key)
 
     def _trim(self, keep: str) -> int:
         """Delete every older release folder — only once the new manifest is live."""

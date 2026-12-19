@@ -39,6 +39,7 @@ from loft.archive.export.archive_view import ArchiveView
 from loft.archive.export.r2_store import R2Store
 from loft.archive.export.r2_store_error import R2StoreError
 from loft.archive.export.release_publisher import ReleasePublisher
+from loft.archive.export.remote_release import verify_remote_release_from_env
 from loft.archive.export.view_images import ViewImages
 from loft.archive.gedcom_document import GedcomDocument
 from loft.archive.gedcom_shapes import GedcomShapes
@@ -53,6 +54,7 @@ from loft.archive.operational import (
     write_continuity,
 )
 from loft.archive.projection import Projection
+from loft.archive.repair_review import RepairError, repair_review
 from loft.archive.verify import Gates, Projections, tree_digest
 from loft.cli.cutover import ReadCutover
 from loft.cli.parity import check_parity
@@ -118,7 +120,11 @@ def cmd_publish_read_model(args: argparse.Namespace) -> int:
                 allowed_roots=(LoftPaths.USER_SCAN_AREA,),
             ),
         )
-        report = publisher.publish(store, release=args.release or None)
+        report = publisher.publish(
+            store,
+            release=args.release or None,
+            verify=verify_remote_release_from_env,
+        )
     except (LiveError, R2StoreError) as error:
         print(f"publish-read-model: {error}")
         return 1
@@ -865,6 +871,44 @@ def cmd_parity(args: argparse.Namespace) -> int:
         live.close()
 
 
+def cmd_repair_review(args: argparse.Namespace) -> int:
+    """Recover orphan work directories missing from the registry and import them."""
+    path = Path(args.path)
+    if not path.is_file():
+        print(f"repair-review: no live database at {path}")
+        return 1
+    store: LiveStore | None = None
+    try:
+        store = LiveStore.open(path, app_version=app_version())
+        report = repair_review(
+            store,
+            workspace=Path(args.workspace),
+            scan_area=Path(args.scan_area),
+            backup_marker=Path(args.marker),
+            dry_run=args.dry_run,
+        )
+    except (LiveError, RepairError, OSError, ValueError) as error:
+        print(f"repair-review: {error}")
+        return 1
+    finally:
+        if store is not None:
+            store.close()
+    for item in report.recovered:
+        print(f"repair-review: recovered {item.batch_id} from {item.source}")
+    if report.imported is not None:
+        for key, value in sorted(report.imported.counts.items()):
+            print(f"{key}: {value}")
+        for mismatch in report.imported.mismatches:
+            print(f"repair-review: {mismatch}")
+    if report.dry_run:
+        print(f"repair-review: {len(report.recovered)} orphan batch(es) — dry run, nothing written")
+    else:
+        print(
+            f"repair-review: recovered {len(report.recovered)} batch(es), opened {len(report.claims_opened)} claim(s)"
+        )
+    return 1 if report.imported is not None and report.imported.mismatches else 0
+
+
 def _publish_command(sub: Any) -> None:
     """`loft publish` — regenerate the projection from the archive."""
     p = _command(sub, name="publish", help_text="regenerate the projection (app/data) from the archive", fn=cmd_publish)
@@ -1174,6 +1218,21 @@ def _gedcom_command(sub: Any) -> None:
     pe.set_defaults(fn=cmd_gedcom, action="export")
 
 
+def _repair_review_command(sub: Any) -> None:
+    """`loft repair-review` — recover orphan work directories into the review."""
+    p = _command(
+        sub,
+        name="repair-review",
+        help_text="recover orphan work batches missing from the registry and import them",
+        fn=cmd_repair_review,
+    )
+    p.add_argument("--path", default=str(default_database_path()))
+    p.add_argument("--workspace", default=str(LoftPaths.WORKSPACE))
+    p.add_argument("--scan-area", default=str(LoftPaths.USER_SCAN_AREA))
+    p.add_argument("--marker", required=True, help="the verified backup marker (TECHSPEC/11 §Preconditions)")
+    p.add_argument("--dry-run", action="store_true", help="print what would be recovered and write nothing")
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="loft", description="The Loft archive tools — one surface.")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -1189,6 +1248,7 @@ def build_parser() -> argparse.ArgumentParser:
     _sync_command(sub)
     _verify_command(sub)
     _migrate_command(sub)
+    _repair_review_command(sub)
     _rebuild_command(sub)
     _withdraw_command(sub)
     _export_command(sub)

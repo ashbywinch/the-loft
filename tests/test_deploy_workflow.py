@@ -24,7 +24,9 @@ def test_deploy_workflow_is_the_single_manual_and_release_path() -> None:
     assert "build" in jobs["deploy-pages"]["needs"]
     assert "build" in jobs["deploy-worker"]["needs"]
     assert set(jobs["smoke"]["needs"]) == {"deploy-pages", "deploy-worker"}
-    assert jobs["guard"].get("if")
+    guard = jobs["guard"]
+    assert "if" not in guard
+    assert any("non-main" in str(step.get("name", "")) for step in guard["steps"])
     release = _workflow("release.yml")
     assert release["jobs"]["deploy"]["uses"] == "./.github/workflows/deploy-remote.yml"
     assert "publish" in release["jobs"]

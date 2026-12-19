@@ -20,6 +20,8 @@ from loft.archive.operational.last_verified import Continuity
 from loft.archive.projection import projection_json
 from loft.live.claim_row import ClaimState
 from loft.live.file_store import MemoryStore
+from loft.live.review_batches import batch_reviews
+from loft.live.review_readiness import page_status
 from loft.live.store import LiveStore
 from loft.live.tables import EventsTable
 
@@ -123,10 +125,11 @@ class Snapshot:
                 page_id = str(scan.page_id)
                 name = page_id.split("/", 1)[1] if page_id.startswith(f"{batch_id}/") else page_id
                 page = store.pages.get(page_id)
+                page_wire = None if page is None else {**page.to_dict(), "status": page_status(store, page_id).value}
                 # lucidlint: ignore record-shape one page entry in batches.json is the release wire
                 entry: dict[str, Any] = {
                     "scan": scan.to_dict(),
-                    "page": None if page is None else page.to_dict(),
+                    "page": page_wire,
                 }
                 if page_id in page_to_document:
                     entry["document_id"] = page_to_document[page_id]
@@ -159,7 +162,7 @@ class Snapshot:
         claims = store.claims.open_claims()
         document_ids = cls._open_document_ids(claims)
         documents: list[dict[str, Any]] = []
-        batches: dict[str, dict[str, Any]] = {}
+        open_documents: dict[str, list[str]] = {}
         files: dict[str, bytes] = {}
         for document_id in document_ids:
             document = store.documents.get(document_id)
@@ -175,17 +178,7 @@ class Snapshot:
                     "status": document.status,
                 }
             )
-            batch = store.batches.get(document.batch_id)
-            # lucidlint: ignore record-shape the review-index batch strip is the release wire
-            batch_entry = batches.setdefault(
-                document.batch_id,
-                {
-                    "batch_id": document.batch_id,
-                    "label": str(batch.label) if batch is not None else document.batch_id,
-                    "documents": [],
-                },
-            )
-            batch_entry["documents"].append(document.document_id)
+            open_documents.setdefault(document.batch_id, []).append(document.document_id)
             doc_claims = [
                 claim
                 for claim in claims
@@ -199,10 +192,26 @@ class Snapshot:
                 "pages": [cls._page(store, page.page_id) for page in store.documents.pages(document_id)],
             }
             files[f"review/{document_id}.json"] = _json_bytes(payload)
+        batches = []
+        for review in batch_reviews(store):
+            # lucidlint: ignore record-shape the review-index batch summary is the release wire
+            batches.append(
+                {
+                    "batch_id": review.batch_id,
+                    "label": str(review.batch.label),
+                    "status": str(review.batch.status),
+                    "pages": dict(review.pages),
+                    "boundaries": [boundary.to_dict() for boundary in review.boundaries],
+                    "pages_pending": list(review.pages_pending),
+                    "documents_ready": list(review.documents_ready),
+                    "documents_partial": list(review.documents_partial),
+                    "documents": open_documents.get(review.batch_id, []),
+                }
+            )
         # lucidlint: ignore record-shape the review/index.json envelope is the release wire
         index = {
             "claims": [claim.to_dict() for claim in claims],
-            "batches": [batches[key] for key in sorted(batches)],
+            "batches": batches,
             "documents": documents,
         }
         files["review/index.json"] = _json_bytes(index)
@@ -219,9 +228,10 @@ class Snapshot:
         if adjustment_state is not None:
             adjustment = dict(adjustment_state.to_dict())
             adjustment["drawn"] = json.loads(store.content.get(adjustment_state.sha256).decode("utf-8"))
+        page_wire = {**page.to_dict(), "status": page_status(store, page_id).value}
         # lucidlint: ignore record-shape one review page's payload is the release wire
         return {
-            "page": page.to_dict(),
+            "page": page_wire,
             "reading_state": None if reading_state is None else reading_state.to_dict(),
             "reading": None if reading_blob is None else reading_blob.to_dict(),
             "rows": [cls._row(row) for row in store.pages.rows(page_id)],

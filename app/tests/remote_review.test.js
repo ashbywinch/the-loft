@@ -94,6 +94,49 @@ describe("the remote review's wire adapter", () => {
     expect(doc.open_claim).toEqual({ claim_id: "c1", state: "open" });
   });
 
+  it("marks only the pages past the row check as ready", () => {
+    const doc = adaptRemoteDocument(
+      resource({
+        pages: [
+          {
+            page: { page_id: "b1/p1.jpg", revision: 1, rotation: 0, status: "rows_pending" },
+            reading: {
+              page: "p1.jpg",
+              width: 600,
+              height: 1600,
+              rotation: 0,
+              revision: 1,
+              lines: [{ index: 0, text: "not checked", box: [0, 0, 10, 10], orientation: 0 }],
+            },
+            rows: [{ ordinal: 1, text: "not checked" }],
+            adjustment: null,
+            checks: [],
+            links: [],
+          },
+          {
+            page: { page_id: "b1/p2.jpg", revision: 1, rotation: 0, status: "transcripts_proposed" },
+            reading: {
+              page: "p2.jpg",
+              width: 600,
+              height: 1600,
+              rotation: 0,
+              revision: 1,
+              lines: [{ index: 0, text: "ready line", box: [0, 0, 10, 10], orientation: 0 }],
+            },
+            rows: [{ ordinal: 1, text: "ready line" }],
+            adjustment: null,
+            checks: [],
+            links: [],
+          },
+        ],
+      }),
+      "b1",
+      "p-aria",
+    );
+    expect(doc.pages_ready).toEqual(["p2.jpg"]);
+    expect(doc.ready).toBe(false);
+  });
+
   it("keeps a reopened document reviewable and exposes the pending command", () => {
     const pending = resource({
       document: {

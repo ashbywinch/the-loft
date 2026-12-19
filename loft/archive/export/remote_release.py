@@ -43,6 +43,7 @@ def verify_remote_release(
     headers: dict[str, str] = {}
     headers["Authorization"] = f"Bearer {token}"
     headers["Accept"] = "application/json"
+    headers["User-Agent"] = "the-loft-publisher"
     response = (transport or _urllib_get)(f"{url}/internal/release", headers)
     if response.status != 200:
         raise R2StoreError(f"remote release check failed with HTTP {response.status}")

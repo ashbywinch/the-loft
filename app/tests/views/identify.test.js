@@ -383,6 +383,138 @@ describe("the identification walk — one mention at a time", () => {
   });
 });
 
+describe("the remote identification walk", () => {
+  const remoteState = () => {
+    const state = freshState();
+    state.remote = true;
+    return state;
+  };
+
+  it("reads and decides through the Worker's identify resource, never the LAN routes", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url, init = {}) => {
+        if (url === "/api/items/doc-1971-05-01/identify-requests" && init.method === "POST") {
+          expect(init.headers["Idempotency-Key"]).toBeTruthy();
+          return { ok: true, status: 202, json: async () => ({ operation: "op-1", status: "pending" }) };
+        }
+        if (url === "/api/items/doc-1971-05-01/identification" && (init.method || "GET") === "GET") {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              ok: true,
+              item: copy(IDENTIFIED_ITEM),
+              people: copy(STATE.people),
+              places: copy([MALLOWFIELD]),
+              claims: copy(CLAIMS),
+              pending: 2,
+            }),
+          };
+        }
+        if (url === "/api/items/doc-1971-05-01/refs/p-fern" && init.method === "PATCH") {
+          expect(init.headers["Idempotency-Key"]).toBeTruthy();
+          return {
+            ok: true,
+            status: 202,
+            json: async () => ({
+              operation: "op-2",
+              status: "pending",
+              kind: "person",
+              entity: copy(FERN),
+              message: "Done — Fern is recorded as a fact.",
+              pending: 1,
+            }),
+          };
+        }
+        throw new Error(`unexpected remote identify fetch ${init.method || "GET"} ${url}`);
+      }),
+    );
+    const state = remoteState();
+    const main = document.createElement("main");
+    render(main, { arg: "doc-1971-05-01" }, state);
+    await tick();
+
+    const urls = fetch.mock.calls.map(([url]) => url);
+    expect(urls).toEqual(["/api/items/doc-1971-05-01/identify-requests", "/api/items/doc-1971-05-01/identification"]);
+    expect(urls.some((url) => String(url).startsWith("/api/identify/"))).toBe(false);
+    expect(assistantText(main)[0]).toContain("Let's go through the 2 mentions");
+    expect(assistantText(main)[1]).toContain("Who is Fern?");
+
+    chip(main, "Yes, that's them").click();
+    await tick();
+    chip(main, "Record as a fact").click();
+    await tick();
+
+    const patch = fetch.mock.calls.find(([, init]) => init?.method === "PATCH");
+    expect(patch[0]).toBe("/api/items/doc-1971-05-01/refs/p-fern");
+    expect(JSON.parse(patch[1].body)).toEqual({ decision: "attested" });
+    expect(assistantText(main)).toContain("Done — Fern is recorded as a fact.");
+    expect(assistantText(main).at(-1)).toContain("What is Mallowfield?");
+    expect(state.byId.get("doc-1971-05-01").people[0].status).toBe("confirmed");
+  });
+
+  it("queues a guess with the family's own words and skips the read of an identified document", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url, init = {}) => {
+        if (url === "/api/items/doc-1971-05-01/identification") {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              ok: true,
+              item: copy(IDENTIFIED_ITEM),
+              people: copy(STATE.people),
+              places: copy([MALLOWFIELD]),
+              claims: copy(CLAIMS),
+              pending: 2,
+            }),
+          };
+        }
+        if (url === "/api/items/doc-1971-05-01/refs/p-fern" && init.method === "PATCH") {
+          return {
+            ok: true,
+            status: 202,
+            json: async () => ({
+              operation: "op-guess",
+              status: "pending",
+              kind: "person",
+              entity: { ...copy(FERN), status: "estimated", basis: JSON.parse(init.body).basis },
+              message: "Done — I've recorded Fern as a guess: 'my grandmother's sister'.",
+              pending: 1,
+            }),
+          };
+        }
+        throw new Error(`unexpected remote identify fetch ${init.method || "GET"} ${url}`);
+      }),
+    );
+    const state = remoteState();
+    state.items = [{ ...copy(IDENTIFIED_ITEM) }];
+    state.byId = new Map(state.items.map((item) => [item.id, item]));
+    const main = document.createElement("main");
+    render(main, { arg: "doc-1971-05-01" }, state);
+    await tick();
+    expect(fetch.mock.calls.map(([url]) => url)).toEqual(["/api/items/doc-1971-05-01/identification"]);
+
+    type(main, "my grandmother's sister");
+    await tick();
+    chip(main, "Record as a guess").click();
+    await tick();
+
+    const patch = fetch.mock.calls.find(([, init]) => init?.method === "PATCH");
+    expect(JSON.parse(patch[1].body)).toEqual({
+      decision: "estimated",
+      basis: {
+        text: "my grandmother's sister",
+        by: "the reviewer",
+        when: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/),
+      },
+    });
+    expect(assistantText(main).at(-1)).toContain("What is Mallowfield?");
+  });
+});
+
 describe("the identification queue (UR2)", () => {
   const documentItem = (fields) => ({
     id: "doc-1971-05-01",

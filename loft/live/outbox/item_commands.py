@@ -6,7 +6,7 @@ from dataclasses import replace
 from typing import Any, ClassVar
 
 from loft.live.errors import Conflict, NotFound, StaleVersion
-from loft.live.identity_map import basis_after
+from loft.live.identity_map import BasisKinds, basis_after, renders_estimated
 from loft.live.item_editor import ItemEditor
 from loft.live.items import ContentInput, default_trust
 from loft.live.outbox.command_request import CommandRequest
@@ -77,10 +77,9 @@ class ItemCommands:
         if not isinstance(ref_id, str) or not ref_id.strip():
             raise ValueError("identity.decide needs a ref_id")
         decision = self.request.payload.get("decision")
-        if decision not in ("attested", "pending", "delete"):
+        if decision not in ("attested", "estimated", "pending", "delete"):
             raise ValueError(f"unknown identity decision: {decision!r}")
-        basis = self._optional_vocab("basis", BASIS_KINDS)
-        confidence = self._optional_vocab("confidence", CONFIDENCES)
+        basis = self._decision_basis(decision)
         current = self.change.items.require(self.request.target_id)
         raw = dict(current.to_dict())
         ref_key = next(
@@ -95,18 +94,23 @@ class ItemCommands:
             raise NotFound(f"item {current.id} has no ref {ref_id}")
         if decision == "pending":
             return
+        ref_kind = next(kind for key, kind in self.REF_KEYS if key == ref_key)
+        collection = self._collection(ref_kind)
+        record = collection.get(ref_id) if collection is not None else None
         refs = [dict(entry) for entry in raw.get(ref_key) or [] if isinstance(entry, dict)]
         if decision == "delete":
             raw[ref_key] = [entry for entry in refs if str(entry.get("id", "")) != ref_id]
         else:
+            status = "confirmed"
+            if decision == "estimated" and (record is None or record.status != "confirmed"):
+                status = "estimated"
             for entry in refs:
                 if str(entry.get("id", "")) == ref_id:
-                    entry["status"] = "confirmed"
+                    entry["status"] = status
             raw[ref_key] = refs
         sidecar = Item.from_dict(raw)
         ItemEditor(self.change).edit(sidecar, base=current.version)
-        ref_kind = next(kind for key, kind in self.REF_KEYS if key == ref_key)
-        self._decide_record(ref_kind, ref_id, decision, basis, confidence)
+        self._decide_record(ref_kind, ref_id, decision, basis)
 
     def identify(self) -> None:
         people = self._identity_records("people", Person)
@@ -173,16 +177,44 @@ class ItemCommands:
             raise ValueError(f"unknown {field}: {value!r}")
         return value
 
-    def _decide_record(
-        self,
-        kind: str,
-        ref_id: str,
-        decision: str,
-        basis: str | None,
-        confidence: str | None,
-    ) -> None:
-        collection = self._collection(kind)
-        if collection is None:
+    def _decision_basis(self, decision: str) -> MappedBasis:
+        if decision == "estimated":
+            words = self._basis_object()
+            return MappedBasis(
+                text=words.get("text", ""),
+                by=words.get("by", ""),
+                when=words.get("when", ""),
+                note=words.get("note", ""),
+            )
+        return MappedBasis(
+            basis=self._optional_vocab("basis", BASIS_KINDS) or "",
+            confidence=self._optional_vocab("confidence", CONFIDENCES) or "",
+        )
+
+    def _basis_object(self) -> dict[str, str]:
+        raw = self.request.payload.get("basis")
+        if not isinstance(raw, dict):
+            raise ValueError("estimated needs a basis object with text")
+        text = raw.get("text")
+        if not isinstance(text, str) or not text.strip():
+            raise ValueError("estimated needs a basis text")
+        basis: dict[str, str] = {"text": text}
+        for key in ("by", "when", "note"):
+            value = raw.get(key)
+            if isinstance(value, str) and value:
+                basis[key] = value
+        return basis
+
+    def _decide_record(self, kind: str, ref_id: str, decision: str, basis: MappedBasis) -> None:
+        if kind == "person":
+            collection = self.change.people
+        elif kind == "place":
+            collection = self.change.places
+        elif kind == "org":
+            collection = self.change.orgs
+        elif kind == "theme":
+            collection = self.change.themes
+        else:
             return
         record = collection.get(ref_id)
         if record is None:
@@ -192,12 +224,22 @@ class ItemCommands:
                 collection.reject(ref_id)
             return
         raw = dict(record.to_dict())
+        if decision == "estimated":
+            if record.status == "confirmed":
+                return
+            raw["basis"] = basis_after(raw.get("basis"), BasisKinds.RECOLLECTED, basis.to_dict())
+        else:
+            if record.status == "confirmed" and not renders_estimated(record.basis):
+                return
+            if kind in ("person", "place"):
+                existing = raw.get("basis") if isinstance(raw.get("basis"), dict) else None
+                if basis.basis or basis.confidence or existing is not None or record.status == "proposed":
+                    pair = MappedBasis(
+                        basis=basis.basis or "knowledge",
+                        confidence=basis.confidence or "certain",
+                    ).to_dict()
+                    raw["basis"] = basis_after(existing, pair)
         raw["status"] = "confirmed"
-        if kind in ("person", "place"):
-            existing = raw.get("basis") if isinstance(raw.get("basis"), dict) else None
-            if basis is not None or confidence is not None or existing is not None or record.status == "proposed":
-                pair = MappedBasis(basis=basis or "knowledge", confidence=confidence or "certain").to_dict()
-                raw["basis"] = basis_after(existing, pair)
         updated = type(record).from_dict(raw)
         if updated.to_dict() != record.to_dict():
             collection.save(updated, base=record.version)

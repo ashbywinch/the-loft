@@ -9,6 +9,9 @@
 .env.local
 *.keystore
 
+# project-local tools provisioned by make targets (wrangler, etc.)
+.tools/
+
 # deps
 .venv
 venv/
@@ -40,6 +43,7 @@ app/coverage/
 # build artifacts
 dist/
 app/dist/
+worker-bundle/
 *.egg-info/
 
 # IDE/OS

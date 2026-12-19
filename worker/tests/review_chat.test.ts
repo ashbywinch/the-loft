@@ -527,4 +527,176 @@ describe("the Worker identify request", () => {
     const count = await test.db.prepare("SELECT COUNT(*) AS count FROM commands").first<{ count: number }>();
     expect(count?.count).toBe(0);
   });
+
+  it("answers the identification resource with claims and overlays the pending proposals for the caller only", async () => {
+    const { test, calls, replies } = modelHarness();
+    seedRelease(test);
+    const aria = await signedIn(test, "aria@example.com", "acct-aria");
+    const other = await signedIn(test, "other@example.com", "acct-other");
+
+    const before = await call(test.app, "/api/items/doc-1/identification", { cookie: aria });
+    expect(before.status).toBe(200);
+    const beforeBody = (await before.json()) as { item: Record<string, unknown> };
+    expect(beforeBody).toMatchObject({ ok: true, item: { id: "doc-1" }, claims: [], pending: 0 });
+    expect(beforeBody.item.identified).toBeUndefined();
+
+    replies.push(
+      JSON.stringify({
+        people: [
+          { name: "Fern", match: "p-fern", quote: "Dear Fern" },
+          { name: "Harriet", match: null, quote: "Harriet" },
+        ],
+        places: [{ name: "Mallowfield", match: null, quote: "Mallowfield" }],
+      }),
+    );
+    const requested = await call(test.app, "/api/items/doc-1/identify-requests", {
+      method: "POST",
+      cookie: aria,
+      headers: { "Idempotency-Key": "key-identify-resource" },
+      json: {},
+    });
+    expect(requested.status).toBe(202);
+    expect(calls).toHaveLength(1);
+
+    const after = await call(test.app, "/api/items/doc-1/identification", { cookie: aria });
+    expect(after.status).toBe(200);
+    const body = (await after.json()) as {
+      item: { identified: boolean; people: Array<{ id: string; status: string }>; places: Array<{ id: string }> };
+      people: Array<{ id: string; name: string }>;
+      places: Array<{ id: string; name: string; status?: string }>;
+      claims: Array<{
+        id: string;
+        assertion: { subject: { id: string; name: string; kind: string } };
+        source: { quote: string };
+        questions: { identity: string; disposition: string };
+      }>;
+      pending: number;
+    };
+    expect(body.ok).toBe(true);
+    expect(body.item.identified).toBe(true);
+    expect(body.item.people.map((ref) => [ref.id, ref.status])).toEqual([
+      ["p-fern", "proposed"],
+      ["p-harriet", "proposed"],
+    ]);
+    expect(body.item.places.map((ref) => [ref.id, ref.status])).toEqual([["pl-mallowfield", "proposed"]]);
+    expect(body.people.map((person) => [person.id, person.name])).toEqual([
+      ["p-fern", "Fern"],
+      ["p-harriet", "Harriet"],
+    ]);
+    expect(body.places.map((place) => [place.id, place.name])).toEqual([["pl-mallowfield", "Mallowfield"]]);
+    expect(body.claims.map((claim) => claim.assertion.subject.id)).toEqual(["p-fern", "p-harriet", "pl-mallowfield"]);
+    expect(body.claims.map((claim) => claim.questions.identity)).toEqual([
+      "Who is Fern?",
+      "Who is Harriet?",
+      "What is Mallowfield?",
+    ]);
+    expect(body.claims[2].source.quote).toBe("We swam at Mallowfield.");
+    expect(body.pending).toBe(3);
+
+    const item = await call(test.app, "/api/items/doc-1", { cookie: aria });
+    expect(await item.json()).toMatchObject({
+      id: "doc-1",
+      identified: true,
+      refs: {
+        people: [
+          { id: "p-fern", status: "proposed" },
+          { id: "p-harriet", status: "proposed" },
+        ],
+        places: [{ id: "pl-mallowfield", status: "proposed" }],
+      },
+    });
+
+    const otherResource = await call(test.app, "/api/items/doc-1/identification", { cookie: other });
+    const otherBody = (await otherResource.json()) as { item: Record<string, unknown> };
+    expect(otherBody).toMatchObject({
+      item: { id: "doc-1" },
+      people: [],
+      places: [],
+      claims: [],
+      pending: 0,
+    });
+    expect(otherBody.item.identified).toBeUndefined();
+  });
+
+  it("queues an estimated identity decision with the family's words and answers the projected result", async () => {
+    const { test, replies } = modelHarness();
+    seedRelease(test);
+    const aria = await signedIn(test, "aria@example.com", "acct-aria");
+    replies.push(
+      JSON.stringify({
+        people: [{ name: "Harriet", match: null, quote: "Harriet" }],
+        places: [{ name: "Mallowfield", match: null, quote: "Mallowfield" }],
+      }),
+    );
+    expect(
+      (
+        await call(test.app, "/api/items/doc-1/identify-requests", {
+          method: "POST",
+          cookie: aria,
+          headers: { "Idempotency-Key": "key-decide-setup" },
+          json: {},
+        })
+      ).status,
+    ).toBe(202);
+
+    const basis = { text: "my cousin", by: "Aria", when: "2026-12-16" };
+    const decided = await call(test.app, "/api/items/doc-1/refs/p-harriet", {
+      method: "PATCH",
+      cookie: aria,
+      headers: { "Idempotency-Key": "key-harriet-guess" },
+      json: { decision: "estimated", basis },
+    });
+    expect(decided.status).toBe(202);
+    expect(await decided.json()).toMatchObject({
+      kind: "person",
+      entity: { id: "p-harriet", name: "Harriet", status: "estimated", basis },
+      message: "Done — I've recorded Harriet as a guess: 'my cousin'.",
+      pending: 1,
+    });
+    const command = await test.db
+      .prepare("SELECT kind, payload_json FROM commands WHERE idempotency_key = ?")
+      .bind("key-harriet-guess")
+      .first<Record<string, unknown>>();
+    expect(command).toMatchObject({ kind: "identity.decide" });
+    expect(JSON.parse(String(command?.payload_json))).toEqual({
+      ref_id: "p-harriet",
+      decision: "estimated",
+      basis,
+    });
+
+    const after = await call(test.app, "/api/items/doc-1/identification", { cookie: aria });
+    const body = (await after.json()) as {
+      people: Array<{ id: string; status?: string; basis?: Record<string, string> }>;
+      claims: Array<{ assertion: { subject: { id: string } } }>;
+      pending: number;
+    };
+    expect(body.people.find((person) => person.id === "p-harriet")).toMatchObject({
+      status: "estimated",
+      basis,
+    });
+    expect(body.claims.map((claim) => claim.assertion.subject.id)).toEqual(["pl-mallowfield"]);
+    expect(body.pending).toBe(1);
+
+    const missingBasis = await call(test.app, "/api/items/doc-1/refs/pl-mallowfield", {
+      method: "PATCH",
+      cookie: aria,
+      headers: { "Idempotency-Key": "key-mallowfield-no-basis" },
+      json: { decision: "estimated" },
+    });
+    expect(missingBasis.status).toBe(422);
+
+    const deleted = await call(test.app, "/api/items/doc-1/refs/pl-mallowfield", {
+      method: "PATCH",
+      cookie: aria,
+      headers: { "Idempotency-Key": "key-mallowfield-delete" },
+      json: { decision: "delete" },
+    });
+    expect(deleted.status).toBe(202);
+    expect(await deleted.json()).toMatchObject({
+      kind: "place",
+      entity: { id: "pl-mallowfield", gone: true },
+      message: "Done — Mallowfield is not recorded after all.",
+      pending: 0,
+    });
+  });
 });

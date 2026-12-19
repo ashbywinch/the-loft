@@ -47,6 +47,7 @@ from loft.app.api.device_start_answer import DeviceStartAnswer
 from loft.app.api.error_answer import ErrorAnswer
 from loft.app.api.family import family_members, malformed_members
 from loft.app.api.health_answer import HealthAnswer
+from loft.app.api.identify_answer import IdentifyAnswer
 from loft.app.api.identify_decide_answer import IdentifyDecideAnswer, receipt
 from loft.app.api.identify_decide_request import IdentifyDecideRequest
 from loft.app.api.login_answer import LoginAnswer
@@ -108,15 +109,18 @@ from loft.live.registry import RegistryError, list_batches, load_batch
 from loft.live.review_row import MirroredMessage
 from loft.live.review_writes import ReviewWrites
 from loft.pipeline.artefacts import BatchArtefacts
+from loft.pipeline.identify import DocumentRecords, IdentificationError, document_claims
 from loft.pipeline.model.ai_client import AIClient
 from loft.pipeline.sync import (
     BATCH_ID,
     BatchReadings,
     Outbox,
+    agreed_text,
     apply_row_adjustments,
     demote_stale_jobs,
     document_readiness,
     draft_payloads,
+    identify_document,
     migrate_job_states,
     page_job_state,
     pages_pending,
@@ -1364,6 +1368,78 @@ class _Routes:
             self.publish()
             return ConfirmationAnswer(batch_id=confirmation.batch_id, doc_index=confirmation.doc_index, item_id=item_id)
 
+    def _register_identify_routes(self) -> None:
+        """The identification surface: one item, then the decision."""
+        app, archive, client, session_user = (
+            self.app,
+            self.archive,
+            self.client,
+            self.session_user,
+        )
+
+        def _identification_records(item: Item) -> DocumentRecords:
+            """The records the document's refs name — the surface renders their
+            names and the proposal's evidence beside each ref."""
+            people_table = archive.get_identity("people")
+            places_table = archive.get_identity("places")
+            people: list[Person] = []
+            places: list[Place] = []
+            for ref in item.people_refs:
+                person = people_table.record(ref.id) if people_table is not None else None
+                if person is not None:
+                    people.append(person)
+            for ref in item.place_refs:
+                place = places_table.record(ref.id) if places_table is not None else None
+                if place is not None:
+                    places.append(place)
+            return DocumentRecords(tuple(people), tuple(places))
+
+        def _identification_knowledge() -> Knowledge:
+            """The pass resolves names against the ARCHIVE's tables, not the
+            published projection: the projection is a cache, and a stale one
+            would let the pass mint a second id for a record the archive holds."""
+            people = archive.get_identity("people")
+            places = archive.get_identity("places")
+            return Knowledge(people=people.people if people else (), places=places.places if places else ())
+
+        @app.post("/api/identify/document/{item_id}")
+        def identify_item(item_id: str, request: Request) -> Any:
+            """The stage-7 pass for one agreed document (once), then its stage-8
+            state: the item's refs, the records they name, and the count still
+            waiting. A document already read is never re-read — the whole point
+            of the pass is that the review sees one reading, not a fresh draw
+            each visit."""
+            _require_signed_in(session_user, request, message="sign in to identify the documents")
+            item = archive.get_item(item_id)
+            if item is None or item.type != "document":
+                return _refusal(404, f"no document {item_id}")
+            if not item.identified:
+                if client is None:
+                    return _refusal(503, "the identification needs the AI — no model client is configured")
+                try:
+                    identify_document(
+                        item_id,
+                        archive=archive,
+                        client=client,
+                        knowledge=_identification_knowledge(),
+                    )
+                except IdentificationError as exc:
+                    return _refusal(502, str(exc))
+                except ArchiveError as exc:
+                    return _refusal(400, str(exc))
+                self.publish()
+                item = archive.get_item(item_id) or item
+            document_records = _identification_records(item)
+            people, places = document_records.people, document_records.places
+            claims = document_claims(item=item, records=document_records, text=agreed_text(archive, item))
+            return IdentifyAnswer(
+                item=item,
+                people=people,
+                places=places,
+                claims=claims.claims,
+                pending=item.pending_refs(),
+            ).to_dict()
+
     def _register_identify_decide_route(self) -> None:
         """The identification decision."""
         app, archive, narrator = (
@@ -1627,6 +1703,7 @@ def build_app(
         routes._register_row_adjustment_route,
         routes._register_page_review_state_routes,
         routes._register_sync_decision_routes,
+        routes._register_identify_routes,
         routes._register_identify_decide_route,
         routes._register_command_service_routes,
         routes._register_pending_routes,

@@ -9,6 +9,32 @@ implementation, one oracle, one deployment route.
 LAN and remote, port every old-site test scenario, and make remote code
 deployment a protected CI action that cannot be bypassed.
 
+## Progress
+
+- **Identify review (landed).** LAN `/api/identify/document/{item_id}` is
+  restored over the current Archive/live-store seams with the Python pass
+  ported under `loft/pipeline/identify/` (sharing
+  `worker/src/identify/identifier_prompt.json` and the same scenarios as the
+  Worker engine); `/api/identify/decide` keeps its four determinations, and
+  the remote `identity.decide` outbox command accepts `estimated` with the
+  family's words. The Worker serves `GET /api/items/{item_id}/identification`
+  as the release + caller-pending-overlay view of the document's item refs,
+  referenced records, claims and pending count; `POST
+  /api/items/{item_id}/identify-requests` is read-once and the app's identify
+  page uses the Worker resource/ref routes when `state.remote`, never the LAN
+  `/api/identify/...` routes. Old server scenarios are ported in
+  `tests/pipeline/test_server.py`; remote/API/app coverage is in
+  `worker/tests/review_chat.test.ts` and
+  `app/tests/views/identify.test.js`.
+- **Next increment — import-review flow.** The LAN `/api/review/text` route
+  and the old Python review pass were removed in `69c4ef24`; `app/views/import.js`
+  still calls the LAN `/api/review/start`, `/message`, `/decide`, `/text`
+  routes, and the remote Worker has no resource equivalent for the
+  start/transcript/decision/text flow. Begin by adding failing tests for the
+  missing LAN `review/text` route and the remote import-review resource flow,
+  confirm red on `main`, then implement one behavior shared by LAN and remote
+  and update the docs and test-port ledger.
+
 ## Invariants
 
 - **Old site is the oracle.** Every old-site review behavior and scenario test
@@ -201,11 +227,15 @@ in the archive-marked acceptance tests.
   tag release workflow. Manual dispatch runs only checks + remote code deploy;
   it never creates a GitHub Release. Release tags call the same reusable
   workflow before publishing assets.
-- **Gate then build once.** Jobs: `gate` reuses CI (lint, typecheck, pytest,
-  vitest, verify, no-PII, lucidlint, evals); `build` produces one immutable
-  artifact containing the staged Pages app and bundled Worker (`wrangler
-  deploy --dry-run --outdir`); deploy jobs consume that artifact and record its
-  digest. No deploy step rebuilds.
+- **Verify the tested commit, then deploy its artifact.** A commit reaches
+  `main` only through the required `build-and-test` gate, so deployment/release
+  must not rerun the test suite. CI stages and uploads the Pages artifact under
+  the tested commit's SHA. A `verify` job checks that the exact SHA is on
+  `main`, has a completed successful `build-and-test` check run, and has the
+  successful CI run carrying both artifacts; deploy jobs download the staged
+  Pages app and the `wrangler deploy --dry-run --outdir` Worker bundle by run
+  id and deploy them (the Worker with `--no-bundle`). No deploy step rebuilds
+  or retests either app.
 - **Deploy.** `deploy-pages` and `deploy-worker` run in a protected GitHub
   environment on a `main` commit, with concurrency locked, least-privilege
   Cloudflare tokens only in that environment. `scripts/deploy-app.sh` is used

@@ -277,6 +277,26 @@ def test_identity_attests_the_mention_and_confirms_a_proposed_record(store: Any)
     assert person.basis is not None and person.basis["basis"] == "document"
 
 
+def test_identity_estimated_records_the_familys_words_and_confirms_the_record(store: Any) -> None:
+    _seed(store)
+    basis = {"text": "Mum told me so", "by": "Aria", "when": "2026-12-16"}
+    outcome = store.apply_command(
+        _command(
+            "cmd-id-est",
+            "identity.decide",
+            "story-1",
+            {"ref_id": "p-pending", "decision": "estimated", "basis": basis},
+            base_version=None,
+        )
+    )
+    assert outcome.outcome == "applied"
+    person = store.people.require("p-pending")
+    assert person.status == "confirmed"  # estimated is a rendering, not a status
+    assert person.basis == {"basis": "recollection", "confidence": "possible", **basis}
+    refs = store.items.refs("story-1")
+    assert [(ref.ref_id, ref.status) for ref in refs if ref.ref_id == "p-pending"] == [("p-pending", "confirmed")]
+
+
 def test_identity_delete_removes_the_mention_and_dismisses_an_unreferenced_proposal(store: Any) -> None:
     _seed(store)
     outcome = store.apply_command(

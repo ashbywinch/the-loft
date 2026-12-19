@@ -35,8 +35,14 @@ The Worker's code is `worker/`; `worker/wrangler.toml` carries the `DB` binding,
 the `ARCHIVE` R2 bucket binding, the `loft.blueumbrella.net` routes and the
 deploy steps, and `schema/d1.sql` is its DDL. Remote code deploys through the
 protected `.github/workflows/deploy-remote.yml` workflow (`workflow_dispatch`
-on `main`, also called by release tags): one gate, one built/staged Pages
-artifact, Pages and Worker deploy, then smoke. `scripts/deploy-app.sh` deploys
+on `main`, also called by release tags): verify the exact commit is on `main`
+with a successful `build-and-test` check run and CI-run Pages/Worker artifacts,
+download those artifacts, deploy Pages and the prebuilt Worker (`--no-bundle`),
+then smoke. No deploy step re-runs the test suite or rebuilds either app.
+`make build-worker-artifact` (provisioning pinned Wrangler through
+`make install-wrangler` into `.tools/wrangler`) builds the Worker bundle once
+in CI; `scripts/deploy-worker.sh` refuses local bypasses and deploys the
+prebuilt bundle; `scripts/deploy-app.sh` deploys
 that staged artifact and refuses a local run unless the owner's explicit
 break-glass override and manually supplied credentials are present; there is
 no ordinary laptop deploy path. The read model remains a separate gated
@@ -102,18 +108,18 @@ The remote app's data is published to **R2**, served through **one origin**:
   the laptop is on.
 - **Never:** originals, the event log, the operational tables.
 
-**The model engine is one TS implementation on the Worker.** The review,
-identify and remote re-read engine lives in `worker/src/review/`,
-`worker/src/identify/` and `worker/src/reread/`; the
-Worker runs it for every chat/identify/re-read request against the published
-release and D1. The static app is one front end and calls those routes
-directly wherever the shell is served — there is no local front end
-implementation, no local model runtime, and no Node bridge. The laptop's
-Python service is the archive writer, pipeline and sync host (SQLite,
-command apply, transcript mirror), not a model orchestrator, and the model
-key lives only in the Worker. The old Python review/identify engine, its
-tests and its evals are deleted; the Worker's TypeScript tests and evals are
-the only ones.
+**The model engine is one TS implementation on the Worker.** The remote
+review, identify and re-read engine lives in `worker/src/review/`,
+`worker/src/identify/` and `worker/src/reread/`; the Worker runs it for every
+remote chat/identify/re-read request against the published release and D1.
+The static app is one front end and calls those routes directly on the remote
+site — there is no local front end implementation and no Node bridge. The
+laptop's Python service is the archive writer, pipeline and sync host (SQLite,
+command apply, transcript mirror); its LAN identification route uses the
+ported Python pass under `loft/pipeline/identify/`, reading the same shared
+`worker/src/identify/identifier_prompt.json`. The old Python review engine,
+its tests and its evals remain deleted; the Worker's TypeScript tests and
+evals are the review oracle, with the ported LAN identify server scenarios.
 
 ## Images
 

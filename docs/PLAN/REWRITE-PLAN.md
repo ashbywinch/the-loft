@@ -243,17 +243,18 @@ product keeps working through every D increment; the remote is additive. Each
 increment ports the app and API tests it touches first; the app suite is the
 oracle.
 
-**One front end, one Worker model engine.** Review chat and identify have one
-implementation — the Worker's TypeScript modules (`worker/src/review/`,
-`worker/src/identify/`). The static app is one front end codebase and calls
-the Worker's chat, identify and re-read routes directly wherever the shell is
-served; there is no local front end implementation and no local model runtime.
-The laptop's Python service is the archive writer, pipeline and sync host: it
-owns SQLite, applies queued commands, mirrors the D1 transcript and never
-orchestrates review/identify. No Node bridge or second engine ships in the
-product path. The old Python review/identify engine, its tests and its evals
-are deleted; the Worker's TypeScript unit tests and evals are the only
-oracle.
+**One front end, one Worker review model engine.** Review chat and the remote
+identify/re-read calls have one implementation — the Worker's TypeScript
+modules (`worker/src/review/`, `worker/src/identify/`, `worker/src/reread/`).
+The static app is one front end codebase and calls the Worker's
+chat/identify/re-read routes on the remote site; there is no local front end
+implementation. The laptop's Python service is the archive writer, pipeline
+and sync host: it owns SQLite, applies queued commands, mirrors the D1
+transcript and keeps the LAN identify pass under `loft/pipeline/identify/`
+(sharing the Worker identifier prompt JSON and scenarios). No Node bridge
+ships in the product path. The old Python review engine, its tests and its
+evals remain deleted; the Worker's TypeScript unit tests and evals are the
+review oracle.
 
 | ID | Increment | Acceptance | Gate | State |
 |---|---|---|---|---|
@@ -263,7 +264,7 @@ oracle.
 | D4 | View images: one per page, `media/<sha>` upload, `/img/<sha>` on one origin, the immutable cache; the legibility gate | the view image passes the row check on the phone; a second view costs no Worker request; the 10 GB budget is measured | 17.12.4; spikes 28, 29 | merged (#273, 2026-12-16, commit 26170531); the manual phone legibility/row-check gate remains user verification |
 | D5 | The outbox and the sync agent: `Idempotency-Key`, `If-Match`, `202` + the operation; ticks and rotation first, then review decisions, story, identity and document review; parked commands | an applied-twice command is a no-op; a stale command parks; a crash leaves no partial state; the outbox replays | 17.12.2, 17.12.7; spike 30; 18.12.15 | merged (#274, 2026-12-16, commit e1f6146d) |
 | D6 | **Milestone F — the remote review.** Open claims, reopen, the pending state; the reviewer works while the laptop is off | a confirmation and a reopen round-trip; the release carries only the open claims; the laptop applies on return | 17.12.1; D42 | merged (#275, 2026-12-16, commit 2426df59) |
-| D7 | Chat and identify on the Worker only; the D1 session log; the canonical transcript mirrors to SQLite | the one front end calls the Worker chat/identify routes directly; no local front end or model runtime, no bridge, no second engine; the PRD review cases pass on the Worker engine; a retried message returns the existing row; the remote key stays in the Worker | spike 25 | in review (#276) |
+| D7 | Remote chat and identify on the Worker; the D1 session log; the canonical transcript mirrors to SQLite | the one front end calls the Worker chat/identify routes on the remote site; the LAN identify route uses the ported Python pass over the same shared prompt JSON; no local front end, Node bridge or new review engine; the PRD review cases pass on the Worker engine; a retried message returns the existing row; the remote key stays in the Worker | spike 25 | in review (#276); LAN identify parity restored 2026-12-19 |
 | D8 | Remote re-read: the TS row-adjust module, the view image, the VLM, the `page.reread` outbox command; the result queues for the laptop | the corrected rows match `Rows.adjust`; the laptop re-validates and applies; no original is requested | 17.12.4; spike 28 | in review (#278) |
 | D9 | Uploads and phone capture: R2 staging, the asset pull, re-hash, derivatives | a phone photo uploads, pulls, hashes, derives and appears; a staged object is deleted after the pull | 17.12.9; `MULTI-DOC-IMPORT-PRD.md` | todo |
 | D10 | The app's offline shell, the pending/release-age UI and the remote cache | the app browses offline after one visit; the age and pending count are visible | 17.12.1 | todo |

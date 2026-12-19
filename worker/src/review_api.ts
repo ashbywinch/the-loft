@@ -337,6 +337,25 @@ export class ReviewApi {
     if (!item || item.type !== "document") {
       return problemResponse(404, "Not Found", "no such document");
     }
+    if (item.identified === true) {
+      return jsonResponse({ ok: true, item_id: itemId, already_identified: true }, 200);
+    }
+    const pending = await this.commands.pendingForAccount(account.account_id);
+    const existingIdentify = pending.find(
+      (command) => command.kind === "item.identify" && command.target_id === itemId,
+    );
+    if (existingIdentify) {
+      const record = await this.commands.findById(existingIdentify.command_id);
+      if (record) {
+        return this.accepted(record.command_id, {
+          operation: record.command_id,
+          status: record.outcome,
+          reason: record.reason,
+          received_at: record.received_at,
+          applied_at: record.applied_at,
+        });
+      }
+    }
     if (!this.model) {
       return problemResponse(
         503,

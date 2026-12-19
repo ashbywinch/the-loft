@@ -9,6 +9,32 @@ implementation, one oracle, one deployment route.
 LAN and remote, port every old-site test scenario, and make remote code
 deployment a protected CI action that cannot be bypassed.
 
+## Progress
+
+- **Identify review (landed).** LAN `/api/identify/document/{item_id}` is
+  restored over the current Archive/live-store seams with the Python pass
+  ported under `loft/pipeline/identify/` (sharing
+  `worker/src/identify/identifier_prompt.json` and the same scenarios as the
+  Worker engine); `/api/identify/decide` keeps its four determinations, and
+  the remote `identity.decide` outbox command accepts `estimated` with the
+  family's words. The Worker serves `GET /api/items/{item_id}/identification`
+  as the release + caller-pending-overlay view of the document's item refs,
+  referenced records, claims and pending count; `POST
+  /api/items/{item_id}/identify-requests` is read-once and the app's identify
+  page uses the Worker resource/ref routes when `state.remote`, never the LAN
+  `/api/identify/...` routes. Old server scenarios are ported in
+  `tests/pipeline/test_server.py`; remote/API/app coverage is in
+  `worker/tests/review_chat.test.ts` and
+  `app/tests/views/identify.test.js`.
+- **Next increment — import-review flow.** The LAN `/api/review/text` route
+  and the old Python review pass were removed in `69c4ef24`; `app/views/import.js`
+  still calls the LAN `/api/review/start`, `/message`, `/decide`, `/text`
+  routes, and the remote Worker has no resource equivalent for the
+  start/transcript/decision/text flow. Begin by adding failing tests for the
+  missing LAN `review/text` route and the remote import-review resource flow,
+  confirm red on `main`, then implement one behavior shared by LAN and remote
+  and update the docs and test-port ledger.
+
 ## Invariants
 
 - **Old site is the oracle.** Every old-site review behavior and scenario test

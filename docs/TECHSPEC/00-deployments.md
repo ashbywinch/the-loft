@@ -108,18 +108,18 @@ The remote app's data is published to **R2**, served through **one origin**:
   the laptop is on.
 - **Never:** originals, the event log, the operational tables.
 
-**The model engine is one TS implementation on the Worker.** The review,
-identify and remote re-read engine lives in `worker/src/review/`,
-`worker/src/identify/` and `worker/src/reread/`; the
-Worker runs it for every chat/identify/re-read request against the published
-release and D1. The static app is one front end and calls those routes
-directly wherever the shell is served — there is no local front end
-implementation, no local model runtime, and no Node bridge. The laptop's
-Python service is the archive writer, pipeline and sync host (SQLite,
-command apply, transcript mirror), not a model orchestrator, and the model
-key lives only in the Worker. The old Python review/identify engine, its
-tests and its evals are deleted; the Worker's TypeScript tests and evals are
-the only ones.
+**The model engine is one TS implementation on the Worker.** The remote
+review, identify and re-read engine lives in `worker/src/review/`,
+`worker/src/identify/` and `worker/src/reread/`; the Worker runs it for every
+remote chat/identify/re-read request against the published release and D1.
+The static app is one front end and calls those routes directly on the remote
+site — there is no local front end implementation and no Node bridge. The
+laptop's Python service is the archive writer, pipeline and sync host (SQLite,
+command apply, transcript mirror); its LAN identification route uses the
+ported Python pass under `loft/pipeline/identify/`, reading the same shared
+`worker/src/identify/identifier_prompt.json`. The old Python review engine,
+its tests and its evals remain deleted; the Worker's TypeScript tests and
+evals are the review oracle, with the ported LAN identify server scenarios.
 
 ## Images
 

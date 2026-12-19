@@ -321,7 +321,7 @@ envelope; the command is the internal outbox row the Worker writes.
 | `POST /api/pages/{page_id}/reread-requests` | `{lines: [...]}` | `page.reread` |
 | `PUT /api/documents/{document_id}/review` | `{outcome: confirmed\|rejected\|deferred, note?}` | `document.review` |
 | `DELETE /api/documents/{document_id}/review` | — | `document.reopen` |
-| `PATCH /api/items/{item_id}/refs/{ref_id}` | `{decision: attested\|pending\|delete, basis, confidence}` | `identity.decide` |
+| `PATCH /api/items/{item_id}/refs/{ref_id}` | `{decision: attested\|estimated\|pending\|delete, basis?, confidence?}` (`estimated` carries `{text, by, when, note?}`; the others carry the basis/confidence pair) | `identity.decide` |
 | `PUT /api/items/{item_id}/story` | `{text}` | `item.story` |
 | `POST /api/review-sessions/{session_id}/messages` | `{text}` | the D1 session log |
 | `POST /api/items/{item_id}/identify-requests` | `{}` | `item.identify` |
@@ -339,7 +339,17 @@ Worker runs the import-review investigation against the published facts and
 appends the assistant row (with its trace in `thinking`). `POST
 /api/items/{item_id}/identify-requests` runs the identification pass against
 the published transcript and identity tables, then queues its proposed people
-and places as an `item.identify` command for the laptop's write seam.
+and places as an `item.identify` command for the laptop's write seam; an
+already-identified document (including one with a pending `item.identify`
+command) answers without a second model call. `GET
+/api/items/{item_id}/identification` is the read resource for the identify
+walk: the release item with the caller's pending `item.identify` and
+`identity.decide` commands overlaid, the records its refs name, the document
+claims (`worker/src/identify/document_claims.ts`) and the pending count.
+`PATCH /api/items/{item_id}/refs/{ref_id}` queues the decision and answers the
+projected receipt (`kind`, `entity`, `message`, `pending`) beside the
+operation. The app calls these routes on the remote site; the LAN server keeps
+the `/api/identify/...` routes for the local surface.
 
 `page.rotation` is the applied orientation relative to the original. The
 command carries the desired absolute; if the page's rotation already equals
@@ -466,12 +476,15 @@ laptop. There is no second, higher-resolution review tier.
 prompt text, tool loop, identification resolution and row re-read live once
 in TypeScript on the Worker: `worker/src/review/`, `worker/src/identify/`,
 `worker/src/reread/`, and their prompt JSON files.
-The one static front end calls the Worker's chat/identify routes directly
-wherever it is served; there is no local front end implementation, local
-runtime, bridge or second engine. The laptop's Python service is only the
-archive writer, pipeline and sync host; it applies queued commands and
-mirrors the D1 transcript. The PRD review cases test the Worker engine; the
-old Python review/identify engine, its tests and its evals are deleted.
+The one static front end calls the Worker's chat/identify routes on the remote
+site; there is no local front end implementation and no Node bridge. The
+laptop's Python service is the archive writer, pipeline and sync host; it
+applies queued commands and mirrors the D1 transcript. For LAN parity the
+identification pass also exists as a ported Python module under
+`loft/pipeline/identify/`, reading the same shared
+`worker/src/identify/identifier_prompt.json` and exercised by the ported
+server/open-claim scenarios. The old Python review engine, its tests and its
+evals remain deleted; the PRD review cases test the Worker engine.
 
 ### 17.6.2 The read API
 
@@ -488,6 +501,7 @@ overlay.
 | `GET /api/documents/{id}` | the document, pages, review outcome, open claim; rows when open |
 | `GET /api/pages/{id}` | the page, reading (rows, boxes, flags), correction, ticks, image URL |
 | `GET /api/items/{id}` | the item, content, refs, assets |
+| `GET /api/items/{id}/identification` | the document's identification item, records, claims and pending count, with the caller's pending overlay |
 | `GET /api/people/{id}` · `/api/places/{id}` · `/api/themes/{id}` | the identity or theme |
 | `GET /api/items` · `/api/people` · `/api/places` · `/api/themes` (with `limit=&cursor=`) | the collection |
 | `GET /api/search?q=&limit=&cursor=` | hits from the published index |

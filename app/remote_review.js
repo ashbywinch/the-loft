@@ -346,4 +346,62 @@ export async function queuePageReread(pageId, lines, revision, key, fetchImpl = 
   return { ok: true, operation: payload.operation, status: payload.status || "pending", body: payload };
 }
 
+/** The remote review's identify read/write adapters.
+ *
+ * The remote branch reads the item's identification resource and queues each
+ * decision through the Worker's ref resource. The LAN branch keeps its local
+ * `/api/identify/...` endpoints; remote never calls them.
+ */
+export async function loadRemoteIdentify(itemId, { identified = false } = {}, fetchImpl = fetchDefault) {
+  if (!identified) {
+    const requested = await fetchImpl(`/api/items/${encodeURIComponent(itemId)}/identify-requests`, {
+      method: "POST",
+      headers: {
+        Accept: "application/json",
+        "Content-Type": "application/json",
+        "Idempotency-Key": newReviewKey(),
+      },
+      body: "{}",
+    });
+    if (requested.status === 401) return { unauthorized: true };
+    if (!requested.ok) {
+      return { error: await responseDetail(requested, `identify (${requested.status})`) };
+    }
+  }
+  const response = await fetchImpl(`/api/items/${encodeURIComponent(itemId)}/identification`, {
+    headers: { Accept: "application/json" },
+    cache: "no-cache",
+  });
+  if (response.status === 401) return { unauthorized: true };
+  if (response.status === 404) return { notFound: true };
+  if (!response.ok) {
+    return { error: await responseDetail(response, `identify (${response.status})`) };
+  }
+  return { answer: await response.json() };
+}
+
+/** Queue one identification decision on the remote item ref resource. */
+export async function queueRemoteIdentityDecision(itemId, refId, decision, basis, key, fetchImpl = fetchDefault) {
+  const body = basis === null || basis === undefined ? { decision } : { decision, basis };
+  const response = await fetchImpl(`/api/items/${encodeURIComponent(itemId)}/refs/${encodeURIComponent(refId)}`, {
+    method: "PATCH",
+    headers: {
+      Accept: "application/json",
+      "Content-Type": "application/json",
+      "Idempotency-Key": key,
+    },
+    body: JSON.stringify(body),
+  });
+  if (response.status === 401) return { unauthorized: true };
+  if (!response.ok) {
+    return {
+      ok: false,
+      status: response.status,
+      detail: await responseDetail(response, `the decision did not save (${response.status})`),
+    };
+  }
+  const payload = await response.json();
+  return { ok: true, operation: payload.operation, status: payload.status || "pending", body: payload };
+}
+
 export { newReviewKey };

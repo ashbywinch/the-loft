@@ -4,11 +4,13 @@ import { Account } from "./account";
 import { CommandStore } from "./command_store";
 import { PublishedRelease, ReleaseStore } from "./release_store";
 import { decodeSegment, jsonResponse, parseIfMatch, parseJsonBody, problemResponse } from "./http";
+import { IdentificationView, decisionReceipt } from "./identify/identification_view";
+import type { PendingCommand } from "./command_store";
 
 type JsonObject = Record<string, unknown>;
 
 const ROTATIONS = new Set([0, 90, 180, 270]);
-const DECISIONS = new Set(["attested", "pending", "delete"]);
+const DECISIONS = new Set(["attested", "estimated", "pending", "delete"]);
 const BASIS_KINDS = new Set(["document", "knowledge", "recollection", "inference"]);
 const CONFIDENCES = new Set(["certain", "probable", "possible"]);
 const REVIEW_OUTCOMES = new Set(["confirmed", "rejected", "deferred"]);
@@ -23,6 +25,30 @@ function asObject(value: unknown): JsonObject {
 
 function asArray(value: unknown): unknown[] {
   return Array.isArray(value) ? value : [];
+}
+
+function asObjects(value: unknown): JsonObject[] {
+  return asArray(value).filter(isJsonObject);
+}
+
+function basisObject(raw: unknown): Record<string, string> | Response {
+  if (!isJsonObject(raw) || typeof raw.text !== "string" || !raw.text.trim()) {
+    return problemResponse(422, "Unprocessable Entity", "estimated needs a basis with the family's words");
+  }
+  const out: Record<string, string> = { text: raw.text };
+  for (const key of ["by", "when", "note"]) {
+    const value = raw[key];
+    if (value === undefined) {
+      continue;
+    }
+    if (typeof value !== "string") {
+      return problemResponse(400, "Bad Request", `basis.${key} must be a string`);
+    }
+    if (value) {
+      out[key] = value;
+    }
+  }
+  return out;
 }
 
 interface PageTarget {
@@ -106,7 +132,12 @@ export class WriteApi {
     return this.retry(account, key);
   }
 
-  private async commandBody(request: Request, account: Account, target: WriteTarget): Promise<Response> {
+  private async commandBody(
+    request: Request,
+    account: Account,
+    target: WriteTarget,
+    extra: JsonObject = {},
+  ): Promise<Response> {
     const key = (request.headers.get("Idempotency-Key") ?? "").trim();
     if (!key || key.length > 200) {
       return problemResponse(400, "Bad Request", "Idempotency-Key header is required");
@@ -149,6 +180,7 @@ export class WriteApi {
       reason: record.reason,
       received_at: record.received_at,
       applied_at: record.applied_at,
+      ...extra,
     });
   }
 
@@ -363,46 +395,106 @@ export class WriteApi {
     }
     const decision = parsed.value.decision;
     if (typeof decision !== "string" || !DECISIONS.has(decision)) {
-      return problemResponse(422, "Unprocessable Entity", "decision must be attested, pending or delete");
+      return problemResponse(422, "Unprocessable Entity", "decision must be attested, estimated, pending or delete");
     }
     const basis = parsed.value.basis;
     const confidence = parsed.value.confidence;
-    if (basis !== undefined && (typeof basis !== "string" || !BASIS_KINDS.has(basis))) {
-      return problemResponse(422, "Unprocessable Entity", "basis is not a known basis kind");
-    }
-    if (confidence !== undefined && (typeof confidence !== "string" || !CONFIDENCES.has(confidence))) {
-      return problemResponse(422, "Unprocessable Entity", "confidence is not a known confidence");
+    let words: Record<string, string> | undefined;
+    if (decision === "estimated") {
+      const parsedBasis = basisObject(basis);
+      if (parsedBasis instanceof Response) {
+        return parsedBasis;
+      }
+      words = parsedBasis;
+    } else {
+      if (basis !== undefined && (typeof basis !== "string" || !BASIS_KINDS.has(basis))) {
+        return problemResponse(422, "Unprocessable Entity", "basis is not a known basis kind");
+      }
+      if (confidence !== undefined && (typeof confidence !== "string" || !CONFIDENCES.has(confidence))) {
+        return problemResponse(422, "Unprocessable Entity", "confidence is not a known confidence");
+      }
     }
     const release = await this.currentRelease();
     if (release instanceof Response) {
       return release;
     }
     const index = asObject(await this.readJson(release, "index.json"));
-    const item = asArray(index.items)
-      .filter(isJsonObject)
-      .find((entry) => entry.id === itemId);
+    const items = asObjects(index.items);
+    const item = items.find((entry) => entry.id === itemId);
     if (!item) {
       return problemResponse(404, "Not Found", "no such item");
     }
-    const refs = ["people", "places", "orgs", "themes", "items"].flatMap((key) => asArray(item[key]));
-    if (!refs.some((entry) => isJsonObject(entry) && entry.id === refId)) {
-      return problemResponse(404, "Not Found", "no such item ref");
+    const pending = await this.commands.pendingForAccount(account.account_id);
+    const peopleFile = asObject(await this.readJson(release, "people.json"));
+    const placesFile = asObject(await this.readJson(release, "places.json"));
+    const transcripts = asObject(await this.readJson(release, "transcripts.json"));
+    const text =
+      typeof transcripts[itemId] === "string"
+        ? (transcripts[itemId] as string)
+        : typeof item.transcription === "string"
+          ? item.transcription
+          : "";
+    const projection = (commands: readonly PendingCommand[]): IdentificationView =>
+      new IdentificationView({
+        itemId,
+        item,
+        items,
+        people: asObjects(peopleFile.people),
+        places: asObjects(placesFile.places),
+        text,
+        pending: commands,
+        buildClaims: false,
+      });
+    const pre = projection(pending);
+    if (!pre.hasRef(refId)) {
+      const legacyRefs = ["people", "places", "orgs", "themes", "items"].flatMap((key) => asArray(item[key]));
+      if (!legacyRefs.some((entry) => isJsonObject(entry) && entry.id === refId)) {
+        return problemResponse(404, "Not Found", "no such item ref");
+      }
     }
+    const kind = asObjects(pre.item.people).some((ref) => ref.id === refId) ? "person" : "place";
+    const preRecord = pre.recordFor(kind, refId);
     const payload: JsonObject = { ref_id: refId, decision };
-    if (basis !== undefined) {
-      payload.basis = basis;
+    if (decision === "estimated" && words) {
+      payload.basis = words;
+    } else {
+      if (basis !== undefined) {
+        payload.basis = basis;
+      }
+      if (confidence !== undefined) {
+        payload.confidence = confidence;
+      }
     }
-    if (confidence !== undefined) {
-      payload.confidence = confidence;
-    }
-    return this.commandBody(request, account, {
+    const synthetic: PendingCommand = {
+      command_id: "pending-decision",
       kind: "identity.decide",
-      targetKind: "item",
-      targetId: itemId,
+      target_kind: "item",
+      target_id: itemId,
       payload,
-      baseVersion: null,
-      stateWrite: false,
-    });
+    };
+    const post = projection([...pending, synthetic]);
+    const postRecord = post.recordFor(kind, refId);
+    const entity = postRecord ?? { id: refId, gone: true };
+    const name = typeof preRecord?.name === "string" && preRecord.name ? preRecord.name : refId;
+    const confirmed =
+      preRecord !== undefined &&
+      preRecord.status !== "proposed" &&
+      preRecord.status !== "estimated" &&
+      preRecord.status !== "rejected";
+    const message = decisionReceipt(name, decision, words, confirmed);
+    return this.commandBody(
+      request,
+      account,
+      {
+        kind: "identity.decide",
+        targetKind: "item",
+        targetId: itemId,
+        payload,
+        baseVersion: null,
+        stateWrite: false,
+      },
+      { kind, entity, message, pending: post.pending },
+    );
   }
 
   private async story(request: Request, account: Account, encodedId: string): Promise<Response> {

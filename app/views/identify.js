@@ -16,6 +16,8 @@ import { el, header } from "../ui.js";
 import { csrfFetch } from "../csrf.js";
 import { canGoBackInApp } from "../router.js";
 import { chatBox } from "../chat.js";
+import { gateScreen } from "../gate.js";
+import { loadRemoteIdentify, newReviewKey, queueRemoteIdentityDecision } from "../remote_review.js";
 
 function today() {
   return new Date().toISOString().slice(0, 10);
@@ -68,8 +70,17 @@ function mergeRecords(state, key, records) {
   }
 }
 
-async function identify(itemId) {
+async function identify(itemId, state, identified) {
   try {
+    if (state?.remote) {
+      const result = await loadRemoteIdentify(itemId, { identified });
+      if (result.unauthorized) return { unauthorized: true };
+      if (!result.answer) {
+        if (result.error) console.error("identify: the document could not be read", result.error);
+        return null;
+      }
+      return result.answer;
+    }
     const res = await csrfFetch(`/api/identify/document/${encodeURIComponent(itemId)}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -83,8 +94,17 @@ async function identify(itemId) {
   }
 }
 
-async function decide(itemId, kind, entityId, decision, basis) {
+async function decide(itemId, kind, entityId, decision, basis, state) {
   try {
+    if (state?.remote) {
+      const result = await queueRemoteIdentityDecision(itemId, entityId, decision, basis, newReviewKey());
+      if (result.unauthorized) return { unauthorized: true };
+      if (!result.ok) {
+        if (result.detail) console.error("identify: the decision did not save", result.detail);
+        return null;
+      }
+      return result.body;
+    }
     const res = await csrfFetch("/api/identify/decide", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -268,9 +288,13 @@ export function render(main, ctx, state) {
     const entityId = claim.assertion.subject.id;
     const basis =
       decision === "estimated" ? { text: basisText, by: state.me?.name ?? "the reviewer", when: today() } : null;
-    const answer = await decide(itemId, kind, entityId, decision, basis);
+    const answer = await decide(itemId, kind, entityId, decision, basis, state);
     chat.setBusy(false);
     busy = false;
+    if (answer?.unauthorized) {
+      main.replaceChildren(gateScreen());
+      return;
+    }
     if (!answer) {
       chat.addAssistant("That didn't save — the server said no. Try again?");
       chat.setQuickReplies([{ label: "Try again", onClick: () => decideNow(claim, decision, basisText) }]);
@@ -290,7 +314,11 @@ export function render(main, ctx, state) {
 
   // the loading state, then the walk: the server answers the document once
   note.textContent = waitingNote(loaded);
-  identify(itemId).then((body) => {
+  identify(itemId, state, Boolean(loaded.identified)).then((body) => {
+    if (body?.unauthorized) {
+      main.replaceChildren(gateScreen());
+      return;
+    }
     if (!body) {
       note.textContent = "The document could not be read — try again later.";
       return;

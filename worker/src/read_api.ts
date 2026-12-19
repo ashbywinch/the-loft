@@ -5,6 +5,7 @@ import { CommandStore, PendingCommand } from "./command_store";
 import { WorkerConfig } from "./config";
 import { base64UrlDecode, base64UrlEncode, sha256Hex } from "./encoding";
 import { jsonResponse, problemResponse } from "./http";
+import { IdentificationView } from "./identify/identification_view";
 import { Logger } from "./logger";
 import { PublishedRelease, ReleaseStore } from "./release_store";
 import { PageSize, RowAdjustments, Rows, Word } from "./rows";
@@ -149,6 +150,10 @@ export class ReadApi {
     }
     if (path === "/api/items") {
       return this.itemsCollection(request, url, account);
+    }
+    const identification = /^\/api\/items\/([^/]+)\/identification$/.exec(path);
+    if (identification) {
+      return this.identificationResource(request, identification[1], account);
     }
     if (path.startsWith("/api/items/")) {
       return this.itemResource(request, path.slice("/api/items/".length), account);
@@ -471,11 +476,28 @@ export class ReadApi {
     return asObject(await this.readJson<unknown>(release, "media.json"));
   }
 
-  private itemWire(raw: JsonObject, transcripts: JsonObject, pending: PendingCommand[], media: JsonObject): JsonObject {
+  private itemWire(
+    raw: JsonObject,
+    transcripts: JsonObject,
+    pending: PendingCommand[],
+    media: JsonObject,
+    records: { people: JsonObject[]; places: JsonObject[] } = { people: [], places: [] },
+    items: readonly JsonObject[] = [],
+  ): JsonObject {
     const id = typeof raw.id === "string" ? raw.id : "";
     const transcription = typeof transcripts[id] === "string" ? (transcripts[id] as string) : "";
+    const view = new IdentificationView({
+      itemId: id,
+      item: raw,
+      items,
+      people: records.people,
+      places: records.places,
+      text: typeof raw.transcription === "string" ? raw.transcription : transcription,
+      pending,
+      buildClaims: false,
+    });
     let item: JsonObject = {
-      ...raw,
+      ...view.item,
       transcription: typeof raw.transcription === "string" ? raw.transcription : transcription,
       content: { ...asObject(raw.content), transcription },
       assets: asArray(raw.assets),
@@ -486,9 +508,6 @@ export class ReadApi {
       }
       if (command.kind === "item.story" && typeof command.payload.text === "string") {
         item = { ...item, story: command.payload.text };
-      }
-      if (command.kind === "identity.decide") {
-        item = this.applyIdentityDecision(item, command.payload);
       }
     }
     const mediaAssets = asObject(media.assets);
@@ -521,30 +540,19 @@ export class ReadApi {
     };
   }
 
-  private applyIdentityDecision(item: JsonObject, payload: JsonObject): JsonObject {
-    const refId =
-      typeof payload.ref_id === "string"
-        ? payload.ref_id
-        : typeof payload.entity_id === "string"
-          ? payload.entity_id
-          : "";
-    const decision = typeof payload.decision === "string" ? payload.decision : "";
-    if (!refId || !decision) {
-      return item;
+  private async identityRecords(
+    release: PublishedRelease,
+    pending: PendingCommand[],
+  ): Promise<{ people: JsonObject[]; places: JsonObject[] }> {
+    const identityPending = pending.some(
+      (command) => command.kind === "item.identify" || command.kind === "identity.decide",
+    );
+    if (!identityPending) {
+      return { people: [], places: [] };
     }
-    const next: JsonObject = { ...item };
-    for (const key of ["people", "places", "orgs", "themes"]) {
-      const refs = asObjects(item[key]).map((ref) => ({ ...ref }));
-      if (decision === "delete") {
-        next[key] = refs.filter((ref) => ref.id !== refId);
-      } else if (decision === "attested" || decision === "pending") {
-        const status = decision === "attested" ? "confirmed" : "proposed";
-        next[key] = refs.map((ref) => (ref.id === refId ? { ...ref, status } : ref));
-      } else {
-        next[key] = refs;
-      }
-    }
-    return next;
+    const peopleFile = asObject(await this.readJson<unknown>(release, "people.json"));
+    const placesFile = asObject(await this.readJson<unknown>(release, "places.json"));
+    return { people: asObjects(peopleFile.people), places: asObjects(placesFile.places) };
   }
 
   private async itemsCollection(request: Request, url: URL, account: Account): Promise<Response> {
@@ -556,7 +564,9 @@ export class ReadApi {
     const transcripts = asObject(await this.readJson<unknown>(release, "transcripts.json"));
     const media = await this.mediaMap(release);
     const pending = await this.commands.pendingForAccount(account.account_id);
-    const items = asObjects(index.items).map((item) => this.itemWire(item, transcripts, pending, media));
+    const records = await this.identityRecords(release, pending);
+    const rawItems = asObjects(index.items);
+    const items = rawItems.map((item) => this.itemWire(item, transcripts, pending, media, records, rawItems));
     const paged = this.paginate(items, url);
     if (paged instanceof Response) {
       return paged;
@@ -574,15 +584,54 @@ export class ReadApi {
       return release;
     }
     const index = asObject(await this.readJson<unknown>(release, "index.json"));
-    const raw = asObjects(index.items).find((item) => item.id === id);
+    const rawItems = asObjects(index.items);
+    const raw = rawItems.find((item) => item.id === id);
     if (!raw) {
       return problemResponse(404, "Not Found", "no such item");
     }
     const transcripts = asObject(await this.readJson<unknown>(release, "transcripts.json"));
     const media = await this.mediaMap(release);
     const pending = await this.commands.pendingForAccount(account.account_id);
-    const item = this.itemWire(raw, transcripts, pending, media);
+    const records = await this.identityRecords(release, pending);
+    const item = this.itemWire(raw, transcripts, pending, media, records, rawItems);
     return this.cachedJson(request, release, { ...this.releaseMeta(release), ...item });
+  }
+
+  private async identificationResource(request: Request, encodedId: string, account: Account): Promise<Response> {
+    const itemId = decodeSegment(encodedId);
+    if (!itemId) {
+      return problemResponse(400, "Bad Request", "invalid item id");
+    }
+    const release = await this.currentRelease();
+    if (release instanceof Response) {
+      return release;
+    }
+    const index = asObject(await this.readJson<unknown>(release, "index.json"));
+    const rawItems = asObjects(index.items);
+    const item = rawItems.find((entry) => entry.id === itemId);
+    if (!item || item.type !== "document") {
+      return problemResponse(404, "Not Found", "no such document");
+    }
+    const transcripts = asObject(await this.readJson<unknown>(release, "transcripts.json"));
+    const peopleFile = asObject(await this.readJson<unknown>(release, "people.json"));
+    const placesFile = asObject(await this.readJson<unknown>(release, "places.json"));
+    const pending = await this.commands.pendingForAccount(account.account_id);
+    const text =
+      typeof transcripts[itemId] === "string"
+        ? (transcripts[itemId] as string)
+        : typeof item.transcription === "string"
+          ? item.transcription
+          : "";
+    const view = new IdentificationView({
+      itemId,
+      item,
+      items: rawItems,
+      people: asObjects(peopleFile.people),
+      places: asObjects(placesFile.places),
+      text,
+      pending,
+    });
+    return this.cachedJson(request, release, { ...this.releaseMeta(release), ...view.toAnswer() });
   }
 
   private async identityCollection(request: Request, url: URL, path: string, key: string): Promise<Response> {

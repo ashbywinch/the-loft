@@ -62,6 +62,9 @@ class ReviewCommands:
             updated = updated.completed()
         self.change.reviews.save(updated, base=row.version)
         if last:
+            # Every import-review session reads the same proposed-people queue
+            # (ReviewWrites.refresh): when no proposal remains, each pending
+            # session is complete.
             for other_id in self.change.reviews.session_ids():
                 if other_id == session_id:
                     continue

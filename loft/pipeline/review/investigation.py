@@ -250,7 +250,7 @@ class _ReviewTools:
         return hits
 
 
-# lucidlint: ignore record-shape the tool result's wire
+# lucidlint: ignore record-shape the result is the model's free-form JSON wire; record values expose to_dict here
 def _wire_result(result: ToolResult | ToolEntry) -> Any:
     """A tool result as the model's wire form — a record's own dict, a list
     of them, or the archive's relationship edges verbatim (the facts table

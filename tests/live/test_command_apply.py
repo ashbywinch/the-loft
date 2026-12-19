@@ -366,6 +366,42 @@ def test_review_decide_commits_the_person_and_session_decision(store: Any) -> No
     assert len(store.reviews.session("import-documents").attempts[-1].decisions) == 1
 
 
+def test_review_decide_completes_every_pending_session_when_no_proposal_waits(store: Any) -> None:
+    _seed(store)
+    with store.change(actor="import") as change:
+        for session_id in ("import-documents", "import-second"):
+            change.reviews.save(
+                Session(
+                    id=session_id,
+                    kind="import-review",
+                    title="The document import",
+                    status="pending",
+                    attempts=(),
+                )
+            )
+    outcome = store.apply_command(
+        _command(
+            "cmd-review-two",
+            "review.decide",
+            "p-pending",
+            {
+                "session_id": "import-documents",
+                "person_id": "p-pending",
+                "decision": "attested",
+                "when": "2026-12-19",
+            },
+            base_version=None,
+        )
+    )
+    assert outcome.outcome == "applied"
+    first = store.reviews.session("import-documents")
+    second = store.reviews.session("import-second")
+    assert first is not None and second is not None
+    assert first.status == "reviewed" and second.status == "reviewed"
+    assert [decision.person_id for decision in first.attempts[-1].decisions] == ["p-pending"]
+    assert second.attempts[-1].decisions == ()
+
+
 def test_review_decide_records_an_estimated_person_with_its_words(store: Any) -> None:
     _seed(store)
     with store.change(actor="import") as change:

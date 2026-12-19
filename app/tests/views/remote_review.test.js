@@ -45,7 +45,7 @@ function documentResponse(extra = {}) {
     open_claim: extra.open_claim ?? { claim_id: "c1", state: "open" },
     pages: [
       {
-        page: { page_id: "b1/p1.jpg", revision: 1, rotation: 0 },
+        page: { page_id: "b1/p1.jpg", revision: 1, rotation: 0, ready: true },
         reading_state: { sha256: "reading-sha", corrected: "", rows: 1, words: 2 },
         reading,
         rows: [{ ordinal: 1, text: "line one", box: [10, 20, 200, 60], kind: "body", orientation: 0, revision: 1 }],
@@ -81,6 +81,22 @@ describe("the remote review hub", () => {
         response(
           reviewResponse({
             counts: { import: 0, document: 2, memory: 0, integrity: 0 },
+            batches: [
+              {
+                batch_id: "b1",
+                label: "First pile",
+                status: "review",
+                pages: { "p1.jpg": "sha-1", "p2.jpg": "sha-2" },
+                boundaries: [
+                  { pages: ["p1.jpg"], status: null },
+                  { pages: ["p2.jpg"], status: null },
+                ],
+                pages_pending: [],
+                documents_ready: [0],
+                documents_partial: [],
+                documents: ["b1/doc-1"],
+              },
+            ],
             claims: [
               { claim_id: "c1", origin_kind: "document", origin_id: "b1/doc-1", state: "open" },
               { claim_id: "c2", origin_kind: "document", origin_id: "b1/doc-2", state: "open", pending: true },
@@ -103,7 +119,8 @@ describe("the remote review hub", () => {
     const main = document.createElement("main");
     render(main, { name: "review" }, { remote: true, me: { person: "p-aria" }, items: [], people: [] });
     await flushAsync();
-    expect(main.textContent).toContain("A letter");
+    expect(main.textContent).toContain("First pile");
+    expect(main.textContent).toContain("1 of 2 documents ready to review · 0 confirmed");
     expect(fetch).toHaveBeenCalledWith("/api/review", expect.anything());
     expect(main.textContent).toContain("A reopened letter");
     expect(main.textContent).toContain("Reopen pending — the review text arrives when the laptop is on.");
@@ -216,6 +233,141 @@ describe("the remote review hub", () => {
   });
 });
 
+describe("the remote review hub mirrors the local hub", () => {
+  beforeEach(() => {
+    localStorage.clear();
+    vi.useFakeTimers();
+  });
+
+  it("renders the same review hub as the local batches answer for the same batches", async () => {
+    const batches = [
+      {
+        batch_id: "rows",
+        label: "Rows pile",
+        status: "review",
+        pages: { "p1.jpg": "sha-1" },
+        boundaries: [{ pages: ["p1.jpg"], status: null }],
+        pages_pending: ["p1.jpg"],
+        documents_ready: [],
+        documents_partial: [],
+        documents: [],
+      },
+      {
+        batch_id: "ready",
+        label: "Ready pile",
+        status: "review",
+        pages: { "p1.jpg": "sha-2" },
+        boundaries: [{ pages: ["p1.jpg"], status: null }],
+        pages_pending: [],
+        documents_ready: [0],
+        documents_partial: [],
+        documents: ["ready/doc-1"],
+      },
+      {
+        batch_id: "gate",
+        label: "Gate pile",
+        status: "review",
+        pages: { "p1.jpg": "sha-3", "p2.jpg": "sha-4" },
+        boundaries: [{ pages: ["p1.jpg", "p2.jpg"], status: null }],
+        pages_pending: [],
+        documents_ready: [],
+        documents_partial: [],
+        documents: [],
+      },
+    ];
+    const counts = { import: 0, document: 1, memory: 0, integrity: 0 };
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url) => {
+        if (url === "/api/sync/batches") return response({ batches });
+        if (url === "/api/claims") return response({ counts, open: [] });
+        if (url === "/api/review") {
+          return response({
+            release: "r1",
+            published_at: "2026-12-19T00:00:00+00:00",
+            counts,
+            claims: [{ claim_id: "c1", origin_kind: "document", origin_id: "ready/doc-1", state: "open" }],
+            batches,
+            documents: [{ document_id: "ready/doc-1", batch_id: "ready", doc_index: 1, status: "review" }],
+          });
+        }
+        throw new Error(`unexpected fetch ${url}`);
+      }),
+    );
+    const local = document.createElement("main");
+    render(local, { name: "review" }, { remote: false, items: [], people: [], imports: [], me: null });
+    const remote = document.createElement("main");
+    render(remote, { name: "review" }, { remote: true, items: [], people: [], imports: [], me: null });
+    await flushAsync();
+    expect(remote.innerHTML).toBe(local.innerHTML);
+  });
+
+  it("renders one transcription card per batch, not one per document", async () => {
+    const ready = Array.from({ length: 22 }, (_, index) => index);
+    const partial = [22, 23];
+    const documents = Array.from({ length: 24 }, (_, index) => ({
+      document_id: `printed/doc-${index + 1}`,
+      batch_id: "printed",
+      doc_index: index + 1,
+      title: `Letter number ${index + 1}`,
+      status: "review",
+    }));
+    const batches = [
+      {
+        batch_id: "printed",
+        label: "Printed pile",
+        status: "review",
+        pages: Object.fromEntries(Array.from({ length: 24 }, (_, index) => [`p${index + 1}.jpg`, `sha-${index}`])),
+        boundaries: Array.from({ length: 24 }, (_, index) => ({ pages: [`p${index + 1}.jpg`], status: null })),
+        pages_pending: [],
+        documents_ready: ready,
+        documents_partial: partial,
+        documents: documents.map((doc) => doc.document_id),
+      },
+      {
+        batch_id: "strip",
+        label: "Strip pile",
+        status: "review",
+        pages: { "s1.jpg": "sha-s1", "s2.jpg": "sha-s2" },
+        boundaries: [{ pages: ["s1.jpg", "s2.jpg"], status: null }],
+        pages_pending: [],
+        documents_ready: [],
+        documents_partial: [],
+        documents: [],
+      },
+    ];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url) => {
+        if (url === "/api/review") {
+          return response({
+            release: "r1",
+            published_at: "2026-12-19T00:00:00+00:00",
+            counts: { import: 0, document: 24, memory: 0, integrity: 0 },
+            claims: documents.map((doc, index) => ({
+              claim_id: `c${index + 1}`,
+              origin_kind: "document",
+              origin_id: doc.document_id,
+              state: "open",
+            })),
+            batches,
+            documents,
+          });
+        }
+        throw new Error(`unexpected fetch ${url}`);
+      }),
+    );
+    const main = document.createElement("main");
+    render(main, { name: "review" }, { remote: true, me: null, items: [], people: [] });
+    await flushAsync();
+    expect(main.textContent).toContain("Printed pile");
+    expect(main.textContent).toContain("22 of 24 documents ready to review · 2 partly checked · 0 confirmed");
+    expect(main.textContent).toContain("Before the row check");
+    expect(main.querySelectorAll(".rv-card").length).toBe(2);
+    expect(main.textContent).not.toContain("Letter number 1");
+  });
+});
+
 describe("the remote review surface", () => {
   beforeEach(() => {
     localStorage.clear();
@@ -225,6 +377,13 @@ describe("the remote review surface", () => {
   it("queues a confirmation with Idempotency-Key and shows the pending state", async () => {
     const fetchMock = vi.fn(async (url, init = {}) => {
       if (url === "/api/review") return response(reviewResponse());
+      if (url === "/api/batches/b1") {
+        return response({
+          batch_id: "b1",
+          label: "First pile",
+          documents: [{ document_id: "b1/doc-1", batch_id: "b1", doc_index: 1, status: "review" }],
+        });
+      }
       if (url === `/api/documents/${encodeURIComponent("b1/doc-1")}` && (init.method || "GET") === "GET") {
         return response(documentResponse());
       }
@@ -260,6 +419,13 @@ describe("the remote review surface", () => {
   it("shows the problem detail when a remote confirmation is refused", async () => {
     const fetchMock = vi.fn(async (url, init = {}) => {
       if (url === "/api/review") return response(reviewResponse());
+      if (url === "/api/batches/b1") {
+        return response({
+          batch_id: "b1",
+          label: "First pile",
+          documents: [{ document_id: "b1/doc-1", batch_id: "b1", doc_index: 1, status: "review" }],
+        });
+      }
       if (url === `/api/documents/${encodeURIComponent("b1/doc-1")}`) return response(documentResponse());
       if (init.method === "PUT") {
         return response({ detail: "no such document" }, 404);

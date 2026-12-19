@@ -21,6 +21,7 @@ import { el, header } from "../ui.js";
 import { csrfFetch } from "../csrf.js";
 import { navigate } from "../router.js";
 import { ROWS_ORIGIN_KEY, rowAdjustmentBody, strokeAt, strokesFromAdjustments, widthFitRect } from "./review.js";
+import { loadRemoteRows, newReviewKey, queuePageCorrection, queuePageRotation } from "../remote_review.js";
 
 const ROW_STROKE_MIN = 24; // page px of travel below which a touch is a tap, not a line
 const TAP_SCREEN_PX = 26; // a tap within this of a drawn line removes it
@@ -95,8 +96,12 @@ function paintStrokes(svg, strokes, live) {
   }
 }
 
-async function loadDrafts(batchId, docIndex, pageIndex) {
+async function loadDrafts(batchId, docIndex, pageIndex, state) {
   try {
+    if (state?.remote) {
+      const payload = await loadRemoteRows(batchId, docIndex, pageIndex, state.me?.person ?? null);
+      return payload.unauthorized ? null : payload;
+    }
     // one page's maps, not the whole batch: the row screen renders exactly
     // this page, and the whole-batch payload is the 12-second client cost
     const query = `?doc=${docIndex}&page=${pageIndex}`;
@@ -109,8 +114,23 @@ async function loadDrafts(batchId, docIndex, pageIndex) {
   }
 }
 
-async function postRows(batchId, page, body) {
+async function postRows(batchId, page, body, state, revision) {
   try {
+    if (state?.remote) {
+      const pageId = `${batchId}/${page}`;
+      const lines = Array.isArray(body?.lines) ? body.lines : [];
+      const result = await queuePageCorrection(pageId, lines, revision, newReviewKey());
+      if (!result.ok) {
+        return { error: result.unauthorized ? "Your session expired — sign in again." : result.detail };
+      }
+      const res = await fetch(`/api/pages/${encodeURIComponent(pageId)}`, {
+        headers: { Accept: "application/json" },
+        cache: "no-cache",
+      });
+      if (!res.ok) return { error: `the rows did not reload (${res.status})` };
+      const payload = await res.json();
+      return { tints: Array.isArray(payload?.tints) ? payload.tints : [], rows: payload?.rows || [], violations: [] };
+    }
     const res = await csrfFetch(
       `/api/sync/batch/${encodeURIComponent(batchId)}/page/${encodeURIComponent(page)}/row-adjustments`,
       {
@@ -146,7 +166,7 @@ export async function render(main, ctx, state) {
   // The drafts read the batch's work files; a slow disk or link must show
   // progress, never an empty page.
   main.replaceChildren(header("Rows", state, "Review"), el("p", { class: "empty" }, "Loading the page…"));
-  const drafts = await loadDrafts(batchId, docIndex, pageIndex);
+  const drafts = await loadDrafts(batchId, docIndex, pageIndex, state);
   const doc = drafts?.documents?.[0];
   const page = doc?.pages?.[pageIndex];
   if (!doc || !page) {
@@ -158,6 +178,7 @@ export async function render(main, ctx, state) {
   }
 
   const tints = doc.tints?.[page] || [];
+  const pageRevision = Number(doc.pageRevisions?.[page] ?? doc.layouts?.[page]?.revision ?? 0);
   // The page-scoped payload carries only this page's adjusted rows; the
   // server also names every checked page so "next still to check" survives.
   const checked = new Set(doc.checked_pages ?? Object.keys(doc.adjusted_rows || {}));
@@ -265,11 +286,18 @@ export async function render(main, ctx, state) {
   };
   const readingRotation = Number(doc.layouts?.[page]?.rotation ?? 0);
   img.src =
+    doc.imageUrls?.[page] ||
     `/api/sync/batch/${encodeURIComponent(batchId)}/page/${encodeURIComponent(page)}` +
-    (readingRotation ? `?r=${readingRotation}` : "");
+      (readingRotation ? `?r=${readingRotation}` : "");
 
   const submit = async () => {
-    const answer = await postRows(batchId, page, rowAdjustmentBody(session.strokes, session.imgSize));
+    const answer = await postRows(
+      batchId,
+      page,
+      rowAdjustmentBody(session.strokes, session.imgSize),
+      state,
+      pageRevision,
+    );
     if (answer?.tints) {
       paintTints(tintGroup, answer.tints);
       session.dirty = false;
@@ -301,23 +329,29 @@ export async function render(main, ctx, state) {
     const originalStrokes = session.strokes;
     const turnedStrokes = turnStrokes(originalStrokes, size, direction);
     try {
-      const res = await csrfFetch(
-        `/api/sync/batch/${encodeURIComponent(batchId)}/page/${encodeURIComponent(page)}/rotate`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ quarters }),
-        },
-      );
-      // a body that is not the route's JSON is a failed turn: let the parse
-      // error reach the catch below, which logs it and tells the reviewer
-      const answer = await res.json();
-      if (!res.ok) throw new Error(answer?.error || `the page did not turn (${res.status})`);
+      if (state?.remote) {
+        const pageId = `${batchId}/${page}`;
+        const result = await queuePageRotation(pageId, (quarters * 90) % 360, pageRevision, newReviewKey());
+        if (!result.ok) throw new Error(result.detail || `the page did not turn (${result.status})`);
+      } else {
+        const res = await csrfFetch(
+          `/api/sync/batch/${encodeURIComponent(batchId)}/page/${encodeURIComponent(page)}/rotate`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ quarters }),
+          },
+        );
+        // a body that is not the route's JSON is a failed turn: let the parse
+        // error reach the catch below, which logs it and tells the reviewer
+        const answer = await res.json();
+        if (!res.ok) throw new Error(answer?.error || `the page did not turn (${res.status})`);
+      }
       // only a SUCCESSFUL turn moves the strokes: a failed request leaves the
       // image where it was, so the lines must stay in the frame they were drawn
       session.strokes = turnedStrokes;
       if (turned.length) {
-        const posted = await postRows(batchId, page, { lines: turned });
+        const posted = await postRows(batchId, page, { lines: turned }, state, pageRevision);
         if (posted?.error) {
           // the page HAS turned server-side; the lines must be redrawn rather
           // than shown in a frame they no longer match

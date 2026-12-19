@@ -173,7 +173,7 @@ class _MemoryObjects:
         return tuple(sorted(key for key in self.objects if key.startswith(prefix)))
 
 
-def test_snapshot_builds_the_browse_and_open_claim_halves_from_the_database() -> None:
+def test_snapshot_builds_the_browse_and_review_halves_from_the_database() -> None:
     store = LiveStore.in_memory(app_version="test")
     try:
         claim_id = _seed(store)
@@ -225,7 +225,11 @@ def test_snapshot_builds_the_browse_and_open_claim_halves_from_the_database() ->
             change.claims.resolve(claim_id)
         after = {file.path: file.body for file in Snapshot.capture(store, now=NOW).files}
         assert json.loads(after["review/index.json"])["claims"] == []
-        assert f"review/{DOC_ID}.json" not in after
+        assert json.loads(after["review/index.json"])["documents"] == []
+        # The document is still a review draft before the row check, so its
+        # payload stays published for the batch view; resolving the claim
+        # only empties the queue index, not the document itself.
+        assert f"review/{DOC_ID}.json" in after
     finally:
         store.close()
 

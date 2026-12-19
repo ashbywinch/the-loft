@@ -30,7 +30,7 @@ function resource(extra = {}) {
     open_claim: extra.open_claim ?? { claim_id: "c1", state: "open" },
     pages: extra.pages ?? [
       {
-        page: { page_id: "b1/p1.jpg", revision: 1 },
+        page: { page_id: "b1/p1.jpg", revision: 1, ready: true },
         reading: {
           page: "p1.jpg",
           width: 600,
@@ -99,7 +99,7 @@ describe("the remote review's wire adapter", () => {
       resource({
         pages: [
           {
-            page: { page_id: "b1/p1.jpg", revision: 1, rotation: 0, status: "rows_pending" },
+            page: { page_id: "b1/p1.jpg", revision: 1, rotation: 0, status: "rows_pending", ready: false },
             reading: {
               page: "p1.jpg",
               width: 600,
@@ -114,7 +114,7 @@ describe("the remote review's wire adapter", () => {
             links: [],
           },
           {
-            page: { page_id: "b1/p2.jpg", revision: 1, rotation: 0, status: "transcripts_proposed" },
+            page: { page_id: "b1/p2.jpg", revision: 1, rotation: 0, status: "transcripts_proposed", ready: true },
             reading: {
               page: "p2.jpg",
               width: 600,
@@ -183,6 +183,20 @@ describe("the remote review's wire adapter", () => {
                 status: "confirmed",
                 pending: [{ operation: "op-1", kind: "document.review", outcome: "confirmed" }],
               },
+            ],
+          }),
+        };
+      }
+      if (url === "/api/batches/b1") {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            batch_id: "b1",
+            label: "First pile",
+            documents: [
+              { document_id: DOC_ID, batch_id: "b1", doc_index: 1, status: "review" },
+              { document_id: "b1/doc-pending", batch_id: "b1", doc_index: 2, status: "confirmed" },
             ],
           }),
         };

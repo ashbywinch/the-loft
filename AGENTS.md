@@ -71,6 +71,8 @@ Instructions for AI agents working in this repo. Humans can read this too.
 | Project plan, slices, urgency | `docs/PLAN/PLAN.md` |
 | The work remaining on the current subset (pipeline, ingest review, layout seams) | `docs/PLAN/WORK-PLAN.md` — the detailed designs are linked per item |
 | The DB rewrite's order, phases and per-increment gates | `docs/PLAN/REWRITE-PLAN.md` |
+| Recovering orphan review batches into the registry and live DB (`loft repair-review --marker … [--dry-run]`) | `loft/archive/repair_review.py`; `docs/PLAN/remote-remediation-plan.md` |
+| Remote review remediation — one review implementation, old-site test parity and CI-only deployment | `docs/PLAN/remote-remediation-plan.md` |
 | The B7 flip (the read flag, the walk, the freeze, the rollback) | `scripts/cutover.sh`; `loft/cli/cutover.py`; `docs/PLAN/rewrite-flip-runbook.md` |
 | The plans folder's map (plan vs record) | `docs/PLAN/README.md` |
 | The whole-repo review's findings and their fixes (a record) | `docs/PLAN/review-backlog.md` |
@@ -79,6 +81,7 @@ Instructions for AI agents working in this repo. Humans can read this too.
 | The one-time migration from the file archive to the database | `docs/TECHSPEC/11-migration.md` |
 | The nightly export/backup/retention run, the systemd timer and the restore drill | `docs/TECHSPEC/07-exports.md` §17.9; `loft/archive/operational/nightly_job.py`; `make install` (the script is `scripts/install-nightly.sh`); `deploy/systemd/` |
 | Cutting a release (semver tag, CI gate, generated notes, checksummed archive, build provenance) | `.github/workflows/release.yml`, `.github/release.yml`; `README.md` ("Releases") |
+| Deploying remote code (single-click CI gate, one built artifact, Pages/Worker, smoke; no local bypass) | `.github/workflows/deploy-remote.yml`; `scripts/deploy-app.sh`, `scripts/stage-app.sh`; `docs/TECHSPEC/00-deployments.md` |
 | Undoing a bad change — the compensation event, the withdrawal marker, `loft withdraw` | `docs/TECHSPEC/05-schema.md` §18.7; `loft/live/withdrawal/`; `tests/live/test_withdrawal.py` |
 | The human archive — the dated document tree, the scan image leg, the sha/phash re-find | `docs/TECHSPEC/07-exports.md` §18.8; `docs/object-model.md` (the model summary) |
 | Test conventions | `docs/testing-standards.md` |

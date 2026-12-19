@@ -7,6 +7,7 @@ import { base64UrlDecode, base64UrlEncode, sha256Hex } from "./encoding";
 import { jsonResponse, problemResponse } from "./http";
 import { Logger } from "./logger";
 import { PublishedRelease, ReleaseStore } from "./release_store";
+import { PageSize, RowAdjustments, Rows, Word } from "./rows";
 
 type JsonObject = Record<string, unknown>;
 
@@ -59,6 +60,50 @@ function decodeSegment(encoded: string): string | null {
 
 function encodeCursor(offset: number): string {
   return base64UrlEncode(new TextEncoder().encode(JSON.stringify({ offset })));
+}
+
+function hsvRgb(hue: number, saturation: number, value: number): [number, number, number] {
+  const h = ((hue % 1) + 1) % 1;
+  const sector = h * 6;
+  const index = Math.floor(sector);
+  const fraction = sector - index;
+  const p = value * (1 - saturation);
+  const q = value * (1 - saturation * fraction);
+  const t = value * (1 - saturation * (1 - fraction));
+  const table: Array<[number, number, number]> = [
+    [value, t, p],
+    [q, value, p],
+    [p, value, t],
+    [p, q, value],
+    [t, p, value],
+    [value, p, q],
+  ];
+  return table[index % 6];
+}
+
+function pageTints(readingRaw: unknown, drawnRaw: unknown): Array<Record<string, unknown>> {
+  if (!isJsonObject(readingRaw)) return [];
+  const rawWords = readingRaw.words;
+  if (!Array.isArray(rawWords) || rawWords.length === 0) return [];
+  try {
+    const pageSize = PageSize.fromDict(readingRaw);
+    const words = rawWords.map((record) => Word.fromDict(record));
+    const lines = Array.isArray(drawnRaw)
+      ? drawnRaw
+      : isJsonObject(drawnRaw) && Array.isArray(drawnRaw.lines)
+        ? drawnRaw.lines
+        : [];
+    const rows = Rows.fromWords(words, pageSize).adjust(new RowAdjustments(lines));
+    return rows.map((row, index) => {
+      const [r, g, b] = hsvRgb((index * 0.618) % 1.0, 0.62, 0.95);
+      return {
+        colour: [Math.trunc(r * 255), Math.trunc(g * 255), Math.trunc(b * 255), 55],
+        rects: row.tintRects().map((rect) => rect.toDict()),
+      };
+    });
+  } catch {
+    return [];
+  }
 }
 
 export class ReadApi {
@@ -844,7 +889,16 @@ export class ReadApi {
         const state = isJsonObject(entry.page) ? entry.page : isJsonObject(entry.scan) ? entry.scan : {};
         const pageId =
           typeof state.page_id === "string" ? state.page_id : `${String(found.batch.batch_id)}/${pageName}`;
-        return this.withPageImage({ ...state, page_id: pageId }, pageId, mediaPages);
+        const wrapped = {
+          page: { ...state, page_id: pageId },
+          reading_state: null,
+          reading: null,
+          rows: [],
+          adjustment: null,
+          checks: [],
+          links: [],
+        };
+        return this.withPageImage(wrapped, pageId, mediaPages);
       });
     }
     const pending = await this.commands.pendingForAccount(account.account_id);
@@ -982,6 +1036,8 @@ export class ReadApi {
     }
     const pending = await this.commands.pendingForAccount(account.account_id);
     resource = this.applyPagePending(resource, pending, account, found.pageId);
+    const adjustment = asObject(resource.adjustment);
+    resource = { ...resource, tints: pageTints(resource.reading, adjustment.drawn) };
     const page = asObject(resource.page);
     const media = await this.mediaMap(release);
     const pageMedia = asObject(asObject(media.pages)[found.pageId]);

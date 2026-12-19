@@ -220,6 +220,9 @@ def test_migrate_and_rebuild_are_wired() -> None:
         build_parser().parse_args(["migrate"])  # the marker is required
     args = build_parser().parse_args(["rebuild", "--path", "loft.db"])
     assert args.fn.__name__ == "cmd_rebuild" and args.path == "loft.db"
+    repair = build_parser().parse_args(["repair-review", "--marker", "m.json", "--dry-run"])
+    assert repair.fn.__name__ == "cmd_repair_review"
+    assert repair.marker == "m.json" and repair.dry_run is True
 
 
 def test_the_migration_gate_runs_from_the_cli(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:

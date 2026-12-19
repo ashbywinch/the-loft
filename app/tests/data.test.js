@@ -64,6 +64,13 @@ describe("the remote release data base", () => {
           }),
         };
       }
+      if (url === "/api/release/imports.json") {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ imports: [{ id: "import-docs", title: "Imported papers", status: "pending" }] }),
+        };
+      }
       const collections = {
         "/api/items?limit=500": {
           items: [
@@ -93,7 +100,7 @@ describe("the remote release data base", () => {
     const answer = await loadBootstrap();
     expect(answer.signedIn).toBe(true);
     expect(answer.state.continuity).toEqual({ missed_nights: 0, threshold_nights: 1 });
-    expect(answer.state.imports).toEqual([]);
+    expect(answer.state.imports).toEqual([{ id: "import-docs", title: "Imported papers", status: "pending" }]);
     expect(answer.state.items).toHaveLength(1);
     expect(assetUrl("letter-1", "page-1.jpg")).toBe(`/img/${"a".repeat(64)}`);
     expect(await loadTranscripts()).toEqual({ "letter-1": "Hello" });
@@ -108,6 +115,7 @@ describe("the remote release data base", () => {
       "/api/people?limit=500",
       "/api/places?limit=500",
       "/api/themes?limit=500",
+      "/api/release/imports.json",
       "/api/search?limit=500",
     ]);
   });

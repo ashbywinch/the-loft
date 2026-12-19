@@ -48,6 +48,7 @@ class Snapshot:
         "places.json",
         "orgs.json",
         "themes.json",
+        "imports.json",
         "transcripts.json",
         "search.json",
     )

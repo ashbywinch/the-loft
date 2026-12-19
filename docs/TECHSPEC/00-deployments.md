@@ -68,8 +68,12 @@ The remote app's data is published to **R2**, served through **one origin**:
   is not a release. The Worker lists the folders and reads the newest through
   a binding; the app never talks to R2 directly.
 - A partial upload never goes live: it has no manifest, so the previous
-  release stays current. Once the manifest lands, the old folder is deleted.
-  A rollback is a republish from the DB.
+  release stays current. The publisher reads every uploaded release file back
+  before writing the manifest, then calls the Worker's service-token
+  `/internal/release` check; only when the Worker serves the candidate release
+  does it trim the old folder. A failed upload or verification discards the
+  candidate so the previous release stays current. A rollback is a republish
+  from the DB.
 - **Images are global and content-addressed**, `media/<sha>`, not per
   release; a publish uploads only the shas that are new. The Worker serves
   `/img/<sha>` with `Cache-Control: public, max-age=31536000, immutable` and

@@ -59,7 +59,9 @@ the single-click gate → build-once → Pages/Worker deploy → smoke path; tag
 call the same workflow. `scripts/deploy-app.sh` refuses local runs unless the
 owner supplies the documented break-glass environment and credentials;
 ordinary deployment is CI-only. The read model's data publish stays the
-separate `publish-read-model` laptop operation.
+separate `publish-read-model` laptop operation; it verifies uploaded bytes and
+the Worker's live release before trimming the previous release, and discards
+the candidate on failure.
 
 ### Supervised dev server (survives daemon restarts)
 

@@ -39,6 +39,7 @@ from loft.archive.export.archive_view import ArchiveView
 from loft.archive.export.r2_store import R2Store
 from loft.archive.export.r2_store_error import R2StoreError
 from loft.archive.export.release_publisher import ReleasePublisher
+from loft.archive.export.remote_release import verify_remote_release_from_env
 from loft.archive.export.view_images import ViewImages
 from loft.archive.gedcom_document import GedcomDocument
 from loft.archive.gedcom_shapes import GedcomShapes
@@ -119,7 +120,11 @@ def cmd_publish_read_model(args: argparse.Namespace) -> int:
                 allowed_roots=(LoftPaths.USER_SCAN_AREA,),
             ),
         )
-        report = publisher.publish(store, release=args.release or None)
+        report = publisher.publish(
+            store,
+            release=args.release or None,
+            verify=verify_remote_release_from_env,
+        )
     except (LiveError, R2StoreError) as error:
         print(f"publish-read-model: {error}")
         return 1

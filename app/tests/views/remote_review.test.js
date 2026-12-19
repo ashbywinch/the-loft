@@ -302,6 +302,69 @@ describe("the remote review hub mirrors the local hub", () => {
     expect(remote.innerHTML).toBe(local.innerHTML);
   });
 
+  it("renders the import, identify and draft sections identically from the same state", async () => {
+    const counts = { import: 1, document: 0, memory: 0, integrity: 0 };
+    const state = () => ({
+      items: [
+        {
+          id: "d1",
+          type: "story",
+          status: "draft",
+          title: "A memory in progress",
+          people: [],
+          places: [],
+          told_by: null,
+        },
+        {
+          id: "doc-item",
+          type: "document",
+          status: "catalogued",
+          title: "A letter to check",
+          transcription: "Some words",
+          people: [{ id: "p1", status: "proposed" }],
+          places: [],
+          identified: false,
+        },
+      ],
+      people: [{ id: "p1", name: "Proposed Person", status: "proposed" }],
+      places: [],
+      imports: [{ id: "imp-1", title: "Imported papers", status: "pending" }],
+      me: null,
+      remote: undefined,
+    });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url) => {
+        if (url === "/api/sync/batches") return response({ batches: [] });
+        if (url === "/api/claims") return response({ counts, open: [] });
+        if (url === "/api/review") {
+          return response({
+            release: "r1",
+            published_at: "2026-12-19T00:00:00+00:00",
+            counts,
+            claims: [],
+            batches: [],
+            documents: [],
+          });
+        }
+        throw new Error(`unexpected fetch ${url}`);
+      }),
+    );
+    const localState = state();
+    localState.remote = false;
+    const remoteState = state();
+    remoteState.remote = true;
+    const local = document.createElement("main");
+    render(local, { name: "review" }, localState);
+    const remote = document.createElement("main");
+    render(remote, { name: "review" }, remoteState);
+    await flushAsync();
+    expect(remote.innerHTML).toBe(local.innerHTML);
+    expect(remote.textContent).toContain("Import sessions");
+    expect(remote.textContent).toContain("Identify people/places");
+    expect(remote.textContent).toContain("A memory in progress");
+  });
+
   it("renders one transcription card per batch, not one per document", async () => {
     const ready = Array.from({ length: 22 }, (_, index) => index);
     const partial = [22, 23];

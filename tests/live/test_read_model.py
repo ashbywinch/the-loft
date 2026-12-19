@@ -15,6 +15,7 @@ from loft.archive.export.r2_config import R2Config
 from loft.archive.export.r2_store import R2Store
 from loft.archive.export.r2_store_error import R2StoreError
 from loft.archive.export.release_publisher import ReleasePublisher
+from loft.archive.export.remote_release import verify_remote_release
 from loft.archive.export.s3_response import S3Response
 from loft.archive.export.snapshot import Snapshot
 from loft.archive.export.view_images import ViewImages
@@ -179,13 +180,13 @@ def test_snapshot_builds_the_browse_and_review_halves_from_the_database() -> Non
         claim_id = _seed(store)
         snapshot = Snapshot.capture(store, now=NOW)
         files = {file.path: file.body for file in snapshot.files}
-        assert "imports.json" not in files
         assert set(files) >= {
             "index.json",
             "people.json",
             "places.json",
             "orgs.json",
             "themes.json",
+            "imports.json",
             "transcripts.json",
             "search.json",
             "continuity.json",
@@ -505,3 +506,61 @@ def test_r2_store_signs_requests_and_speaks_the_s3_subset() -> None:
     assert calls[-1][0] == "DELETE"
     with pytest.raises(R2StoreError, match="not configured"):
         R2Store.from_env({})
+
+
+def test_a_failed_remote_verification_discards_the_candidate_and_keeps_the_old_release() -> None:
+    store = LiveStore.in_memory(app_version="test")
+    try:
+        _seed(store)
+        objects = _MemoryObjects()
+        publisher = ReleasePublisher(objects, clock=lambda: NOW)
+        old = publisher.publish(store, release="20261215T110000000000Z")
+
+        candidate = "20261215T120000000000Z"
+        with pytest.raises(RuntimeError, match="remote serves the old"):
+            publisher.publish(
+                store,
+                release=candidate,
+                verify=lambda _release: (_ for _ in ()).throw(RuntimeError("remote serves the old")),
+            )
+        assert objects.get(f"releases/{candidate}/manifest.json") is None
+        assert not [key for key in objects.objects if key.startswith(f"releases/{candidate}/")]
+        assert objects.get(f"releases/{old.release}/manifest.json") is not None
+        assert objects.get(f"releases/{old.release}/index.json") is not None
+
+        retried = publisher.publish(store, release=candidate, verify=lambda release: None)
+        assert retried.release == candidate
+        assert objects.get(f"releases/{candidate}/manifest.json") is not None
+        assert not [key for key in objects.objects if key.startswith(f"releases/{old.release}/")]
+    finally:
+        store.close()
+
+
+def test_remote_release_verification_checks_the_live_manifest_release() -> None:
+    seen: list[tuple[str, dict[str, str]]] = []
+
+    def transport(url: str, headers: dict[str, str]) -> S3Response:
+        seen.append((url, headers))
+        return S3Response(200, b'{"release": "r-new", "seq": 3, "published_at": "now"}')
+
+    verify_remote_release(
+        "r-new",
+        remote_url="https://loft.example/",
+        service_token="token-1",
+        transport=transport,
+    )
+    assert seen == [
+        (
+            "https://loft.example/internal/release",
+            {"Authorization": "Bearer token-1", "Accept": "application/json"},
+        )
+    ]
+    with pytest.raises(R2StoreError, match="expected 'r-new'"):
+        verify_remote_release(
+            "r-new",
+            remote_url="https://loft.example",
+            service_token="token-1",
+            transport=lambda url, headers: S3Response(200, b'{"release": "r-old"}'),
+        )
+    with pytest.raises(R2StoreError, match="needs THE_LOFT_REMOTE_URL"):
+        verify_remote_release("r-new", remote_url="", service_token="")

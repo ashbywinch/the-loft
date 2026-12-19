@@ -399,7 +399,7 @@ def test_review_decide_completes_every_pending_session_when_no_proposal_waits(st
     assert first is not None and second is not None
     assert first.status == "reviewed" and second.status == "reviewed"
     assert [decision.person_id for decision in first.attempts[-1].decisions] == ["p-pending"]
-    assert second.attempts[-1].decisions == ()
+    assert second.attempts == ()
 
 
 def test_review_decide_records_an_estimated_person_with_its_words(store: Any) -> None:

@@ -115,11 +115,11 @@ remote chat/identify/re-read request against the published release and D1.
 The static app is one front end and calls those routes directly on the remote
 site — there is no local front end implementation and no Node bridge. The
 laptop's Python service is the archive writer, pipeline and sync host (SQLite,
-command apply, transcript mirror); its LAN identification route uses the
-ported Python pass under `loft/pipeline/identify/`, reading the same shared
-`worker/src/identify/identifier_prompt.json`. The old Python review engine,
-its tests and its evals remain deleted; the Worker's TypeScript tests and
-evals are the review oracle, with the ported LAN identify server scenarios.
+command apply, transcript mirror); its LAN identification and import-review
+routes use the ported Python passes under `loft/pipeline/identify/` and
+`loft/pipeline/review/`, reading the same shared prompt JSON. The old Python
+review eval suite remains deleted; the Worker's TypeScript tests and evals are
+the review oracle, with the ported LAN server scenarios.
 
 ## Images
 

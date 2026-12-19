@@ -11,20 +11,19 @@ from __future__ import annotations
 
 import json
 from dataclasses import replace
-from typing import Any, cast
+from typing import Any
 
 from loft.archive.compat_pages.adjusted_rows import adjusted_rows
-from loft.document.document import Document, DocumentStatus
+from loft.document.document import Document
 from loft.document.page_size import PageSize
 from loft.document.rows.render import row_tints
 from loft.document.rows.rows import Rows
 from loft.document.stages import PageStatus
 from loft.live.errors import NotFound
 from loft.live.protocols import BatchStore
+from loft.live.review_batches import batch_reviews, document_boundary, document_page_names
 from loft.live.review_readiness import page_status
 from loft.pipeline.sync import safe_page_name
-from loft.records.boundary import Boundary
-from loft.records.confirmation import Confirmation
 from loft.records.page_text import text_of_lines
 
 
@@ -70,18 +69,11 @@ class ReviewView:
     def batches(self) -> list[dict[str, Any]]:
         """Every adopted batch, newest first, with its derived review state."""
         rows: list[dict[str, Any]] = []
-        ordered = sorted(self.store.batches.all(), key=lambda batch: str(batch.batch_id))
-        for batch in sorted(ordered, key=lambda batch: str(batch.arrived_at), reverse=True):
-            batch_id = str(batch.batch_id)
-            scans = self.store.batches.scans(batch_id)
-            pages = {scan.page_id.split("/", 1)[1]: str(scan.sha256) for scan in scans}
-            documents = self._documents(batch_id)
-            boundaries = [
-                self._boundary(document, self._pages_of(batch_id, document)).to_dict() for document in documents
-            ]
+        for review in batch_reviews(self.store):
+            batch = review.batch
             # lucidlint: ignore record-shape the batches wire; BatchRecord.to_dict is the contract
             record: dict[str, Any] = {
-                "batch_id": batch_id,
+                "batch_id": str(batch.batch_id),
                 "path": str(batch.path),
                 "label": str(batch.label),
                 "source": str(batch.source),
@@ -90,31 +82,15 @@ class ReviewView:
                 "started_at": str(batch.started_at),
                 "started_pid": int(batch.started_pid),
                 "started_host": str(batch.started_host),
-                "pages": pages,
+                "pages": dict(review.pages),
                 "fingerprint": [str(sha) for sha in batch.fingerprint],
-                "boundaries": boundaries or None,
+                "boundaries": [boundary.to_dict() for boundary in review.boundaries] or None,
             }
             if batch.content_changed:
                 record["content_changed"] = True
-            record["pages_pending"] = [
-                page for page in pages if self.page_status(batch_id, page) is PageStatus.ROWS_PENDING
-            ]
-            ready: list[int] = []
-            partial: list[int] = []
-            for index, boundary in enumerate(boundaries):
-                boundary_pages = [str(page) for page in boundary.get("pages") or []]
-                if not boundary_pages:
-                    continue
-                passed = sum(
-                    self.page_status(batch_id, page) in (PageStatus.ROWS_ADJUSTED, PageStatus.TRANSCRIPTS_PROPOSED)
-                    for page in boundary_pages
-                )
-                if passed == len(boundary_pages):
-                    ready.append(index)
-                elif passed:
-                    partial.append(index)
-            record["documents_ready"] = ready
-            record["documents_partial"] = partial
+            record["pages_pending"] = list(review.pages_pending)
+            record["documents_ready"] = list(review.documents_ready)
+            record["documents_partial"] = list(review.documents_partial)
             rows.append(record)
         return rows
 
@@ -222,37 +198,7 @@ class ReviewView:
         return tuple(self.store.documents.for_batch(batch_id))
 
     def _pages_of(self, batch_id: str, document: Any) -> list[str]:
-        pages: list[str] = []
-        for link in self.store.documents.pages(str(document.document_id)):
-            page_id = str(link.page_id)
-            pages.append(page_id.split("/", 1)[1] if page_id.startswith(f"{batch_id}/") else page_id)
-        return pages
+        return document_page_names(self.store, batch_id, document)
 
-    def _boundary(self, document: Any, pages: list[str]) -> Boundary:
-        confirmation = None
-        if document.confirmed_at:
-            text = None
-            if document.text_sha:
-                text = self.store.content.get(document.text_sha).decode("utf-8")
-            confirmation = Confirmation(
-                batch_id=str(document.batch_id),
-                doc_index=int(document.doc_index),
-                text=text,
-                confirmed_at=str(document.confirmed_at),
-                title=str(document.title or ""),
-                date=str(document.date or ""),
-                date_precision=str(document.date_precision or ""),
-            )
-        status: DocumentStatus | None = None
-        if document.status != Document.DRAFT:
-            if document.status not in Document.STATUSES:
-                raise ValueError(f"document status {document.status!r} is not one of {list(Document.STATUSES)}")
-            status = cast(DocumentStatus, document.status)
-        return Boundary(
-            pages=pages,
-            greeting=document.greeting,
-            signoff=document.signoff,
-            status=status,
-            confirmation=confirmation,
-            item_id=str(document.item_id or ""),
-        )
+    def _boundary(self, document: Any, pages: list[str]) -> Any:
+        return document_boundary(self.store, document, pages)

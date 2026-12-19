@@ -79,6 +79,8 @@ export function adaptRemoteDocument(resource, batchId, reviewer) {
   const ticks = {};
   const links = {};
   const imageUrls = {};
+  const readyStatuses = new Set(["rows_adjusted", "transcripts_proposed"]);
+  const readyNames = new Set();
   for (const entry of pagesInfo) {
     if (!entry || typeof entry !== "object") continue;
     const state = entry.page && typeof entry.page === "object" ? entry.page : {};
@@ -86,6 +88,8 @@ export function adaptRemoteDocument(resource, batchId, reviewer) {
     const name = pageId.startsWith(`${batchId}/`) ? pageId.slice(batchId.length + 1) : pageId;
     if (!name || names.includes(name)) continue;
     names.push(name);
+    const status = typeof state.status === "string" ? state.status : "";
+    if (!status || readyStatuses.has(status)) readyNames.add(name);
     const reading = entry.reading && typeof entry.reading === "object" ? entry.reading : null;
     const rows = Array.isArray(entry.rows) ? entry.rows : [];
     const lines = reading && Array.isArray(reading.lines) ? reading.lines : [];
@@ -110,6 +114,7 @@ export function adaptRemoteDocument(resource, batchId, reviewer) {
     if (typeof entry.image_url === "string") imageUrls[name] = entry.image_url;
   }
   const pages = names.filter((name) => texts[name] !== undefined);
+  const pagesReady = pages.filter((name) => readyNames.has(name));
   const pending = Array.isArray(document.pending) ? document.pending : [];
   return {
     batch_id: batchId,
@@ -131,8 +136,8 @@ export function adaptRemoteDocument(resource, batchId, reviewer) {
     tints,
     ticks,
     links,
-    pages_ready: pages,
-    ready: pages.length > 0,
+    pages_ready: pagesReady,
+    ready: pages.length > 0 && pagesReady.length === pages.length,
     imageUrls,
     pending,
     open_claim: resource?.open_claim ?? null,

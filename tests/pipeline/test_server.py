@@ -32,6 +32,7 @@ from loft.live.file_store import ImmutableStoreError, MemoryStore
 from loft.live.registry import load_batch
 from loft.live.store import LiveStore
 from loft.pipeline.identification import Identification
+from loft.pipeline.identify import surfacing_quote
 from loft.pipeline.sync import Outbox
 from loft.records.records import Person, Place, validate_identity
 
@@ -2815,6 +2816,11 @@ def test_identify_requires_a_session(server: ServerFixture) -> None:
 def test_identify_unknown_document_404s(server: ServerFixture) -> None:
     status, _ = server.post("/api/identify/document/doc-1970-01-01", {})
     assert status == 404
+
+
+def test_identify_surfacing_matches_names_with_apostrophes_and_hyphens() -> None:
+    assert surfacing_quote("Dear O'Brien, we swam.", ("O'Brien",)) == "Dear O'Brien, we swam."
+    assert surfacing_quote("Jean-Pierre wrote to us.", ("Jean-Pierre",)) == "Jean-Pierre wrote to us."
 
 
 def test_identify_decide_lands_in_the_identity_table(server: ServerFixture) -> None:

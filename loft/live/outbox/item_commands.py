@@ -79,11 +79,7 @@ class ItemCommands:
         decision = self.request.payload.get("decision")
         if decision not in ("attested", "estimated", "pending", "delete"):
             raise ValueError(f"unknown identity decision: {decision!r}")
-        if decision == "estimated":
-            self._basis_object()
-        else:
-            self._optional_vocab("basis", BASIS_KINDS)
-            self._optional_vocab("confidence", CONFIDENCES)
+        basis = self._decision_basis(decision)
         current = self.change.items.require(self.request.target_id)
         raw = dict(current.to_dict())
         ref_key = next(
@@ -114,7 +110,7 @@ class ItemCommands:
             raw[ref_key] = refs
         sidecar = Item.from_dict(raw)
         ItemEditor(self.change).edit(sidecar, base=current.version)
-        self._decide_record(ref_kind, ref_id, decision)
+        self._decide_record(ref_kind, ref_id, decision, basis)
 
     def identify(self) -> None:
         people = self._identity_records("people", Person)
@@ -181,6 +177,20 @@ class ItemCommands:
             raise ValueError(f"unknown {field}: {value!r}")
         return value
 
+    def _decision_basis(self, decision: str) -> MappedBasis:
+        if decision == "estimated":
+            words = self._basis_object()
+            return MappedBasis(
+                text=words.get("text", ""),
+                by=words.get("by", ""),
+                when=words.get("when", ""),
+                note=words.get("note", ""),
+            )
+        return MappedBasis(
+            basis=self._optional_vocab("basis", BASIS_KINDS) or "",
+            confidence=self._optional_vocab("confidence", CONFIDENCES) or "",
+        )
+
     def _basis_object(self) -> dict[str, str]:
         raw = self.request.payload.get("basis")
         if not isinstance(raw, dict):
@@ -195,7 +205,7 @@ class ItemCommands:
                 basis[key] = value
         return basis
 
-    def _decide_record(self, kind: str, ref_id: str, decision: str) -> None:
+    def _decide_record(self, kind: str, ref_id: str, decision: str, basis: MappedBasis) -> None:
         if kind == "person":
             collection = self.change.people
         elif kind == "place":
@@ -217,21 +227,17 @@ class ItemCommands:
         if decision == "estimated":
             if record.status == "confirmed":
                 return
-            raw["basis"] = basis_after(raw.get("basis"), BasisKinds.RECOLLECTED, self._basis_object())
+            raw["basis"] = basis_after(raw.get("basis"), BasisKinds.RECOLLECTED, basis.to_dict())
         else:
             if record.status == "confirmed" and not renders_estimated(record.basis):
                 return
-            basis_kind = self._optional_vocab("basis", BASIS_KINDS)
-            confidence = self._optional_vocab("confidence", CONFIDENCES)
             if kind in ("person", "place"):
                 existing = raw.get("basis") if isinstance(raw.get("basis"), dict) else None
-                if (
-                    basis_kind is not None
-                    or confidence is not None
-                    or existing is not None
-                    or record.status == "proposed"
-                ):
-                    pair = MappedBasis(basis=basis_kind or "knowledge", confidence=confidence or "certain").to_dict()
+                if basis.basis or basis.confidence or existing is not None or record.status == "proposed":
+                    pair = MappedBasis(
+                        basis=basis.basis or "knowledge",
+                        confidence=basis.confidence or "certain",
+                    ).to_dict()
                     raw["basis"] = basis_after(existing, pair)
         raw["status"] = "confirmed"
         updated = type(record).from_dict(raw)

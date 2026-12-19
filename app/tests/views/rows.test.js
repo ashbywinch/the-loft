@@ -447,3 +447,89 @@ describe("the remote row review", () => {
     await vi.waitFor(() => expect(main.querySelectorAll(".rv-tint path")).toHaveLength(1));
   });
 });
+
+describe("the remote row review retries", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("reuses the idempotency key when the same correction is retried", async () => {
+    let attempts = 0;
+    const fetchMock = vi.fn(async (url, init = {}) => {
+      const method = init.method || "GET";
+      if (url === "/api/review") {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ counts: { document: 1 }, batches: [], documents: [] }),
+        };
+      }
+      if (url === "/api/batches/b1") {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            batch_id: "b1",
+            label: "First pile",
+            documents: [{ document_id: "b1/doc-1", batch_id: "b1", doc_index: 1, pages: ["p1.jpg"] }],
+          }),
+        };
+      }
+      if (url.startsWith("/api/pages/b1%2Fp1.jpg/correction") && method === "PUT") {
+        attempts += 1;
+        if (attempts === 1) {
+          return { ok: false, status: 503, json: async () => ({ detail: "the outbox is temporarily unavailable" }) };
+        }
+        return { ok: true, status: 202, json: async () => ({ operation: "op-1", status: "pending" }) };
+      }
+      if (url === "/api/pages/b1%2Fp1.jpg") {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            page: { page_id: "b1/p1.jpg", revision: 1, rotation: 0, ready: false },
+            reading: { page: "p1.jpg", width: 600, height: 800, rotation: 0, revision: 1, lines: [] },
+            rows: [],
+            adjustment: null,
+            checks: [],
+            links: [],
+            image_url: `/img/${"a".repeat(64)}`,
+            tints: [TINTS[0]],
+          }),
+        };
+      }
+      throw new Error(`unexpected ${method} ${url}`);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const main = document.createElement("main");
+    render(main, { arg: "b1", rest: ["rows", "b1", "0", "0"] }, { remote: true, me: { person: "p-aria" } });
+    await vi.waitFor(() => expect(main.querySelector(".rv-page")).toBeTruthy());
+    const img = main.querySelector(".rv-page");
+    Object.defineProperty(img, "naturalWidth", { value: 600, configurable: true });
+    Object.defineProperty(img, "naturalHeight", { value: 800, configurable: true });
+    const box = main.querySelector(".rv-imgbox");
+    Object.defineProperty(box, "clientWidth", { value: 390, configurable: true });
+    Object.defineProperty(box, "clientHeight", { value: 700, configurable: true });
+    img.dispatchEvent(new Event("load"));
+    box.dispatchEvent(
+      new PointerEvent("pointerdown", { pointerId: 1, clientX: 50, clientY: 200, pointerType: "touch" }),
+    );
+    window.dispatchEvent(
+      new PointerEvent("pointermove", { pointerId: 1, clientX: 50, clientY: 240, pointerType: "touch" }),
+    );
+    window.dispatchEvent(
+      new PointerEvent("pointermove", { pointerId: 1, clientX: 250, clientY: 240, pointerType: "touch" }),
+    );
+    window.dispatchEvent(
+      new PointerEvent("pointerup", { pointerId: 1, clientX: 250, clientY: 240, pointerType: "touch" }),
+    );
+    await vi.waitFor(() => expect(attempts).toBe(1));
+    await vi.waitFor(() =>
+      expect(main.querySelector(".rv-rowbar .rv-btn--primary").textContent).toBe("Could not save — try again"),
+    );
+    main.querySelector(".rv-rowbar .rv-btn--primary").click();
+    await vi.waitFor(() => expect(attempts).toBe(2));
+    const posts = fetchMock.mock.calls.filter(
+      ([url, init]) => String(url).includes("/correction") && init?.method === "PUT",
+    );
+    expect(posts[0][1].headers["Idempotency-Key"]).toBe(posts[1][1].headers["Idempotency-Key"]);
+  });
+});

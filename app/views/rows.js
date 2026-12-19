@@ -114,12 +114,12 @@ async function loadDrafts(batchId, docIndex, pageIndex, state) {
   }
 }
 
-async function postRows(batchId, page, body, state, revision) {
+async function postRows(batchId, page, body, state, revision, key) {
   try {
     if (state?.remote) {
       const pageId = `${batchId}/${page}`;
       const lines = Array.isArray(body?.lines) ? body.lines : [];
-      const result = await queuePageCorrection(pageId, lines, revision, newReviewKey());
+      const result = await queuePageCorrection(pageId, lines, revision, key);
       if (!result.ok) {
         return { error: result.unauthorized ? "Your session expired — sign in again." : result.detail };
       }
@@ -231,7 +231,20 @@ export async function render(main, ctx, state) {
   }
   paintTints(tintGroup, tints);
 
-  const session = { view: null, strokes: [], live: null, imgSize: null, dirty: false };
+  const session = { view: null, strokes: [], live: null, imgSize: null, dirty: false, writeKeys: {} };
+  // One idempotency key per logical write: an unchanged payload retried after
+  // a failure (or a tap on the save bar) reuses its key; a new payload gets a
+  // fresh one.
+  const writeKey = (kind, signature) => {
+    const current = session.writeKeys[kind];
+    if (current?.signature === signature) return current.key;
+    const key = newReviewKey();
+    session.writeKeys[kind] = { signature, key };
+    return key;
+  };
+  const clearWriteKey = (kind) => {
+    session.writeKeys[kind] = null;
+  };
   const paneScale = () => imgBox.clientWidth / Math.max(session.view.width, 1);
   const clampView = (view) => {
     const { w, h } = session.imgSize;
@@ -291,14 +304,11 @@ export async function render(main, ctx, state) {
       (readingRotation ? `?r=${readingRotation}` : "");
 
   const submit = async () => {
-    const answer = await postRows(
-      batchId,
-      page,
-      rowAdjustmentBody(session.strokes, session.imgSize),
-      state,
-      pageRevision,
-    );
+    const body = rowAdjustmentBody(session.strokes, session.imgSize);
+    const key = writeKey("correction", JSON.stringify(body));
+    const answer = await postRows(batchId, page, body, state, pageRevision, key);
     if (answer?.tints) {
+      clearWriteKey("correction");
       paintTints(tintGroup, answer.tints);
       session.dirty = false;
       bar.textContent = answer.violations?.length ? answer.violations[0] : "Rows are right";
@@ -331,8 +341,11 @@ export async function render(main, ctx, state) {
     try {
       if (state?.remote) {
         const pageId = `${batchId}/${page}`;
-        const result = await queuePageRotation(pageId, (quarters * 90) % 360, pageRevision, newReviewKey());
+        const rotation = (quarters * 90) % 360;
+        const key = writeKey("rotation", `${rotation}:${pageRevision}`);
+        const result = await queuePageRotation(pageId, rotation, pageRevision, key);
         if (!result.ok) throw new Error(result.detail || `the page did not turn (${result.status})`);
+        clearWriteKey("rotation");
       } else {
         const res = await csrfFetch(
           `/api/sync/batch/${encodeURIComponent(batchId)}/page/${encodeURIComponent(page)}/rotate`,
@@ -351,7 +364,10 @@ export async function render(main, ctx, state) {
       // image where it was, so the lines must stay in the frame they were drawn
       session.strokes = turnedStrokes;
       if (turned.length) {
-        const posted = await postRows(batchId, page, { lines: turned }, state, pageRevision);
+        const turnedBody = { lines: turned };
+        const turnedKey = writeKey("correction", JSON.stringify(turnedBody));
+        const posted = await postRows(batchId, page, turnedBody, state, pageRevision, turnedKey);
+        if (!posted?.error) clearWriteKey("correction");
         if (posted?.error) {
           // the page HAS turned server-side; the lines must be redrawn rather
           // than shown in a frame they no longer match

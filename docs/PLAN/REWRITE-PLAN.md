@@ -253,8 +253,9 @@ and sync host: it owns SQLite, applies queued commands, mirrors the D1
 transcript and keeps the LAN identification and import-review passes under
 `loft/pipeline/identify/` and `loft/pipeline/review/` (sharing the Worker
 prompt JSON and scenarios). No Node bridge ships in the product path. The old
-Python review eval suite remains deleted; the Worker's TypeScript unit tests
-and evals are the review oracle.
+Python eval routines remain deleted and the Worker's TypeScript unit tests and
+evals are the review oracle; the Python review/identify unit suites are
+restored under `tests/` for the ported LAN passes.
 
 | ID | Increment | Acceptance | Gate | State |
 |---|---|---|---|---|

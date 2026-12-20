@@ -118,8 +118,9 @@ laptop's Python service is the archive writer, pipeline and sync host (SQLite,
 command apply, transcript mirror); its LAN identification and import-review
 routes use the ported Python passes under `loft/pipeline/identify/` and
 `loft/pipeline/review/`, reading the same shared prompt JSON. The old Python
-review eval suite remains deleted; the Worker's TypeScript tests and evals are
-the review oracle, with the ported LAN server scenarios.
+eval routines remain deleted and the Worker's TypeScript tests and evals are
+the review oracle; the Python review/identify unit suites are restored under
+`tests/` alongside the ported LAN passes.
 
 ## Images
 

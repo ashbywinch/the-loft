@@ -40,6 +40,13 @@ deployment a protected CI action that cannot be bypassed.
   import view uses the Worker session routes when `state.remote` and loads
   overlaid imports at boot, never the LAN `/api/review/...` routes. Coverage:
   `worker/tests/review_chat.test.ts` and `app/tests/views/import.test.js`.
+- **Restored Python unit suites.** The old review/identify unit suites deleted
+  in `6f925e1e` are restored and ported to `loft.pipeline.identify`,
+  `loft.pipeline.review` and the current records: `tests/pipeline/test_identify.py`,
+  `tests/pipeline/test_surfacing.py`, `tests/pipeline/test_document_claims.py`,
+  `tests/pipeline/test_review.py` and `tests/test_prompt_text.py`. The
+  eval-condition suites were already ported to the Worker
+  (`worker/tests/review_engine.test.ts`, `review_eval.test.ts`).
 - **Next increment — rendered/deployed verification and the P3 scenario
   manifest.** Exercise the identify and import-review flows in the rendered
   remote smoke (after a CI-only deploy) and close the remaining machine-checked

@@ -10,6 +10,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Literal
 
+from loft.pipeline.identify.identifier_prompt import IdentifierPrompts
+from loft.pipeline.prompt_text import fill_prompt
 from loft.records.decision_basis import DecisionBasis
 
 
@@ -18,16 +20,17 @@ def receipt(name: str, decision: str, basis: DecisionBasis | None, confirmed: bo
     the genealogist's voice, naming the consequence (fact / guess / later /
     gone), never the statuses. ``confirmed`` is the record's own standing: a
     person the archive already holds as a fact is never called a guess."""
+    prompts = IdentifierPrompts.load()
     if decision in ("attested", "estimated") and confirmed:
-        return f"Done — {name} is already recorded as a fact."
+        return fill_prompt(prompts.receipt_already, name=name)
     if decision == "attested":
-        return f"Done — {name} is recorded as a fact."
+        return fill_prompt(prompts.receipt_attested, name=name)
     if decision == "estimated":
-        text = (basis.text if basis is not None else "") or "a guess"
-        return f"Done — I've recorded {name} as a guess: '{text}'."
+        text = (basis.text if basis is not None else "") or prompts.default_guess
+        return fill_prompt(prompts.receipt_estimated, name=name, text=text)
     if decision == "delete":
-        return f"Done — {name} is not recorded after all."
-    return f"{name} stays for later — we can pick it up then."
+        return fill_prompt(prompts.receipt_delete, name=name)
+    return fill_prompt(prompts.receipt_pending, name=name)
 
 
 @dataclass(frozen=True)

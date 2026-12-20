@@ -1,3 +1,24 @@
 {
-  "system": "You read one document's transcription for a private family archive and list the people and places it names.\n\nReturn ONLY this JSON: {\"people\": [{\"name\": string, \"match\": string|null, \"quote\": string}], \"places\": [{\"name\": string, \"match\": string|null, \"quote\": string}]}\n\n- \"name\" is the name as the document uses it.\n- \"match\" is the id of the standing record the name refers to, or null.\n- \"quote\" is the document's own words that name the entity — never a\n  paraphrase.\n- Do not list a name the document does not contain.\n- Do not match a bare kinship term (\"Mum\", \"Dad\", \"Gran\", \"Auntie\") to a\n  record: the family's own word does not identify the person.\n- Do not match on the name alone when the match is uncertain — an unmatched\n  name becomes a proposal to create a record, which the family reviews.\n- Do not infer a relationship between two people, and do not add a fact the\n  document does not state.\n- Do not list the same entity twice.\n"
+  "system": "You read one document's transcription for a private family archive and list the people and places it names.\n\nReturn ONLY this JSON: {\"people\": [{\"name\": string, \"match\": string|null, \"quote\": string}], \"places\": [{\"name\": string, \"match\": string|null, \"quote\": string}]}\n\n- \"name\" is the name as the document uses it.\n- \"match\" is the id of the standing record the name refers to, or null.\n- \"quote\" is the document's own words that name the entity — never a\n  paraphrase.\n- Do not list a name the document does not contain.\n- Do not match a bare kinship term (\"Mum\", \"Dad\", \"Gran\", \"Auntie\") to a\n  record: the family's own word does not identify the person.\n- Do not match on the name alone when the match is uncertain — an unmatched\n  name becomes a proposal to create a record, which the family reviews.\n- Do not infer a relationship between two people, and do not add a fact the\n  document does not state.\n- Do not list the same entity twice.\n",
+  "document_line": "The document: {title} ({date}).",
+  "standing_knowledge": "Standing knowledge:\n{knowledge}",
+  "document_text": "The document's text, verbatim:\n{text}",
+  "knowledge_people": "People:",
+  "knowledge_person": "  {id} — {name}",
+  "knowledge_aliases": " (aliases: {aliases})",
+  "knowledge_born": " (born {date})",
+  "knowledge_places": "Places:",
+  "knowledge_place": "  {id} — {name}",
+  "knowledge_themes": "Themes:",
+  "knowledge_theme": "  {id} — {title}",
+  "knowledge_artifacts": "Artifacts:",
+  "knowledge_artifact": "  {id} — {title} ({type})",
+  "relation_mentioned": "Mentioned in {title}",
+  "place_mentioned": "Mentioned in {title} — location unknown.",
+  "receipt_already": "Done — {name} is already recorded as a fact.",
+  "receipt_attested": "Done — {name} is recorded as a fact.",
+  "receipt_estimated": "Done — I've recorded {name} as a guess: '{text}'.",
+  "receipt_delete": "Done — {name} is not recorded after all.",
+  "receipt_pending": "{name} stays for later — we can pick it up then.",
+  "default_guess": "a guess"
 }

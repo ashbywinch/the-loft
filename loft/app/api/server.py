@@ -239,16 +239,6 @@ def _review_items(archive: Archive, person: Person, person_id: str) -> tuple[Rev
     return tuple(items)
 
 
-def _review_message(result: Any, person: Person) -> str:
-    """The assistant's line for this verdict: contradiction first, then the
-    off-topic steer, else the verdict's own rendered words."""
-    if result.contradiction.found == "true":
-        return f"That doesn't match the records — {result.contradiction.detail}. Which is right?"
-    if result.relevant == "false":
-        return review.steer_message(person, result.note)
-    return result.rendered().strip() or "Thank you — that's noted."
-
-
 def _drop_from_projection(item_id: str, *, data_dir: Path) -> None:
     index_path = data_dir / ProjectionFiles.INDEX
     if not index_path.exists():
@@ -893,7 +883,7 @@ class _Routes:
                 )
             except ElicitationError as exc:
                 return _refusal(422, str(exc))
-            message = _review_message(result, person)
+            message = review.review_message(result, person)
             archive.record_review_message(
                 session_id,
                 "assistant",

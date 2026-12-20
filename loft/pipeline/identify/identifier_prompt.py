@@ -7,23 +7,17 @@ drift apart.
 
 from __future__ import annotations
 
-import json
 from pathlib import Path
+
+from loft.pipeline.prompt_text import IdentifierPrompts
+
+__all__ = ["IdentifierPrompt", "IdentifierPrompts"]
 
 
 class IdentifierPrompt:
     """The identifier's system prompt, read once from the shared JSON."""
 
-    _PATH = Path(__file__).resolve().parents[3] / "worker" / "src" / "identify" / "identifier_prompt.json"
-
     @classmethod
     def load(cls, path: Path | None = None) -> str:
         """The prompt text, failing loudly on a missing or malformed file."""
-        target = path or cls._PATH
-        raw = json.loads(target.read_text(encoding="utf-8"))
-        if not isinstance(raw, dict):
-            raise ValueError(f"{target.name} must hold a JSON object")
-        value = raw.get("system")
-        if not isinstance(value, str) or not value:
-            raise ValueError(f"{target.name} is missing the prompt field 'system'")
-        return value
+        return IdentifierPrompts.load(path).system

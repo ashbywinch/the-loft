@@ -2,8 +2,9 @@
 
 import { jsonObject } from "../json_object";
 import { ModelChatClient } from "../model_client";
+import { fillPrompt } from "../prompt_text";
 import { surfacingQuote } from "./surfacing";
-import { IDENTIFIER_SYSTEM_PROMPT } from "./identifier_prompt";
+import { IDENTIFIER_SYSTEM_PROMPT, IDENTIFIER_TEXTS } from "./identifier_prompt";
 import { Knowledge, RecordMap } from "./knowledge";
 
 export class IdentificationError extends Error {}
@@ -196,9 +197,12 @@ export class Identifier {
 
   private context(): string {
     return [
-      `The document: ${this.item.title || this.item.id} (${this.item.date ?? ""}).`,
-      "Standing knowledge:\n" + this.knowledge.render(),
-      "The document's text, verbatim:\n" + this.text,
+      fillPrompt(IDENTIFIER_TEXTS.document_line, {
+        title: this.item.title || this.item.id,
+        date: this.item.date ?? "",
+      }),
+      fillPrompt(IDENTIFIER_TEXTS.standing_knowledge, { knowledge: this.knowledge.render() }),
+      fillPrompt(IDENTIFIER_TEXTS.document_text, { text: this.text }),
     ].join("\n\n");
   }
 
@@ -212,7 +216,7 @@ export class Identifier {
       name: mention.name,
       aliases: [],
       years: "—",
-      relation: `Mentioned in ${this.item.title || this.item.id}`,
+      relation: fillPrompt(IDENTIFIER_TEXTS.relation_mentioned, { title: this.item.title || this.item.id }),
       bio: "",
       status: "proposed",
       basis: this.basis(quote),
@@ -227,7 +231,7 @@ export class Identifier {
     return {
       id: this.uniqueId("pl", slug(mention.name)),
       name: mention.name,
-      note: `Mentioned in ${this.item.title || this.item.id} — location unknown.`,
+      note: fillPrompt(IDENTIFIER_TEXTS.place_mentioned, { title: this.item.title || this.item.id }),
       precision: "",
       lat: null,
       lng: null,

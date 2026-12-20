@@ -9,6 +9,8 @@ order, labelled with the roles the prompt's instructions use.
 
 from __future__ import annotations
 
+from loft.pipeline.prompt_text import fill_prompt
+from loft.pipeline.review.prompt import ReviewPrompts
 from loft.records.records import Message
 
 
@@ -19,14 +21,15 @@ def render_history(messages: tuple[Message, ...]) -> str:
     The next turn's prompt reads it (the model needs its own history to do its
     job), and a finished turn's evidence reads it again for the answer it gave,
     so the prompt and a failing run's report are one text."""
+    prompts = ReviewPrompts.load()
     lines: list[str] = []
     # branching append: user vs assistant, and the assistant also emits a conditional
     # reasoning line — a comprehension would need sentinel tuples
     for m in messages:
         if m.role == "user":
-            lines.append(f"[family] {m.text}")
+            lines.append(fill_prompt(prompts.role_family, text=m.text))
         else:
             if m.thinking:
-                lines.append(f"[assistant reasoning] {m.thinking}")
-            lines.append(f"[assistant] {m.text}")
+                lines.append(fill_prompt(prompts.role_reasoning, thinking=m.thinking))
+            lines.append(fill_prompt(prompts.role_assistant, text=m.text))
     return "\n".join(lines)

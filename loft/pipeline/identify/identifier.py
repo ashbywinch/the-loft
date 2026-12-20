@@ -13,6 +13,7 @@ from loft.pipeline.identify.identifier_prompt import IdentifierPrompt
 from loft.pipeline.identify.surfacing import surfacing_quote
 from loft.pipeline.mention import Mention
 from loft.pipeline.model.ai_client import AIClientError, json_object
+from loft.pipeline.prompt_text import IdentifierPrompts, fill_prompt
 from loft.records.decision_basis import DecisionBasis
 from loft.records.records import Item, Person, Place
 
@@ -73,11 +74,16 @@ class Identifier:
         )
 
     def _context(self) -> str:
+        prompts = IdentifierPrompts.load()
         return "\n\n".join(
             [
-                f"The document: {self._item.title or self._item.id} ({self._item.date}).",
-                "Standing knowledge:\n" + self._knowledge.render(),
-                "The document's text, verbatim:\n" + self._text,
+                fill_prompt(
+                    prompts.document_line,
+                    title=self._item.title or self._item.id,
+                    date=str(self._item.date),
+                ),
+                fill_prompt(prompts.standing_knowledge, knowledge=self._knowledge.render()),
+                fill_prompt(prompts.document_text, text=self._text),
             ]
         )
 
@@ -105,7 +111,10 @@ class Identifier:
             Person,
             "p",
             quote,
-            relation=f"Mentioned in {self._item.title or self._item.id}",
+            relation=fill_prompt(
+                IdentifierPrompts.load().relation_mentioned,
+                title=self._item.title or self._item.id,
+            ),
         )
 
     def _place(self, mention: Mention, quote: str) -> Place:
@@ -116,7 +125,10 @@ class Identifier:
             Place,
             "pl",
             quote,
-            note=f"Mentioned in {self._item.title or self._item.id} — location unknown.",
+            note=fill_prompt(
+                IdentifierPrompts.load().place_mentioned,
+                title=self._item.title or self._item.id,
+            ),
         )
 
     def _matched(self, mention: Mention) -> Person | Place | None:

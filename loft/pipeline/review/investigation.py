@@ -20,6 +20,7 @@ from typing import Any, Protocol
 
 from loft.archive.memory import ElicitationError
 from loft.pipeline.model.ai_client import AIClientError, json_object
+from loft.pipeline.prompt_text import fill_prompt
 from loft.pipeline.review.item_hit import ItemHit
 from loft.pipeline.review.item_search import ItemSearch
 from loft.pipeline.review.message import render_history
@@ -76,34 +77,41 @@ def _known_facts(facts: ReviewContext) -> str:
     people (deaths + relations) and the recorded items' stories, read
     through the typed context (the Knowledge's converted models drop the
     dod and the stories, so the investigation reads the raw projection)."""
-    lines = ["People:"]
+    prompts = ReviewPrompts.load()
+    lines = [prompts.facts_people]
     for p in facts.people:
-        bits = [f"  {p.id} — {p.name}"]
+        bits = fill_prompt(prompts.facts_person, id=str(p.id), name=p.name)
         # proposed/estimated are guesses, never attested facts — the people
         # table handed to the review still holds the proposed person under
         # review, so their import relation must be marked, or the
         # contradiction check treats the guess as attested (the
         # never-an-unverified-import-guess rule)
         if p.status != "confirmed":
-            bits.append(f"(status: {p.status})")
+            bits += fill_prompt(prompts.facts_status, status=str(p.status))
         if p.dob:
-            bits.append(f"(born {p.dob.date})")
+            bits += fill_prompt(prompts.facts_born, date=str(p.dob.date))
         if p.dod:
-            bits.append(f"(died {p.dod.date})")
+            bits += fill_prompt(prompts.facts_died, date=str(p.dod.date))
         if p.relation:
-            bits.append(f"(relation: {p.relation})")
-        lines.append(" ".join(bits))
-    lines.append("Recorded items:")
+            bits += fill_prompt(prompts.facts_relation, relation=p.relation)
+        lines.append(bits)
+    lines.append(prompts.facts_items)
     for it in facts.items:
         story = (it.get("story") or it.get("transcription") or "").strip()
         if story:
             # Rule L: a draft transcription is marked — the model must
             # know which texts are unverified so it never quotes one as
             # the document's own words
-            draft = (
-                " (DRAFT TRANSCRIPTION — machine-read, unverified)" if it.get("transcription_status") == "draft" else ""
+            draft = prompts.facts_draft if it.get("transcription_status") == "draft" else ""
+            lines.append(
+                fill_prompt(
+                    prompts.facts_item,
+                    id=str(it.get("id", "")),
+                    title=str(it.get("title", "")),
+                    draft=draft,
+                    story=story[:200],
+                )
             )
-            lines.append(f"  {it.get('id')} — {it.get('title', '')}{draft}: {story[:200]}")
     return "\n".join(lines)
 
 
@@ -296,22 +304,37 @@ def confirmation_message(name: str, decision: str, basis: DecisionBasis | None) 
     in the genealogist's voice, naming the consequence (the vocabulary is
     the family's, never the statuses': fact / guess / left for later /
     delete — user)."""
+    prompts = ReviewPrompts.load()
     if decision == "attested":
-        return f"Done — {name} joins the tree as a fact."
+        return fill_prompt(prompts.confirmation_attested, name=name)
     if decision == "estimated":
-        text = (basis.text if basis else "") or "a guess"
-        return f"Done — I've recorded {name} as a guess: '{text}'."
+        text = (basis.text if basis else "") or prompts.default_guess
+        return fill_prompt(prompts.confirmation_estimated, name=name, text=text)
     if decision == "delete":
-        return f"Done — {name} is not recorded after all."
-    return f"{name} stays out of the tree for now — we can pick it up later."
+        return fill_prompt(prompts.confirmation_delete, name=name)
+    return fill_prompt(prompts.confirmation_pending, name=name)
 
 
 def steer_message(person: Person, note: str) -> str:
     """The off-topic steer — the genealogist's words, never the model's
     internal note."""
-    return (
-        f"That's about {note or 'something else'} — let's come back to {person.name}: does that fit what you remember?"
+    prompts = ReviewPrompts.load()
+    return fill_prompt(
+        prompts.steer,
+        note=note or prompts.steer_topic,
+        name=person.name,
     )
+
+
+def review_message(result: ReviewVerdict, person: Person) -> str:
+    """The assistant's line for this verdict: contradiction first, then the
+    off-topic steer, else the verdict's own rendered words."""
+    prompts = ReviewPrompts.load()
+    if result.contradiction.found == "true":
+        return fill_prompt(prompts.contradiction_reply, detail=result.contradiction.detail)
+    if result.relevant == "false":
+        return steer_message(person, result.note)
+    return result.rendered().strip() or prompts.reply_fallback
 
 
 def _deliberated(client: DeliberatingClient, prompt: str, user: str) -> str:
@@ -344,7 +367,9 @@ class Investigation:
     VERDICT_AND_CORRECTION_TURNS = 3  # the loop's turns beyond the digs: the verdict, a correction, and slack
     MAX_TOOL_CALLS = 4  # the investigation's tool-call budget before the model must conclude
 
-    TOOLS_DESC = ReviewPrompts.load().tools
+    PROMPTS = ReviewPrompts.load()
+    DECISIONS = PROMPTS.decisions
+    TOOLS_DESC = PROMPTS.tools
 
 
 def _claim(person: Person) -> str:
@@ -356,12 +381,13 @@ def _claim(person: Person) -> str:
     # checking" would read as the family asking, and a statement about the
     # document's own subject — a death in the war — would look like a
     # different question entirely.
-    claim = f"whether {person.name} was related to the family"
+    prompts = ReviewPrompts.load()
+    claim = fill_prompt(prompts.claim_base, name=person.name)
     if person.relation:
         # family language, never the system's — the model echoes the claim's
         # own words, and the persona rule forbids 'the import'/'proposes'/
         # 'link' (the prompt must not model the jargon it forbids)
-        claim += f" — the record under review says: {person.relation}"
+        claim += fill_prompt(prompts.claim_relation, relation=person.relation)
     return claim
 
 
@@ -369,72 +395,25 @@ def _review_user(*, who: str, claim: str, facts: ReviewContext, conversation: st
     """The investigator's user turn: who is reviewing, the claim, the attested
     facts, the four decisions, the tools, and the conversation last (the
     prompt-cache prefix is the previous prompt's exact text)."""
+    prompts = ReviewPrompts.load()
     return "\n\n".join(
         [
-            f"Reviewer: {who or 'unknown'} — the family member answering; every line of "
-            "theirs in the conversation is labelled [family].",
+            fill_prompt(prompts.reviewer, who=who or "unknown"),
             # the conversation's frame: the family uploaded a document, the app
             # read it, and it is the app that is checking
-            "The family have uploaded a document to the archive; the app has read "
-            "it and is asking them to confirm what it says against what they know.",
-            f"The claim under review: {claim}.",
-            "Known family (the archive's attested facts):\n" + _known_facts(facts),
-            "Decide these four things, in this order, once each. Then answer.\n"
-            "1. LEADS. What the statement names: a person, a place, an event, a "
-            "death, a marriage, a kinship claim. A vague memory names nothing.\n"
-            "2. SEARCH. Search every lead before judging anything: search_items "
-            "for places and events, person/relationships/attested for people. A "
-            "lead is answered in a finding — the document's own words — even when "
-            "the answer is that it is not the one they mean.\n"
-            "3. RELEVANCE. The claim is about people and what befell them, so a "
-            "statement bears on it when it names a person — the claim's person, any "
-            "family member — or an event, a death, a marriage, a kinship, or an "
-            "uncertainty about any of them. A place is only ever where something "
-            "happened: on its own it settles nothing about who anyone was, so a "
-            "statement that names nothing but a place, or a thing ('that house', "
-            "'the garden'), is about something else, however well a search matches "
-            "it.\n"
-            "4. CONTRADICTION. This flag is the reviewer's statement measured "
-            "against the records — never the claim under review: a statement can "
-            "leave the kinship itself untouched and still assert what the records "
-            "forbid ('it was Nora who died in the war' says nothing about who is "
-            "whose sibling, and is still a contradiction because the war record's "
-            "death is Walter's). Ask whether the records could make the statement "
-            "true of someone they hold — another person of that name, another "
-            "sibling, a date their own evidence allows. A same-name person can "
-            "explain who is meant; it never moves an attested event onto someone "
-            "else. If the records could accommodate the statement, it is not a "
-            "contradiction: ask which one they mean, report what the records say in "
-            "a finding, and leave the flag off. Flag it when nothing in the records "
-            "can accommodate it — the statement puts an attested event on someone "
-            "who cannot be the person it happened to. A missing record is not a "
-            "contradiction, and a detail worth keeping goes in a finding. A hedge "
-            "about their own memory ('I thought it was Nora') does not soften the "
-            "flag: the hedge qualifies the reviewer's certainty, not the "
-            "proposition their words place ('Nora died in the war'). Measure that "
-            "proposition against the records, then set the confidence from the "
-            "hedge. A belief about the event carries the event's content; it is "
-            "not exempt from the records.",
-            "Your question asks for what only the reviewer can supply: one thing, "
-            "about what you still need. Once they have said they cannot recall, "
-            "nothing they can supply remains — state what you will do with the "
-            "claim, keep it as it stands or record what they remember, and end. A "
-            "lead you noticed then is a finding, never a new question. The "
-            "conclusion is a statement, not a question, and nothing follows it.",
-            "When the reviewer has already spoken, treat their latest line as a new "
-            "statement: follow its leads, and never repeat an earlier question in "
-            "substance or in words.",
+            prompts.uploaded_document,
+            fill_prompt(prompts.claim_line, claim=claim),
+            fill_prompt(prompts.known_family, facts=_known_facts(facts)),
+            prompts.decisions,
+            prompts.question_rule,
+            prompts.new_statement_rule,
             Investigation.TOOLS_DESC,
             # the conversation — the growing part — sits LAST so the
             # previous prompt's exact text is this prompt's prefix (the
             # prompt-cache reuses it). The family's latest line is part of
             # the same render: a message that re-answers an earlier
             # question is seen in the whole arc.
-            "The conversation (verbatim — the family's words and your own previous "
-            "reasoning and replies; the family's latest line may be re-answering an "
-            "EARLIER question of yours that misunderstood them, so consider the whole "
-            "arc). The answer under review is the LAST [family] line:\n"
-            f"{conversation}",
+            fill_prompt(prompts.conversation, conversation=conversation),
         ]
     )
 
@@ -486,6 +465,7 @@ def investigate(
     # current prompt's prefix (the model's prompt-cache reuses it)
     conversation = render_history(history + (Message(role="user", text=text, when=""),))
     user = _review_user(who=who, claim=claim, facts=facts, conversation=conversation)
+    prompts = ReviewPrompts.load()
     prompt = review_prompt()
     tool_calls = 0
     trace: list[TraceStep] = []
@@ -516,35 +496,25 @@ def investigate(
                 # discarded (the completeness property — everything the model
                 # produced is fed back and logged)
                 trace.append(TraceStep(model=raw, reasoning=reasoning))
-                user += (
-                    "\n\n[your previous answer] "
-                    + raw
-                    + "\n\nNo more tool calls are allowed — conclude with the verdict JSON now."
-                )
+                user += fill_prompt(prompts.previous_answer, answer=raw) + prompts.over_budget
                 continue
             raw_args = parsed_dict.get("args")
             wire_args: dict[str, Any] = raw_args if isinstance(raw_args, dict) else {}
             args = _tool_args(tool, wire_args)
             wire = _wire_result(run_tool(tool, args, facts, search=search))
             trace.append(TraceStep(model=raw, reasoning=reasoning, tool=tool, args=wire_args, result=wire))
-            user += f"\n\nTool result ({tool}): {wire!r}"
+            user += fill_prompt(prompts.tool_result, tool=tool, result=repr(wire))
             # the facts ledger sits LAST — the most salient position — and
             # is deduplicated/last-value-wins: the model consults what it
             # has instead of re-deriving it or debating further queries
-            user += (
-                "\n\nFacts already gathered (deduplicated, last value wins — "
-                "consult this, never re-fetch a fact you have):\n" + facts_ledger(trace)
-            )
+            user += fill_prompt(prompts.facts_ledger, ledger=facts_ledger(trace))
             continue
         trace.append(TraceStep(model=raw, reasoning=reasoning))
         turn = ReviewVerdict.from_dict(parsed_dict)
         if turn.complete:
             return replace(turn, raw=raw, trace=tuple(trace), prompt=base_prompt, final_prompt=user)
-        user += (
-            "\n\n[your previous answer] "
-            + raw
-            + "\n\nThat was neither a tool call nor the complete verdict. Keep the reasoning "
-            "above and return the complete verdict JSON now: " + prompt.verdict
+        user += fill_prompt(prompts.previous_answer, answer=raw) + fill_prompt(
+            prompts.correction, verdict=prompt.verdict
         )
     # pragma: no cover  # defensive: the bounded loop must conclude
     raise ElicitationError("investigation did not conclude")

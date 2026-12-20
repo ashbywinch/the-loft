@@ -5,7 +5,9 @@ import { ModelChatClient } from "../model_client";
 import { ItemSearch } from "./item_search";
 import { renderHistory, ReviewMessage } from "./message";
 import { ReviewContext, ReviewPerson } from "./review_context";
+import { fillPrompt } from "../prompt_text";
 import { Investigation, ReviewPrompt, claimFor, reviewPrompt, reviewUser, steerMessage } from "./review_prompt";
+import { REVIEW_TEXTS } from "./prompt_text";
 import { factsLedger, runTool, ToolResult } from "./review_tools";
 import { ReviewVerdict } from "./review_verdict";
 import { TraceStep } from "./trace_step";
@@ -111,9 +113,7 @@ export async function investigate(
       toolCalls += 1;
       if (toolCalls > Investigation.MAX_TOOL_CALLS) {
         trace.push(new TraceStep(raw, reasoning));
-        user +=
-          `\n\n[your previous answer] ${raw}` +
-          "\n\nNo more tool calls are allowed — conclude with the verdict JSON now.";
+        user += fillPrompt(REVIEW_TEXTS.previous_answer, { answer: raw }) + REVIEW_TEXTS.over_budget;
         continue;
       }
       const rawArgs =
@@ -123,8 +123,8 @@ export async function investigate(
       const wireArgs: Record<string, unknown> = { ...rawArgs };
       const wire: ToolResult = runTool(tool, wireArgs, input.facts, search);
       trace.push(new TraceStep(raw, reasoning, tool, wireArgs, wire));
-      user += `\n\nTool result (${tool}): ${pythonRepr(wire)}`;
-      user += `\n\nFacts already gathered (deduplicated, last value wins — consult this, never re-fetch a fact you have):\n${factsLedger(trace)}`;
+      user += fillPrompt(REVIEW_TEXTS.tool_result, { tool, result: pythonRepr(wire) });
+      user += fillPrompt(REVIEW_TEXTS.facts_ledger, { ledger: factsLedger(trace) });
       continue;
     }
     trace.push(new TraceStep(raw, reasoning));
@@ -133,19 +133,18 @@ export async function investigate(
       return verdict.withRun(raw, trace, basePrompt, user);
     }
     user +=
-      `\n\n[your previous answer] ${raw}` +
-      "\n\nThat was neither a tool call nor the complete verdict. Keep the reasoning above and return the complete verdict JSON now: " +
-      prompt.verdict;
+      fillPrompt(REVIEW_TEXTS.previous_answer, { answer: raw }) +
+      fillPrompt(REVIEW_TEXTS.correction, { verdict: prompt.verdict });
   }
   throw new ReviewError("investigation did not conclude");
 }
 
 export function reviewMessage(result: ReviewVerdict, person: ReviewPerson): string {
   if (result.contradiction.found === "true") {
-    return `That doesn't match the records — ${result.contradiction.detail}. Which is right?`;
+    return fillPrompt(REVIEW_TEXTS.contradiction_reply, { detail: result.contradiction.detail });
   }
   if (result.relevant === "false") {
     return steerMessage(person, result.note);
   }
-  return result.rendered().trim() || "Thank you — that's noted.";
+  return result.rendered().trim() || REVIEW_TEXTS.reply_fallback;
 }

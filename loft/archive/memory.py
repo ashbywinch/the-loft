@@ -36,6 +36,7 @@ from loft.archive.fact_answer import FactAnswer
 from loft.archive.pending_fact import PendingFact
 from loft.archive.question import Question
 from loft.pipeline.model.ai_client import AIClientError, json_object
+from loft.pipeline.prompt_text import IdentifierPrompts, fill_prompt
 from loft.records.dated_fact import DatedFact
 from loft.records.records import Item, Person, Place
 from loft.records.ref import Ref, RefStatus
@@ -149,20 +150,21 @@ class Knowledge:
     def render(self) -> str:
         """Compact render of the cast/places/themes/items for the model
         prompt."""
-        lines = ["People:"]
+        prompts = IdentifierPrompts.load()
+        lines = [prompts.knowledge_people]
         for p in self.people:
-            info = [f"  {p.id} — {p.name}"]
+            line = fill_prompt(prompts.knowledge_person, id=p.id, name=p.name)
             if p.aliases:
-                info.append(f"(aliases: {', '.join(p.aliases)})")
+                line += fill_prompt(prompts.knowledge_aliases, aliases=", ".join(p.aliases))
             if p.dob:
-                info.append(f"(born {p.dob.date})")
-            lines.append(" ".join(info))
-        lines.append("Places:")
-        lines += [f"  {pl.id} — {pl.name}" for pl in self.places]
-        lines.append("Themes:")
-        lines += [f"  {t.id} — {t.title}" for t in self.themes]
-        lines.append("Artifacts:")
-        lines += [f"  {it.id} — {it.title} ({it.type})" for it in self.items]
+                line += fill_prompt(prompts.knowledge_born, date=p.dob.date)
+            lines.append(line)
+        lines.append(prompts.knowledge_places)
+        lines += [fill_prompt(prompts.knowledge_place, id=pl.id, name=pl.name) for pl in self.places]
+        lines.append(prompts.knowledge_themes)
+        lines += [fill_prompt(prompts.knowledge_theme, id=t.id, title=t.title) for t in self.themes]
+        lines.append(prompts.knowledge_artifacts)
+        lines += [fill_prompt(prompts.knowledge_artifact, id=it.id, title=it.title, type=it.type) for it in self.items]
         return "\n".join(lines)
 
     @staticmethod

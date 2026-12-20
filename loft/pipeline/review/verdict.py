@@ -18,9 +18,11 @@ import json
 from dataclasses import dataclass, field
 from typing import Any
 
+from loft.pipeline.prompt_text import fill_prompt
 from loft.pipeline.review.contradiction import Contradiction
 from loft.pipeline.review.finding import Finding
 from loft.pipeline.review.message import render_history
+from loft.pipeline.review.prompt import ReviewPrompts
 from loft.pipeline.review.trace_step import TraceStep
 from loft.records.records import Message
 
@@ -84,9 +86,10 @@ class ReviewVerdict:
         """The assistant's rendered words for this turn — what the family sees,
         verbatim. The server builds the words; the app shows them unmodified;
         the record stores them. The model's internal note never surfaces."""
+        prompts = ReviewPrompts.load()
         parts: list[str] = []
         if self.findings:
-            parts.append("The documents show: " + " ".join(finding.text for finding in self.findings))
+            parts.append(prompts.documents_show + " ".join(finding.text for finding in self.findings))
         if self.question:
             parts.append(self.question)
         return " ".join(parts)
@@ -101,9 +104,10 @@ class ReviewVerdict:
         conversation are one text. This is what a failed eval reports
         (docs/testing-standards.md: the failing content is never truncated, and
         a run is never repeated to see)."""
-        parts = [f"system:\n{system}"] if system else []
-        parts.append(f"prompt:\n{self.final_prompt or self.prompt}")
-        parts.append(f"answer:\n{render_history((self.to_message(self.rendered()),))}")
+        prompts = ReviewPrompts.load()
+        parts = [fill_prompt(prompts.evidence_system, system=system)] if system else []
+        parts.append(fill_prompt(prompts.evidence_prompt, prompt=self.final_prompt or self.prompt))
+        parts.append(fill_prompt(prompts.evidence_answer, answer=render_history((self.to_message(self.rendered()),))))
         return "\n\n".join(parts)
 
     def to_message(self, text: str) -> Message:

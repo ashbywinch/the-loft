@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from loft.pipeline.identify.identifier import Identifier
-from loft.pipeline.identify.identifier_prompt import IdentifierPrompt
+from loft.pipeline.identify.identifier_prompt import IdentifierPrompt, IdentifierPrompts
 from loft.pipeline.review import Investigation, review_prompt
 from loft.pipeline.review.prompt import ReviewPrompts
 
@@ -18,34 +18,55 @@ def _write(path: Path, payload: object) -> Path:
     return path
 
 
+def _review_payload(**overrides: object) -> dict[str, object]:
+    payload = dict(ReviewPrompts.load().__dict__)
+    payload.update(overrides)
+    return payload
+
+
+def _identify_payload(**overrides: object) -> dict[str, object]:
+    payload = dict(IdentifierPrompts.load().__dict__)
+    payload.update(overrides)
+    return payload
+
+
 def test_review_and_identify_prompts_come_from_the_shared_texts() -> None:
     review = ReviewPrompts.load()
+    identify = IdentifierPrompts.load()
     prompt = review_prompt()
     assert prompt.system == review.system
     assert prompt.verdict == review.verdict
+    assert review.decisions == Investigation.DECISIONS
     assert review.tools == Investigation.TOOLS_DESC
-    assert IdentifierPrompt.load() == Identifier.system
-    assert review.system and review.verdict and review.tools and Identifier.system
+    assert IdentifierPrompt.load() == identify.system == Identifier.system
+    assert review.system and review.verdict and review.decisions and review.tools
+    assert identify.system and identify.document_line and identify.knowledge_person
 
 
 def test_a_missing_prompt_field_fails_loudly(tmp_path: Path) -> None:
-    review_path = _write(tmp_path / "prompt_text.json", {"system": "review system", "verdict": "review verdict"})
+    review_path = _write(tmp_path / "prompt_text.json", _review_payload(tools=None))
     with pytest.raises(ValueError, match="tools"):
         ReviewPrompts.load(review_path)
-    identify_path = _write(tmp_path / "identifier_prompt.json", {})
+    identify_path = _write(tmp_path / "identifier_prompt.json", _identify_payload(system=None))
     with pytest.raises(ValueError, match="system"):
         IdentifierPrompt.load(identify_path)
 
 
+def test_a_missing_decisions_field_fails_loudly(tmp_path: Path) -> None:
+    review_path = _write(tmp_path / "prompt_text.json", _review_payload(decisions=None))
+    with pytest.raises(ValueError, match="decisions"):
+        ReviewPrompts.load(review_path)
+
+
 @pytest.mark.parametrize("bad_value", ["", 7, None])
 def test_a_prompt_field_must_be_a_nonempty_string(tmp_path: Path, bad_value: object) -> None:
-    review_path = _write(
-        tmp_path / "prompt_text.json",
-        {"system": "review system", "verdict": "review verdict", "tools": bad_value},
-    )
+    review_path = _write(tmp_path / "prompt_text.json", _review_payload(tools=bad_value))
     with pytest.raises(ValueError, match="tools"):
         ReviewPrompts.load(review_path)
-    identify_path = _write(tmp_path / "identifier_prompt.json", {"system": bad_value})
+    review_path = _write(tmp_path / "prompt_text.json", _review_payload(decisions=bad_value))
+    with pytest.raises(ValueError, match="decisions"):
+        ReviewPrompts.load(review_path)
+    identify_path = _write(tmp_path / "identifier_prompt.json", _identify_payload(system=bad_value))
     with pytest.raises(ValueError, match="system"):
         IdentifierPrompt.load(identify_path)
 

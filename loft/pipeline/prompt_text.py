@@ -35,7 +35,10 @@ def fill_prompt(template: str, **values: str) -> str:
     """One prompt template with its named placeholders filled."""
 
     def replace(match: re.Match[str]) -> str:
-        return values.get(match.group(1), match.group(0))
+        key = match.group(1)
+        if key not in values:
+            raise ValueError(f"missing prompt placeholder {key!r}")
+        return values[key]
 
     return _PLACEHOLDER.sub(replace, template)
 

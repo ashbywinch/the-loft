@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 
 import { Identifier } from "../src/identify";
-import { PROMPT_TEXTS, loadPromptTexts } from "../src/prompt_text";
+import { PROMPT_TEXTS, fillPrompt, loadPromptTexts } from "../src/prompt_text";
 import { Investigation, reviewPrompt } from "../src/review";
 
 function withoutField(record: Record<string, string>, field: string): Record<string, string> {
@@ -51,5 +51,10 @@ describe("the shared prompt texts", () => {
   it("fails loudly on a non-object prompt file", () => {
     expect(() => loadPromptTexts([], PROMPT_TEXTS.identify)).toThrow(/JSON object/);
     expect(() => loadPromptTexts(PROMPT_TEXTS.review, [])).toThrow(/JSON object/);
+  });
+
+  it("fails loudly on a missing placeholder", () => {
+    expect(fillPrompt("Hello {name}", { name: "Alex" })).toBe("Hello Alex");
+    expect(() => fillPrompt("Hello {name}", { who: "Alex" })).toThrow(/missing prompt placeholder 'name'/);
   });
 });

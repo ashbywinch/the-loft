@@ -9,6 +9,7 @@ import pytest
 
 from loft.pipeline.identify.identifier import Identifier
 from loft.pipeline.identify.identifier_prompt import IdentifierPrompt, IdentifierPrompts
+from loft.pipeline.prompt_text import fill_prompt
 from loft.pipeline.review import Investigation, review_prompt
 from loft.pipeline.review.prompt import ReviewPrompts
 
@@ -78,3 +79,9 @@ def test_a_non_object_prompt_file_fails_loudly(tmp_path: Path) -> None:
     identify_path = _write(tmp_path / "identifier_prompt.json", [])
     with pytest.raises(ValueError, match="JSON object"):
         IdentifierPrompt.load(identify_path)
+
+
+def test_a_missing_prompt_placeholder_fails_loudly() -> None:
+    assert fill_prompt("Hello {name}", name="Alex") == "Hello Alex"
+    with pytest.raises(ValueError, match="missing prompt placeholder 'name'"):
+        fill_prompt("Hello {name}", who="Alex")

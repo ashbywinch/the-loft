@@ -87,7 +87,12 @@ export interface PromptTexts {
 }
 
 export function fillPrompt(template: string, values: Record<string, string>): string {
-  return template.replace(/\{(\w+)\}/g, (match, key: string) => (key in values ? values[key] : match));
+  return template.replace(/\{(\w+)\}/g, (_match, key: string) => {
+    if (!(key in values)) {
+      throw new PromptError(`missing prompt placeholder '${key}'`);
+    }
+    return values[key];
+  });
 }
 
 function promptFields(raw: unknown, fileName: string, keys: readonly string[]): Record<string, string> {

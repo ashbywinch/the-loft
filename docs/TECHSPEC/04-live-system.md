@@ -496,8 +496,9 @@ applies queued commands and mirrors the D1 transcript. For LAN parity the
 identification and review passes also exist as ported Python modules under
 `loft/pipeline/identify/` and `loft/pipeline/review/`, reading the same shared
 `worker/src/identify/identifier_prompt.json` and `worker/src/review/prompt_text.json`
-— every prompt, user-turn template, fact/knowledge rendering, loop message and
-receipt template — and exercised by the ported server and Python unit suites. The
+— every prompt, user-turn template, fact/knowledge rendering, loop message,
+tool answer, error/warning text and receipt template — and exercised by the
+ported server and Python unit suites. The
 old Python eval routines remain deleted; the PRD review cases test the Worker
 engine and evals.
 

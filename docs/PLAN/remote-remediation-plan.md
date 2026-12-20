@@ -48,11 +48,12 @@ deployment a protected CI action that cannot be bypassed.
   eval-condition suites were already ported to the Worker
   (`worker/tests/review_engine.test.ts`, `review_eval.test.ts`).
 - **Shared review/identify text.** Every prompt, user-turn template, fact and
-  knowledge rendering, loop message, conversation label and receipt template
-  now lives once in `worker/src/review/prompt_text.json` and
+  knowledge rendering, loop message, tool answer, error/warning text,
+  conversation label and receipt template now lives once in
+  `worker/src/review/prompt_text.json` and
   `worker/src/identify/identifier_prompt.json`, read by both the Python passes
   and the Worker modules; `tests/test_prompt_text.py` and
-  `worker/tests/prompt_text.test.ts` pin the loaders.
+  `worker/tests/prompt_text.test.ts` pin the loaders and every field.
 - **Next increment — rendered/deployed verification and the P3 scenario
   manifest.** Exercise the identify and import-review flows in the rendered
   remote smoke (after a CI-only deploy) and close the remaining machine-checked

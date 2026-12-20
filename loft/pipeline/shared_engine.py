@@ -94,6 +94,39 @@ class BridgeSession:
     drain: threading.Thread
 
 
+def _close_bridge(session: BridgeSession, *, kill: bool = False, timeout: float = 1.0) -> str:
+    process = session.process
+    if kill and process.poll() is None:
+        with contextlib.suppress(OSError):
+            process.kill()
+    with contextlib.suppress(OSError):
+        if process.stdin is not None:
+            process.stdin.close()
+    note = ""
+    try:
+        process.wait(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        if process.poll() is None:
+            process.kill()
+        process.wait()
+        note = "the shared engine did not exit after its input closed"
+    session.drain.join(timeout=1)
+    return " ".join(part for part in (note, "".join(session.stderr_chunks).strip()) if part)[:400]
+
+
+class _BridgeSlot:
+    """One thread's bridge session, closed when the thread-local slot is cleared."""
+
+    def __init__(self) -> None:
+        self.session: BridgeSession | None = None
+
+    def __del__(self) -> None:
+        session = self.session
+        self.session = None
+        if session is not None:
+            _close_bridge(session)
+
+
 class SharedEngine:
     """Run operations on the bundled TS engine, proxying model calls."""
 
@@ -102,6 +135,14 @@ class SharedEngine:
     READ_TIMEOUT_SECONDS: float = 30.0
     CLOSE_TIMEOUT_SECONDS: float = 1.0
     _local = threading.local()
+
+    @classmethod
+    def _slot(cls) -> _BridgeSlot:
+        slot = getattr(cls._local, "slot", None)
+        if slot is None:
+            slot = _BridgeSlot()
+            cls._local.slot = slot
+        return slot
 
     @classmethod
     def wire(cls, value: Any) -> Any:
@@ -118,36 +159,22 @@ class SharedEngine:
 
     @classmethod
     def _close_session(cls, session: BridgeSession, *, kill: bool = False) -> str:
-        process = session.process
-        if kill and process.poll() is None:
-            with contextlib.suppress(OSError):
-                process.kill()
-        with contextlib.suppress(OSError):
-            if process.stdin is not None:
-                process.stdin.close()
-        note = ""
-        try:
-            process.wait(timeout=cls.CLOSE_TIMEOUT_SECONDS)
-        except subprocess.TimeoutExpired:
-            if process.poll() is None:
-                process.kill()
-            process.wait()
-            note = "the shared engine did not exit after its input closed"
-        session.drain.join(timeout=1)
-        if getattr(cls._local, "session", None) is session:
-            cls._local.session = None
-        return " ".join(part for part in (note, "".join(session.stderr_chunks).strip()) if part)[:400]
+        slot = getattr(cls._local, "slot", None)
+        if slot is not None and slot.session is session:
+            slot.session = None
+        return _close_bridge(session, kill=kill, timeout=cls.CLOSE_TIMEOUT_SECONDS)
 
     @classmethod
     def close(cls) -> None:
         """Close this thread's bridge process."""
-        session = getattr(cls._local, "session", None)
-        if session is not None:
-            cls._close_session(session)
+        slot = getattr(cls._local, "slot", None)
+        if slot is not None and slot.session is not None:
+            cls._close_session(slot.session)
 
     @classmethod
     def _session(cls) -> BridgeSession:
-        current: BridgeSession | None = getattr(cls._local, "session", None)
+        slot = cls._slot()
+        current = slot.session
         if current is not None:
             if current.bridge == cls.BRIDGE and current.node == cls.NODE and current.process.poll() is None:
                 return current
@@ -179,7 +206,7 @@ class SharedEngine:
         drain = threading.Thread(target=drain_stderr, daemon=True)
         drain.start()
         session = BridgeSession(cls.BRIDGE, cls.NODE, process, stderr_chunks, drain)
-        cls._local.session = session
+        cls._slot().session = session
         return session
 
     @classmethod

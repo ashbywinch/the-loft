@@ -8,6 +8,8 @@ side checks that the bridge and the Python prompt API expose those same texts.
 from __future__ import annotations
 
 import json
+import os
+import threading
 from pathlib import Path
 from typing import Any
 
@@ -145,3 +147,34 @@ def test_closing_a_stuck_bridge_kills_it(tmp_path: Path) -> None:
     process = StuckBridge.current_process()
     StuckBridge.close()
     assert process.poll() is not None
+
+
+def test_a_worker_thread_closes_its_bridge_on_exit(tmp_path: Path) -> None:
+    pid_path = tmp_path / "bridge.pid"
+    path = tmp_path / "threaded.mjs"
+    path.write_text(
+        "import { writeFileSync } from 'node:fs';\n"
+        "import { createInterface } from 'node:readline';\n"
+        f"writeFileSync({json.dumps(str(pid_path))}, String(process.pid));\n"
+        "const rl = createInterface({ input: process.stdin });\n"
+        "rl.on('line', () => {\n"
+        "  process.stdout.write(JSON.stringify({ type: 'result', result: 'ok' }) + '\\n');\n"
+        "});\n",
+        encoding="utf-8",
+    )
+
+    class ThreadBridge(SharedEngine):
+        BRIDGE = path
+
+    results: list[object] = []
+
+    def worker() -> None:
+        results.append(ThreadBridge.run("prompt_texts"))
+
+    thread = threading.Thread(target=worker)
+    thread.start()
+    thread.join()
+    assert results == ["ok"]
+    pid = int(pid_path.read_text(encoding="utf-8"))
+    with pytest.raises(ProcessLookupError):
+        os.kill(pid, 0)

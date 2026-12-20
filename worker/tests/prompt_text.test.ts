@@ -80,4 +80,9 @@ describe("the shared prompt texts", () => {
     expect(fillPrompt("Hello {name}", { name: "Alex" })).toBe("Hello Alex");
     expect(() => fillPrompt("Hello {name}", { who: "Alex" })).toThrow(/missing prompt placeholder 'name'/);
   });
+
+  it("inserts values verbatim without re-expanding placeholder-looking text", () => {
+    const text = fillPrompt("Reviewer: {who} — {note}", { who: "Bob {name}", note: "Alex {note}" });
+    expect(text).toBe("Reviewer: Bob {name} — Alex {note}");
+  });
 });

@@ -103,12 +103,20 @@ export interface PromptTexts {
 }
 
 export function fillPrompt(template: string, values: Record<string, string>): string {
-  return template.replace(/\{(\w+)\}/g, (_match, key: string) => {
-    if (!(key in values)) {
+  const placeholder = /\{(\w+)\}/g;
+  let out = "";
+  let cursor = 0;
+  let match: RegExpExecArray | null;
+  while ((match = placeholder.exec(template)) !== null) {
+    out += template.slice(cursor, match.index);
+    const key = match[1];
+    if (!Object.hasOwn(values, key)) {
       throw new PromptError(`missing prompt placeholder '${key}'`);
     }
-    return values[key];
-  });
+    out += values[key];
+    cursor = match.index + match[0].length;
+  }
+  return out + template.slice(cursor);
 }
 
 function promptFields(raw: unknown, fileName: string, keys: readonly string[]): Record<string, string> {

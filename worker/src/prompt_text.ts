@@ -49,6 +49,20 @@ const REVIEW_FIELDS = [
   "evidence_system",
   "evidence_prompt",
   "evidence_answer",
+  "tool_unknown",
+  "tool_query_required",
+  "tool_no_matches",
+  "tool_no_person",
+  "tool_no_relationships",
+  "tool_no_attested",
+  "tool_no_searchable_words",
+  "tool_no_search_hits",
+  "facts_ledger_line",
+  "no_answer",
+  "investigation_failed",
+  "investigation_inconclusive",
+  "warn_no_deliberation",
+  "warn_empty_deliberation",
 ] as const;
 
 const IDENTIFY_FIELDS = [
@@ -74,6 +88,8 @@ const IDENTIFY_FIELDS = [
   "receipt_delete",
   "receipt_pending",
   "default_guess",
+  "identification_failed",
+  "basis_by",
 ] as const;
 
 export type ReviewField = (typeof REVIEW_FIELDS)[number];

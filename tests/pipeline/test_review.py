@@ -12,11 +12,14 @@ from typing import Any, override
 import pytest
 
 from loft.archive.memory import ElicitationError
+from loft.pipeline.model.ai_client import AIClientError
 from loft.pipeline.review import (
+    Contradiction,
     Finding,
     ItemHit,
     ItemSearch,
     PersonIdArgs,
+    ReviewVerdict,
     SearchQueryArgs,
     ToolError,
     ToolNote,
@@ -25,6 +28,7 @@ from loft.pipeline.review import (
     facts_ledger,
     investigate,
     render_history,
+    review_message,
     review_prompt,
     run_tool,
     steer_message,
@@ -116,7 +120,7 @@ class DeliberatingClient(FakeClient):
         return answer
 
 
-def test_a_draw_without_deliberation_is_drawn_again() -> None:
+def test_a_draw_without_deliberation_is_drawn_again(caplog: pytest.LogCaptureFixture) -> None:
     """The provider answers some draws with no deliberation. A judgement made
     without it is thinner than the one asked for, so the draw is replaced —
     same prompt, fresh sample — and the second answer is the one used."""
@@ -131,6 +135,7 @@ def test_a_draw_without_deliberation_is_drawn_again() -> None:
     result = investigate(client, text="Grandma used to say so.", person=_person(), who="Alex", facts=make_facts())
     assert result.relevant == "true"
     assert len(client.calls) == 2  # the reasoning-less draw was replaced
+    assert "review: the model answered without its deliberation — drawing again" in caplog.text
 
 
 def test_on_topic_answer_is_relevant() -> None:
@@ -322,14 +327,24 @@ def test_model_that_never_concludes_fails_loudly() -> None:
             '{"verdict": "no_contradiction", "reasoning": "wrong shape"}',
         ]
     )
-    with pytest.raises(ElicitationError):
+    with pytest.raises(ElicitationError, match="investigation did not conclude"):
         investigate(client, text="I think so.", person=_person(), who="Alex", facts=make_facts())
     assert len(client.calls) == 9  # the digs, the nudge, the redo prompts — then the loud failure
 
 
 def test_empty_text_fails_loudly() -> None:
-    with pytest.raises(ElicitationError):
+    with pytest.raises(ElicitationError, match="no answer given"):
         investigate(FakeClient([]), text="  ", person=_person(), who="Alex", facts=make_facts())
+
+
+def test_a_client_error_fails_with_the_shared_investigation_prefix() -> None:
+    class FailingClient(FakeClient):
+        @override
+        def chat(self, system: str, user: str, *, reasoning: bool = False) -> str:  # noqa: ARG002 — mirrors AIClient.chat
+            raise AIClientError("boom")
+
+    with pytest.raises(ElicitationError, match="investigation failed: boom"):
+        investigate(FailingClient([]), text="I think so.", person=_person(), who="Alex", facts=make_facts())
 
 
 def test_the_model_sees_the_whole_conversation_including_its_own_reasoning() -> None:
@@ -730,3 +745,96 @@ def test_item_search_matches_accented_names() -> None:
     assert index.search("jose") == ("jose",)
     plain = ItemSearch.of(({"id": "plain", "title": "Jose's letter", "story": "A note from Jose."},))
     assert plain.search("josé") == ("plain",)
+
+
+def test_the_tool_harness_answers_every_dead_end_from_the_shared_texts() -> None:
+    facts = _search_facts()
+
+    def error(tool: str, args: Any) -> str:
+        result = run_tool(tool, args, facts)
+        assert isinstance(result, ToolError)
+        return result.error
+
+    def note(tool: str, args: Any) -> str:
+        result = run_tool(tool, args, facts)
+        assert isinstance(result, ToolNote)
+        return result.note
+
+    assert error("delete_person", None) == "unknown tool delete_person"
+    assert error("search_people", SearchQueryArgs(query="")) == "query required"
+    assert note("search_people", SearchQueryArgs(query="nowhere")) == "no matches"
+    assert error("person", PersonIdArgs(id="p-ghost")) == "no person p-ghost"
+    assert note("relationships", PersonIdArgs(id="p-ghost")) == "no recorded relationships"
+    assert note("attested", PersonIdArgs(id="p-ghost")) == "no recorded items mention this person"
+    assert error("search_items", SearchQueryArgs(query="")) == "query required"
+
+
+def test_known_facts_render_dates_relations_and_draft_markers() -> None:
+    facts = ReviewContext(
+        people=(
+            Person.from_dict(
+                {
+                    "id": "p-walter",
+                    "name": "Walter Whitlock",
+                    "relation": "brother of Pearl",
+                    "status": "proposed",
+                    "dob": {"date": "1895-01-02", "precision": "exact"},
+                    "dod": {"date": "1916-09-15", "precision": "exact"},
+                }
+            ),
+        ),
+        items=(
+            {
+                "id": "item-draft",
+                "title": "A draft letter",
+                "story": "A machine-read sentence still being checked.",
+                "transcription_status": "draft",
+            },
+            {"id": "item-transcript", "title": "A transcript", "transcription": "The spoken words."},
+        ),
+        relationships=(),
+    )
+    client = FakeClient(
+        [
+            '{"relevant": true, "contradiction": {"found": false, "detail": ""}, '
+            '"confidence": "think_so", "note": "fine", "findings": []}'
+        ]
+    )
+    investigate(client, text="Grandma said so.", person=_person(), who="Alex", facts=facts)
+    prompt = client.calls[0][1]
+    assert "(status: proposed)" in prompt
+    assert "(born 1895-01-02)" in prompt
+    assert "(died 1916-09-15)" in prompt
+    assert "(relation: brother of Pearl)" in prompt
+    assert "A draft letter (DRAFT TRANSCRIPTION — machine-read, unverified): A machine-read sentence" in prompt
+    assert "A transcript: The spoken words." in prompt
+
+
+def test_facts_ledger_skips_non_tool_steps_and_truncates_long_results() -> None:
+    long_result = "x" * 500
+    ledger = facts_ledger(
+        (
+            TraceStep(model="a verdict", reasoning="no tool"),
+            TraceStep(model="", reasoning="", tool="attested", args={"id": "p-x"}, result=long_result),
+        )
+    )
+    assert ledger.startswith('- attested({"id": "p-x"}) -> "')
+    assert ledger.endswith("…")
+    assert "x" * 400 not in ledger  # truncated before the limit, then marked
+
+
+def test_review_message_covers_contradiction_steer_and_fallback() -> None:
+    person = Person(id="p-pearl", name="Pearl Whitlock")
+    conflict = ReviewVerdict(
+        relevant="false",
+        contradiction=Contradiction(found="true", detail="the war record says Walter died"),
+    )
+    assert (
+        review_message(conflict, person)
+        == "That doesn't match the records — the war record says Walter died. Which is right?"
+    )
+    off_topic = ReviewVerdict(relevant="false", note="the garden")
+    assert "That's about the garden" in review_message(off_topic, person)
+    ok = ReviewVerdict(relevant="true", findings=(Finding(text="The war record says he died."),), question="Which one?")
+    assert review_message(ok, person) == "The documents show: The war record says he died. Which one?"
+    assert review_message(ReviewVerdict(relevant="true"), person) == "Thank you — that's noted."

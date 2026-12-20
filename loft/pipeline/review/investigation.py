@@ -125,6 +125,7 @@ def facts_ledger(trace: Sequence[TraceStep], limit: int = 400) -> str:
     deduplicated-ledger fix from the tool-loop practice literature).
     Each line truncates to ``limit`` characters; the full result stays
     in the transcript above."""
+    prompts = ReviewPrompts.load()
     lines: dict[tuple[str, str], str] = {}
     for step in trace:
         if not step.tool:
@@ -137,7 +138,7 @@ def facts_ledger(trace: Sequence[TraceStep], limit: int = 400) -> str:
         result = json.dumps(step.result, ensure_ascii=True, default=repr)
         if len(result) > limit:
             result = result[:limit] + "…"
-        lines[(step.tool, args)] = f"- {step.tool}({args}) -> {result}"
+        lines[(step.tool, args)] = fill_prompt(prompts.facts_ledger_line, tool=step.tool, args=args, result=result)
     return "\n".join(lines.values())
 
 
@@ -169,38 +170,39 @@ class _ReviewTools:
         self._facts: ReviewContext = facts
         self._search: ItemSearch = search or ItemSearch.of(facts.items)
         self._items_by_id: dict[str, dict[str, Any]] = {str(item["id"]): item for item in facts.items}
+        self._prompts: ReviewPrompts = ReviewPrompts.load()
 
     def run(self, tool: str, args: ToolArgs | None) -> ToolResult:
         """One tool call — the tool's own method with its own argument
         record, or the error result for a tool this harness does not have
         (the model's mistake, never a crash)."""
         if args is None or tool not in self._TOOLS:
-            return ToolError(f"unknown tool {tool}")
+            return ToolError(fill_prompt(self._prompts.tool_unknown, tool=tool))
         return getattr(self, tool)(args)
 
     def search_people(self, args: SearchQueryArgs) -> ToolResult:
         if not args.query:
-            return ToolError("query required")
+            return ToolError(self._prompts.tool_query_required)
         hits: list[ToolEntry] = [
             PersonHit(id=p.id, name=p.name, relation=p.relation)
             for p in self._facts.people
             if args.query in p.name.lower() or args.query in (p.relation or "").lower()
         ]
-        return hits[:10] or ToolNote("no matches")
+        return hits[:10] or ToolNote(self._prompts.tool_no_matches)
 
     def person(self, args: PersonIdArgs) -> ToolResult:
         p = next((x for x in self._facts.people if x.id == args.id), None)
         return (
             PersonSummary(id=p.id, name=p.name, relation=p.relation, status=p.status)
             if p
-            else ToolError(f"no person {args.id}")
+            else ToolError(fill_prompt(self._prompts.tool_no_person, id=args.id))
         )
 
     def relationships(self, args: PersonIdArgs) -> ToolResult:
         edges: list[ToolEntry] = [
             edge for edge in self._facts.relationships if edge.get("a") == args.id or edge.get("b") == args.id
         ]
-        return edges or ToolNote("no recorded relationships")
+        return edges or ToolNote(self._prompts.tool_no_relationships)
 
     def attested(self, args: PersonIdArgs) -> ToolResult:
         """The recorded items that mention the person — their attested facts.
@@ -227,19 +229,19 @@ class _ReviewTools:
                         quotes=tuple(_relevant_sentences(text, needles)),
                     )
                 )
-        return results or ToolNote("no recorded items mention this person")
+        return results or ToolNote(self._prompts.tool_no_attested)
 
     def search_items(self, args: SearchQueryArgs) -> ToolResult:
         """The recorded items whose text mentions every query word — follow a
         place or an event the reviewer brings up (a visit, a town, a death)."""
         if not args.query:
-            return ToolError("query required")
+            return ToolError(self._prompts.tool_query_required)
         terms = ItemSearch.terms(args.query)
         if not terms:
-            return ToolError("query has no searchable words")
+            return ToolError(self._prompts.tool_no_searchable_words)
         ids = self._search.search_terms(terms, limit=5)
         if not ids:
-            return ToolNote(f"no recorded item mentions all of: {', '.join(terms)} — try fewer words")
+            return ToolNote(fill_prompt(self._prompts.tool_no_search_hits, terms=", ".join(terms)))
         hits: list[ToolEntry] = []
         for item_id in ids:
             it = self._items_by_id.get(item_id)
@@ -348,14 +350,15 @@ def _deliberated(client: DeliberatingClient, prompt: str, user: str) -> str:
     logged, because a provider that omits it every time is a provider change, and
     the eval is what detects that rather than a longer retry ladder here.
     """
+    prompts = ReviewPrompts.load()
     raw = client.chat(prompt, user, reasoning=True)
     deliberation = getattr(client, "last_reasoning", None)
     if deliberation is None:
         # the seam declares the property, so this client does not meet it: say so
         # rather than treating the turn as deliberate
-        logger.warning("review: this client reports no deliberation — a surface answer cannot be told apart")
+        logger.warning(prompts.warn_no_deliberation)
     elif deliberation == "":
-        logger.warning("review: the model answered without its deliberation — drawing again")
+        logger.warning(prompts.warn_empty_deliberation)
         raw = client.chat(prompt, user, reasoning=True)
     return raw
 
@@ -457,15 +460,15 @@ def investigate(
     it never invents a kinship. ``raw`` is the model's final raw output,
     stored verbatim as the turn's thinking."""
     text = str(text or "").strip()
+    prompts = ReviewPrompts.load()
     if not text:
-        raise ElicitationError("no answer given")
+        raise ElicitationError(prompts.no_answer)
     claim = _claim(person)
     # the conversation renders uniformly and sits LAST in the prompt — the
     # static part comes first, so the previous prompt's exact text is the
     # current prompt's prefix (the model's prompt-cache reuses it)
     conversation = render_history(history + (Message(role="user", text=text, when=""),))
     user = _review_user(who=who, claim=claim, facts=facts, conversation=conversation)
-    prompts = ReviewPrompts.load()
     prompt = review_prompt()
     tool_calls = 0
     trace: list[TraceStep] = []
@@ -484,7 +487,7 @@ def investigate(
             raw = _deliberated(client, prompt.system, user)
             parsed = json_object(raw)
         except AIClientError as e:
-            raise ElicitationError(f"investigation failed: {e}") from e
+            raise ElicitationError(fill_prompt(prompts.investigation_failed, error=str(e))) from e
         parsed_dict = parsed if isinstance(parsed, dict) else {}
         tool = str(parsed_dict.get("tool", "") or "").strip()
         reasoning = getattr(client, "last_reasoning", "")
@@ -517,4 +520,4 @@ def investigate(
             prompts.correction, verdict=prompt.verdict
         )
     # pragma: no cover  # defensive: the bounded loop must conclude
-    raise ElicitationError("investigation did not conclude")
+    raise ElicitationError(prompts.investigation_inconclusive)

@@ -72,6 +72,40 @@ def test_a_prompt_field_must_be_a_nonempty_string(tmp_path: Path, bad_value: obj
         IdentifierPrompt.load(identify_path)
 
 
+@pytest.mark.parametrize(
+    ("filename", "loader", "keys"),
+    [
+        ("prompt_text.json", ReviewPrompts, ("system", "verdict", "tools", "decisions", "warn_empty_deliberation")),
+        (
+            "identifier_prompt.json",
+            IdentifierPrompts,
+            ("system", "document_line", "receipt_pending", "basis_by"),
+        ),
+    ],
+)
+def test_every_shared_prompt_field_is_loaded_required_and_typed(
+    tmp_path: Path,
+    filename: str,
+    loader: type[ReviewPrompts] | type[IdentifierPrompts],
+    keys: tuple[str, ...],
+) -> None:
+    root = Path(__file__).resolve().parent.parent
+    subdir = "review" if filename == "prompt_text.json" else "identify"
+    raw = json.loads((root / "worker" / "src" / subdir / filename).read_text(encoding="utf-8"))
+    loaded = loader.load()
+    assert set(vars(loaded)) == set(raw)
+    for key in keys:
+        assert str(getattr(loaded, key)) == raw[key]
+    for key in raw:
+        missing = dict(raw)
+        del missing[key]
+        with pytest.raises(ValueError, match=key):
+            loader.load(_write(tmp_path / filename, missing))
+        malformed = {**raw, key: 7}
+        with pytest.raises(ValueError, match=key):
+            loader.load(_write(tmp_path / filename, malformed))
+
+
 def test_a_non_object_prompt_file_fails_loudly(tmp_path: Path) -> None:
     review_path = _write(tmp_path / "prompt_text.json", [])
     with pytest.raises(ValueError, match="JSON object"):

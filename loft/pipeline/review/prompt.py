@@ -62,6 +62,20 @@ class ReviewPrompts:
         "evidence_system",
         "evidence_prompt",
         "evidence_answer",
+        "tool_unknown",
+        "tool_query_required",
+        "tool_no_matches",
+        "tool_no_person",
+        "tool_no_relationships",
+        "tool_no_attested",
+        "tool_no_searchable_words",
+        "tool_no_search_hits",
+        "facts_ledger_line",
+        "no_answer",
+        "investigation_failed",
+        "investigation_inconclusive",
+        "warn_no_deliberation",
+        "warn_empty_deliberation",
     )
 
     system: str
@@ -107,6 +121,20 @@ class ReviewPrompts:
     evidence_system: str
     evidence_prompt: str
     evidence_answer: str
+    tool_unknown: str
+    tool_query_required: str
+    tool_no_matches: str
+    tool_no_person: str
+    tool_no_relationships: str
+    tool_no_attested: str
+    tool_no_searchable_words: str
+    tool_no_search_hits: str
+    facts_ledger_line: str
+    no_answer: str
+    investigation_failed: str
+    investigation_inconclusive: str
+    warn_no_deliberation: str
+    warn_empty_deliberation: str
 
     @classmethod
     def load(cls, path: Path | None = None) -> ReviewPrompts:

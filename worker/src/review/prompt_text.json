@@ -41,5 +41,19 @@
   "documents_show": "The documents show: ",
   "evidence_system": "system:\n{system}",
   "evidence_prompt": "prompt:\n{prompt}",
-  "evidence_answer": "answer:\n{answer}"
+  "evidence_answer": "answer:\n{answer}",
+  "tool_unknown": "unknown tool {tool}",
+  "tool_query_required": "query required",
+  "tool_no_matches": "no matches",
+  "tool_no_person": "no person {id}",
+  "tool_no_relationships": "no recorded relationships",
+  "tool_no_attested": "no recorded items mention this person",
+  "tool_no_searchable_words": "query has no searchable words",
+  "tool_no_search_hits": "no recorded item mentions all of: {terms} — try fewer words",
+  "facts_ledger_line": "- {tool}({args}) -> {result}",
+  "no_answer": "no answer given",
+  "investigation_failed": "investigation failed: {error}",
+  "investigation_inconclusive": "investigation did not conclude",
+  "warn_no_deliberation": "review: this client reports no deliberation — a surface answer cannot be told apart",
+  "warn_empty_deliberation": "review: the model answered without its deliberation — drawing again"
 }

@@ -71,6 +71,8 @@ class IdentifierPrompts:
         "receipt_delete",
         "receipt_pending",
         "default_guess",
+        "identification_failed",
+        "basis_by",
     )
 
     system: str
@@ -95,6 +97,8 @@ class IdentifierPrompts:
     receipt_delete: str
     receipt_pending: str
     default_guess: str
+    identification_failed: str
+    basis_by: str
 
     @classmethod
     def load(cls, path: Path | None = None) -> IdentifierPrompts:

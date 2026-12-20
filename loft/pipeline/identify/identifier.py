@@ -47,7 +47,8 @@ class Identifier:
         try:
             parsed = json_object(client.chat(self.system, self._context()))
         except AIClientError as e:
-            raise IdentificationError(f"identification failed: {e}") from e
+            prompts = IdentifierPrompts.load()
+            raise IdentificationError(fill_prompt(prompts.identification_failed, error=str(e))) from e
         if not isinstance(parsed, dict):
             raise IdentificationError(f"identification is not an object: {parsed!r}")
         mentions = Mention.from_list(_entries(parsed, "people")) + Mention.from_list(_entries(parsed, "places"))
@@ -153,7 +154,7 @@ class Identifier:
         """The proposal's evidence — the document's own sentence naming the
         mention, its name and its date. The quote is selected from the text
         (never the model's note), so a paraphrase cannot become evidence."""
-        return DecisionBasis(text=quote, by="the document", when=self._item.date).to_dict()
+        return DecisionBasis(text=quote, by=IdentifierPrompts.load().basis_by, when=self._item.date).to_dict()
 
     def _unique_id(self, prefix: str, slug: str) -> str:
         """The next free id for the slug — the id is minted once and never

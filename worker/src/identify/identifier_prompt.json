@@ -20,5 +20,7 @@
   "receipt_estimated": "Done — I've recorded {name} as a guess: '{text}'.",
   "receipt_delete": "Done — {name} is not recorded after all.",
   "receipt_pending": "{name} stays for later — we can pick it up then.",
-  "default_guess": "a guess"
+  "default_guess": "a guess",
+  "identification_failed": "identification failed: {error}",
+  "basis_by": "the document"
 }

@@ -1,6 +1,8 @@
 /** The review's read-only tool harness over the published facts. */
 
+import { fillPrompt } from "../prompt_text";
 import { ItemSearch } from "./item_search";
+import { REVIEW_TEXTS } from "./prompt_text";
 import { ReviewContext, ReviewItem, ReviewPerson } from "./review_context";
 import { TraceStep } from "./trace_step";
 
@@ -52,7 +54,7 @@ export class ReviewTools {
 
   run(tool: string, args: Record<string, unknown> | null): ToolResult {
     if (!args || !TOOLS.has(tool)) {
-      return { error: `unknown tool ${tool}` };
+      return { error: fillPrompt(REVIEW_TEXTS.tool_unknown, { tool }) };
     }
     switch (tool) {
       case "search_people":
@@ -66,32 +68,32 @@ export class ReviewTools {
       case "search_items":
         return this.searchItems(searchQuery(args));
       default:
-        return { error: `unknown tool ${tool}` };
+        return { error: fillPrompt(REVIEW_TEXTS.tool_unknown, { tool }) };
     }
   }
 
   searchPeople(query: string): ToolResult {
     if (!query) {
-      return { error: "query required" };
+      return { error: REVIEW_TEXTS.tool_query_required };
     }
     const hits = this.facts.people
       .filter((person) => person.name.toLowerCase().includes(query) || person.relation.toLowerCase().includes(query))
       .slice(0, 10)
       .map((person) => ({ id: person.id, name: person.name, relation: person.relation }));
-    return hits.length ? hits : { note: "no matches" };
+    return hits.length ? hits : { note: REVIEW_TEXTS.tool_no_matches };
   }
 
   person(id: string): ToolResult {
     const person = this.facts.person(id);
     if (!person) {
-      return { error: `no person ${id}` };
+      return { error: fillPrompt(REVIEW_TEXTS.tool_no_person, { id }) };
     }
     return { id: person.id, name: person.name, relation: person.relation, status: person.status };
   }
 
   relationships(id: string): ToolResult {
     const edges = this.facts.relationships.filter((edge) => edge.a === id || edge.b === id);
-    return edges.length ? edges : { note: "no recorded relationships" };
+    return edges.length ? edges : { note: REVIEW_TEXTS.tool_no_relationships };
   }
 
   attested(id: string): ToolResult {
@@ -106,20 +108,20 @@ export class ReviewTools {
         results.push(itemHit(item, needles));
       }
     }
-    return results.length ? results : { note: "no recorded items mention this person" };
+    return results.length ? results : { note: REVIEW_TEXTS.tool_no_attested };
   }
 
   searchItems(query: string): ToolResult {
     if (!query) {
-      return { error: "query required" };
+      return { error: REVIEW_TEXTS.tool_query_required };
     }
     const terms = ItemSearch.terms(query);
     if (!terms.length) {
-      return { error: "query has no searchable words" };
+      return { error: REVIEW_TEXTS.tool_no_searchable_words };
     }
     const ids = this.search.searchTerms(terms, 5);
     if (!ids.length) {
-      return { note: `no recorded item mentions all of: ${terms.join(", ")} — try fewer words` };
+      return { note: fillPrompt(REVIEW_TEXTS.tool_no_search_hits, { terms: terms.join(", ") }) };
     }
     const byId = new Map(this.facts.items.map((item) => [item.id, item]));
     const hits: Array<Record<string, unknown>> = [];
@@ -177,7 +179,10 @@ export function factsLedger(trace: readonly TraceStep[], limit = 400): string {
     if (result.length > limit) {
       result = `${result.slice(0, limit)}…`;
     }
-    lines.set(`${step.tool}\u0000${args}`, `- ${step.tool}(${args}) -> ${result}`);
+    lines.set(
+      `${step.tool}\u0000${args}`,
+      fillPrompt(REVIEW_TEXTS.facts_ledger_line, { tool: step.tool, args, result }),
+    );
   }
   return [...lines.values()].join("\n");
 }

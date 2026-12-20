@@ -170,7 +170,11 @@ export class Identifier {
     try {
       parsed = jsonObject(await client.chat(Identifier.SYSTEM, this.context()));
     } catch (error) {
-      throw new IdentificationError(`identification failed: ${error instanceof Error ? error.message : String(error)}`);
+      throw new IdentificationError(
+        fillPrompt(IDENTIFIER_TEXTS.identification_failed, {
+          error: error instanceof Error ? error.message : String(error),
+        }),
+      );
     }
     const mentions = [...Mention.fromList(parsed.people, "person"), ...Mention.fromList(parsed.places, "place")];
     const people = new Map<string, RecordMap>();
@@ -257,7 +261,7 @@ export class Identifier {
   }
 
   private basis(quote: string): Record<string, string> {
-    return { text: quote, by: "the document", when: this.item.date ?? "" };
+    return { text: quote, by: IDENTIFIER_TEXTS.basis_by, when: this.item.date ?? "" };
   }
 
   private uniqueId(prefix: string, name: string): string {

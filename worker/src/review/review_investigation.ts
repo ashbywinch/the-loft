@@ -48,9 +48,9 @@ async function deliberated(
   let raw = await client.chat(system, user, { reasoning: true });
   const deliberation = client.lastReasoning;
   if (deliberation === undefined || deliberation === null) {
-    warn("review: this client reports no deliberation — a surface answer cannot be told apart");
+    warn(REVIEW_TEXTS.warn_no_deliberation);
   } else if (deliberation === "") {
-    warn("review: the model answered without its deliberation — drawing again");
+    warn(REVIEW_TEXTS.warn_empty_deliberation);
     raw = await client.chat(system, user, { reasoning: true });
   }
   return raw;
@@ -85,7 +85,7 @@ export async function investigate(
 ): Promise<ReviewVerdict> {
   const text = String(input.text ?? "").trim();
   if (!text) {
-    throw new ReviewError("no answer given");
+    throw new ReviewError(REVIEW_TEXTS.no_answer);
   }
   const warn = input.warn ?? ((message: string) => console.warn(message));
   const claim = claimFor(input.person);
@@ -105,7 +105,11 @@ export async function investigate(
       raw = await deliberated(client, prompt.system, user, warn);
       parsed = jsonObject(raw);
     } catch (error) {
-      throw new ReviewError(`investigation failed: ${error instanceof Error ? error.message : String(error)}`);
+      throw new ReviewError(
+        fillPrompt(REVIEW_TEXTS.investigation_failed, {
+          error: error instanceof Error ? error.message : String(error),
+        }),
+      );
     }
     const tool = String(parsed.tool ?? "").trim();
     const reasoning = client.lastReasoning ?? "";
@@ -136,7 +140,7 @@ export async function investigate(
       fillPrompt(REVIEW_TEXTS.previous_answer, { answer: raw }) +
       fillPrompt(REVIEW_TEXTS.correction, { verdict: prompt.verdict });
   }
-  throw new ReviewError("investigation did not conclude");
+  throw new ReviewError(REVIEW_TEXTS.investigation_inconclusive);
 }
 
 export function reviewMessage(result: ReviewVerdict, person: ReviewPerson): string {

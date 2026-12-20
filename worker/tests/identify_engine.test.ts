@@ -141,9 +141,9 @@ describe("the identification engine", () => {
   });
 
   it("fails loudly on a malformed answer", async () => {
-    await expect(
-      identify(new FakeChat("[]"), { item: item(), text: "x", knowledge: knowledge() }),
-    ).rejects.toBeInstanceOf(IdentificationError);
+    const failure = identify(new FakeChat("[]"), { item: item(), text: "x", knowledge: knowledge() });
+    await expect(failure).rejects.toBeInstanceOf(IdentificationError);
+    await expect(failure).rejects.toThrow("identification failed:");
   });
 
   it("names the document and standing knowledge in the prompt", async () => {

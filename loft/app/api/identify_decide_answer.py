@@ -10,27 +10,38 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Literal
 
-from loft.pipeline.identify.identifier_prompt import IdentifierPrompts
-from loft.pipeline.prompt_text import fill_prompt
+from loft.pipeline.shared_engine import EngineBridgeError, SharedEngine
 from loft.records.decision_basis import DecisionBasis
 
 
+@dataclass(frozen=True)
+class DecisionReceiptInput:
+    """The receipt request: the name, decision, basis and standing."""
+
+    name: str
+    decision: str
+    basis: dict[str, str] | None
+    confirmed: bool
+
+
 def receipt(name: str, decision: str, basis: DecisionBasis | None, confirmed: bool = False) -> str:
-    """The confirmation's rendered words — the receipt the family sees, in
-    the genealogist's voice, naming the consequence (fact / guess / later /
-    gone), never the statuses. ``confirmed`` is the record's own standing: a
-    person the archive already holds as a fact is never called a guess."""
-    prompts = IdentifierPrompts.load()
-    if decision in ("attested", "estimated") and confirmed:
-        return fill_prompt(prompts.receipt_already, name=name)
-    if decision == "attested":
-        return fill_prompt(prompts.receipt_attested, name=name)
-    if decision == "estimated":
-        text = (basis.text if basis is not None else "") or prompts.default_guess
-        return fill_prompt(prompts.receipt_estimated, name=name, text=text)
-    if decision == "delete":
-        return fill_prompt(prompts.receipt_delete, name=name)
-    return fill_prompt(prompts.receipt_pending, name=name)
+    """The confirmation's rendered words — the receipt the family sees, from
+    the shared identification engine (fact / guess / later / gone)."""
+    try:
+        message = SharedEngine.run(
+            "decision_receipt",
+            DecisionReceiptInput(
+                name=name,
+                decision=decision,
+                basis=basis.to_dict() if basis is not None else None,
+                confirmed=confirmed,
+            ),
+        )
+    except EngineBridgeError as error:
+        raise RuntimeError(error.message) from error
+    if not isinstance(message, str):
+        raise RuntimeError("the shared engine returned no decision receipt")
+    return message
 
 
 @dataclass(frozen=True)

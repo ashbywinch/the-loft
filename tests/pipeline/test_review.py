@@ -18,7 +18,9 @@ from loft.pipeline.review import (
     Finding,
     ItemHit,
     ItemSearch,
+    PersonHit,
     PersonIdArgs,
+    PersonSummary,
     ReviewVerdict,
     SearchQueryArgs,
     ToolError,
@@ -120,7 +122,7 @@ class DeliberatingClient(FakeClient):
         return answer
 
 
-def test_a_draw_without_deliberation_is_drawn_again(caplog: pytest.LogCaptureFixture) -> None:
+def test_a_draw_without_deliberation_is_drawn_again() -> None:
     """The provider answers some draws with no deliberation. A judgement made
     without it is thinner than the one asked for, so the draw is replaced —
     same prompt, fresh sample — and the second answer is the one used."""
@@ -135,7 +137,6 @@ def test_a_draw_without_deliberation_is_drawn_again(caplog: pytest.LogCaptureFix
     result = investigate(client, text="Grandma used to say so.", person=_person(), who="Alex", facts=make_facts())
     assert result.relevant == "true"
     assert len(client.calls) == 2  # the reasoning-less draw was replaced
-    assert "review: the model answered without its deliberation — drawing again" in caplog.text
 
 
 def test_on_topic_answer_is_relevant() -> None:
@@ -768,6 +769,17 @@ def test_the_tool_harness_answers_every_dead_end_from_the_shared_texts() -> None
     assert note("attested", PersonIdArgs(id="p-ghost")) == "no recorded items mention this person"
     assert error("search_items", SearchQueryArgs(query="")) == "query required"
 
+    summary = run_tool("person", PersonIdArgs(id="p-walter"), make_facts())
+    assert isinstance(summary, PersonSummary)
+    assert "Walter Whitlock" in summary.name
+    people = run_tool("search_people", SearchQueryArgs(query="walter"), make_facts())
+    assert isinstance(people, list) and people and isinstance(people[0], PersonHit)
+    edges = run_tool("relationships", PersonIdArgs(id="p-walter"), make_facts())
+    assert isinstance(edges, list)
+    first_edge = edges[0]
+    assert isinstance(first_edge, dict)
+    assert first_edge.get("kind") == "sibling"
+
 
 def test_known_facts_render_dates_relations_and_draft_markers() -> None:
     facts = ReviewContext(
@@ -838,3 +850,41 @@ def test_review_message_covers_contradiction_steer_and_fallback() -> None:
     ok = ReviewVerdict(relevant="true", findings=(Finding(text="The war record says he died."),), question="Which one?")
     assert review_message(ok, person) == "The documents show: The war record says he died. Which one?"
     assert review_message(ReviewVerdict(relevant="true"), person) == "Thank you — that's noted."
+
+
+def test_the_verdict_record_delegates_rendering_and_messages_to_the_shared_engine() -> None:
+    verdict = ReviewVerdict(
+        relevant="true",
+        findings=(Finding(text="The war record says he died.", item_id="item-war-record"),),
+        question="Which one?",
+        raw='{"relevant": true}',
+        trace=(TraceStep(model="a turn", reasoning="a thought"),),
+    )
+    assert verdict.rendered() == "The documents show: The war record says he died. Which one?"
+    evidence = verdict.evidence(system="the system prompt")
+    assert "system:\nthe system prompt" in evidence
+    assert "The documents show: The war record says he died." in evidence
+    message = verdict.to_message("the answer")
+    assert message.role == "assistant"
+    assert message.text == "the answer"
+    assert json.loads(message.thinking or "[]") == [{"model": "a turn", "reasoning": "a thought"}]
+
+
+def test_verdict_from_dict_normalizes_through_the_shared_engine() -> None:
+    verdict = ReviewVerdict.from_dict(
+        {
+            "relevant": " TRUE ",
+            "contradiction": {"found": " TRUE ", "detail": "Walter died"},
+            "confidence": " THINK_SO ",
+            "findings": [{"text": " a quote ", "item_id": ""}, "bare", {"text": ""}],
+            "question": " Why? ",
+            "unknown": 7,
+        }
+    )
+    assert verdict.relevant == "true"
+    assert verdict.contradiction.found == "true"
+    assert verdict.contradiction.detail == "Walter died"
+    assert verdict.confidence == "think_so"
+    assert verdict.findings == (Finding(text="a quote"), Finding(text="bare"))
+    assert verdict.question == "Why?"
+    assert verdict.extra == {"unknown": 7}

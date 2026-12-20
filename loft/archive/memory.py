@@ -36,7 +36,7 @@ from loft.archive.fact_answer import FactAnswer
 from loft.archive.pending_fact import PendingFact
 from loft.archive.question import Question
 from loft.pipeline.model.ai_client import AIClientError, json_object
-from loft.pipeline.prompt_text import IdentifierPrompts, fill_prompt
+from loft.pipeline.shared_engine import SharedEngine
 from loft.records.dated_fact import DatedFact
 from loft.records.records import Item, Person, Place
 from loft.records.ref import Ref, RefStatus
@@ -149,23 +149,11 @@ class Knowledge:
 
     def render(self) -> str:
         """Compact render of the cast/places/themes/items for the model
-        prompt."""
-        prompts = IdentifierPrompts.load()
-        lines = [prompts.knowledge_people]
-        for p in self.people:
-            line = fill_prompt(prompts.knowledge_person, id=p.id, name=p.name)
-            if p.aliases:
-                line += fill_prompt(prompts.knowledge_aliases, aliases=", ".join(p.aliases))
-            if p.dob:
-                line += fill_prompt(prompts.knowledge_born, date=p.dob.date)
-            lines.append(line)
-        lines.append(prompts.knowledge_places)
-        lines += [fill_prompt(prompts.knowledge_place, id=pl.id, name=pl.name) for pl in self.places]
-        lines.append(prompts.knowledge_themes)
-        lines += [fill_prompt(prompts.knowledge_theme, id=t.id, title=t.title) for t in self.themes]
-        lines.append(prompts.knowledge_artifacts)
-        lines += [fill_prompt(prompts.knowledge_artifact, id=it.id, title=it.title, type=it.type) for it in self.items]
-        return "\n".join(lines)
+        prompt, from the shared identification engine."""
+        result = SharedEngine.run("knowledge_render", {"knowledge": self})
+        if not isinstance(result, str):
+            raise ValueError("the shared engine returned no knowledge rendering")
+        return result
 
     @staticmethod
     def _is_named(person: Person, wanted: str) -> bool:

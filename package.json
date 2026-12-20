@@ -8,7 +8,9 @@
     "node": ">=20"
   },
   "scripts": {
-    "build": "esbuild app/entry.js --bundle --format=esm --splitting --minify --outdir=app/dist --entry-names=boot --chunk-names='chunk-[hash]'",
+    "build": "npm run build:app && npm run build:engine",
+    "build:app": "esbuild app/entry.js --bundle --format=esm --splitting --minify --outdir=app/dist --entry-names=boot --chunk-names='chunk-[hash]'",
+    "build:engine": "esbuild worker/src/engine_bridge.ts --bundle --format=esm --platform=node --outfile=worker/dist/engine_bridge.js",
     "lint": "eslint app",
     "typecheck": "tsc -p worker/tsconfig.json && tsc -p worker/tsconfig.evals.json",
     "test": "vitest run",

@@ -144,7 +144,7 @@ def investigate(
     raw_verdict = result.get("verdict")
     if not isinstance(raw_verdict, dict):
         raise ElicitationError("the shared engine returned no verdict")
-    return ReviewVerdict.from_dict(raw_verdict)
+    return ReviewVerdict.from_normalized(raw_verdict)
 
 
 def _tool_result(tool: str, raw: Any) -> ToolResult:

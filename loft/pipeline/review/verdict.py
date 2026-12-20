@@ -82,6 +82,11 @@ class ReviewVerdict:
             raise RuntimeError(error.message) from error
         if not isinstance(result, Mapping):
             raise RuntimeError("the shared engine returned no verdict record")
+        return cls.from_normalized(result)
+
+    @classmethod
+    def from_normalized(cls, result: Mapping[str, Any]) -> ReviewVerdict:
+        """The typed verdict from a verdict the shared engine already normalized."""
         contradiction = result.get("contradiction")
         raw_findings = result.get("findings")
         raw_trace = result.get("trace")

@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
-from typing import Any, Protocol, cast
+from typing import Any, Protocol
 
 from loft.archive.memory import ElicitationError
 from loft.pipeline.review.item_hit import ItemHit
@@ -155,15 +155,17 @@ def _tool_result(tool: str, raw: Any) -> ToolResult:
             return ToolNote.from_dict(raw)
         if tool == "person":
             return PersonSummary.from_dict(raw)
-        return cast(ToolResult, raw)
+        raise RuntimeError(f"the shared engine returned an unexpected {tool} result: {raw!r}")
     if isinstance(raw, list):
-        entries = [entry for entry in raw if isinstance(entry, dict)]
+        entries: list[dict[str, Any]] = [entry for entry in raw if isinstance(entry, dict)]
         if tool == "search_people":
             return [PersonHit.from_dict(entry) for entry in entries]
         if tool in ("attested", "search_items"):
             return [ItemHit.from_dict(entry) for entry in entries]
-        return cast(list[ToolEntry], entries)
-    return raw
+        edges: list[ToolEntry] = []
+        edges.extend(entries)
+        return edges
+    raise RuntimeError(f"the shared engine returned an unexpected {tool} result: {raw!r}")
 
 
 def run_tool(tool: str, args: Any | None, facts: ReviewContext) -> ToolResult:

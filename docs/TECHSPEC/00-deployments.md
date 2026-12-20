@@ -9,7 +9,7 @@ we operate runs off-site; the remote backend is a serverless function.
 
 | Deployment | Runs | Owns |
 |---|---|---|
-| **Local archive service** (laptop) | `loft serve` — FastAPI, `LiveStore`, the write seam, Google auth | the SQLite database, the archive/LAN API, command apply; **not a front end or model host** |
+| **Local archive service** (laptop) | `loft serve` — FastAPI, `LiveStore`, the write seam, Google auth, the shared TS engine via the Node bridge | the SQLite database, the archive/LAN API, command apply, LAN chat/identify; **not a second engine** |
 | **Local OS daemon** (laptop) | `loft work --watch`, `loft sync`, `loft export` | scan pickup, the pipeline, the outbox drain, the nightly human archive and operational backup |
 | **Remote static web app** (Cloudflare Pages) | HTML/JS/CSS; the one front end; reads the read model from R2 | browse, the review surface, chat; writes commands to the backend; **no server code** |
 | **Remote backend app** (Cloudflare Worker + D1) | one small API: Google OAuth, chat/identify/re-read, command outbox | the working state and the model calls; **no server to operate** |
@@ -108,18 +108,19 @@ The remote app's data is published to **R2**, served through **one origin**:
   the laptop is on.
 - **Never:** originals, the event log, the operational tables.
 
-**The model engine is one TS implementation on the Worker.** The remote
-review, identify and re-read engine lives in `worker/src/review/`,
-`worker/src/identify/` and `worker/src/reread/`; the Worker runs it for every
-remote chat/identify/re-read request against the published release and D1.
-The static app is one front end and calls those routes directly on the remote
-site — there is no local front end implementation and no Node bridge. The
-laptop's Python service is the archive writer, pipeline and sync host (SQLite,
-command apply, transcript mirror); its LAN identification and import-review
-routes use the ported Python passes under `loft/pipeline/identify/` and
-`loft/pipeline/review/`, reading the same shared prompt JSON. The old Python
-review eval suite remains deleted; the Worker's TypeScript tests and evals are
-the review oracle, with the ported LAN server scenarios.
+**The model engine is one TS implementation.** The review, identify and
+re-read engine lives in `worker/src/review/`, `worker/src/identify/` and
+`worker/src/reread/`; the Worker runs it for remote requests against the
+published release and D1. The laptop's local service runs the same bundled
+modules for LAN requests through the Node bridge (`worker/src/engine_bridge.ts`
+→ `worker/dist/engine_bridge.js`) against live facts and local sessions, with
+the Python model transport as a callback. The Python modules under
+`loft/pipeline/identify/` and `loft/pipeline/review/` are facades and wire
+records over that engine, not a second implementation; the prompt text lives
+once in the shared JSON files. The old Python eval routines remain deleted and
+the Worker's TypeScript tests and evals are the review oracle; the restored
+Python review/identify unit suites exercise the shared engine through the
+facade.
 
 ## Images
 

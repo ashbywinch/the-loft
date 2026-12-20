@@ -7,7 +7,7 @@ export interface ChatOptions {
 }
 
 export interface ModelChatClient {
-  readonly lastReasoning: string;
+  readonly lastReasoning: string | null | undefined;
   chat(system: string, user: string, options?: ChatOptions): Promise<string>;
 }
 

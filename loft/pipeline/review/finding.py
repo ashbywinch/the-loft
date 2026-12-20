@@ -28,7 +28,11 @@ class Finding:
         shorthand for a finding with no document."""
         if isinstance(raw, str):
             return cls(text=raw.strip())
-        return cls(text=str(raw.get("text", "")).strip(), item_id=str(raw.get("item_id", "")).strip() or None)
+        item_id = raw.get("item_id")
+        return cls(
+            text=str(raw.get("text", "")).strip(),
+            item_id=str(item_id).strip() if item_id is not None and str(item_id).strip() else None,
+        )
 
     def to_dict(self) -> dict[str, Any]:
         """The finding as its wire record — the document id is present even

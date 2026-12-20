@@ -2,8 +2,9 @@
 
 import { jsonObject } from "../json_object";
 import { ModelChatClient } from "../model_client";
+import { fillPrompt } from "../prompt_text";
 import { surfacingQuote } from "./surfacing";
-import { IDENTIFIER_SYSTEM_PROMPT } from "./identifier_prompt";
+import { IDENTIFIER_SYSTEM_PROMPT, IDENTIFIER_TEXTS } from "./identifier_prompt";
 import { Knowledge, RecordMap } from "./knowledge";
 
 export class IdentificationError extends Error {}
@@ -169,7 +170,11 @@ export class Identifier {
     try {
       parsed = jsonObject(await client.chat(Identifier.SYSTEM, this.context()));
     } catch (error) {
-      throw new IdentificationError(`identification failed: ${error instanceof Error ? error.message : String(error)}`);
+      throw new IdentificationError(
+        fillPrompt(IDENTIFIER_TEXTS.identification_failed, {
+          error: error instanceof Error ? error.message : String(error),
+        }),
+      );
     }
     const mentions = [...Mention.fromList(parsed.people, "person"), ...Mention.fromList(parsed.places, "place")];
     const people = new Map<string, RecordMap>();
@@ -196,9 +201,12 @@ export class Identifier {
 
   private context(): string {
     return [
-      `The document: ${this.item.title || this.item.id} (${this.item.date ?? ""}).`,
-      "Standing knowledge:\n" + this.knowledge.render(),
-      "The document's text, verbatim:\n" + this.text,
+      fillPrompt(IDENTIFIER_TEXTS.document_line, {
+        title: this.item.title || this.item.id,
+        date: this.item.date ?? "",
+      }),
+      fillPrompt(IDENTIFIER_TEXTS.standing_knowledge, { knowledge: this.knowledge.render() }),
+      fillPrompt(IDENTIFIER_TEXTS.document_text, { text: this.text }),
     ].join("\n\n");
   }
 
@@ -212,7 +220,7 @@ export class Identifier {
       name: mention.name,
       aliases: [],
       years: "—",
-      relation: `Mentioned in ${this.item.title || this.item.id}`,
+      relation: fillPrompt(IDENTIFIER_TEXTS.relation_mentioned, { title: this.item.title || this.item.id }),
       bio: "",
       status: "proposed",
       basis: this.basis(quote),
@@ -227,7 +235,7 @@ export class Identifier {
     return {
       id: this.uniqueId("pl", slug(mention.name)),
       name: mention.name,
-      note: `Mentioned in ${this.item.title || this.item.id} — location unknown.`,
+      note: fillPrompt(IDENTIFIER_TEXTS.place_mentioned, { title: this.item.title || this.item.id }),
       precision: "",
       lat: null,
       lng: null,
@@ -253,7 +261,7 @@ export class Identifier {
   }
 
   private basis(quote: string): Record<string, string> {
-    return { text: quote, by: "the document", when: this.item.date ?? "" };
+    return { text: quote, by: IDENTIFIER_TEXTS.basis_by, when: this.item.date ?? "" };
   }
 
   private uniqueId(prefix: string, name: string): string {

@@ -160,7 +160,13 @@ Do not call a failed eval a flaky model. The check is wrong: the prompt, the
 scenario, the guard, the framework, or the client's handling. A run that never
 reached the model — a transport failure, a cache hit — is not a verdict.
 
-- **Diagnose the misunderstanding before editing the prompt.** Read the full
+- **Get the user's permission before editing prompt text.** A red eval
+  identifies a prompt defect; it is not permission to edit the prompt. Diagnose
+  from the run and report the cause and the proposed prompt change. Do not edit
+  prompt modules, prompt JSON or shared prompt text until the user explicitly
+  approves that change. Asking for approval is not asking them to choose among
+  re-running, sampling, weakening or moving the gate.
+- **Diagnose the misunderstanding before proposing the prompt change.** Read the full
   prompt and the model's reasoning from the failed run. Find the context or
   distinction the model did not understand, so it could not reach the answer
   without a rule. Fix that gap. Do not add a sentence for each failure: a
@@ -187,7 +193,8 @@ more runs only choose which error ships.
 | Sample n-of-m or best-of-k | it votes on a defect |
 | Weaken or delete the assertion | it hides the defect |
 | Move the eval off the required check | the gate becomes decorative |
-| Ask the user to choose between re-running, sampling, weakening, or moving the gate | fix the prompt instead |
+| Ask the user to choose between re-running, sampling, weakening, or moving the gate | fix the prompt instead — with the user's permission |
+| Edit prompt text without the user's explicit approval | a prompt change is the user's decision; diagnose it and ask |
 
 After you change the prompt or scenario, run the eval once. A failed run is
 never re-run unchanged: the fix is what the next run measures.

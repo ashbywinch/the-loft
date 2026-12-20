@@ -1,5 +1,8 @@
 /** The standing archive the identification pass resolves mentions against. */
 
+import { fillPrompt } from "../prompt_text";
+import { IDENTIFIER_TEXTS } from "./identifier_prompt";
+
 export interface RecordMap {
   [key: string]: unknown;
 }
@@ -57,30 +60,51 @@ export class Knowledge {
   }
 
   render(): string {
-    const lines = ["People:"];
+    const lines = [IDENTIFIER_TEXTS.knowledge_people];
     for (const person of this.people) {
-      const info = [`  ${String(person.id ?? "")} — ${String(person.name ?? "")}`];
+      let line = fillPrompt(IDENTIFIER_TEXTS.knowledge_person, {
+        id: String(person.id ?? ""),
+        name: String(person.name ?? ""),
+      });
       const aliases = Array.isArray(person.aliases) ? person.aliases.map(String) : [];
       if (aliases.length) {
-        info.push(`(aliases: ${aliases.join(", ")})`);
+        line += fillPrompt(IDENTIFIER_TEXTS.knowledge_aliases, { aliases: aliases.join(", ") });
       }
       const dob =
         person.dob !== null && typeof person.dob === "object" && !Array.isArray(person.dob)
           ? (person.dob as Record<string, unknown>).date
           : null;
       if (dob) {
-        info.push(`(born ${String(dob)})`);
+        line += fillPrompt(IDENTIFIER_TEXTS.knowledge_born, { date: String(dob) });
       }
-      lines.push(info.join(" "));
+      lines.push(line);
     }
-    lines.push("Places:");
-    lines.push(...this.places.map((place) => `  ${String(place.id ?? "")} — ${String(place.name ?? "")}`));
-    lines.push("Themes:");
-    lines.push(...this.themes.map((theme) => `  ${String(theme.id ?? "")} — ${String(theme.title ?? "")}`));
-    lines.push("Artifacts:");
+    lines.push(IDENTIFIER_TEXTS.knowledge_places);
     lines.push(
-      ...this.items.map(
-        (item) => `  ${String(item.id ?? "")} — ${String(item.title ?? "")} (${String(item.type ?? "")})`,
+      ...this.places.map((place) =>
+        fillPrompt(IDENTIFIER_TEXTS.knowledge_place, {
+          id: String(place.id ?? ""),
+          name: String(place.name ?? ""),
+        }),
+      ),
+    );
+    lines.push(IDENTIFIER_TEXTS.knowledge_themes);
+    lines.push(
+      ...this.themes.map((theme) =>
+        fillPrompt(IDENTIFIER_TEXTS.knowledge_theme, {
+          id: String(theme.id ?? ""),
+          title: String(theme.title ?? ""),
+        }),
+      ),
+    );
+    lines.push(IDENTIFIER_TEXTS.knowledge_artifacts);
+    lines.push(
+      ...this.items.map((item) =>
+        fillPrompt(IDENTIFIER_TEXTS.knowledge_artifact, {
+          id: String(item.id ?? ""),
+          title: String(item.title ?? ""),
+          type: String(item.type ?? ""),
+        }),
       ),
     );
     return lines.join("\n");

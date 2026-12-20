@@ -1,8 +1,10 @@
 /** One review turn's verdict: relevance, contradiction, confidence, findings and the next question. */
 
+import { fillPrompt } from "../prompt_text";
 import { Contradiction } from "./contradiction";
 import { Finding } from "./finding";
 import { ReviewMessage, renderHistory } from "./message";
+import { REVIEW_TEXTS } from "./prompt_text";
 import { TraceStep } from "./trace_step";
 import type { TraceStepDict } from "./trace_step";
 
@@ -95,7 +97,7 @@ export class ReviewVerdict {
   rendered(): string {
     const parts: string[] = [];
     if (this.findings.length) {
-      parts.push(`The documents show: ${this.findings.map((finding) => finding.text).join(" ")}`);
+      parts.push(REVIEW_TEXTS.documents_show + this.findings.map((finding) => finding.text).join(" "));
     }
     if (this.question) {
       parts.push(this.question);
@@ -131,10 +133,10 @@ export class ReviewVerdict {
   evidence(system = ""): string {
     const parts: string[] = [];
     if (system) {
-      parts.push(`system:\n${system}`);
+      parts.push(fillPrompt(REVIEW_TEXTS.evidence_system, { system }));
     }
-    parts.push(`prompt:\n${this.finalPrompt || this.prompt}`);
-    parts.push(`answer:\n${renderHistory([this.toMessage(this.rendered())])}`);
+    parts.push(fillPrompt(REVIEW_TEXTS.evidence_prompt, { prompt: this.finalPrompt || this.prompt }));
+    parts.push(fillPrompt(REVIEW_TEXTS.evidence_answer, { answer: renderHistory([this.toMessage(this.rendered())]) }));
     return parts.join("\n\n");
   }
 

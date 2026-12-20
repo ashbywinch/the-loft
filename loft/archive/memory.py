@@ -36,6 +36,7 @@ from loft.archive.fact_answer import FactAnswer
 from loft.archive.pending_fact import PendingFact
 from loft.archive.question import Question
 from loft.pipeline.model.ai_client import AIClientError, json_object
+from loft.pipeline.shared_engine import SharedEngine
 from loft.records.dated_fact import DatedFact
 from loft.records.records import Item, Person, Place
 from loft.records.ref import Ref, RefStatus
@@ -148,22 +149,11 @@ class Knowledge:
 
     def render(self) -> str:
         """Compact render of the cast/places/themes/items for the model
-        prompt."""
-        lines = ["People:"]
-        for p in self.people:
-            info = [f"  {p.id} — {p.name}"]
-            if p.aliases:
-                info.append(f"(aliases: {', '.join(p.aliases)})")
-            if p.dob:
-                info.append(f"(born {p.dob.date})")
-            lines.append(" ".join(info))
-        lines.append("Places:")
-        lines += [f"  {pl.id} — {pl.name}" for pl in self.places]
-        lines.append("Themes:")
-        lines += [f"  {t.id} — {t.title}" for t in self.themes]
-        lines.append("Artifacts:")
-        lines += [f"  {it.id} — {it.title} ({it.type})" for it in self.items]
-        return "\n".join(lines)
+        prompt, from the shared identification engine."""
+        result = SharedEngine.run("knowledge_render", {"knowledge": self})
+        if not isinstance(result, str):
+            raise ValueError("the shared engine returned no knowledge rendering")
+        return result
 
     @staticmethod
     def _is_named(person: Person, wanted: str) -> bool:

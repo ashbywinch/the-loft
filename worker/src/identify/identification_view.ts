@@ -6,6 +6,8 @@
  */
 
 import type { PendingCommand } from "../command_store";
+import { fillPrompt } from "../prompt_text";
+import { IDENTIFIER_TEXTS } from "./identifier_prompt";
 import { Claim, DocumentClaims, DocumentRecords } from "./document_claims";
 import type { DocumentRecord } from "./document_claims";
 
@@ -322,17 +324,17 @@ export function decisionReceipt(
   confirmed: boolean,
 ): string {
   if ((decision === "attested" || decision === "estimated") && confirmed) {
-    return `Done — ${name} is already recorded as a fact.`;
+    return fillPrompt(IDENTIFIER_TEXTS.receipt_already, { name });
   }
   if (decision === "attested") {
-    return `Done — ${name} is recorded as a fact.`;
+    return fillPrompt(IDENTIFIER_TEXTS.receipt_attested, { name });
   }
   if (decision === "estimated") {
-    const text = basis?.text || "a guess";
-    return `Done — I've recorded ${name} as a guess: '${text}'.`;
+    const text = basis?.text || IDENTIFIER_TEXTS.default_guess;
+    return fillPrompt(IDENTIFIER_TEXTS.receipt_estimated, { name, text });
   }
   if (decision === "delete") {
-    return `Done — ${name} is not recorded after all.`;
+    return fillPrompt(IDENTIFIER_TEXTS.receipt_delete, { name });
   }
-  return `${name} stays for later — we can pick it up then.`;
+  return fillPrompt(IDENTIFIER_TEXTS.receipt_pending, { name });
 }

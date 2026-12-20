@@ -10,24 +10,38 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Literal
 
+from loft.pipeline.shared_engine import EngineBridgeError, SharedEngine
 from loft.records.decision_basis import DecisionBasis
 
 
+@dataclass(frozen=True)
+class DecisionReceiptInput:
+    """The receipt request: the name, decision, basis and standing."""
+
+    name: str
+    decision: str
+    basis: dict[str, str] | None
+    confirmed: bool
+
+
 def receipt(name: str, decision: str, basis: DecisionBasis | None, confirmed: bool = False) -> str:
-    """The confirmation's rendered words — the receipt the family sees, in
-    the genealogist's voice, naming the consequence (fact / guess / later /
-    gone), never the statuses. ``confirmed`` is the record's own standing: a
-    person the archive already holds as a fact is never called a guess."""
-    if decision in ("attested", "estimated") and confirmed:
-        return f"Done — {name} is already recorded as a fact."
-    if decision == "attested":
-        return f"Done — {name} is recorded as a fact."
-    if decision == "estimated":
-        text = (basis.text if basis is not None else "") or "a guess"
-        return f"Done — I've recorded {name} as a guess: '{text}'."
-    if decision == "delete":
-        return f"Done — {name} is not recorded after all."
-    return f"{name} stays for later — we can pick it up then."
+    """The confirmation's rendered words — the receipt the family sees, from
+    the shared identification engine (fact / guess / later / gone)."""
+    try:
+        message = SharedEngine.run(
+            "decision_receipt",
+            DecisionReceiptInput(
+                name=name,
+                decision=decision,
+                basis=basis.to_dict() if basis is not None else None,
+                confirmed=confirmed,
+            ),
+        )
+    except EngineBridgeError as error:
+        raise RuntimeError(error.message) from error
+    if not isinstance(message, str):
+        raise RuntimeError("the shared engine returned no decision receipt")
+    return message
 
 
 @dataclass(frozen=True)

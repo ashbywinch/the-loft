@@ -141,7 +141,42 @@ describe("the review engine", () => {
     expect(user.endsWith("The answer under review is the LAST [family] line:\n[family] Grandma said so.")).toBe(true);
   });
 
+  it("renders the optional fact suffixes and the draft marker", () => {
+    const facts = new ReviewContext({
+      people: [
+        new ReviewPerson({
+          id: "p-walter",
+          name: "Walter Whitlock",
+          status: "proposed",
+          relation: "brother of Pearl",
+          dob: { date: "1895-01-02", precision: "exact" },
+          dod: { date: "1916-09-15", precision: "exact" },
+        }),
+      ],
+      items: [
+        new ReviewItem({
+          id: "item-draft",
+          title: "A draft letter",
+          story: "A machine-read sentence still being checked.",
+          transcriptionStatus: "draft",
+        }),
+      ],
+    });
+    const user = reviewUser({
+      who: "Alex",
+      claim: "whether Walter Whitlock was related to the family",
+      facts,
+      conversation: "[family] Grandma said so.",
+    });
+    expect(user).toContain("(status: proposed)");
+    expect(user).toContain("(born 1895-01-02)");
+    expect(user).toContain("(died 1916-09-15)");
+    expect(user).toContain("(relation: brother of Pearl)");
+    expect(user).toContain("A draft letter (DRAFT TRANSCRIPTION — machine-read, unverified): A machine-read sentence");
+  });
+
   it("draws a verdict without deliberation again", async () => {
+    const warnings: string[] = [];
     const client = new DeliberatingClient(
       [
         '{"relevant": false, "contradiction": {"found": false, "detail": ""}, "confidence": "dont_know"}',
@@ -154,9 +189,27 @@ describe("the review engine", () => {
       person: person(),
       who: "Alex",
       facts: makeFacts(),
+      warn: (message) => warnings.push(message),
     });
     expect(result.relevant).toBe("true");
     expect(client.calls).toHaveLength(2);
+    expect(warnings).toContain("review: the model answered without its deliberation — drawing again");
+  });
+
+  it("reports a client that exposes no deliberation", async () => {
+    const warnings: string[] = [];
+    const client = new FakeClient([
+      '{"relevant": true, "contradiction": {"found": false, "detail": ""}, "confidence": "think_so", "note": "Grandma used to say so.", "findings": []}',
+    ]);
+    Object.defineProperty(client, "lastReasoning", { get: () => undefined });
+    await investigate(client, {
+      text: "Grandma used to say so.",
+      person: person(),
+      who: "Alex",
+      facts: makeFacts(),
+      warn: (message) => warnings.push(message),
+    });
+    expect(warnings).toContain("review: this client reports no deliberation — a surface answer cannot be told apart");
   });
 
   it("reads an on-topic answer as relevant with the exact claim and attested facts", async () => {
@@ -326,14 +379,29 @@ describe("the review engine", () => {
     ]);
     await expect(
       investigate(client, { text: "I think so.", person: person(), who: "Alex", facts: makeFacts() }),
-    ).rejects.toBeInstanceOf(ReviewError);
+    ).rejects.toThrow("investigation did not conclude");
     expect(client.calls).toHaveLength(9);
   });
 
   it("fails loudly on empty text", async () => {
     await expect(
       investigate(new FakeClient([]), { text: "  ", person: person(), who: "Alex", facts: makeFacts() }),
+    ).rejects.toThrow("no answer given");
+  });
+
+  it("wraps a client failure with the shared investigation prefix", async () => {
+    class FailingClient implements ModelChatClient {
+      lastReasoning = "";
+      async chat(): Promise<string> {
+        throw new Error("boom");
+      }
+    }
+    await expect(
+      investigate(new FailingClient(), { text: "I think so.", person: person(), who: "Alex", facts: makeFacts() }),
     ).rejects.toBeInstanceOf(ReviewError);
+    await expect(
+      investigate(new FailingClient(), { text: "I think so.", person: person(), who: "Alex", facts: makeFacts() }),
+    ).rejects.toThrow("investigation failed: boom");
   });
 
   it("sees the whole conversation including its own reasoning", async () => {
@@ -753,5 +821,19 @@ describe("the review search tools", () => {
     expect(index.search("jose")).toEqual(["jose"]);
     const plain = new ItemSearch([new ReviewItem({ id: "plain", title: "Jose's letter", story: "A note from Jose." })]);
     expect(plain.search("josé")).toEqual(["plain"]);
+  });
+
+  it("answers every dead end from the shared texts", () => {
+    const facts = searchFacts();
+    const result = (value: unknown): Record<string, string> => value as Record<string, string>;
+    expect(result(runTool("delete_person", null, facts))).toEqual({ error: "unknown tool delete_person" });
+    expect(result(runTool("search_people", { query: "" }, facts))).toEqual({ error: "query required" });
+    expect(result(runTool("search_people", { query: "nowhere" }, facts))).toEqual({ note: "no matches" });
+    expect(result(runTool("person", { id: "p-ghost" }, facts))).toEqual({ error: "no person p-ghost" });
+    expect(result(runTool("relationships", { id: "p-ghost" }, facts))).toEqual({ note: "no recorded relationships" });
+    expect(result(runTool("attested", { id: "p-ghost" }, facts))).toEqual({
+      note: "no recorded items mention this person",
+    });
+    expect(result(runTool("search_items", { query: "" }, facts))).toEqual({ error: "query required" });
   });
 });

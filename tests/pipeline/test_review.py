@@ -1,7 +1,7 @@
-"""Tests for the import-review investigation (user: the review never
+"""Tests for the import-review investigation: the review never
 invents relationships — the model may dig into the reviewer's statement
 with the read-only archive tools, then return the verdict; the reviewer's
-own words are recorded verbatim or nothing is).
+own words are recorded verbatim or nothing is.
 """
 
 from __future__ import annotations
@@ -193,7 +193,6 @@ def test_facts_ledger_deduplicates_and_sits_last() -> None:
     assert "No more tool calls" not in final_user  # never hit the tool-call cap
     # the ledger boundary is in the descriptor: an index, not a new
     # evidence class — a document the tools surfaced is still a finding
-    # (the 2026-10-02 dig-flow regression: the verdict suppressed the
     user_flat = " ".join(client.calls[0][1].split())
     assert "only an INDEX of the tool results" in user_flat
     assert "a document the tools surfaced is STILL a finding to report even when the ledger lists it" in user_flat
@@ -202,8 +201,7 @@ def test_facts_ledger_deduplicates_and_sits_last() -> None:
 
 def test_ledger_survives_unserializable_tool_results() -> None:
     """A tool result that json cannot serialize must not crash the
-    investigation — the ledger falls back to the repr (review-bot
-    finding on PR #62)."""
+    investigation — the ledger falls back to the repr."""
 
     class Exotic:
         name = "not-json"
@@ -231,7 +229,7 @@ def test_the_question_schema_speaks_to_the_family_never_the_system() -> None:
 
 
 def test_contradiction_with_the_attested_facts_is_flagged() -> None:
-    """The wrong-person-for-the-attested-event shape (user): the reviewer
+    """The wrong-person-for-the-attested-event shape: the reviewer
     names the wrong person for an attested event — the check must surface
     the attested fact so the chat can resolve it before confirming."""
     client = FakeClient(
@@ -254,8 +252,7 @@ def test_contradiction_with_the_attested_facts_is_flagged() -> None:
 
 
 def test_the_model_can_dig_with_the_tools_and_reports_findings() -> None:
-    """The ad-hoc digging conversation through the app (2026-08-09, user): the
-    statement carries a lead; the model calls the read-only tools, the
+    """The digging conversation: the statement carries a lead; the model calls the read-only tools, the
     harness executes them, and the verdict carries the findings."""
     client = FakeClient(
         [
@@ -336,8 +333,8 @@ def test_empty_text_fails_loudly() -> None:
 
 
 def test_the_model_sees_the_whole_conversation_including_its_own_reasoning() -> None:
-    """(user): the flow misunderstands when the model cannot see that an
-    answer is re-answering an earlier question — the history (the family's
+    """The flow sees an answer that re-answers an earlier question: the
+    model cannot see the history otherwise; — the history (the family's
     words AND the assistant's previous reasoning, verbatim) is part of every
     investigation."""
     client = FakeClient(
@@ -394,9 +391,7 @@ def test_the_prompt_names_the_reviewer_once_and_marks_the_answer_under_review() 
 
 
 def test_the_history_goes_back_verbatim_byte_for_byte() -> None:
-    """(user: 'does the exact same text really go back to the model? —
-    makes it cheaper if so, because of caching'): the rendered history is
-    the messages unmodified — quotes, apostrophes, unicode — so the
+    """The rendered history is the messages unmodified — quotes, apostrophes, unicode — so the
     model's prompt-cache can reuse the stable prefix."""
     history = (
         Message(role="user", text="I said: \"hello\" — it's exact, with 'quotes' and a café.", when="2026-08-09"),
@@ -436,8 +431,7 @@ def test_the_prompt_states_the_persona_aim_rather_than_forbidding_words() -> Non
 
 
 def test_the_previous_prompt_is_the_current_prompts_prefix() -> None:
-    """The caching property (user: 'the exact same text goes back… cheaper
-    if so, because of caching'): the conversation renders uniformly and
+    """The caching property: the conversation renders uniformly and
     sits last, so the previous prompt's exact text is the current prompt's
     prefix — the model's prompt-cache reuses the whole thing."""
     client = FakeClient(
@@ -453,7 +447,7 @@ def test_the_previous_prompt_is_the_current_prompts_prefix() -> None:
 
     history = (
         Message(role="user", text="first", when=""),
-        Message(role="assistant", text="Did Mum tell you?", when="", thinking=client.calls[0][0]),
+        Message(role="assistant", text="Did Mum tell you?", when="", thinking='{"relevant": true}'),
     )
     investigate(client, text="second", person=_person(), who="Alex", facts=make_facts(), history=history)
     second_prompt = client.calls[1][1]
@@ -462,8 +456,7 @@ def test_the_previous_prompt_is_the_current_prompts_prefix() -> None:
 
 
 def test_the_tool_calls_are_logged_in_the_trace_and_fed_back() -> None:
-    """(user: 'why would that stop you logging them correctly?' — nothing
-    does: the tool calls and their deterministic results are part of the
+    """Nothing is lost: the tool calls and their deterministic results are part of the
     model's reasoning, logged verbatim in the trace, and the next
     investigation sees them in its history)."""
     client = FakeClient(
@@ -501,7 +494,7 @@ def test_the_tool_calls_are_logged_in_the_trace_and_fed_back() -> None:
 
 
 def test_the_off_topic_steer_names_the_topic_never_the_reasoning() -> None:
-    """(user): the steer is the genealogist's return to the claim — it names
+    """The steer is the genealogist's return to the claim — it names
     the topic the answer was about (the note, when it is the topic) and
     never the model's internal reasoning. The reasoning-shaped note would
     read as nonsense; the eval's persona guard catches it at the write
@@ -518,9 +511,7 @@ def test_the_off_topic_steer_names_the_topic_never_the_reasoning() -> None:
 
 
 def test_the_attested_tool_returns_the_sentence_that_mentions_the_person() -> None:
-    """(user: "extremely bad at identifying the relevant part of the
-    document to quote when explaining the attestation"): the attested tool
-    returns the sentences that MENTION the person — the quotable
+    """The attested tool returns the sentences that MENTION the person — the quotable
     attestation — never the document's opening. The model can only quote
     what the tools surface, so the relevant part must be what they surface."""
     facts = make_facts()
@@ -543,9 +534,7 @@ def test_the_attested_tool_returns_the_sentence_that_mentions_the_person() -> No
 
 
 def test_a_partial_answer_is_fed_back_verbatim_on_the_correction() -> None:
-    """(user: "how can it be that you wrote comprehensive evals to make sure
-    our transcript went back verbatim, and now you've found that things were
-    missing"): the transcript-going-back principle has a second surface —
+    """The transcript-going-back principle has a second surface —
     INSIDE an investigation, when the harness re-prompts after a partial
     response, the model's own words must go back too. The correction feeds
     the previous answer back verbatim."""

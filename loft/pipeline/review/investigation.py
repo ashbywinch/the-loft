@@ -107,7 +107,7 @@ def _known_facts(facts: ReviewContext) -> str:
     return "\n".join(lines)
 
 
-def _facts_ledger(trace: Sequence[TraceStep], limit: int = 400) -> str:
+def facts_ledger(trace: Sequence[TraceStep], limit: int = 400) -> str:
     """The deduplicated facts ledger — one line per (tool, args), last
     value wins — placed at the END of the prompt so the model consults
     what it already gathered instead of re-deriving or re-querying it.
@@ -533,7 +533,7 @@ def investigate(
             # has instead of re-deriving it or debating further queries
             user += (
                 "\n\nFacts already gathered (deduplicated, last value wins — "
-                "consult this, never re-fetch a fact you have):\n" + _facts_ledger(trace)
+                "consult this, never re-fetch a fact you have):\n" + facts_ledger(trace)
             )
             continue
         trace.append(TraceStep(model=raw, reasoning=reasoning))

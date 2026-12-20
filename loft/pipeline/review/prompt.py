@@ -23,15 +23,16 @@ class ReviewPrompts:
     tools: str
 
     @classmethod
-    def load(cls) -> ReviewPrompts:
+    def load(cls, path: Path | None = None) -> ReviewPrompts:
         """The prompt texts, failing loudly on a missing or malformed file."""
-        raw = json.loads(cls._PATH.read_text(encoding="utf-8"))
+        target = path or cls._PATH
+        raw = json.loads(target.read_text(encoding="utf-8"))
         if not isinstance(raw, dict):
-            raise ValueError(f"{cls._PATH.name} must hold a JSON object")
+            raise ValueError(f"{target.name} must hold a JSON object")
         fields: dict[str, str] = {}
         for key in ("system", "verdict", "tools"):
             value = raw.get(key)
             if not isinstance(value, str) or not value:
-                raise ValueError(f"{cls._PATH.name} is missing the prompt field {key!r}")
+                raise ValueError(f"{target.name} is missing the prompt field {key!r}")
             fields[key] = value
         return cls(system=fields["system"], verdict=fields["verdict"], tools=fields["tools"])

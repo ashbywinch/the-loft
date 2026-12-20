@@ -17,12 +17,13 @@ class IdentifierPrompt:
     _PATH = Path(__file__).resolve().parents[3] / "worker" / "src" / "identify" / "identifier_prompt.json"
 
     @classmethod
-    def load(cls) -> str:
+    def load(cls, path: Path | None = None) -> str:
         """The prompt text, failing loudly on a missing or malformed file."""
-        raw = json.loads(cls._PATH.read_text(encoding="utf-8"))
+        target = path or cls._PATH
+        raw = json.loads(target.read_text(encoding="utf-8"))
         if not isinstance(raw, dict):
-            raise ValueError(f"{cls._PATH.name} must hold a JSON object")
+            raise ValueError(f"{target.name} must hold a JSON object")
         value = raw.get("system")
         if not isinstance(value, str) or not value:
-            raise ValueError(f"{cls._PATH.name} is missing the prompt field 'system'")
+            raise ValueError(f"{target.name} is missing the prompt field 'system'")
         return value

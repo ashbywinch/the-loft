@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -136,7 +137,11 @@ def test_closing_a_stuck_bridge_kills_it(tmp_path: Path) -> None:
         BRIDGE = path
         CLOSE_TIMEOUT_SECONDS = 0.05
 
+        @classmethod
+        def current_process(cls) -> Any:
+            return cls._session().process
+
     assert StuckBridge.run("prompt_texts") == "ok"
-    session = StuckBridge._session()  # pyrefly: ignore[private-usage]
+    process = StuckBridge.current_process()
     StuckBridge.close()
-    assert session.process.poll() is not None
+    assert process.poll() is not None

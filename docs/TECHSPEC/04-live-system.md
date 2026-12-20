@@ -323,7 +323,9 @@ envelope; the command is the internal outbox row the Worker writes.
 | `DELETE /api/documents/{document_id}/review` | — | `document.reopen` |
 | `PATCH /api/items/{item_id}/refs/{ref_id}` | `{decision: attested\|estimated\|pending\|delete, basis?, confidence?}` (`estimated` carries `{text, by, when, note?}`; the others carry the basis/confidence pair) | `identity.decide` |
 | `PUT /api/items/{item_id}/story` | `{text}` | `item.story` |
-| `POST /api/review-sessions/{session_id}/messages` | `{text}` | the D1 session log |
+| `POST /api/review-sessions/{session_id}/start` | `{}` | — (returns the current attempt's transcript lines) |
+| `POST /api/review-sessions/{session_id}/messages` | `{text, person_id?}` for a review turn, or `{role, text}` for one app-rendered line | the D1 session log |
+| `POST /api/review-sessions/{session_id}/decisions` | `{person_id, decision: attested\|estimated\|pending\|delete, basis?}` | `review.decide` |
 | `POST /api/items/{item_id}/identify-requests` | `{}` | `item.identify` |
 | `POST /api/uploads/sign` | `{sha256, mime, size}` | — (a signed PUT URL) |
 | `POST /api/uploads` | `{sha256, mime, size}` | `asset.upload` |
@@ -336,7 +338,18 @@ is no `uploads` table and no staged outcome.
 D1 with the `Idempotency-Key` as its request key; a retry returns the existing
 row without running the model again. When the session names a person, the
 Worker runs the import-review investigation against the published facts and
-appends the assistant row (with its trace in `thinking`). `POST
+appends the assistant row (with its trace in `thinking`); with a `role` it
+records an app-rendered opening or claim without a model call. `POST
+/api/review-sessions/{session_id}/start` returns the current attempt's lines
+(the published attempt plus pending D1 lines) so a re-render never duplicates
+the transcript. `POST /api/review-sessions/{session_id}/decisions` queues the
+person determination as a `review.decide` command for the laptop's write seam,
+appends the receipt line to D1, and answers the projected person, receipt and
+remaining pending count; the laptop applies the resolution and session decision
+in one change (`loft/live/outbox/review_commands.py`). `GET /api/imports` and
+`GET /api/imports/{id}` serve the release sessions with the caller's pending
+review decisions overlaid, and `/api/people` carries the caller's pending
+item.identify proposals and review decisions. `POST
 /api/items/{item_id}/identify-requests` runs the identification pass against
 the published transcript and identity tables, then queues its proposed people
 and places as an `item.identify` command for the laptop's write seam; an
@@ -440,7 +453,7 @@ The Worker runs the model-driven flows while the laptop is off:
 
 | Flow | Context | Result |
 |---|---|---|
-| **Import-review chat** | the conversation + the published facts (objects, transcripts, identity tables); a read-only tool set (get person/place/item, search, get loft/document/transcript) | messages and decisions, queued as commands |
+| **Import-review chat** | the conversation + the published facts (objects, transcripts, identity tables); a read-only tool set (get person/place/item, search, get loft/document/transcript) | messages in the D1 session log (mirrored); decisions as `review.decide` commands |
 | **Memory-capture chat** | the narrator's page, the current draft, the published facts | messages and the memory draft/save, queued |
 | **Identify** | the document's transcript + the published identity tables; no scan | proposed people/places, queued |
 | **Remote re-read** | the reviewer's drawn lines + the published reading words; the view image; the corrected row bands | the corrected rows' text, queued as `page.reread` |
@@ -480,11 +493,11 @@ The one static front end calls the Worker's chat/identify routes on the remote
 site; there is no local front end implementation and no Node bridge. The
 laptop's Python service is the archive writer, pipeline and sync host; it
 applies queued commands and mirrors the D1 transcript. For LAN parity the
-identification pass also exists as a ported Python module under
-`loft/pipeline/identify/`, reading the same shared
-`worker/src/identify/identifier_prompt.json` and exercised by the ported
-server/open-claim scenarios. The old Python review engine, its tests and its
-evals remain deleted; the PRD review cases test the Worker engine.
+identification and review passes also exist as ported Python modules under
+`loft/pipeline/identify/` and `loft/pipeline/review/`, reading the same shared
+`worker/src/identify/identifier_prompt.json` and `worker/src/review/prompt_text.json`
+and exercised by the ported server scenarios. The old Python review evals and
+suites remain deleted; the PRD review cases test the Worker engine.
 
 ### 17.6.2 The read API
 
@@ -502,8 +515,9 @@ overlay.
 | `GET /api/pages/{id}` | the page, reading (rows, boxes, flags), correction, ticks, image URL |
 | `GET /api/items/{id}` | the item, content, refs, assets |
 | `GET /api/items/{id}/identification` | the document's identification item, records, claims and pending count, with the caller's pending overlay |
-| `GET /api/people/{id}` · `/api/places/{id}` · `/api/themes/{id}` | the identity or theme |
+| `GET /api/people/{id}` · `/api/places/{id}` · `/api/themes/{id}` | the identity or theme (people include the caller's pending proposals and decisions) |
 | `GET /api/items` · `/api/people` · `/api/places` · `/api/themes` (with `limit=&cursor=`) | the collection |
+| `GET /api/imports` · `/api/imports/{id}` | import-review sessions with the caller's pending decisions overlaid |
 | `GET /api/search?q=&limit=&cursor=` | hits from the published index |
 | `GET /api/review-sessions/{id}` · `…/messages?after=` | the session and its messages |
 | `GET /api/operations/{id}` | `pending`, `applied` or `parked` |

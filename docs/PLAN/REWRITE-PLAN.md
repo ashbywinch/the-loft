@@ -250,11 +250,11 @@ The static app is one front end codebase and calls the Worker's
 chat/identify/re-read routes on the remote site; there is no local front end
 implementation. The laptop's Python service is the archive writer, pipeline
 and sync host: it owns SQLite, applies queued commands, mirrors the D1
-transcript and keeps the LAN identify pass under `loft/pipeline/identify/`
-(sharing the Worker identifier prompt JSON and scenarios). No Node bridge
-ships in the product path. The old Python review engine, its tests and its
-evals remain deleted; the Worker's TypeScript unit tests and evals are the
-review oracle.
+transcript and keeps the LAN identification and import-review passes under
+`loft/pipeline/identify/` and `loft/pipeline/review/` (sharing the Worker
+prompt JSON and scenarios). No Node bridge ships in the product path. The old
+Python review eval suite remains deleted; the Worker's TypeScript unit tests
+and evals are the review oracle.
 
 | ID | Increment | Acceptance | Gate | State |
 |---|---|---|---|---|

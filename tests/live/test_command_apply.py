@@ -17,7 +17,7 @@ from loft.live.document_row import DocumentState
 from loft.live.outbox import CommandRequest
 from loft.live.page_row import PageState
 from loft.live.store import LiveStore
-from loft.records.records import Item, Person, Place
+from loft.records.records import Item, Person, Place, Session
 from loft.records.rows_reading import RowsReading
 
 BATCH = "b1"
@@ -311,6 +311,131 @@ def test_identity_delete_removes_the_mention_and_dismisses_an_unreferenced_propo
     assert outcome.outcome == "applied"
     assert store.items.require("story-1").people_refs == ()
     assert store.people.require("p-pending").status == "rejected"
+
+
+def test_review_decide_commits_the_person_and_session_decision(store: Any) -> None:
+    _seed(store)
+    with store.change(actor="import") as change:
+        change.reviews.save(
+            Session(
+                id="import-documents",
+                kind="import-review",
+                title="The document import",
+                status="pending",
+                attempts=(),
+            )
+        )
+    outcome = store.apply_command(
+        _command(
+            "cmd-review",
+            "review.decide",
+            "p-pending",
+            {
+                "session_id": "import-documents",
+                "person_id": "p-pending",
+                "decision": "attested",
+                "when": "2026-12-19",
+            },
+            base_version=None,
+        )
+    )
+    assert outcome.outcome == "applied"
+    person = store.people.require("p-pending")
+    assert person.status == "confirmed"
+    session = store.reviews.session("import-documents")
+    assert session is not None
+    assert session.status == "reviewed"
+    assert session.current is None
+    assert session.attempts[-1].decisions[-1].person_id == "p-pending"
+    assert session.attempts[-1].decisions[-1].decision == "attested"
+    replay = store.apply_command(
+        _command(
+            "cmd-review",
+            "review.decide",
+            "p-pending",
+            {
+                "session_id": "import-documents",
+                "person_id": "p-pending",
+                "decision": "attested",
+                "when": "2026-12-19",
+            },
+            base_version=None,
+        )
+    )
+    assert replay.outcome == "applied"
+    assert len(store.reviews.session("import-documents").attempts[-1].decisions) == 1
+
+
+def test_review_decide_completes_every_pending_session_when_no_proposal_waits(store: Any) -> None:
+    _seed(store)
+    with store.change(actor="import") as change:
+        for session_id in ("import-documents", "import-second"):
+            change.reviews.save(
+                Session(
+                    id=session_id,
+                    kind="import-review",
+                    title="The document import",
+                    status="pending",
+                    attempts=(),
+                )
+            )
+    outcome = store.apply_command(
+        _command(
+            "cmd-review-two",
+            "review.decide",
+            "p-pending",
+            {
+                "session_id": "import-documents",
+                "person_id": "p-pending",
+                "decision": "attested",
+                "when": "2026-12-19",
+            },
+            base_version=None,
+        )
+    )
+    assert outcome.outcome == "applied"
+    first = store.reviews.session("import-documents")
+    second = store.reviews.session("import-second")
+    assert first is not None and second is not None
+    assert first.status == "reviewed" and second.status == "reviewed"
+    assert [decision.person_id for decision in first.attempts[-1].decisions] == ["p-pending"]
+    assert second.attempts == ()
+
+
+def test_review_decide_records_an_estimated_person_with_its_words(store: Any) -> None:
+    _seed(store)
+    with store.change(actor="import") as change:
+        change.reviews.save(
+            Session(
+                id="import-documents",
+                kind="import-review",
+                title="The document import",
+                status="pending",
+                attempts=(),
+            )
+        )
+    basis = {"text": "Mum told me so", "by": "Aria", "when": "2026-12-19"}
+    outcome = store.apply_command(
+        _command(
+            "cmd-review-est",
+            "review.decide",
+            "p-pending",
+            {
+                "session_id": "import-documents",
+                "person_id": "p-pending",
+                "decision": "estimated",
+                "basis": basis,
+                "when": "2026-12-19",
+            },
+            base_version=None,
+        )
+    )
+    assert outcome.outcome == "applied"
+    person = store.people.require("p-pending")
+    assert person.status == "confirmed"
+    assert person.basis == {"basis": "recollection", "confidence": "possible", **basis}
+    session = store.reviews.session("import-documents")
+    assert session is not None and session.attempts[-1].decisions[-1].decision == "estimated"
 
 
 def test_document_review_confirms_and_resolves_its_claim(store: Any) -> None:

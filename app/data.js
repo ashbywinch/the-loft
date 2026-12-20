@@ -71,7 +71,7 @@ async function loadRemoteRelease() {
     fetchCollection("/api/people"),
     fetchCollection("/api/places"),
     fetchCollection("/api/themes"),
-    fetch("/api/release/imports.json", { cache: "no-cache", headers: { Accept: "application/json" } }),
+    fetch("/api/imports", { cache: "no-cache", headers: { Accept: "application/json" } }),
   ]);
   const imports = importsRes.ok ? ((await importsRes.json()).imports ?? []) : [];
   const items = itemPage.items;

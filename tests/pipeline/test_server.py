@@ -27,6 +27,7 @@ from loft.app.api.server import ServerConfig, create_server
 from loft.app.api.session_user import SessionUser
 from loft.archive.archive import Archive
 from loft.archive.import_identity import sync_from_archive
+from loft.archive.memory import ElicitationError
 from loft.live.claim_row import ClaimOpening
 from loft.live.file_store import ImmutableStoreError, MemoryStore
 from loft.live.registry import load_batch
@@ -34,7 +35,7 @@ from loft.live.store import LiveStore
 from loft.pipeline.identification import Identification
 from loft.pipeline.identify import surfacing_quote
 from loft.pipeline.sync import Outbox
-from loft.records.records import Person, Place, validate_identity
+from loft.records.records import Item, Person, Place, validate_identity
 
 
 def make_app_data(tmp_path: Path) -> Path:
@@ -1272,6 +1273,206 @@ def test_a_live_review_turn_persists_in_the_service(live_server: ServerFixture) 
     table = live_server.archive.get_identity("imports")
     assert table is not None
     assert table.imports[0].attempts[0].messages[0].text == "I think so."
+
+
+def test_text_requires_the_ai(server: ServerFixture) -> None:
+    """The free-text relevance check needs the model."""
+    _seed_pending(server)
+    status, body = server.post(
+        "/api/review/text",
+        {"session_id": "import-documents", "person_id": "p-judith", "text": "Grandma used to say so."},
+    )
+    assert status == 503  # no AI client on this server
+    assert "AI isn't configured" in body["error"]
+
+
+def test_text_requires_a_session(server: ServerFixture) -> None:
+    _seed_pending(server)
+    status, _ = server.post(
+        "/api/review/text",
+        {"session_id": "import-documents", "person_id": "p-judith", "text": "I think so."},
+        cookie="",
+    )
+    assert status == 401
+
+
+def test_text_unknown_person_404s(server: ServerFixture) -> None:
+    _seed_pending(server)
+    status, _ = server.post(
+        "/api/review/text", {"session_id": "import-documents", "person_id": "p-nope", "text": "I think so."}
+    )
+    assert status == 404
+
+
+def test_text_requires_person_and_text(server: ServerFixture) -> None:
+    _seed_pending(server)
+    status, _ = server.post(
+        "/api/review/text", {"session_id": "import-documents", "person_id": "p-judith", "text": "  "}
+    )
+    assert status == 400
+
+
+def test_review_reads_the_transcription_not_the_summary(server: ServerFixture) -> None:
+    """The review's facts carry the VERBATIM transcription — the text the
+    family sees in the claim and the item page — never the sidecar's archival
+    summary."""
+    _seed_pending(server)
+    seen: dict[str, str] = {}
+
+    class FakeChat:
+        def chat(self, system: str, user: str, *, reasoning: bool = False) -> str:  # noqa: ARG002 — the signature mirrors AIClient.chat
+            seen["user"] = user
+            return (
+                '{"relevant": true, "contradiction": {"found": false, "detail": ""}, '
+                '"confidence": "think_so", "note": "fine", "findings": [], "question": ""}'
+            )
+
+    server2 = ServerFixture(server.data_dir, server.store, client=FakeChat())
+    try:
+        _seed_pending(server2)
+        server2.archive.save_item(
+            Item.from_dict(
+                {
+                    "id": "doc-2001-email",
+                    "title": "The 2001 email",
+                    "date": "2001-02-07",
+                    "date_precision": "exact",
+                    "type": "letter",
+                    "status": "catalogued",
+                    "people": [{"id": "p-judith", "status": "confirmed"}],
+                }
+            ),
+            content={
+                "transcription": (
+                    "The family archive has grown dusty over the years. "
+                    "The notes my aunt left say that Pearl Whitlock was the one who kept the photographs."
+                )
+            },
+        )
+        status, body = server2.post(
+            "/api/review/text",
+            {"session_id": "import-documents", "person_id": "p-judith", "text": "Grandma used to say so."},
+        )
+        assert status == 200
+        assert set(body) == {"ok", "message", "relevant", "contradiction", "confidence", "note", "findings", "question"}
+        assert "Pearl Whitlock was the one who kept the photographs" in seen["user"]
+        assert "Grandma used to say so." in seen["user"]
+        imports = server2.archive.get_identity("imports")
+        assert imports is not None
+        session = next(s for s in imports.imports if s.id == "import-documents")
+        messages = session.attempts[-1].messages
+        user_lines = [m.text for m in messages if m.role == "user"]
+        assert user_lines == ["Grandma used to say so."]
+        assert messages[-1].role == "assistant"
+        assert messages[-1].thinking and "model" in messages[-1].thinking
+    finally:
+        server2.close()
+
+
+def test_review_reads_transcription_only_mentions(server: ServerFixture) -> None:
+    """The metadata pre-filter must not drop an item whose only mention of
+    the person lives in the verbatim transcription."""
+    _seed_pending(server)
+    seen: dict[str, str] = {}
+
+    class FakeChat:
+        def chat(self, system: str, user: str, *, reasoning: bool = False) -> str:  # noqa: ARG002 — the signature mirrors AIClient.chat
+            seen["user"] = user
+            return (
+                '{"relevant": true, "contradiction": {"found": false, "detail": ""}, '
+                '"confidence": "think_so", "note": "fine", "findings": [], "question": ""}'
+            )
+
+    server2 = ServerFixture(server.data_dir, server.store, client=FakeChat())
+    try:
+        _seed_pending(server2)
+        server2.archive.save_item(
+            Item.from_dict(
+                {
+                    "id": "doc-draft-letter",
+                    "title": "A draft letter",
+                    "date": "2001-02-07",
+                    "date_precision": "exact",
+                    "type": "letter",
+                    "status": "catalogued",
+                    "transcription_status": "draft",
+                }
+            ),
+            content={"transcription": "The letter says Pearl was the one who kept the photographs."},
+        )
+        status, _ = server2.post(
+            "/api/review/text",
+            {"session_id": "import-documents", "person_id": "p-judith", "text": "Grandma used to say so."},
+        )
+        assert status == 200
+        assert "Pearl was the one who kept the photographs" in seen["user"]
+    finally:
+        server2.close()
+
+
+def test_review_shortlist_matches_mentions_case_insensitively(server: ServerFixture) -> None:
+    _seed_pending(server)
+    seen: dict[str, str] = {}
+
+    class FakeChat:
+        def chat(self, system: str, user: str, *, reasoning: bool = False) -> str:  # noqa: ARG002 — the signature mirrors AIClient.chat
+            seen["user"] = user
+            return (
+                '{"relevant": true, "contradiction": {"found": false, "detail": ""}, '
+                '"confidence": "think_so", "note": "fine", "findings": [], "question": ""}'
+            )
+
+    server2 = ServerFixture(server.data_dir, server.store, client=FakeChat())
+    try:
+        _seed_pending(server2)
+        server2.archive.save_item(
+            Item.from_dict(
+                {
+                    "id": "doc-lowercase-letter",
+                    "title": "A letter",
+                    "date": "2001-02-07",
+                    "date_precision": "exact",
+                    "type": "letter",
+                    "status": "catalogued",
+                    "transcription_status": "draft",
+                }
+            ),
+            content={"transcription": "the notes say pearl was the one who kept the photographs."},
+        )
+        status, _ = server2.post(
+            "/api/review/text",
+            {"session_id": "import-documents", "person_id": "p-judith", "text": "Grandma used to say so."},
+        )
+        assert status == 200
+        assert "pearl was the one who kept the photographs" in seen["user"]
+    finally:
+        server2.close()
+
+
+def test_review_text_keeps_the_words_when_the_model_call_fails(server: ServerFixture) -> None:
+    _seed_pending(server)
+
+    class FailingChat:
+        def chat(self, system: str, user: str, *, reasoning: bool = False) -> str:  # noqa: ARG002 — the signature mirrors AIClient.chat
+            raise ElicitationError("the model is down")
+
+    server2 = ServerFixture(server.data_dir, server.store, client=FailingChat())
+    try:
+        _seed_pending(server2)
+        status, body = server2.post(
+            "/api/review/text",
+            {"session_id": "import-documents", "person_id": "p-judith", "text": "Grandma used to say so."},
+        )
+        assert status == 422
+        assert "model is down" in body["error"]
+        imports = server2.archive.get_identity("imports")
+        assert imports is not None
+        session = next(s for s in imports.imports if s.id == "import-documents")
+        messages = session.attempts[-1].messages
+        user_line = next(m.text for m in messages if m.role == "user")
+        assert user_line == "Grandma used to say so."
+    finally:
+        server2.close()
 
 
 def test_a_live_save_writes_one_change_and_the_compat_sidecar(live_server: ServerFixture) -> None:

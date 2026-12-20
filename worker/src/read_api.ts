@@ -9,6 +9,7 @@ import { IdentificationView } from "./identify/identification_view";
 import { Logger } from "./logger";
 import { PublishedRelease, ReleaseStore } from "./release_store";
 import { PageSize, RowAdjustments, Rows, Word } from "./rows";
+import { ImportReviewView } from "./review/import_review_view";
 
 type JsonObject = Record<string, unknown>;
 
@@ -159,10 +160,10 @@ export class ReadApi {
       return this.itemResource(request, path.slice("/api/items/".length), account);
     }
     if (path === "/api/people") {
-      return this.identityCollection(request, url, "people.json", "people");
+      return this.peopleCollection(request, url, account);
     }
     if (path.startsWith("/api/people/")) {
-      return this.identityResource(request, "people.json", "people", path.slice("/api/people/".length));
+      return this.peopleResource(request, path.slice("/api/people/".length), account);
     }
     if (path === "/api/places") {
       return this.identityCollection(request, url, "places.json", "places");
@@ -175,6 +176,12 @@ export class ReadApi {
     }
     if (path.startsWith("/api/themes/")) {
       return this.identityResource(request, "themes.json", "themes", path.slice("/api/themes/".length));
+    }
+    if (path === "/api/imports") {
+      return this.importsCollection(request, account);
+    }
+    if (path.startsWith("/api/imports/")) {
+      return this.importsResource(request, path.slice("/api/imports/".length), account);
     }
     if (path === "/api/batches") {
       return this.batchesCollection(request, url);
@@ -632,6 +639,84 @@ export class ReadApi {
       pending,
     });
     return this.cachedJson(request, release, { ...this.releaseMeta(release), ...view.toAnswer() });
+  }
+
+  private async peopleCollection(request: Request, url: URL, account: Account): Promise<Response> {
+    const release = await this.currentRelease();
+    if (release instanceof Response) {
+      return release;
+    }
+    const raw = asObject(await this.readJson<unknown>(release, "people.json"));
+    const view = await this.reviewView(release, account, asObjects(raw.people));
+    const paged = this.paginate(view.people, url);
+    if (paged instanceof Response) {
+      return paged;
+    }
+    return this.cachedJson(
+      request,
+      release,
+      this.collectionBody(release, paged, { relationships: asArray(raw.relationships) }),
+    );
+  }
+
+  private async peopleResource(request: Request, encodedId: string, account: Account): Promise<Response> {
+    const id = decodeSegment(encodedId);
+    if (!id) {
+      return problemResponse(400, "Bad Request", "invalid id");
+    }
+    const release = await this.currentRelease();
+    if (release instanceof Response) {
+      return release;
+    }
+    const raw = asObject(await this.readJson<unknown>(release, "people.json"));
+    const view = await this.reviewView(release, account, asObjects(raw.people));
+    const record = view.person(id);
+    if (!record) {
+      return problemResponse(404, "Not Found", "no such person");
+    }
+    return this.cachedJson(request, release, { ...this.releaseMeta(release), ...record });
+  }
+
+  private async reviewView(
+    release: PublishedRelease,
+    account: Account,
+    people: JsonObject[],
+  ): Promise<ImportReviewView> {
+    const imports = asObject(await this.readJson<unknown>(release, "imports.json"));
+    const pending = await this.commands.pendingForAccount(account.account_id);
+    return new ImportReviewView({
+      people,
+      sessions: asObjects(imports.imports),
+      pending,
+    });
+  }
+
+  private async importsCollection(request: Request, account: Account): Promise<Response> {
+    const release = await this.currentRelease();
+    if (release instanceof Response) {
+      return release;
+    }
+    const raw = asObject(await this.readJson<unknown>(release, "people.json"));
+    const view = await this.reviewView(release, account, asObjects(raw.people));
+    return this.cachedJson(request, release, { ...this.releaseMeta(release), imports: view.sessions });
+  }
+
+  private async importsResource(request: Request, encodedId: string, account: Account): Promise<Response> {
+    const id = decodeSegment(encodedId);
+    if (!id) {
+      return problemResponse(400, "Bad Request", "invalid import session id");
+    }
+    const release = await this.currentRelease();
+    if (release instanceof Response) {
+      return release;
+    }
+    const raw = asObject(await this.readJson<unknown>(release, "people.json"));
+    const view = await this.reviewView(release, account, asObjects(raw.people));
+    const session = view.session(id);
+    if (!session) {
+      return problemResponse(404, "Not Found", "no such import session");
+    }
+    return this.cachedJson(request, release, { ...this.releaseMeta(release), ...session });
   }
 
   private async identityCollection(request: Request, url: URL, path: string, key: string): Promise<Response> {

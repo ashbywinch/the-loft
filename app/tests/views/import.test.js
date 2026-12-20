@@ -701,3 +701,91 @@ it("a failed transcript record is logged, never silently swallowed", async () =>
   expect(errorSpy.mock.calls.some((c) => String(c[0]).includes("failed to record a transcript line"))).toBe(true);
   errorSpy.mockRestore();
 });
+
+describe("the remote import review", () => {
+  const settle = async () => {
+    for (let index = 0; index < 8; index += 1) await tick();
+  };
+
+  it("walks the review through the Worker session routes, never the LAN review routes", async () => {
+    const fetchMock = vi.fn((url, init = {}) => {
+      const body = JSON.parse(init.body ?? "{}");
+      if (url === "/api/review-sessions/import-documents/start") {
+        return Promise.resolve({ ok: true, json: async () => ({ ok: true, messages: [] }) });
+      }
+      if (url === "/api/review-sessions/import-documents/messages") {
+        expect(init.headers["Idempotency-Key"]).toBeTruthy();
+        expect(body.kind).toBe("import-review");
+        if (body.person_id) {
+          return Promise.resolve({
+            ok: true,
+            json: async () => ({
+              ok: true,
+              reply: "How do you know?",
+              relevant: "true",
+              contradiction: { found: "false", detail: "" },
+              confidence: "definitely",
+              note: "",
+              findings: [],
+              question: "How do you know?",
+            }),
+          });
+        }
+        expect(["user", "assistant"]).toContain(body.role);
+        return Promise.resolve({
+          ok: true,
+          json: async () => ({ ok: true, message: { role: body.role, text: body.text } }),
+        });
+      }
+      if (url === "/api/review-sessions/import-documents/decisions") {
+        expect(init.headers["Idempotency-Key"]).toBeTruthy();
+        return Promise.resolve({
+          ok: true,
+          json: async () => ({
+            ok: true,
+            operation: "op-1",
+            status: "pending",
+            person: { id: body.person_id, name: "Pearl Whitlock" },
+            message: "Done — Pearl Whitlock joins the tree as a fact.",
+            pending: 1,
+          }),
+        });
+      }
+      throw new Error(`unexpected remote import fetch ${init.method || "GET"} ${url}`);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const state = JSON.parse(JSON.stringify(STATE));
+    state.remote = true;
+    state.byId = new Map();
+    const main = document.createElement("main");
+    render(main, { arg: "import-documents", query: new URLSearchParams() }, state);
+    await settle();
+
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
+      "/api/review-sessions/import-documents/start",
+      "/api/review-sessions/import-documents/messages",
+      "/api/review-sessions/import-documents/messages",
+    ]);
+    expect(fetchMock.mock.calls.some(([url]) => String(url).startsWith("/api/review/"))).toBe(false);
+    expect(bubbles(main)[0]).toContain("there are 2 people from the documents");
+
+    chip(main, "Definitely").click();
+    setInput(main, "I read it in the record book.");
+    send(main);
+    await settle();
+    expect(bubbles(main).at(-1)).toContain("How do you know?");
+    expect(state.people[0].status).toBe("proposed");
+
+    chip(main, "Record as fact").click();
+    await settle();
+    const decisionCall = fetchMock.mock.calls.find(
+      ([url]) => url === "/api/review-sessions/import-documents/decisions",
+    );
+    expect(decisionCall).toBeTruthy();
+    const decisionBody = JSON.parse(decisionCall[1].body);
+    expect(decisionBody).toMatchObject({ person_id: "p-judith", decision: "attested" });
+    expect(decisionBody.basis.text).toBe("I read it in the record book.");
+    expect(bubbles(main).at(-1)).toContain("Quentin Whitlock");
+    expect(state.people[0].status).toBeUndefined();
+  });
+});

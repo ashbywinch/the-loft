@@ -404,4 +404,69 @@ export async function queueRemoteIdentityDecision(itemId, refId, decision, basis
   return { ok: true, operation: payload.operation, status: payload.status || "pending", body: payload };
 }
 
+/** Start (or continue) the import-review walk and return its recorded lines. */
+export async function startRemoteReview(sessionId, fetchImpl = fetchDefault) {
+  const response = await fetchImpl(`/api/review-sessions/${encodeURIComponent(sessionId)}/start`, {
+    method: "POST",
+    headers: { Accept: "application/json", "Content-Type": "application/json" },
+    body: "{}",
+  });
+  if (!response.ok) {
+    throw new Error(await responseDetail(response, `start (${response.status})`));
+  }
+  return await response.json();
+}
+
+/** Record one app-rendered review line (the opening or a claim) in the D1 log. */
+export async function recordRemoteReviewMessage(sessionId, role, text, fetchImpl = fetchDefault) {
+  const response = await fetchImpl(`/api/review-sessions/${encodeURIComponent(sessionId)}/messages`, {
+    method: "POST",
+    headers: {
+      Accept: "application/json",
+      "Content-Type": "application/json",
+      "Idempotency-Key": newReviewKey(),
+    },
+    body: JSON.stringify({ role, text, kind: "import-review", subject_kind: "batch" }),
+  });
+  if (!response.ok) {
+    throw new Error(await responseDetail(response, `record message (${response.status})`));
+  }
+  return await response.json();
+}
+
+/** Run the free-text review turn against the Worker's published facts. */
+export async function checkRemoteReviewText(sessionId, personId, text, fetchImpl = fetchDefault) {
+  const response = await fetchImpl(`/api/review-sessions/${encodeURIComponent(sessionId)}/messages`, {
+    method: "POST",
+    headers: {
+      Accept: "application/json",
+      "Content-Type": "application/json",
+      "Idempotency-Key": newReviewKey(),
+    },
+    body: JSON.stringify({ person_id: personId, text, kind: "import-review", subject_kind: "batch" }),
+  });
+  if (!response.ok) return null;
+  const body = await response.json();
+  return { ...body, message: body.reply ?? body.message ?? "" };
+}
+
+/** Queue one import-review decision and return the projected person/receipt/pending count. */
+export async function decideRemoteReview(sessionId, personId, decision, basis, fetchImpl = fetchDefault) {
+  const body =
+    basis === null || basis === undefined
+      ? { person_id: personId, decision }
+      : { person_id: personId, decision, basis };
+  const response = await fetchImpl(`/api/review-sessions/${encodeURIComponent(sessionId)}/decisions`, {
+    method: "POST",
+    headers: {
+      Accept: "application/json",
+      "Content-Type": "application/json",
+      "Idempotency-Key": newReviewKey(),
+    },
+    body: JSON.stringify(body),
+  });
+  if (!response.ok) return null;
+  return await response.json();
+}
+
 export { newReviewKey };

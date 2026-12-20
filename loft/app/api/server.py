@@ -66,9 +66,12 @@ from loft.app.api.rate_limiter import RateLimiter
 from loft.app.api.received_request import ReceivedRequest
 from loft.app.api.review_decide_answer import ReviewDecideAnswer, confirmation_message
 from loft.app.api.review_decide_request import ReviewDecideRequest
+from loft.app.api.review_item import ReviewItem
 from loft.app.api.review_message_request import ReviewMessageRequest
 from loft.app.api.review_start_answer import ReviewStartAnswer
 from loft.app.api.review_start_request import ReviewStartRequest
+from loft.app.api.review_text_answer import ReviewTextAnswer
+from loft.app.api.review_text_request import ReviewTextRequest
 from loft.app.api.review_view import ReviewView
 from loft.app.api.rotate_page_request import RotatePageRequest
 from loft.app.api.row_adjustments_answer import RowAdjustmentsAnswer
@@ -88,7 +91,7 @@ from loft.archive.export.archive_view import ArchiveView
 from loft.archive.import_identity import sync_from_archive
 from loft.archive.import_items import ImportSources, sync_items
 from loft.archive.import_reviews import sync_reviews
-from loft.archive.memory import Knowledge
+from loft.archive.memory import ElicitationError, Knowledge
 from loft.archive.operational.continuity_file import write_continuity
 from loft.archive.operational.last_verified import Continuity, ContinuityWire
 from loft.archive.projection import Projection, ProjectionFiles
@@ -108,6 +111,7 @@ from loft.live.paths import read_database_enabled
 from loft.live.registry import RegistryError, list_batches, load_batch
 from loft.live.review_row import MirroredMessage
 from loft.live.review_writes import ReviewWrites
+from loft.pipeline import review
 from loft.pipeline.artefacts import BatchArtefacts
 from loft.pipeline.identify import DocumentRecords, IdentificationError, document_claims
 from loft.pipeline.model.ai_client import AIClient
@@ -132,7 +136,7 @@ from loft.pipeline.sync import (
 )
 from loft.records.decision_basis import DecisionBasis
 from loft.records.loft_paths import LoftPaths
-from loft.records.records import Item, Person, Place, ReviewDecision, split_content
+from loft.records.records import Item, Person, Place, ReviewContext, ReviewDecision, split_content
 
 if TYPE_CHECKING:
     from loft.live.protocols import BatchStore
@@ -185,6 +189,64 @@ class ApprovalsAnswer:
 # The route closures ARE the FastAPI registration idiom — DI'd deps are
 # explicit parameters, not hidden state. The module's `closures` ignore in
 # .lucidlint.toml is the one policy entry; no per-site marker here.
+
+
+def _review_transcription_file(item: Item) -> str:
+    """The item's transcription filename (the conventional one when absent)."""
+    asset = next((a for a in item.assets if a.kind == "transcription"), None)
+    return asset.file if asset is not None else "transcription.txt"
+
+
+def _review_item_text(archive: Archive, item: Item, person_id: str, needles: tuple[str, ...]) -> str | None:
+    """The item's text that can attest the person, or None.
+
+    The metadata pass says "maybe" for a mention that is not in the structured
+    refs; settle it with a bounded first-chunk read before skipping, so an item
+    whose only mention lives in the verbatim text still reaches the model."""
+    involved = person_id in [ref.id for ref in item.people_refs]
+    story = str(item.raw.get("story") or "").strip()
+    filename = _review_transcription_file(item)
+    transcription = archive.read_content(item.id, filename) or ""
+    if involved or any(needle in story.lower() for needle in needles):
+        return transcription or story
+    prefix = archive.read_content_prefix(item.id, filename, Server.TRANSCRIPTION_PREFIX_BYTES) or ""
+    if not any(needle in prefix.lower() for needle in needles):
+        return None
+    return prefix
+
+
+def _review_items(archive: Archive, person: Person, person_id: str) -> tuple[ReviewItem, ...]:
+    """The items that can attest this person, metadata first, then the bounded
+    transcription read for prose-only mentions."""
+    needles = tuple(name.lower() for name in (person.name, person.name.split()[0]))
+    items: list[ReviewItem] = []
+    for item_id in archive.item_ids():
+        item = archive.get_item(item_id)
+        if item is None or item.status != "catalogued":
+            continue
+        item_text = _review_item_text(archive, item, person_id, needles)
+        if not item_text:
+            continue
+        items.append(
+            ReviewItem(
+                id=item_id,
+                title=item.title,
+                story=item_text,
+                transcription_status=item.raw.get("transcription_status"),
+                people=[ref.id for ref in item.people_refs],
+            )
+        )
+    return tuple(items)
+
+
+def _review_message(result: Any, person: Person) -> str:
+    """The assistant's line for this verdict: contradiction first, then the
+    off-topic steer, else the verdict's own rendered words."""
+    if result.contradiction.found == "true":
+        return f"That doesn't match the records — {result.contradiction.detail}. Which is right?"
+    if result.relevant == "false":
+        return review.steer_message(person, result.note)
+    return result.rendered().strip() or "Thank you — that's noted."
 
 
 def _drop_from_projection(item_id: str, *, data_dir: Path) -> None:
@@ -775,6 +837,79 @@ class _Routes:
             # (the client's projection is stale until reload; the count must
             # always be right, user)
             return ReviewDecideAnswer(person=person_payload, message=message, pending=len(queue.pending))
+
+    def _register_review_text_route(self) -> None:
+        """The free-text review against the claim."""
+        app, archive, client, live, narrator = (
+            self.app,
+            self.archive,
+            self.client,
+            self.live,
+            self.narrator,
+        )
+
+        @app.post("/api/review/text", response_model=None)
+        def review_text(request: Request, body: Mapping[str, Any]) -> ReviewTextAnswer | JSONResponse:
+            """The reviewer's free text vs the exact claim under review: the
+            relevance check — on-topic or off-topic — with the family's words
+            recorded before the model call so an outage never loses them."""
+            mine = _require_signed_in(narrator, request, message="sign in to review the import")
+            try:
+                fields = ReviewTextRequest.from_dict(body)
+            except ValueError as exc:
+                return _refusal(400, str(exc))
+            session_id = fields.session_id
+            person_id = fields.person_id
+            text = fields.text
+            if live is not None:
+                sync_reviews(live, archive)
+            if archive.get_review_session(session_id) is None:
+                return _refusal(404, f"no import session {session_id}")
+            people = archive.get_identity("people")
+            all_people = people.people if people else ()
+            person = next((p for p in all_people if p.id == person_id), None)
+            if person is None:
+                return _refusal(404, f"no person {person_id}")
+            if client is None:
+                return _refusal(503, "the AI isn't configured on this server")
+            try:
+                session_record = archive.get_review_session(session_id)
+                current_attempt = session_record.current_attempt() if session_record else None
+                history = current_attempt.messages if current_attempt else ()
+                when = datetime.now(UTC).date().isoformat()
+                archive.record_review_message(session_id, "user", text, when)
+                items = _review_items(archive, person, person_id)
+                result = review.investigate(
+                    client,
+                    text=text,
+                    person=person,
+                    who=mine.who,
+                    facts=ReviewContext(
+                        people=all_people,
+                        items=tuple(item.to_dict() for item in items),
+                        relationships=tuple(r.to_dict() for r in people.relationships) if people else (),
+                    ),
+                    history=history,
+                )
+            except ElicitationError as exc:
+                return _refusal(422, str(exc))
+            message = _review_message(result, person)
+            archive.record_review_message(
+                session_id,
+                "assistant",
+                message,
+                when,
+                thinking=json.dumps([step.to_dict() for step in result.trace], ensure_ascii=False),
+            )
+            return ReviewTextAnswer(
+                message=message,
+                relevant=result.relevant,
+                contradiction=result.contradiction.to_dict(),
+                confidence=result.confidence,
+                note=result.note,
+                findings=[finding.to_dict() for finding in result.findings],
+                question=result.question,
+            )
 
     def _register_middleware(self) -> None:
         """The app shell and data middleware: logging, no-cache, origin guard, the family gate."""
@@ -1695,6 +1830,7 @@ def build_app(
         routes._register_capture_routes,
         routes._register_review_routes,
         routes._register_review_decide_route,
+        routes._register_review_text_route,
         routes._register_middleware,
         routes._register_sync_batches_route,
         routes._register_claims_route,

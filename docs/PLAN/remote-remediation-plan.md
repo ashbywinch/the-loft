@@ -26,14 +26,24 @@ deployment a protected CI action that cannot be bypassed.
   `tests/pipeline/test_server.py`; remote/API/app coverage is in
   `worker/tests/review_chat.test.ts` and
   `app/tests/views/identify.test.js`.
-- **Next increment — import-review flow.** The LAN `/api/review/text` route
-  and the old Python review pass were removed in `69c4ef24`; `app/views/import.js`
-  still calls the LAN `/api/review/start`, `/message`, `/decide`, `/text`
-  routes, and the remote Worker has no resource equivalent for the
-  start/transcript/decision/text flow. Begin by adding failing tests for the
-  missing LAN `review/text` route and the remote import-review resource flow,
-  confirm red on `main`, then implement one behavior shared by LAN and remote
-  and update the docs and test-port ledger.
+- **Import-review flow (landed).** LAN `/api/review/text` is restored with the
+  Python review pass ported under `loft/pipeline/review/` (sharing the Worker
+  review prompt JSON and the old server scenarios in
+  `tests/pipeline/test_server.py`). The Worker serves `POST
+  /api/review-sessions/{session_id}/start`, records app lines and runs the
+  review chat through `POST /api/review-sessions/{session_id}/messages`, queues
+  `review.decide` through `POST /api/review-sessions/{session_id}/decisions`,
+  and serves `GET /api/imports` (and `/api/imports/{id}`), `/api/people` with
+  the caller's pending proposals and decisions overlaid. The laptop's
+  `review.decide` outbox command applies the person resolution and session
+  decision in one change (`tests/live/test_command_apply.py`). The app's
+  import view uses the Worker session routes when `state.remote` and loads
+  overlaid imports at boot, never the LAN `/api/review/...` routes. Coverage:
+  `worker/tests/review_chat.test.ts` and `app/tests/views/import.test.js`.
+- **Next increment — rendered/deployed verification and the P3 scenario
+  manifest.** Exercise the identify and import-review flows in the rendered
+  remote smoke (after a CI-only deploy) and close the remaining machine-checked
+  scenario mapping for the old review/identify suites.
 
 ## Invariants
 

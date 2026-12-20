@@ -27,6 +27,12 @@ import { proposedPeople } from "../data.js";
 import { chatBox } from "../chat.js";
 import { itemInvolves } from "../connections.js";
 import { canGoBackInApp } from "../router.js";
+import {
+  checkRemoteReviewText,
+  decideRemoteReview,
+  recordRemoteReviewMessage,
+  startRemoteReview,
+} from "../remote_review.js";
 
 export function render(main, ctx, state) {
   const session = (state.imports ?? []).find((s) => s.id === ctx.arg);
@@ -411,16 +417,21 @@ function reviewSession(state, session, countEl) {
   // the opening or a claim. Every app-rendered line
   // waits for this before recording, so the check is never raced
   let seenLines = new Set();
-  const started = csrfFetch("/api/review/start", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ session_id: session.id }),
-  })
-    .then((r) => r.json())
+  const started = (
+    state?.remote
+      ? startRemoteReview(session.id)
+      : csrfFetch("/api/review/start", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ session_id: session.id }),
+        }).then((r) => r.json())
+  )
     .then((body) => {
       if (Array.isArray(body?.messages)) seenLines = new Set(body.messages);
     })
-    .catch(() => {});
+    .catch((error) => {
+      if (state?.remote) console.error("import review: failed to start the walk", error);
+    });
   /** Record one of the app's own rendered lines exactly once per attempt.
    *  Returns the record's promise — tracked so the
    *  free-text check can wait for every record fetch before the server
@@ -431,7 +442,7 @@ function reviewSession(state, session, countEl) {
     const record = () => {
       if (seenLines.has(text)) return null;
       seenLines.add(text);
-      return recordMessage(session.id, role, text);
+      return recordMessage(state, session.id, role, text);
     };
     const promise = started.then(record, record);
     pendingRecords.push(promise);
@@ -465,13 +476,14 @@ function reviewSession(state, session, countEl) {
  *  dropped for a delete). */
 async function decide(state, sessionId, person, decision, basis = null) {
   try {
-    const res = await csrfFetch("/api/review/decide", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ session_id: sessionId, person_id: person.id, decision, basis }),
-    });
-    if (!res.ok) return null;
-    const body = await res.json();
+    const body = state?.remote
+      ? await decideRemoteReview(sessionId, person.id, decision, basis)
+      : await csrfFetch("/api/review/decide", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ session_id: sessionId, person_id: person.id, decision, basis }),
+        }).then((res) => (res.ok ? res.json() : null));
+    if (!body) return null;
     const updated = body.person;
     if (updated?.gone) {
       state.people = state.people.filter((p) => p.id !== person.id);
@@ -505,12 +517,15 @@ async function decide(state, sessionId, person, decision, basis = null) {
  *  the history (R7). A failed write is LOGGED, never
  *  silently swallowed: a transcript silently diverging from what the
  *  family saw breaks R7 (the fail-fast rule). */
-function recordMessage(sessionId, role, text) {
-  return csrfFetch("/api/review/message", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ session_id: sessionId, role, text }),
-  }).catch((error) => {
+function recordMessage(state, sessionId, role, text) {
+  const request = state?.remote
+    ? recordRemoteReviewMessage(sessionId, role, text)
+    : csrfFetch("/api/review/message", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ session_id: sessionId, role, text }),
+      });
+  return request.catch((error) => {
     console.error("import review: failed to record a transcript line", { role, text }, error);
   });
 }
@@ -520,6 +535,7 @@ function recordMessage(sessionId, role, text) {
  *  when the server couldn't be reached. */
 async function checkText(state, sessionId, person, text) {
   try {
+    if (state?.remote) return await checkRemoteReviewText(sessionId, person.id, text);
     const res = await csrfFetch("/api/review/text", {
       method: "POST",
       headers: { "Content-Type": "application/json" },

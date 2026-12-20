@@ -7,6 +7,7 @@ own words are recorded verbatim or nothing is.
 from __future__ import annotations
 
 import json
+import logging
 from typing import Any, override
 
 import pytest
@@ -122,7 +123,7 @@ class DeliberatingClient(FakeClient):
         return answer
 
 
-def test_a_draw_without_deliberation_is_drawn_again() -> None:
+def test_a_draw_without_deliberation_is_drawn_again(caplog: pytest.LogCaptureFixture) -> None:
     """The provider answers some draws with no deliberation. A judgement made
     without it is thinner than the one asked for, so the draw is replaced —
     same prompt, fresh sample — and the second answer is the one used."""
@@ -134,9 +135,31 @@ def test_a_draw_without_deliberation_is_drawn_again() -> None:
         ],
         deliberations=["", "the war record says he died"],
     )
-    result = investigate(client, text="Grandma used to say so.", person=_person(), who="Alex", facts=make_facts())
+    with caplog.at_level(logging.WARNING, logger="loft.pipeline.review.investigation"):
+        result = investigate(client, text="Grandma used to say so.", person=_person(), who="Alex", facts=make_facts())
     assert result.relevant == "true"
     assert len(client.calls) == 2  # the reasoning-less draw was replaced
+    assert "answered without its deliberation" in caplog.text
+
+
+def test_a_client_without_deliberation_is_not_drawn_again(caplog: pytest.LogCaptureFixture) -> None:
+    class SurfaceClient:
+        def __init__(self) -> None:
+            self.calls: list[tuple[str, str]] = []
+
+        def chat(self, system: str, user: str, *, reasoning: bool = False) -> str:  # noqa: ARG002 — mirrors AIClient.chat
+            self.calls.append((system, user))
+            return (
+                '{"relevant": true, "contradiction": {"found": false, "detail": ""}, '
+                '"confidence": "think_so", "note": "Grandma used to say so.", "findings": []}'
+            )
+
+    client: Any = SurfaceClient()
+    with caplog.at_level(logging.WARNING, logger="loft.pipeline.review.investigation"):
+        result = investigate(client, text="Grandma used to say so.", person=_person(), who="Alex", facts=make_facts())
+    assert result.relevant == "true"
+    assert len(client.calls) == 1
+    assert "reports no deliberation" in caplog.text
 
 
 def test_on_topic_answer_is_relevant() -> None:

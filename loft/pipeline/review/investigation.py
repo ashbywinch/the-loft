@@ -8,6 +8,7 @@ every behavior to that shared engine through the Node bridge.
 
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass
 from typing import Any, Protocol, cast
 
@@ -22,6 +23,8 @@ from loft.pipeline.review.verdict import ReviewVerdict
 from loft.pipeline.shared_engine import EngineBridgeError, SharedEngine
 from loft.records.decision_basis import DecisionBasis
 from loft.records.records import Message, Person, ReviewContext
+
+logger = logging.getLogger(__name__)
 
 ToolHit = PersonHit | PersonSummary | ItemHit
 ToolEntry = ToolHit | dict[str, Any]
@@ -134,7 +137,14 @@ def investigate(
     )
     if not isinstance(result, dict):
         raise ElicitationError("the shared engine returned no verdict")
-    return ReviewVerdict.from_dict(result)
+    warnings = result.get("warnings")
+    if isinstance(warnings, list):
+        for warning in warnings:
+            logger.warning(str(warning))
+    raw_verdict = result.get("verdict")
+    if not isinstance(raw_verdict, dict):
+        raise ElicitationError("the shared engine returned no verdict")
+    return ReviewVerdict.from_dict(raw_verdict)
 
 
 def _tool_result(tool: str, raw: Any) -> ToolResult:
@@ -156,12 +166,7 @@ def _tool_result(tool: str, raw: Any) -> ToolResult:
     return raw
 
 
-def run_tool(
-    tool: str,
-    args: Any | None,
-    facts: ReviewContext,
-    search: Any | None = None,  # noqa: ARG001 — kept for the old test-facing signature
-) -> ToolResult:
+def run_tool(tool: str, args: Any | None, facts: ReviewContext) -> ToolResult:
     """One read-only tool call through the shared engine's harness."""
     raw = SharedEngine.run("run_tool", ToolCallInput(tool=tool, args=args, facts=facts))
     return _tool_result(tool, raw)

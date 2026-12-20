@@ -95,3 +95,48 @@ def test_the_shared_engine_times_out_a_silent_bridge(tmp_path: Path) -> None:
     SilentBridge.BRIDGE.write_text("process.stdin.resume();\n", encoding="utf-8")
     with pytest.raises(EngineBridgeError, match="did not answer within"):
         SilentBridge.run("prompt_texts")
+
+
+def test_the_shared_engine_reuses_one_bridge_process(tmp_path: Path) -> None:
+    path = tmp_path / "counting.mjs"
+    path.write_text(
+        "import { createInterface } from 'node:readline';\n"
+        "const rl = createInterface({ input: process.stdin });\n"
+        "let count = 0;\n"
+        "rl.on('line', () => {\n"
+        "  count += 1;\n"
+        "  process.stdout.write(JSON.stringify({ type: 'result', result: count }) + '\\n');\n"
+        "});\n",
+        encoding="utf-8",
+    )
+
+    class CountingBridge(SharedEngine):
+        BRIDGE = path
+
+    try:
+        assert CountingBridge.run("prompt_texts") == 1
+        assert CountingBridge.run("prompt_texts") == 2
+    finally:
+        CountingBridge.close()
+
+
+def test_closing_a_stuck_bridge_kills_it(tmp_path: Path) -> None:
+    path = tmp_path / "stuck.mjs"
+    path.write_text(
+        "import { createInterface } from 'node:readline';\n"
+        "const rl = createInterface({ input: process.stdin });\n"
+        "setInterval(() => {}, 1000);\n"
+        "rl.on('line', () => {\n"
+        "  process.stdout.write(JSON.stringify({ type: 'result', result: 'ok' }) + '\\n');\n"
+        "});\n",
+        encoding="utf-8",
+    )
+
+    class StuckBridge(SharedEngine):
+        BRIDGE = path
+        CLOSE_TIMEOUT_SECONDS = 0.05
+
+    assert StuckBridge.run("prompt_texts") == "ok"
+    session = StuckBridge._session()  # pyrefly: ignore[private-usage]
+    StuckBridge.close()
+    assert session.process.poll() is not None

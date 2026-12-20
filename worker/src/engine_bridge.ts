@@ -123,9 +123,9 @@ function writeLine(message: unknown): Promise<void> {
 class CallbackChatError extends Error {}
 
 class CallbackChatClient implements ModelChatClient {
-  private reasoning = "";
+  private reasoning: string | null = null;
 
-  get lastReasoning(): string {
+  get lastReasoning(): string | null {
     return this.reasoning;
   }
 
@@ -145,7 +145,7 @@ class CallbackChatClient implements ModelChatClient {
     if (reply.type === "error") {
       throw new CallbackChatError(asString(reply.message, "the model call failed"));
     }
-    this.reasoning = asString(reply.reasoning);
+    this.reasoning = reply.reasoning === null || reply.reasoning === undefined ? null : asString(reply.reasoning);
     return asString(reply.content);
   }
 }
@@ -177,6 +177,7 @@ async function runOperation(op: string, input: JsonObject, transport: string): P
       return { system: Identifier.SYSTEM };
     }
     case "investigate": {
+      const warnings: string[] = [];
       const client = await modelClient(transport);
       const verdict = await investigate(client, {
         text: asString(input.text),
@@ -184,8 +185,9 @@ async function runOperation(op: string, input: JsonObject, transport: string): P
         who: asString(input.who),
         facts: factsFromRaw(input.facts),
         history: historyFromRaw(input.history),
+        warn: (message) => warnings.push(message),
       });
-      return verdict.toDict();
+      return { verdict: verdict.toDict(), warnings };
     }
     case "identify": {
       const client = await modelClient(transport);
@@ -293,15 +295,12 @@ async function runOperation(op: string, input: JsonObject, transport: string): P
   }
 }
 
-async function main(): Promise<void> {
-  const first = await nextLine();
-  if (first === null) return;
+async function handleLine(line: string): Promise<void> {
   let request: JsonObject;
   try {
-    request = asObject(JSON.parse(first));
+    request = asObject(JSON.parse(line));
   } catch (error) {
     await writeLine({ type: "error", kind: "bridge", message: `invalid bridge request: ${String(error)}` });
-    process.exit(0);
     return;
   }
   const op = asString(request.op);
@@ -318,7 +317,14 @@ async function main(): Promise<void> {
     const message = error instanceof Error ? error.message : String(error);
     await writeLine({ type: "error", kind, message });
   }
-  process.exit(0);
+}
+
+async function main(): Promise<void> {
+  while (true) {
+    const line = await nextLine();
+    if (line === null) return;
+    await handleLine(line);
+  }
 }
 
 void main();

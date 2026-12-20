@@ -12,10 +12,10 @@ deployment a protected CI action that cannot be bypassed.
 ## Progress
 
 - **Identify review (landed).** LAN `/api/identify/document/{item_id}` is
-  restored over the current Archive/live-store seams with the Python pass
-  ported under `loft/pipeline/identify/` (sharing
-  `worker/src/identify/identifier_prompt.json` and the same scenarios as the
-  Worker engine); `/api/identify/decide` keeps its four determinations, and
+  restored over the current Archive/live-store seams with Python facades under
+  `loft/pipeline/identify/` over the shared TS engine (through the Node
+  bridge, with the shared `worker/src/identify/identifier_prompt.json` and
+  the same scenarios as the Worker engine); `/api/identify/decide` keeps its four determinations, and
   the remote `identity.decide` outbox command accepts `estimated` with the
   family's words. The Worker serves `GET /api/items/{item_id}/identification`
   as the release + caller-pending-overlay view of the document's item refs,
@@ -26,10 +26,10 @@ deployment a protected CI action that cannot be bypassed.
   `tests/pipeline/test_server.py`; remote/API/app coverage is in
   `worker/tests/review_chat.test.ts` and
   `app/tests/views/identify.test.js`.
-- **Import-review flow (landed).** LAN `/api/review/text` is restored with the
-  Python review pass ported under `loft/pipeline/review/` (sharing the Worker
-  review prompt JSON and the old server scenarios in
-  `tests/pipeline/test_server.py`). The Worker serves `POST
+- **Import-review flow (landed).** LAN `/api/review/text` is restored with
+  Python facades under `loft/pipeline/review/` over the shared TS engine
+  (through the Node bridge, with the Worker review prompt JSON and the old
+  server scenarios in `tests/pipeline/test_server.py`). The Worker serves `POST
   /api/review-sessions/{session_id}/start`, records app lines and runs the
   review chat through `POST /api/review-sessions/{session_id}/messages`, queues
   `review.decide` through `POST /api/review-sessions/{session_id}/decisions`,
@@ -41,8 +41,8 @@ deployment a protected CI action that cannot be bypassed.
   overlaid imports at boot, never the LAN `/api/review/...` routes. Coverage:
   `worker/tests/review_chat.test.ts` and `app/tests/views/import.test.js`.
 - **Restored Python unit suites.** The old review/identify unit suites deleted
-  in `6f925e1e` are restored and ported to `loft.pipeline.identify`,
-  `loft.pipeline.review` and the current records: `tests/pipeline/test_identify.py`,
+  in `6f925e1e` are restored and ported to the `loft.pipeline.identify` and
+  `loft.pipeline.review` facades over the shared TS engine: `tests/pipeline/test_identify.py`,
   `tests/pipeline/test_surfacing.py`, `tests/pipeline/test_document_claims.py`,
   `tests/pipeline/test_review.py` and `tests/test_prompt_text.py`. The
   eval-condition suites were already ported to the Worker
@@ -51,9 +51,12 @@ deployment a protected CI action that cannot be bypassed.
   knowledge rendering, loop message, tool answer, error/warning text,
   conversation label and receipt template now lives once in
   `worker/src/review/prompt_text.json` and
-  `worker/src/identify/identifier_prompt.json`, read by both the Python passes
-  and the Worker modules; `tests/test_prompt_text.py` and
-  `worker/tests/prompt_text.test.ts` pin the loaders and every field.
+  `worker/src/identify/identifier_prompt.json`, read by the shared engine and
+  exposed through the bridge; `tests/test_prompt_text.py` and
+  `worker/tests/prompt_text.test.ts` pin the loader, every field and the
+  bridge's prompt view. The review, search, tool harness, claim, surfacing and
+  identification logic live once in the Worker's TypeScript modules; Python
+  keeps only wire records and facades.
 - **Next increment — rendered/deployed verification and the P3 scenario
   manifest.** Exercise the identify and import-review flows in the rendered
   remote smoke (after a CI-only deploy) and close the remaining machine-checked

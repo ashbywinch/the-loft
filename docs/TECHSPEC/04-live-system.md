@@ -486,21 +486,23 @@ text) is the gate; if the view is not good enough, the page waits for the
 laptop. There is no second, higher-resolution review tier.
 
 **The prompts and engine.** The review, identification and remote re-read
-prompt text, tool loop, identification resolution and row re-read live once
-in TypeScript on the Worker: `worker/src/review/`, `worker/src/identify/`,
-`worker/src/reread/`, and their prompt JSON files.
-The one static front end calls the Worker's chat/identify routes on the remote
-site; there is no local front end implementation and no Node bridge. The
-laptop's Python service is the archive writer, pipeline and sync host; it
-applies queued commands and mirrors the D1 transcript. For LAN parity the
-identification and review passes also exist as ported Python modules under
-`loft/pipeline/identify/` and `loft/pipeline/review/`, reading the same shared
-`worker/src/identify/identifier_prompt.json` and `worker/src/review/prompt_text.json`
-— every prompt, user-turn template, fact/knowledge rendering, loop message,
-tool answer, error/warning text and receipt template — and exercised by the
-ported server and Python unit suites. The
-old Python eval routines remain deleted; the PRD review cases test the Worker
-engine and evals.
+prompt text, tool loop, search, claims, identification resolution and row
+re-read live once in TypeScript: `worker/src/review/`, `worker/src/identify/`,
+`worker/src/reread/`, and their prompt JSON files. The Worker runs that engine
+for remote requests against the published release and D1. The one static front
+end calls the Worker's chat/identify routes on the remote site; there is no
+local front end implementation. For LAN parity the laptop runs the same bundled
+modules through the Node bridge (`worker/src/engine_bridge.ts`, built to
+`worker/dist/engine_bridge.js`) against live facts and local sessions, with the
+Python model transport supplied as a callback. The Python modules under
+`loft/pipeline/identify/` and `loft/pipeline/review/` are facades and wire
+records over that shared engine — no second copy of the prompt, tools, loop,
+search, claims or resolution. The prompt text (system, verdict, decisions,
+tools, templates, tool answers, error/warning text and receipts) lives once in
+`worker/src/identify/identifier_prompt.json` and
+`worker/src/review/prompt_text.json`; the Python LAN tests exercise the same
+shared engine through the bridge. The old Python eval routines remain deleted;
+the PRD review cases test the Worker engine and evals.
 
 ### 17.6.2 The read API
 
